@@ -106,6 +106,7 @@ import {
 import {
   answeredWithin,
   CONSOLES,
+  consolePlace,
   type OtherConsole,
   type OtherConsoles,
 } from "../runner/consoles.js";
@@ -8481,13 +8482,21 @@ const messengerHost = async (
       }
     },
     fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
-    // As its runner asks: its own console, and of a workspace that one is told nothing of the
-    // others it is a member of (ADR-0394).
+    // As its runner asks: its own console, and of whom that one knows nobody for the others it
+    // is a member of, but for those it has asked nothing (ADR-0394).
     writers: alsoElsewhere(
       async (accounts, signal) =>
         (await session.client.writers({ messenger, accounts: [...accounts] }, signal)).items,
       messenger,
-      askingElsewhere(async () => (await otherConsolesOf(io, session.url)) ?? [], io.now),
+      askingElsewhere(async () => {
+        const others = (await otherConsolesOf(io, session.url)) ?? [];
+        // Where its own word of them cannot be read, none is asked.
+        const { items } = others.length === 0 ? { items: [] } : await session.client.listens("me");
+        const off = new Set(
+          items.flatMap((word) => (word.source === CONSOLES && word.off ? [word.place] : [])),
+        );
+        return others.filter((one) => !off.has(consolePlace(one.url)));
+      }, io.now),
     ),
     ...(kept === undefined ? {} : { kept: new Map(kept) }),
   };

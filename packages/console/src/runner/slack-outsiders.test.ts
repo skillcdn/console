@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { restRunnerWakeSchema } from "../schemas.js";
 import { wakeTextOf } from "./message.js";
 import { GAP_SAID, KEPT_LISTENED } from "./messenger-gap.js";
-import { OUTSIDERS_SETTLE_MS } from "./messenger-outsiders.js";
+import { OUTSIDERS_AN_HOUR, OUTSIDERS_SETTLE_MS } from "./messenger-outsiders.js";
 import {
   direct,
   fakeHost,
@@ -174,6 +174,42 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       `1 ${at(5)} ${at(5)} ${at(5)} ${at(5)}`,
     );
     expect(JSON.stringify([...one.host.kept])).not.toContain("Are you there");
+  });
+
+  it("takes a full member of the workspace for one whatever another console says of them, and a member there who is none for more than a stranger (ADR-0394)", async () => {
+    // Of the workspace its own console is told nothing, and another the account is a member of
+    // is: it knows one guest of it and one full member.
+    const elsewhere = (accounts: readonly WakeAccount[]): WakeWriter[] =>
+      accounts.map((one) => ({
+        ...one,
+        told: false,
+        member: null,
+        elsewhere: [
+          {
+            at: "a.example",
+            member:
+              one.account === GUEST || one.account === KIM
+                ? { login: "sam", kind: "person", administrator: false }
+                : null,
+          },
+        ],
+      }));
+    const many = Array.from({ length: OUTSIDERS_AN_HOUR + 3 }, (_, each) => each);
+    const wokenBy = async (user: string) => {
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0,
+        arrives: many.map((each) => event(dm(user, 1 + each))),
+        read: members(),
+        writers: elsewhere,
+      });
+      await run(one.host);
+      return keysOf(one).filter((key) => key !== "slack:outside").length;
+    };
+    expect(await wokenBy(KIM)).toBe(many.length);
+    expect(await wokenBy(FULL)).toBe(many.length);
+    // The guest is a member there: at once, within the bounds whoever is outside has.
+    expect(await wokenBy(GUEST)).toBe(OUTSIDERS_AN_HOUR);
   });
 
   it("wakes as it always did where the console cannot say who wrote", async () => {

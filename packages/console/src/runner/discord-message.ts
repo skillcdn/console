@@ -625,7 +625,8 @@ export function discordWriterOf(
 /**
  * The accounts the console is asked of to say who wrote a message (ADR-0164): the writer's, as
  * an account of the server the message was written in, which stands for the workspace there,
- * and as one of each other server the bot is in (`servers`), so many at the most. Discord
+ * and as one of each other server the bot is in (`servers`), so many at the most, each marked
+ * for what it is to the message (`WakeAccount.place`). Discord
  * gives an account one id wherever it writes, so whoever the console knows by one server is
  * the same person in another, and in a direct conversation, which is of no server: the answer
  * that says most counts (`mostSaid`, `consoleStands`). A webhook is no account, and is asked
@@ -645,7 +646,15 @@ export function discordAccountsOf(
       ...servers.filter(isSnowflake),
     ]),
   ].slice(0, MAX_SERVERS_ASKED);
-  return asked.map((workspace) => ({ workspace, account: author.id }));
+  return asked.map((workspace) => ({
+    workspace,
+    account: author.id,
+    ...(message.server === undefined
+      ? { place: "direct" as const }
+      : workspace === message.server
+        ? {}
+        : { place: "beside" as const }),
+  }));
 }
 
 /**

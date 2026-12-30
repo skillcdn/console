@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../client.js";
 import type { OtherConsole } from "./consoles.js";
-import { alsoElsewhere, askingElsewhere } from "./consoles-writers.js";
+import { alsoElsewhere, askingElsewhere, ELSEWHERE_MS } from "./consoles-writers.js";
+import { discordAccountsOf } from "./discord-message.js";
 import { OUTSIDERS_AN_HOUR } from "./messenger-outsiders.js";
 import { mostSaid, writersOf } from "./messenger-writers.js";
-import { BOT, SERVER } from "./testing/discord.js";
-import { idAt, typed } from "./testing/discord-frames.js";
+import { BOT, DIRECT, SERVER } from "./testing/discord.js";
+import { idAt, serverOf, typed } from "./testing/discord-frames.js";
 import { standing } from "./testing/discord-source.js";
 import type { WakeAccount, WakeWriter } from "./types.js";
 
@@ -16,6 +17,7 @@ const MINUTE = 60_000;
 const KIM = "600000000000000031";
 const LEE = "600000000000000032";
 const SERVER2 = "800000000000000002";
+const CHANNEL2 = "700000000000000022";
 
 type Said = NonNullable<WakeWriter["member"]>;
 const person = (login: string | null, more: Partial<Said> = {}): Said => ({
@@ -35,6 +37,8 @@ function consoleOf(input: {
     told: [...(input.told ?? [SERVER])],
     asked: [] as WakeAccount[][],
     fails: undefined as Error | undefined,
+    /** Whether it takes the question of who somebody is and answers nothing. */
+    hangs: false,
   };
   const answers = (accounts: readonly WakeAccount[]): WakeWriter[] =>
     accounts.map(({ workspace, account }) => ({
@@ -48,10 +52,16 @@ function consoleOf(input: {
     account: "mira",
     since: undefined,
     client: {
-      writers: async ({ accounts }: { readonly accounts: readonly WakeAccount[] }) => {
+      writers: async (
+        { accounts }: { readonly accounts: readonly WakeAccount[] },
+        signal: AbortSignal,
+      ) => {
         at.asked.push([...accounts]);
         if (at.fails !== undefined) {
           throw at.fails;
+        }
+        if (at.hangs && accounts.some((each) => each.account !== "0")) {
+          await new Promise((_, late) => signal.addEventListener("abort", () => late(new Error())));
         }
         return { items: answers(accounts) };
       },
@@ -82,7 +92,16 @@ function asking(
     const said = await writersOf({ writers }, [{ workspace, account }], live());
     return said({ workspace, account });
   };
-  return { clock, writers, line };
+  /** What a line says of whoever wrote a message at Discord, in a server or to the account directly, whose bot is in both servers. */
+  const wrote = async (id: string, server: string | undefined) => {
+    const accounts = discordAccountsOf(
+      { author: { id, bot: false, webhook: false, name: "" }, server },
+      [SERVER, SERVER2],
+    );
+    const said = await writersOf({ writers }, accounts, live());
+    return mostSaid(accounts.map(said));
+  };
+  return { clock, writers, line, wrote };
 }
 
 describe("who wrote, asked of the account's other consoles (ADR-0394)", () => {
@@ -113,20 +132,79 @@ describe("who wrote, asked of the account's other consoles (ADR-0394)", () => {
     expect(await asking(home, [b, a]).line(LEE)).toContain("somebody at a.example");
   });
 
-  it("asks nobody else where the account's own console is told of the workspace, and stands behind it of one in several", async () => {
+  it("asks no other console of whoever the account's own knows by any server, and waits for none", async () => {
     const home = consoleOf({ host: "home.example", knows: { [KIM]: person("kim") } });
     const a = consoleOf({
       host: "a.example",
       told: [SERVER, SERVER2],
       knows: { [KIM]: person("kim-there") },
     });
-    const { line, writers } = asking(home, [a]);
-    expect(await line(KIM)).toBe(" (@kim in the console, no supervisor of yours)");
-    expect(await line(LEE)).toBe(" (no member the console knows)");
+    a.at.hangs = true;
+    const { wrote } = asking(home, [a]);
+    const began = Date.now();
+    // In the server its own console is told of, in the one that is the other's, and directly.
+    for (const server of [SERVER, SERVER2, undefined]) {
+      expect(await wrote(KIM, server)).toBe(" (@kim in the console, no supervisor of yours)");
+    }
     expect(a.at.asked).toEqual([]);
-    const both = [SERVER2, SERVER].map((workspace) => ({ workspace, account: KIM }));
-    const said = await writersOf({ writers }, both, new AbortController().signal);
-    expect(mostSaid(both.map(said))).toBe(" (@kim in the console, no supervisor of yours)");
+    expect(Date.now() - began).toBeLessThan(ELSEWHERE_MS);
+  });
+
+  it("hears another console in a server its own is told of too, of whoever its own knows nobody for", async () => {
+    const home = consoleOf({ host: "home.example" });
+    const a = consoleOf({ host: "a.example", knows: { [KIM]: person("kim") } });
+    const { wrote } = asking(home, [a]);
+    expect(await wrote(KIM, SERVER)).toBe(
+      " (@kim at a.example, a member there, no supervisor of yours)",
+    );
+    expect(await wrote(LEE, SERVER)).toBe(" (no member the console knows)");
+    a.at.fails = new ApiError(0, "network", "The console could not be reached.");
+    expect(await wrote("600000000000000033", SERVER)).toBe(" (no member the console knows)");
+  });
+
+  it("asks one of whoever writes in a server it is told of, and hears nothing of it about another", async () => {
+    const home = consoleOf({ host: "home.example", told: [] });
+    const a = consoleOf({ host: "a.example", told: [SERVER2], knows: { [KIM]: person("kim") } });
+    const { wrote } = asking(home, [a]);
+    expect(await wrote(KIM, SERVER)).toBe("");
+    expect(await wrote(LEE, SERVER)).toBe("");
+    expect(a.at.asked).toEqual([[{ workspace: SERVER, account: "0" }]]);
+    expect(await wrote(KIM, SERVER2)).toContain("@kim at a.example");
+    expect(await wrote(LEE, SERVER2)).toBe(" (no member a.example knows)");
+    expect(a.at.asked.slice(1).flat()).toEqual([
+      { workspace: SERVER2, account: "0" },
+      { workspace: SERVER2, account: KIM },
+      { workspace: SERVER2, account: LEE },
+    ]);
+  });
+
+  it("asks one of whoever writes directly, and hears that they are a member there and never that they are none", async () => {
+    const home = consoleOf({ host: "home.example", told: [] });
+    const a = consoleOf({ host: "a.example", told: [SERVER2], knows: { [KIM]: person("kim") } });
+    const { wrote } = asking(home, [a]);
+    expect(await wrote(KIM, undefined)).toBe(
+      " (@kim at a.example, a member there, no supervisor of yours)",
+    );
+    expect(await wrote(LEE, undefined)).toBe("");
+    a.at.fails = new ApiError(0, "network", "The console could not be reached.");
+    expect(await wrote(LEE, undefined)).toBe("");
+  });
+
+  it("goes by the sign-in at a console that answers, where another one there is taken no more", async () => {
+    const home = consoleOf({ host: "home.example", told: [] });
+    const [old, good] = [
+      consoleOf({ host: "a.example", knows: { [KIM]: person("kim") } }),
+      consoleOf({ host: "a.example", knows: { [KIM]: person("kim") } }),
+    ];
+    const former = { ...old, one: { ...old.one, account: "mira-before" } };
+    const { clock, line } = asking(home, [former, good]);
+    const said = " (@kim at a.example, a member there, no supervisor of yours)";
+    expect(await line(KIM)).toBe(said);
+    old.at.fails = new ApiError(401, "auth.required", "Sign in.");
+    for (let minute = 0; minute < 12; minute += 2) {
+      expect(await line(KIM)).toBe(said);
+      clock.now += 2 * MINUTE;
+    }
   });
 
   it("tells a console that is not told of a workspace nobody who writes there, and asks it of that one again after a while", async () => {
@@ -178,6 +256,66 @@ describe("who wrote, asked of the account's other consoles (ADR-0394)", () => {
 });
 
 describe("a writer another console knows, for whether a message wakes at once (ADR-0394)", () => {
+  /** What wakes the account, whose bot is in both servers: each message a minute and a half after the one before. */
+  const wokenBy = async (
+    writers: ReturnType<typeof asking>["writers"],
+    ...messages: readonly Record<string, unknown>[]
+  ) => {
+    const t = await standing({ writers, beats: true });
+    await t.event(
+      "GUILD_CREATE",
+      serverOf({ id: SERVER2, channels: [{ id: CHANNEL2, type: 0, last_message_id: null }] }),
+    );
+    const woke: boolean[] = [];
+    for (const [each, message] of messages.entries()) {
+      const before = t.raised.length;
+      await t.event(
+        "MESSAGE_CREATE",
+        typed({
+          id: idAt(9_000_000 - each * 1000),
+          author: { id: KIM, bot: false },
+          mentions: [{ id: BOT }],
+          ...message,
+        }),
+      );
+      await t.pass(90_000);
+      woke.push(t.raised.slice(before).some((wake) => wake.key !== "discord:outside"));
+    }
+    t.stop.abort();
+    await t.ended;
+    return woke;
+  };
+  const inTheirs = { guild_id: SERVER2, channel_id: CHANNEL2 };
+  const directly = { guild_id: undefined, channel_id: DIRECT, mentions: [] };
+
+  it("leaves whoever writes in no server of that console's to wake as before the sign-in there", async () => {
+    const home = consoleOf({ host: "home.example", told: [] });
+    const theirs = consoleOf({ host: "a.example", told: [SERVER2] });
+    const { writers } = asking(home, [theirs]);
+    expect(await wokenBy(writers, {})).toEqual([true]);
+    expect(await wokenBy(writers, directly)).toEqual([true]);
+    // In that console's own server whoever it knows nobody for is outside, and in no other place
+    // for it: what was said of a writer there is not carried over.
+    expect(await wokenBy(writers, inTheirs, {}, directly)).toEqual([false, true, true]);
+  });
+
+  it("wakes at once for a member of that console who writes in its server or directly", async () => {
+    const home = consoleOf({ host: "home.example", told: [] });
+    const theirs = consoleOf({
+      host: "a.example",
+      told: [SERVER2],
+      knows: { [KIM]: person("kim") },
+    });
+    const { writers } = asking(home, [theirs]);
+    expect(await wokenBy(writers, inTheirs, directly)).toEqual([true, true]);
+    // Where its own console is told of a server of its own, whoever it knows nobody for is
+    // outside wherever they write, but for a member of the console whose server that is.
+    const told = asking(consoleOf({ host: "home.example" }), [theirs]).writers;
+    expect(await wokenBy(told, {}, inTheirs, directly)).toEqual([false, true, true]);
+  });
+});
+
+describe("how often a writer another console knows wakes an account (ADR-0394)", () => {
   /** So many messages a minute and a half apart, each once its writer was quiet: how many woke. */
   const wokenBy = async (t: Awaited<ReturnType<typeof standing>>, writer: string, many: number) => {
     const before = t.raised.length;

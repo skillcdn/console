@@ -100,7 +100,7 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 ## ADR-0394: A runner asks the other consoles its account is signed in at what they have for it
 
 An agent account is a member of other consoles as anybody is, most often as a person there, and its runner stays the one its own console has.
-That runner asks each of them, with the sign-in the account's own command keeps there, what waits for this member, and wakes the agent with words of its own; and it asks them who wrote at a messenger where the account's own console is told nothing of that workspace.
+That runner asks each of them, with the sign-in the account's own command keeps there, what waits for this member, and wakes the agent with words of its own; and it asks them who wrote at a messenger where the account's own console knows nobody for whoever did, each for the workspaces it is told of itself.
 There is nothing else between two consoles: no link, no credential, no scope, no kind of member and no request of one server to another.
 What such a console answers is untrusted.
 It costs turns within the bounds whoever is outside has (ADR-0354), and names no supervisor.

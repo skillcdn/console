@@ -686,6 +686,13 @@ export type WakeSaid =
 export interface WakeAccount {
   readonly workspace: string;
   readonly account: string;
+  /**
+   * How that workspace stands to the message (ADR-0394): the one it was written in, where left
+   * out; `beside`, another the source is in, by which the writer may be known; `direct`, one of
+   * those where it was written in none, to the account directly. The account's own console is
+   * asked of every one; what another console says counts by it (`elsewhereOf`).
+   */
+  readonly place?: "beside" | "direct" | undefined;
 }
 
 /**
@@ -707,7 +714,7 @@ export interface WakeWriter extends WakeAccount {
   } | null;
   /**
    * What the other consoles the account is a member of say of it (ADR-0394), each that is told
-   * of its workspace, where the account's own is told of none there: `told` is then `false`.
+   * of its workspace, where the account's own knows nobody for whoever wrote.
    */
   readonly elsewhere?: readonly WriterElsewhere[] | undefined;
 }

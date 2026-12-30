@@ -2761,12 +2761,8 @@ async function standsOf(
     besideOf(heard, writer),
     until,
   );
-  if (said === "unasked") {
-    // Another console of the account's knows this workspace and could not be asked (ADR-0394).
-    outside.stands(writer, "outsider", false);
-    return "outsider";
-  }
-  if (said !== "stranger") {
+  const other = said === "elsewhere" || said === "unasked";
+  if (said !== "stranger" && !other) {
     outside.stands(writer, said);
     return said;
   }
@@ -2774,8 +2770,12 @@ async function standsOf(
   const elsewhere = theirs !== undefined && own.length > 0 && !own.includes(theirs);
   // What the messenger did not say is asked again soon: a guest is not a full member for long.
   const guest = elsewhere ? true : await guestOf(host, writer, until);
-  const stands: WriterStands = guest === true ? "outsider" : "colleague";
-  outside.stands(writer, stands, guest !== undefined);
+  // A full member of the workspace is one whatever another console says of them (ADR-0394): of a
+  // guest or an account of another workspace, that they are a member there says more. One that
+  // did not say is asked again soon.
+  const stands: WriterStands =
+    guest !== true ? "colleague" : said === "elsewhere" ? "elsewhere" : "outsider";
+  outside.stands(writer, stands, guest !== undefined && !(stands === "outsider" && other));
   return stands;
 }
 

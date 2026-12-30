@@ -900,7 +900,9 @@ describe("who wrote", () => {
       discordAccountsOf(direct, servers),
       never,
     );
-    expect(asked).toEqual([servers.map((workspace) => ({ workspace, account: TOM }))]);
+    expect(asked).toEqual([
+      servers.map((workspace) => ({ workspace, account: TOM, place: "direct" })),
+    ]);
     // A supervisor is one wherever they write: the server that knows them counts, though one
     // asked before it knows nobody by the account.
     expect(discordWriterOf(direct, writers, servers)).toBe(
@@ -948,7 +950,7 @@ describe("who wrote", () => {
     const elsewhere = "800000000000000009";
     const both = [
       { workspace: SERVER, account: TOM },
-      { workspace: elsewhere, account: TOM },
+      { workspace: elsewhere, account: TOM, place: "beside" },
     ];
     expect(discordAccountsOf(by({ id: TOM }), [elsewhere])).toEqual(both);
     // The message's own server first, wherever it stands among the bot's, and once.
@@ -964,8 +966,8 @@ describe("who wrote", () => {
     expect(discordAccountsAmong([here, hook, there], [SERVER, elsewhere])).toEqual([
       { workspace: SERVER, account: TOM },
       { workspace: elsewhere, account: NOVA },
-      { workspace: elsewhere, account: TOM },
-      { workspace: SERVER, account: NOVA },
+      { workspace: elsewhere, account: TOM, place: "beside" },
+      { workspace: SERVER, account: NOVA, place: "beside" },
     ]);
     expect(discordAccountsAmong([], [SERVER])).toEqual([]);
   });
@@ -974,16 +976,17 @@ describe("who wrote", () => {
     const direct = by({ id: TOM }, { guild_id: undefined });
     const servers = Array.from({ length: 23 }, (_, at) => String(800000000000000001n + BigInt(at)));
     expect(discordAccountsOf(direct, [...servers, "general", servers[0] ?? ""])).toEqual(
-      servers.slice(0, 20).map((workspace) => ({ workspace, account: TOM })),
+      servers.slice(0, 20).map((workspace) => ({ workspace, account: TOM, place: "direct" })),
     );
     // In a server, its own and nineteen others.
-    expect(discordAccountsOf(by({ id: TOM }, { guild_id: servers[22] }), servers)).toEqual(
-      [servers[22], ...servers.slice(0, 19)].map((workspace) => ({ workspace, account: TOM })),
-    );
+    expect(discordAccountsOf(by({ id: TOM }, { guild_id: servers[22] }), servers)).toEqual([
+      { workspace: servers[22], account: TOM },
+      ...servers.slice(0, 19).map((workspace) => ({ workspace, account: TOM, place: "beside" })),
+    ]);
     expect(discordAccountsOf(direct, ["general", "", "1"])).toEqual([]);
     expect(discordAccountsOf(direct)).toEqual([]);
     expect(discordAccountsOf(direct, [SERVER, SERVER])).toEqual([
-      { workspace: SERVER, account: TOM },
+      { workspace: SERVER, account: TOM, place: "direct" },
     ]);
   });
 });

@@ -25,6 +25,9 @@ import type { WakeHost } from "./types.js";
 // nobody for is outside it: there is no full member of a workspace to tell from a guest, as
 // there is at Slack.
 
+/** Where whoever writes to the account directly does, as what is said of a writer is kept by it: in no server. */
+const DIRECTLY = "direct";
+
 /** What is Discord's own in what the source keeps and says of what outsiders wrote. */
 export const DISCORD_OUTSIDE: OutsiderShape = {
   source: "discord",
@@ -48,13 +51,15 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
  * Who wrote is what the console says of the account (`consoleStands`), asked as the wake's
  * first line asks it (`discordAccountsOf`): as an account of the server the message was
  * written in and of the bot's other servers, since Discord gives an account one id wherever
- * it writes. The best answer counts, and is remembered by the account: a supervisor wakes at
- * once wherever they write, and so does a member; an account that is nobody's in any server
- * the console is told the accounts of is outside, also where it writes in a server the
- * console is told nothing of; and where the console is told of none of them, no plugin
- * telling it the accounts of any, the message wakes as it always did, unless another console the
- * account is a member of is told of one (ADR-0394): a member there wakes within the outsiders'
- * bounds, and anyone else is outside. Where the console did
+ * it writes. The best answer counts: a supervisor wakes at once wherever they write, and so
+ * does a member, remembered by the account; an account that is nobody's in any server the
+ * console is told the accounts of is outside, also where it writes in a server the console is
+ * told nothing of; and where the console is told of none of them, no plugin telling it the
+ * accounts of any, the message wakes as it always did. Another console the account is a member
+ * of (ADR-0394) speaks for a server it is told of itself, and what it says is remembered for
+ * that one: there a member of it wakes within the outsiders' bounds, and anyone else nobody
+ * knows is outside. Of whoever writes directly it says only that they are a member there. Where
+ * the console did
  * not answer in time it wakes as well, and is never left by the account's word
  * (`unanswered`). What a webhook posted wakes as it did, which is nobody's account, and so
  * does everything on a host that says no moment, which hands nothing over. `found` says how a
@@ -74,15 +79,16 @@ export async function discordTaken(
   }
   const outside = outsidersOf(host, DISCORD_OUTSIDE);
   const stands = await within(host, patientOf(reading), async (until): Promise<WriterStands> => {
-    const was = outside.stood(author.id);
+    const at = message.server ?? DIRECTLY;
+    const was = outside.stood(author.id, at);
     if (was !== undefined) {
       return was;
     }
     // As an account of the server it was written in and of the bot's other servers: the
-    // console's best answer of them counts, and is remembered by the account alone.
+    // console's best answer of them counts.
     const said = await consoleStands(host, discordAccountsOf(message, servers), [], until);
     const now: WriterStands = said === "stranger" || said === "unasked" ? "outsider" : said;
-    outside.stands(author.id, now, said !== "unasked");
+    outside.stands(author.id, now, said !== "unasked", at);
     return now;
   });
   return outside.take({
@@ -124,6 +130,7 @@ export const discordWakesAmong = (
     ones,
     ({ message, where, waits, bare }) => ({
       writer: message.author?.webhook === true ? undefined : message.author?.id,
+      at: message.server ?? DIRECTLY,
       place: where.id,
       within: where.id,
       message: message.id,

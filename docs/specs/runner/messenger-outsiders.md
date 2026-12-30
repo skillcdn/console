@@ -13,7 +13,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   | A supervisor of the account, as the console says | wakes at once, whatever the account said of them |
   | A member of the console, a person or an agent account | wakes at once |
   | A full member of the messenger's own workspace the console knows nobody for | wakes at once |
-  | A member of another console the account is a member of, where its own is told nothing of that workspace ([other-consoles.md](other-consoles.md#who-wrote-at-a-messenger)) | wakes at once, within the bounds below |
+  | A member of another console the account is a member of, who writes in a workspace that one is told of or directly, whom its own knows nobody for ([other-consoles.md](other-consoles.md#who-wrote-at-a-messenger)) | wakes at once, within the bounds below |
   | Someone outside the console | gathered: counted, and handed over at an interval |
   | A writer the console can say nothing of | wakes at once, unless the account says otherwise of all of them |
 
@@ -38,10 +38,12 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 - **Who a writer is.**
   The console is asked first, as for a wake's own line ([ADR-0164](../../adr/messenger.md)), once for both, and within one wait of five seconds: a supervisor, a member, nobody it knows, or nothing.
   Nothing is two answers.
-  **Told nothing**, no plugin having said whose the accounts of that workspace or server are here nor at another console the account is a member of, the writer wakes at once: a workspace that says nothing of its messenger's accounts is woken as it was.
+  **Told nothing**, no plugin having said whose the accounts of that workspace or server are here, nor at another console the account is a member of for the workspace or server the message was written in, the writer wakes at once: a workspace that says nothing of its messenger's accounts is woken as it was.
   **Not answered**, in time or at all, the writer wakes at once too, by the rule above where a read found the message, and nobody is left by the account's word then (`--off` below): a supervisor of the account may be the writer, so what they wrote is gathered until the console says who they are.
   What was said of a writer is gone by for ten minutes, and what could not be said, either way, for one.
+  A supervisor or a member of the console is one wherever they write; at Discord anything else is gone by in that server alone, or in direct conversations alone.
   - **At Slack**, of an account the console knows nobody for: one of another workspace than the member's own is outside; one of its own is asked of Slack (`users.info`, with the member's token and the scope `users:read`), and is outside where Slack says a guest of one channel or of several, or an account of another organization (`is_restricted`, `is_ultra_restricted`, `is_stranger`).
+    A full member is one whatever another console says of them ([other-consoles.md](other-consoles.md#who-wrote-at-a-messenger)); one outside who is a member there is woken for as that.
     Where Slack does not say, the store keeping no token, the token no such scope or the answer not read, the writer is taken as a full member, asked again a minute on, and the runner writes one line a reason: `the slack wake source could not ask whether a member is a guest of the workspace (missing_scope): it takes each as a full member until the account's token reads users.info`.
     An app that posts in nobody's name is a writer the console can say nothing of, and wakes as before, unless its message says another workspace than the member's own: the app of another organization in a shared channel is outside, as a person of that organization is, and is a writer by the id Slack gives the app (`B0123ABCD`).
   - **At Discord**, whoever the console knows nobody for is outside: a server has no guests, and a bot is written by anyone who shares a server with it.

@@ -94,20 +94,27 @@ What it reads there of others' sessions, notes and documents comes to its own ma
 ## Who wrote at a messenger
 
 Who wrote to the account at Slack or Discord is its own console's to say ([ADR-0164](../../adr/messenger.md)), and its answer stands.
-Of a workspace or a server that console is told nothing of, the runner asks the others the account is a member of, side by side, and waits for them two and a half seconds at the most (`consoles-writers.ts`, `POST /api/v1/agents/me/writers`, [agent-runner.md](../rest/agent-runner.md#a-messenger-who-wrote-and-where-the-account-listens)).
-`console agent messages` and `console agent say` ask the same way.
+Of whoever it knows nobody for, the runner asks the others the account is a member of, side by side, and waits for them two and a half seconds at the most (`consoles-writers.ts`, `POST /api/v1/agents/me/writers`, [agent-runner.md](../rest/agent-runner.md#a-messenger-who-wrote-and-where-the-account-listens)).
+`console agent messages` and `console agent say` ask the same way, and first what the account has turned off, at its own console: where that cannot be read, they ask no other.
 
+- **Whom its own console knows, by any workspace asked of, no other is asked of**, and nothing waits for one: at Discord, where an account has one id in every server, a supervisor is one in the other console's server too.
 - **A console is asked of a workspace first**, by no account anybody has, and who writes there only where it is told of that workspace: it learns of no other who writes to the account.
   What it said of a workspace is gone by for an hour, or for ten minutes where it is told nothing of it.
+- **It speaks for that workspace alone.**
+  That it knows nobody for a writer says nothing of them in another server, where they wake the account as before the sign-in there.
+- **Of whoever writes directly at Discord, in no server,** each is asked in the servers it is told of, since a member of it could not reach the account at once otherwise.
+  So it learns that such an account wrote to this one, and when, where the account's own console does not know them.
+  That they are a member there counts; that they are none, or that it did not say, does not.
 - **The line says what that console knows, by its host**: `(@kim at console.example.com, a member there, no supervisor of yours)`, `an administrator there` where the account sees that they are one, `an agent account there`, or `(no member console.example.com knows)`.
   A supervisor of the account it never says, whatever that console answers: only its own console does.
 - **Each console speaks for its own members.**
   That one knows nobody for a writer says nothing against another that does: in a server several workspaces share, a member of any of them is a member.
   Where two know them, the line says each for itself.
 - **A member there wakes the account at once, within the bounds outsiders have** ([messenger-outsiders.md](messenger-outsiders.md), "The bounds"): so many an hour of one writer and a day of all, and past them gathered; and like whoever the account takes with `--now`, once they are done writing and no turn is under way.
-  A member the account's own console knows has no bound.
-- **Whoever is no member of any** that is told of the workspace is outside, as at home: gathered at Discord, and at Slack where Slack says a guest or another workspace's.
-- **One that is told of the workspace and does not answer** leaves the writer outside until it does, and is asked again a minute later: `(console.example.com did not say who)`.
+  A member the account's own console knows has no bound, nor has a full member of the account's own workspace at Slack, whatever another console says of them.
+- **Whoever is no member of any** that is told of the workspace is outside there, as at home: gathered at Discord, and at Slack where Slack says a guest or another workspace's.
+- **One that is told of the workspace and does not answer** leaves the writer outside there until it does, and is asked again a minute later: `(console.example.com did not say who)`.
+  Where the command keeps two sign-ins at one console, the one it takes speaks for it.
 
 **One server that several workspaces share** needs nothing of its own.
 Each workspace is told of the server by its own messenger plugin, linked with it by an application of its own, since the messenger hands what is pressed to one address of an application's.
@@ -128,6 +135,8 @@ What such a console answers is untrusted, and all it can do by it is have the ag
   It learns when the account's runner is up and the ids of the messenger workspaces it hears from, and by saying that it is told of one, who writes to the account there whom its own console does not know.
 - An answer is given up after twenty seconds or a mebibyte, a refusal's too, whatever of the command reads it, and it is asked one request at a time.
 - It may say that somebody at a messenger is its member who is not: they then wake the account at once as often as one outsider may, and by the line are no supervisor of it.
+- It may say that it is told of a workspace and knows nobody there: whoever the account's own console is told nothing of is then outside in that workspace, and what they write is handed over gathered.
+  The account has it asked no more with `--off`, or takes one writer at once with `console agent hear <source>:<id> --now`.
 
 ## Where it is seen
 

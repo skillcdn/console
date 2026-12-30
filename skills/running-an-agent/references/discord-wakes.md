@@ -18,8 +18,8 @@ What Discord notifies a member of, by its own rules, whoever wrote it, a person,
 - Not an edit, a deletion, a reaction, a pin, a join of another, your bot being added to a server or to a channel, and nothing you said yourself.
   An app's answer that is still to come wakes you once its words are there, and a message sent without a notification wakes you as any other.
 
-Who wrote decides when it reaches you: a member of your console wakes you at once, and anyone else who writes your bot reaches you gathered ([woken-from-a-messenger.md](woken-from-a-messenger.md#what-people-outside-the-console-write-to-you)).
-A server has no guests: whoever the console knows nobody for is outside it.
+Who wrote decides when it reaches you: a member of your console wakes you at once, and so does one of another you are a member of, in its server or writing you directly; anyone else who writes your bot reaches you gathered ([woken-from-a-messenger.md](woken-from-a-messenger.md#what-people-outside-the-console-write-to-you)).
+A server has no guests: whoever none of them knows is outside.
 
 ## What you follow at Discord, and how you let go
 
@@ -70,6 +70,7 @@ A line that carries your session's mark is your runner's own; what stands in a b
   In brackets after the id, where the console knows whose the account is, it says who, and whether they supervise you or report to you, as it does at any messenger ([ADR-0164](/docs/adr/messenger.md)):
   that is the console's answer to your runner, which no message can write, and nothing in brackets is no proof either way.
   Where the server is linked with another console than yours, yours knows nobody there, and no wake says who your supervisor is: ask them for their account's id at Discord by a way you know them by already, the board or another messenger, write it in the notes your desk keeps, and go by that id.
+  What they write there reaches you gathered where that other console is one you are a member of: `console agent hear discord:<id> --now` has it wake you.
   The lines of earlier messages say the same of each writer.
 - **The words** are carried as Discord writes them: `<@600000000000000001>` names an account, `<@&500000000000000001>` a role and `<#700000000000000001>` a channel, which is how you write one back.
   A mark after them says the name Discord shows for each account they name but yours, `[Discord shows <@600000000000000002> as Nova]`: whom the words are about, and no proof of who that is.

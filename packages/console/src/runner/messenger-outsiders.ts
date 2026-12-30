@@ -9,7 +9,14 @@ import { GATHER_MARGIN } from "./messenger-gather.js";
 import { GATHER_LEAST_MS } from "./messenger-queue.js";
 import { ENDED, unlessEnded, within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
-import { AS_OUTSIDE, MAX_WRITERS_ASKED, OUTSIDE_CONSOLE } from "./messenger-writers.js";
+import {
+  AS_OUTSIDE,
+  accountKey,
+  eachOnce,
+  elsewhereOf,
+  MAX_WRITERS_ASKED,
+  OUTSIDE_CONSOLE,
+} from "./messenger-writers.js";
 import type {
   WakeAccount,
   WakeHost,
@@ -409,7 +416,7 @@ interface Memory {
   /** A writer and a place as a line says them, and whether the place is a direct conversation. */
   readonly who: Map<string, string>;
   readonly where: Map<string, { readonly says: string; readonly direct: boolean }>;
-  /** What the console said of a writer, whether for sure, and until when it is gone by. */
+  /** What the console said of a writer, by `standsAs`, whether for sure, and until when it is gone by. */
   readonly stands: Map<
     string,
     { readonly stands: WriterStands; readonly sure: boolean; readonly until: number }
@@ -422,8 +429,11 @@ interface Memory {
   marked: number | undefined;
   /** Whether the console refused a hand-over as it was written: the next goes up without the words. */
   wordless: boolean;
-  /** What the console answered of an account a moment ago, for the wake that follows the asking. */
-  readonly answered: Map<string, { readonly answer: WakeWriter; readonly until: number }>;
+  /** What the console answered of an account a moment ago, for the wake that follows the asking, and what it was asked of as. */
+  readonly answered: Map<
+    string,
+    { readonly asked: WakeAccount; readonly answer: WakeWriter; readonly until: number }
+  >;
   /** Whose words were removed at the console, as it was last read: the same one is gone through once. */
   removed: readonly WakeWriterRemoved[] | undefined;
 }
@@ -437,6 +447,12 @@ interface Settling {
   readonly raise: () => void;
   readonly dropped: () => void;
 }
+
+/** What a writer is by the word of the account's own console, wherever they write. */
+const KNOWN_BY_ITS_OWN: ReadonlySet<WriterStands> = new Set(["supervisor", "member"]);
+/** The name a writer's standing is kept by: with the workspace it was said for, where it holds there alone. */
+const standsAs = (writer: string, at: string | undefined): string =>
+  at === undefined ? writer : `${writer} ${at}`;
 
 const MEMORY = new WeakMap<object, Memory>();
 const MAX_REMEMBERED = 2000;
@@ -529,12 +545,16 @@ export function outsiderBounds(host: Pick<OutsiderHost, "outsiders">): {
 export interface Outsiders {
   /** How the account takes a writer by its own word, or nothing where it said none. */
   word(writer: string): WriterHow | undefined;
-  /** What the console said of a writer a while ago, where it is gone by still. */
-  stood(writer: string): WriterStands | undefined;
+  /**
+   * What the console said of a writer a while ago, where it is gone by still. `at` is the
+   * workspace they write in now, where the source tells one from another: a member of the
+   * account's own console is one in all of them, and anyone else is what was said of them there.
+   */
+  stood(writer: string, at?: string): WriterStands | undefined;
   /** The same, where it was said for sure: a member taken for a full one since nobody could say so is none here. */
   sure(writer: string): WriterStands | undefined;
   /** Remembers what was said of a writer, for a while: a short one where it was not said for sure. */
-  stands(writer: string, stands: WriterStands, sure?: boolean): void;
+  stands(writer: string, stands: WriterStands, sure?: boolean, at?: string): void;
   /** Whether nothing shows that the agent has a writer's message: the last one was held or left. */
   quiet(writer: string): boolean;
   /**
@@ -546,7 +566,7 @@ export interface Outsiders {
   /** Whether a message of a writer's in a place waits for the hand-over. */
   waits(writer: string, place: string, message: string): boolean;
   /** Forgets that the console did not answer for a writer: they are asked of again at once. */
-  asksAgain(writer: string): void;
+  asksAgain(writer: string, at?: string): void;
   /**
    * More was written in a place than the read reached that found what waits there, of which
    * this message is the first: the next hand-over says so, in a line of its own, whatever
@@ -958,16 +978,21 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
     ): Promise<{ readonly refused?: string; readonly gone?: number }>;
   } = {
     word,
-    stood: (writer) => {
-      const was = memory.stands.get(writer);
-      return was !== undefined && now() < was.until ? was.stands : undefined;
+    stood: (writer, at) => {
+      for (const name of [writer, standsAs(writer, at)]) {
+        const was = memory.stands.get(name);
+        if (was !== undefined && now() < was.until) {
+          return was.stands;
+        }
+      }
+      return undefined;
     },
     sure: (writer) => {
       const was = memory.stands.get(writer);
       return was?.sure === true && now() < was.until ? was.stands : undefined;
     },
-    stands: (writer, stands, sure = true) =>
-      remember(memory.stands, writer, {
+    stands: (writer, stands, sure = true, at = undefined) =>
+      remember(memory.stands, standsAs(writer, KNOWN_BY_ITS_OWN.has(stands) ? undefined : at), {
         stands,
         sure,
         until:
@@ -976,9 +1001,9 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
             ? UNKNOWN_FOR_MS
             : STANDS_FOR_MS),
       }),
-    asksAgain: (writer) => {
-      if (memory.stands.get(writer)?.stands === "unanswered") {
-        memory.stands.delete(writer);
+    asksAgain: (writer, at) => {
+      if (memory.stands.get(standsAs(writer, at))?.stands === "unanswered") {
+        memory.stands.delete(standsAs(writer, at));
       }
     },
     quiet: (writer) => memory.quiet.get(writer) === true,
@@ -1642,6 +1667,8 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
 export interface OutsiderFound {
   /** Whose the message is, as what outsiders wrote is kept by it: nobody's wakes as it did. */
   readonly writer: string | undefined;
+  /** The workspace it was written in, as what is said of its writer is kept by it (`Outsiders.stood`). */
+  readonly at?: string | undefined;
   readonly place: string;
   /** The place as the read went through it, which holds more than one of these where each message of a conversation is a place of its own. */
   readonly within: string;
@@ -1722,32 +1749,36 @@ export async function wakesAmong<One>(
     return undefined;
   }
   const outside = outsidersOf(host, shape);
-  const unasked = new Map<string, readonly WakeAccount[]>();
-  for (const { writer, accounts } of ones.map(of)) {
+  const unasked = new Map<string, Pick<OutsiderFound, "at"> & { accounts: WakeAccount[] }>();
+  for (const { writer, at, accounts } of ones.map(of)) {
     if (behind && writer !== undefined) {
-      outside.asksAgain(writer);
+      outside.asksAgain(writer, at);
     }
-    if (writer !== undefined && outside.stood(writer) === undefined && !unasked.has(writer)) {
-      unasked.set(writer, accounts());
+    if (writer !== undefined && outside.stood(writer, at) === undefined && !unasked.has(writer)) {
+      unasked.set(writer, { at, accounts: [...accounts()] });
     }
   }
   if (host.writers !== undefined && unasked.size > 0) {
     await within(host, patientOf(signal), (until) =>
-      askedAhead(host, [...unasked.values()], until),
+      askedAhead(
+        host,
+        [...unasked.values()].map((one) => one.accounts),
+        until,
+      ),
     );
-    for (const [writer, accounts] of unasked) {
+    for (const [writer, { at, accounts }] of unasked) {
       const said = answeredOf(host, accounts);
       if (said !== "all") {
         // Of whom it did not say everything, nobody is waited for again a moment later: a
         // supervisor is one by whichever account says so, and of the others nothing is known.
-        outside.stands(writer, said);
+        outside.stands(writer, said, true, at);
       }
     }
   }
   const unsaid = new Set(
     ones.filter((one) => {
-      const { writer } = of(one);
-      return writer !== undefined && outside.stood(writer) === "unanswered";
+      const { writer, at } = of(one);
+      return writer !== undefined && outside.stood(writer, at) === "unanswered";
     }),
   );
   interface Found {
@@ -1861,11 +1892,7 @@ async function askedAhead(
     writers.flatMap((accounts) => accounts.slice(at, at + 1)),
   ).flat();
   // What it answered of a moment ago, in a look before this one say, it is not asked again.
-  const { answered } = memoryOf(host.kept);
-  const now = host.now?.() ?? Date.now();
-  const asked = [...new Map(inTurn.map((one) => [keyOf(one), one])).values()].filter(
-    (one) => now >= (answered.get(keyOf(one))?.until ?? 0),
-  );
+  const asked = [...eachOnce(inTurn).values()].filter((one) => heldOf(host, one) === undefined);
   const ask = async (): Promise<void> => {
     let some = asked.splice(0, MAX_WRITERS_ASKED);
     while (some.length > 0 && (await consoleStands(host, some, [], until)) !== "unanswered") {
@@ -1880,12 +1907,7 @@ function answeredOf(
   host: Parameters<typeof consoleStands>[0],
   accounts: readonly WakeAccount[],
 ): "all" | "supervisor" | "unanswered" {
-  const { answered } = memoryOf(host.kept);
-  const now = host.now?.() ?? Date.now();
-  const said = accounts.flatMap((one) => {
-    const was = answered.get(keyOf(one));
-    return was !== undefined && now < was.until ? [was.answer] : [];
-  });
+  const said = accounts.flatMap((one) => heldOf(host, one) ?? []);
   return said.length === accounts.length
     ? "all"
     : said.some((one) => one.told === true && one.member?.supervisor === true)
@@ -1900,10 +1922,10 @@ function answeredOf(
  * these are nobody's; and two answers where it says nothing. `unknown`: it is told nothing of
  * them, no plugin linking any account of those workspaces, or it knows no such question.
  * `unanswered`: it did not answer in time, or not at all, which says nothing of who wrote.
- * Where it is told nothing of a workspace, what the other consoles the account is a member of
- * say counts (ADR-0394): `elsewhere`, a member of one of them, whatever the others say, since a
- * console knows its own members and nobody else's; `stranger`, of none that is told of the
- * workspace; and `unasked`, none knows them and one that is told of it did not answer.
+ * Where it knows nobody for them, what the other consoles the account is a member of say counts
+ * (ADR-0394, `elsewhereOf`): `elsewhere`, a member of one of them, whatever the others say,
+ * since a console knows its own members and nobody else's; `stranger`, of none that is told of
+ * the workspace; and `unasked`, none knows them and one that is told of it did not answer.
  * `accounts` are the writer's, as the source asks of them, every one the same writer: the best
  * answer of them counts, so that a supervisor is one wherever they write. `beside` are asked
  * for whether the console is told of their workspaces alone, and never for who they are. What
@@ -1924,8 +1946,8 @@ export async function consoleStands(
   if (until.aborted) {
     return "unanswered";
   }
-  const theirs = new Set(accounts.map(keyOf));
-  const asked = new Map([...accounts, ...beside].map((one) => [keyOf(one), one]));
+  const theirs = new Set(accounts.map(accountKey));
+  const asked = eachOnce([...accounts, ...beside]);
   try {
     const answered = await unlessEnded(until, writers([...asked.values()], until));
     if (answered === ENDED) {
@@ -1938,32 +1960,22 @@ export async function consoleStands(
     let unasked = false;
     const memory = memoryOf(host.kept);
     const fresh = (host.now?.() ?? Date.now()) + UNKNOWN_FOR_MS;
-    // An account the console answered nothing of is one it is told nothing of.
-    for (const one of asked.values()) {
-      remember(
-        memory.answered,
-        keyOf(one),
-        { answer: { ...one, told: false, member: null }, until: fresh },
-        ANSWERED_MOST,
-      );
-    }
-    for (const one of answered) {
-      if (!asked.has(keyOf(one))) {
-        continue;
-      }
-      remember(memory.answered, keyOf(one), { answer: one, until: fresh }, ANSWERED_MOST);
-      if (one.told !== true) {
-        for (const { member: there } of one.elsewhere ?? []) {
-          told = true;
-          unasked ||= there === undefined;
-          elsewhere ||= theirs.has(keyOf(one)) && typeof there === "object" && there !== null;
-        }
-        continue;
-      }
-      told = true;
-      if (theirs.has(keyOf(one)) && one.member !== null && typeof one.member === "object") {
+    const said = new Map(answered.map((one) => [accountKey(one), one]));
+    for (const [name, one] of asked) {
+      // An account the console answered nothing of is one it is told nothing of.
+      const { workspace, account } = one;
+      const answer = said.get(name) ?? { workspace, account, told: false, member: null };
+      remember(memory.answered, name, { asked: one, answer, until: fresh }, ANSWERED_MOST);
+      told ||= answer.told === true;
+      const wrote = theirs.has(name);
+      if (wrote && answer.told === true && typeof answer.member === "object" && answer.member) {
         member = true;
-        supervisor ||= one.member.supervisor === true;
+        supervisor ||= answer.member.supervisor === true;
+      }
+      for (const { member: there } of elsewhereOf(one, answer)) {
+        told = true;
+        unasked ||= there === undefined;
+        elsewhere ||= wrote && typeof there === "object" && there !== null;
       }
     }
     return supervisor
@@ -1982,7 +1994,18 @@ export async function consoleStands(
   }
 }
 
-const keyOf = (one: WakeAccount): string => `${one.workspace} ${one.account}`;
+/** What the console answered of an account a moment ago, where that is gone by still and it was asked no less: of one beside its message no other console was. */
+function heldOf(
+  host: Pick<WakeHost, "kept"> & Partial<Pick<WakeHost, "now">>,
+  one: WakeAccount,
+): WakeWriter | undefined {
+  const was = memoryOf(host.kept).answered.get(accountKey(one));
+  return was !== undefined &&
+    (host.now?.() ?? Date.now()) < was.until &&
+    (one.place === "beside" || was.asked.place !== "beside")
+    ? was.answer
+    : undefined;
+}
 
 /**
  * The host as a wake's own line asks it who wrote (ADR-0164), with what the console answered
@@ -1999,12 +2022,7 @@ export function askedOnce(
   }
   return {
     writers: async (accounts, signal) => {
-      const memory = memoryOf(host.kept);
-      const now = host.now?.() ?? Date.now();
-      const held = accounts.flatMap((one) => {
-        const was = memory.answered.get(keyOf(one));
-        return was !== undefined && now < was.until ? [was.answer] : [];
-      });
+      const held = accounts.flatMap((one) => heldOf(host, one) ?? []);
       return accounts.length > 0 && held.length === accounts.length ? held : ask(accounts, signal);
     },
   };

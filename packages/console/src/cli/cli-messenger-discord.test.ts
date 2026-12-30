@@ -70,6 +70,8 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
   const asked = async (
     over: Parameters<typeof discordPlaces>[0] = {},
     table: Record<string, Answer | Answer[]> = {},
+    /** Another console the account is signed in at, as it answers. */
+    there?: CliIo["fetch"],
   ) => {
     const at = discordPlaces(over);
     const fake = fakeConsole({
@@ -79,6 +81,9 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       ...table,
     });
     const fetch: CliIo["fetch"] = async (url, init) => {
+      if (there !== undefined && String(url).startsWith(OTHER)) {
+        return there(url, init);
+      }
       if (!String(url).startsWith("https://discord.com/api/v10/")) {
         return fake.fetch(url, init);
       }
@@ -237,6 +242,51 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(onward.out()).toContain(
       `The first message after ${first} in the conversation ${CHANNEL} at Discord. A line`,
     );
+  });
+
+  it("asks another console of the account's who wrote, and none it has asked nothing or where its word of that does not read (ADR-0394)", async () => {
+    const LISTENING = "GET /api/v1/agents/me/listens";
+    const mine = one(ORIGIN, "cns_t_secret", "acme-nova");
+    const both = { ...mine, logins: [...mine.logins, ...one(OTHER, "cns_t_other", "nova").logins] };
+    const read = async (listens: Answer) => {
+      let count = 0;
+      const { run, wrote } = await asked({}, { [LISTENING]: listens }, async (_, init) => {
+        count += 1;
+        const { accounts } = JSON.parse(String(init?.body)) as { accounts: { account: string }[] };
+        return Response.json({
+          items: accounts.map((each) => ({
+            ...each,
+            told: true,
+            member:
+              each.account === TOM
+                ? {
+                    login: "tom",
+                    kind: "person",
+                    supervisor: false,
+                    administrator: false,
+                    line: null,
+                  }
+                : null,
+          })),
+        });
+      });
+      wrote(CHANNEL, TOM, "Who writes it up?", 600);
+      const { out } = await run(["agent", "messages", `discord:${CHANNEL}`], "", {
+        store: memoryStore(both).store,
+      });
+      return { out: out(), count };
+    };
+    const word = (off: boolean) => ({ source: "consoles", place: "other.test", off, at: WHEN });
+    const heard = await read({ body: { items: [word(false)], revision: 1 } });
+    expect(heard.out).toContain("(@tom at other.test, a member there, no supervisor of yours)");
+    for (const listens of [
+      { body: { items: [word(true)], revision: 1 } },
+      { status: 500, body: { error: { code: "internal", message: "No." } } },
+    ]) {
+      const silent = await read(listens);
+      expect(silent.count).toBe(0);
+      expect(silent.out).toContain(`from the account ${TOM}, the message`);
+    }
   });
 
   it("says why nothing was read in the source's own words, and what the command asks of a place", async () => {

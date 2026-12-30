@@ -130,6 +130,7 @@ export function fakeDiscord(
   const stood: string[] = [];
   /** The name of the reason said with each of them, where it had one. */
   const reasons: (string | undefined)[] = [];
+  /** What the console was asked of, account by account. */
   const askedOf: (readonly WakeAccount[])[] = [];
   const gatherings: Parameters<NonNullable<WakeHost["gathers"]>>[0][] = [];
   const kept = over.kept ?? new Map<string, string>();
@@ -326,7 +327,7 @@ export function fakeDiscord(
       ? {}
       : {
           writers: async (accounts, signal) => {
-            askedOf.push(accounts);
+            askedOf.push(accounts.map(({ workspace, account }) => ({ workspace, account })));
             return over.writers?.(accounts, signal) ?? [];
           },
         }),

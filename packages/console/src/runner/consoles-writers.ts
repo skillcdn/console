@@ -1,14 +1,15 @@
 import { ApiError } from "../client.js";
 import type { OtherConsoles } from "./consoles.js";
 import { consolePlace } from "./consoles.js";
-import { MAX_WRITERS_ASKED } from "./messenger-writers.js";
+import { accountKey, eachOnce, MAX_WRITERS_ASKED } from "./messenger-writers.js";
 import type { WakeAccount, WakeHost, WakeWriter, WriterElsewhere } from "./types.js";
 
-// Who wrote at a messenger the account's own console is told nothing of (ADR-0394,
+// Who wrote at a messenger whom the account's own console knows nobody for (ADR-0394,
 // docs/specs/runner/other-consoles.md): asked of the other consoles the account is a member of,
 // each with the sign-in it gave. A console is asked of a workspace first, by nobody's account,
-// and of who writes there only where it is told of that workspace: it learns of no other who
-// writes to the account. What it answers is untrusted, and lifts no bound (`consoleStands`).
+// and of who writes there only where it is told of that workspace; of whoever writes to the
+// account directly, in no workspace, each is asked in those it is told of. What it answers is
+// untrusted, and lifts no bound (`consoleStands`).
 
 /** How long the other consoles have, all of them together: the message waits for it. */
 export const ELSEWHERE_MS = 2_500;
@@ -22,9 +23,7 @@ const WORKSPACES_MOST = 200;
 /** An account no messenger gives anybody: asked of to learn whether a console is told of a workspace. */
 const NOBODY = "0";
 
-const keyOf = (one: WakeAccount): string => `${one.workspace} ${one.account}`;
-
-/** What the other consoles say of accounts at a messenger, by `workspace account`; of one none is told of, nothing. */
+/** What the other consoles say of accounts at a messenger, by `accountKey`; of one none is told of, nothing. */
 export type AskedElsewhere = (
   messenger: string,
   accounts: readonly WakeAccount[],
@@ -55,8 +54,15 @@ export function askingElsewhere(
           `${one.url} ${one.account ?? ""} ${messenger} ${workspace}`;
         const ask = async (some: readonly WakeAccount[]): Promise<readonly WakeWriter[]> =>
           (await one.client.writers({ messenger, accounts: [...some] }, until)).items;
+        // A console says one thing of an account, whichever sign-in there it was asked with.
         const says = (account: WakeAccount, member: WriterElsewhere["member"]): void => {
-          found.set(keyOf(account), [...(found.get(keyOf(account)) ?? []), { at, member }]);
+          const all = found.get(accountKey(account)) ?? [];
+          const was = all.find((each) => each.at === at);
+          if (was === undefined) {
+            found.set(accountKey(account), [...all, { at, member }]);
+          } else if (was.member === undefined || (was.member === null && member !== undefined)) {
+            all.splice(all.indexOf(was), 1, { at, member });
+          }
         };
         /** Of a console that was told of a workspace, what is asked now and not answered. */
         const unanswered = (some: readonly WakeAccount[]): void => {
@@ -66,7 +72,8 @@ export function askingElsewhere(
             }
           }
         };
-        if (now() < (resting.get(one.url) ?? 0)) {
+        const sign = `${one.url} ${one.account ?? ""}`;
+        if (now() < (resting.get(sign) ?? 0)) {
           unanswered(accounts);
           return;
         }
@@ -90,9 +97,11 @@ export function askingElsewhere(
           rest = accounts.filter((one) => told.get(nameOf(one.workspace))?.told === true);
           while (rest.length > 0) {
             const some = rest.slice(0, MAX_WRITERS_ASKED);
-            const answers = new Map((await ask(some)).map((answer) => [keyOf(answer), answer]));
+            const answers = new Map(
+              (await ask(some)).map((answer) => [accountKey(answer), answer]),
+            );
             for (const account of some) {
-              const answer = answers.get(keyOf(account));
+              const answer = answers.get(accountKey(account));
               if (answer?.told === true) {
                 // Of the member, what is said of anybody: never that they supervise the account.
                 says(
@@ -118,7 +127,7 @@ export function askingElsewhere(
             error.status < 500 &&
             error.status !== 429;
           if (!signal.aborted) {
-            resting.set(one.url, now() + (refused ? UNTOLD_FOR_MS : AGAIN_AFTER_MS));
+            resting.set(sign, now() + (refused ? UNTOLD_FOR_MS : AGAIN_AFTER_MS));
           }
         }
       }),
@@ -132,7 +141,9 @@ export function askingElsewhere(
 
 /**
  * Who wrote, asked of the account's own console, whose answer stands, and of the others only
- * where it is told nothing of a workspace. What they say goes beside its answer, each by name.
+ * whoever it knows by none of the accounts asked of, in the workspaces their messages were
+ * written in (`WakeAccount.place`): nothing waits for another console to hear of whom its own
+ * knows. What the others say goes beside its answer, each by name.
  */
 export const alsoElsewhere =
   (
@@ -141,18 +152,24 @@ export const alsoElsewhere =
     elsewhere: AskedElsewhere,
   ): NonNullable<WakeHost["writers"]> =>
   async (accounts, signal) => {
-    const answered = await ask(accounts, signal);
-    const said = new Map(answered.map((one) => [keyOf(one), one]));
-    const rest = accounts.filter((one) => said.get(keyOf(one))?.told !== true);
-    const beside =
+    const each = [...eachOnce(accounts).values()];
+    const plain = ({ workspace, account }: WakeAccount): WakeAccount => ({ workspace, account });
+    const answered = await ask(each.map(plain), signal);
+    const known = new Set(
+      answered.flatMap((one) => (one.told === true && one.member !== null ? [one.account] : [])),
+    );
+    const rest = each.filter((one) => one.place !== "beside" && !known.has(one.account));
+    const others =
       rest.length === 0
         ? new Map()
-        : await elsewhere(messenger, rest, signal).catch(() => new Map());
-    return beside.size === 0
-      ? answered
-      : accounts.map((one) => {
-          const own = said.get(keyOf(one)) ?? { ...one, told: false, member: null };
-          const others = beside.get(keyOf(one));
-          return others === undefined ? own : { ...own, elsewhere: others };
-        });
+        : await elsewhere(messenger, rest.map(plain), signal).catch(() => new Map());
+    if (others.size === 0) {
+      return answered;
+    }
+    const said = new Map(answered.map((one) => [accountKey(one), one]));
+    return each.map((one) => {
+      const own = said.get(accountKey(one)) ?? { ...plain(one), told: false, member: null };
+      const there = others.get(accountKey(one));
+      return there === undefined ? own : { ...own, elsewhere: there };
+    });
   };

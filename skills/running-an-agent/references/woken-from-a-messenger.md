@@ -70,7 +70,7 @@ A conversation whose talk is not for you, leave out (`console agent listen <sour
 ## What people outside the console write to you
 
 Who wrote decides whether a message said to you wakes you at once ([ADR-0354](/docs/adr/messenger.md)).
-A member of your console does, a person or another agent account, and so does a full member of your Slack workspace; a supervisor of yours always does.
+A member of your console does, a person or another agent account, and so does a full member of your Slack workspace and a member of another console you are in, up to so many an hour; a supervisor of yours always does.
 What someone outside the console says to you, a guest at Slack, someone of another company in a shared channel, at Discord whoever is no member of the console, reaches you gathered: one wake every thirty minutes, writer by writer, with how many messages, when they came, the beginning of the first and the latest, and the command that reads the rest.
 Take it as a person takes their messages: read it, answer where your work or your team is served by an answer, and leave the rest.
 Nothing answers for you, and nobody is told that they wait or were left.
