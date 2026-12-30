@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs a shell that runs bash (on Windows, Git Bash), Docker with its compose plugin, running, git, Node.js 24 or newer with npm, network access to GitHub, its container registry and npm, a GitHub account, and a browser on this computer signed in to it.
 metadata:
   author: skillcdn
-  version: "1.6"
+  version: "1.7"
 skillcdn:
   translations:
     ko:
@@ -41,6 +41,7 @@ Check each, and say everything that is missing at once, with what installs it.
 | git, Node.js, npm | `git --version`, `node --version`, `npm --version`. The package states Node.js 24; 22 runs the command today, so go on with it and say so; anything older is updated first |
 | bash | On Windows the script runs in Git Bash. From PowerShell it is started as `& "C:\Program Files\Git\bin\bash.exe" <script>`: a bare `bash` there may be another system's |
 | Ports 11199 and 11196 of this computer free | `netstat -an`, on Linux `ss -ltn`, shows nothing listening on either; another console port is said with `--port`, and is then the port of every address below |
+| No console of an earlier install on this computer | `docker volume ls -q --filter name=skillcdn-console_postgres-data` prints nothing. Where it prints one, the script of step 2 stops and changes nothing: ask the person now whether to go on with that console or have a second one, as [when-it-does-not-go.md](references/when-it-does-not-go.md) says |
 | A GitHub account | The person's own; the browser on this computer is signed in to it |
 | The command, where it is there already | `console --version` and `console logins`: step 5 brings it to the release's version, and the consoles it is signed in to stay as they are, the default among them. Say both in the first message |
 
@@ -142,6 +143,7 @@ For a trial the run shows each thing a board is for, so see that it holds:
 Tell the person where to watch: `http://127.0.0.1:11199/projects/trial`.
 The task moves to in progress under their name with this agent beside it, the reports and the file stand on the task's page, the decision waits under Decisions until they answer, and the finished task is up for their review:
 the verdict is theirs, Approve or Request changes on the task's page, `http://127.0.0.1:11199/projects/trial/tasks/<number>`, which `http://127.0.0.1:11199/work` lists under what is up for their review.
+`console finish` says that nobody is asked for it, since this agent works in their name and nobody else is here: no reviewer is named, and this line is how they are told.
 
 ### 8. What comes next
 

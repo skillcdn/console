@@ -93,6 +93,9 @@ fi
 
 command -v docker >/dev/null 2>&1 || fail "docker is not installed"
 cd "$here"
+# Another folder's installation may stand under this one's name: its board is not this folder's
+# to put aside, and the script says so.
+bash "$here/install.sh" --whose || fail "nothing was changed"
 # MSYS, under which Git Bash runs on Windows, would rewrite what looks like a path.
 export MSYS_NO_PATHCONV=1
 box=$(docker compose ps -q --status running postgres </dev/null) || fail "docker does not answer for the installation in $here; the line above says why. The docker daemon has to run, and this user may have to be let use it"

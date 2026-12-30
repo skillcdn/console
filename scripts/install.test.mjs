@@ -64,7 +64,9 @@ after(() => rmSync(root, { recursive: true, force: true }));
 
 // A docker that starts nothing. It writes each call down, answers a pull with a digest made of
 // the name, remembers which release each digest is, and says of an image, and of the console's
-// container, the release its label names, as the images of the releases do.
+// container, the release its label names, as the images of the releases do. It has an
+// installation of the name in RIG_TAKEN already where one is said: its containers are of the
+// folder RIG_FOLDER, and its database does with a password what RIG_DATABASE says.
 const DOCKER = `#!/usr/bin/env bash
 echo "docker $*" >>"$RIG_LOG"
 version_of() {
@@ -84,7 +86,7 @@ case "$1 \${2:-}" in
   "image inspect")
     if [ "\${3:-}" = --format ] && [ -z "\${RIG_NO_LABEL:-}" ]; then version_of "$5"; fi ;;
   "compose up")
-    echo "UP $(sed -n 's/^CONSOLE_IMAGE=//p' .env | cut -d@ -f1) files $(sed -n 's/^  "version": "\\(.*\\)",$/\\1/p' ../packages/console/package.json) $(sed -n 5p compose.yaml)" >>"$RIG_LOG"
+    echo "UP $(sed -n 's/^CONSOLE_IMAGE=//p' .env | cut -d@ -f1) files $(sed -n 's/^  "version": "\\(.*\\)",$/\\1/p' ../packages/console/package.json) $(sed -n 5p compose.yaml)\${COMPOSE_PROJECT_NAME:+ as $COMPOSE_PROJECT_NAME}" >>"$RIG_LOG"
     [ -z "\${RIG_UP_FAILS:-}" ] || { echo "service \\"migrate\\" didn't complete successfully: exit 70" >&2; exit 1; } ;;
   "compose ps")
     case "$*" in
@@ -94,8 +96,18 @@ case "$1 \${2:-}" in
     esac ;;
   "inspect --format")
     case "$3" in
+      *working_dir*) echo "\${RIG_FOLDER:-}" ;;
+      *Config.Env*) echo "POSTGRES_PASSWORD=\${RIG_PASSWORD:-}" ;;
       *Health*) echo "\${RIG_HEALTH:-healthy}" ;;
       *) [ -n "\${RIG_NO_LABEL:-}" ] || echo "\${RIG_RUNS:-}" ;;
+    esac ;;
+  "ps -aq") [ -z "\${RIG_FOLDER:-}" ] || case " $* " in *"project=\$RIG_TAKEN "*) echo box ;; esac ;;
+  "volume ls") [ -z "\${RIG_TAKEN:-}" ] || case " $* " in *"project=\$RIG_TAKEN "*) echo "\${RIG_TAKEN}_postgres-data" ;; esac ;;
+  "exec -e")
+    case "\${RIG_DATABASE:-}" in
+      opens) echo 1 ;;
+      refuses) echo 'psql: error: FATAL:  password authentication failed for user "console"' >&2; exit 2 ;;
+      *) echo "Error response from daemon: container box is not running" >&2; exit 1 ;;
     esac ;;
   "compose exec") version_of "$(sed -n 's/^CONSOLE_IMAGE=//p' .env)" ;;
 esac
@@ -147,7 +159,7 @@ function makeOrigin(name, releases, unmoving = []) {
     );
     writeFileSync(
       `${origin}/deploy/compose.yaml`,
-      `# compose of ${version}\nservices:\n  api: {}\nvolumes:\n  data: the release's\n`,
+      `# compose of ${version}\nservices:\n  api: {}\nvolumes:\n  data: the release's\nname: skillcdn-console\n`,
     );
     git(origin, "add", "--all");
     git(origin, "commit", "--quiet", "-m", `release ${version}`);
@@ -860,5 +872,160 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     assert.deepEqual(state(folder), at("0.9.2"));
     assert.equal(git(folder, "rev-parse", "--is-shallow-repository").trim(), "true");
     assert.equal(git(folder, "rev-list", "--count", "HEAD").trim(), "1");
+  });
+});
+
+describe("install.sh, beside another installation on the host", { concurrency: 8, skip }, () => {
+  const NAME = "skillcdn-console";
+  const settingsOf = (folder) => readFileSync(`${folder}/deploy/.env`, "utf8");
+  /** What the script refused with, after nothing was written, pulled or started. */
+  async function refused(folder, args, more) {
+    const had = existsSync(`${folder}/deploy/.env`) ? settingsOf(folder) : null;
+    const stopped = await run(folder, args, { RIG_TAKEN: NAME, ...more });
+    assert.equal(stopped.status, 1, stopped.said);
+    assert.equal(existsSync(`${folder}/deploy/.env`) ? settingsOf(folder) : null, had);
+    for (const what of ["pull", "build", "load", "run", "compose"]) {
+      const calls = asked(folder, what).filter((line) => line !== "docker compose version");
+      assert.deepEqual(calls, [], what);
+    }
+    return stopped.said.trim().split("\n");
+  }
+
+  test("a first run in a second folder stops, names the folder that has the console and says the three ways on", async () => {
+    const other = `${installed("taken by", "0.9.0")}/deploy`;
+    const folder = installed("second", "0.9.0", null);
+    const said = await refused(folder, ["--port", "8080", "--packs", "/srv/our packs"], {
+      RIG_FOLDER: other,
+      RIG_DATABASE: "refuses",
+    });
+    assert.equal(
+      said[0],
+      `install: docker has a console called ${NAME} on this host already, and it is another folder's: ${other}`,
+    );
+    assert.match(said[1], /^ {2}Nothing was changed\./);
+    // Each is a line to run as it is printed: the folder's own script, by a path with a space.
+    assert.deepEqual(
+      said.filter((line) => line.startsWith("    ")),
+      [
+        `    bash ${other.replaceAll(" ", "\\ ")}/install.sh`,
+        "    ./install.sh --packs /srv/our\\ packs --name console-2 --port 11299",
+        `    docker compose -p ${NAME} down -v`,
+      ],
+    );
+    assert.match(said.at(-2), /deletes its containers and its database/);
+  });
+
+  test("it stops the same where that folder is gone, where its containers are, and where this one has settings of its own", async () => {
+    // The containers alone: their folder was deleted, so there is no script to name.
+    const gone = await refused(installed("gone", "0.9.0", null), [], {
+      RIG_FOLDER: `${root}/deleted/deploy`,
+      RIG_DATABASE: "refuses",
+    });
+    assert.match(gone[0], /another folder's: \S+\/deleted\/deploy$/);
+    assert.doesNotMatch(gone.join("\n"), /deleted\/deploy\/install\.sh/);
+    assert.match(gone.join("\n"), /put that folder's \.env beside this script/);
+    // The volume alone, after the containers were taken away: its password is in no file here.
+    const volume = await refused(installed("volume", "0.9.0", null), []);
+    assert.match(volume[0], new RegExp(`the database of a console called ${NAME} .*postgres-data`));
+    assert.match(volume[0], /does not hold the settings it was made with/);
+    // Settings that were written for another database open this one as little.
+    const settled = await refused(installed("settled", "0.9.0"), [], {
+      RIG_FOLDER: `${root}/deleted/deploy`,
+      RIG_DATABASE: "refuses",
+    });
+    assert.match(settled[0], /another folder's/);
+    // Nor are files moved for a console that would not be started.
+    const moving = installed("moving", "0.9.0");
+    await refused(moving, ["--update"], {
+      RIG_FOLDER: `${root}/deleted/deploy`,
+      RIG_DATABASE: "refuses",
+    });
+    assert.deepEqual(state(moving), at("0.9.0"));
+  });
+
+  test("an installation goes on where docker knows it by the folder it was in before, and takes its place back from another", async () => {
+    // Its settings open the database, whatever folder the containers were last made from.
+    const moved = installed("moved", "0.9.0");
+    const went = await run(moved, [], {
+      RIG_TAKEN: NAME,
+      RIG_FOLDER: `${root}/where it was/deploy`,
+      RIG_DATABASE: "opens",
+    });
+    assert.equal(went.status, 0, went.said);
+    // Stopped, the database cannot be asked: the password its container was made with says it.
+    const stopped = installed("stopped", "0.9.0");
+    const started = await run(stopped, [], {
+      RIG_TAKEN: NAME,
+      RIG_FOLDER: `${root}/where it was/deploy`,
+      RIG_PASSWORD: "rig",
+    });
+    assert.equal(started.status, 0, started.said);
+    // Taken down, all that is left is the volume, and the settings are here.
+    const down = installed("down", "0.9.0");
+    const up = await run(down, [], { RIG_TAKEN: NAME });
+    assert.equal(up.status, 0, up.said);
+    // The password is no argument, which every user of the host could read.
+    assert.deepEqual(
+      logged(moved).filter((line) => line.includes("rig ") || line.endsWith("rig")),
+      [],
+    );
+  });
+
+  test("--name makes a second console beside it, kept in the settings and told to compose from the first call", async () => {
+    const taken = { RIG_TAKEN: NAME, RIG_FOLDER: `${root}/first/deploy`, RIG_DATABASE: "refuses" };
+    const folder = installed("beside", "0.9.0", null);
+    const made = await run(folder, ["--name", "console-2", "--port", "11299"], taken);
+    assert.equal(made.status, 0, made.said);
+    assert.match(settingsOf(folder), /^COMPOSE_PROJECT_NAME=console-2$/m);
+    assert.match(made.said, /running at http:\/\/127\.0\.0\.1:11299/);
+    assert.match(logged(folder).find((line) => line.startsWith("UP ")) ?? "", / as console-2$/);
+    // It is asked for once: the settings hold it from then on.
+    const again = await run(folder, [], taken);
+    assert.equal(again.status, 0, again.said);
+    assert.match(settingsOf(folder), /^COMPOSE_PROJECT_NAME=console-2$/m);
+    // And an installation that ran keeps the name its database is under.
+    const renamed = await run(folder, ["--name", "console-3"], {
+      ...taken,
+      RIG_TAKEN: "console-2",
+      RIG_DATABASE: "opens",
+    });
+    assert.equal(renamed.status, 1, renamed.said);
+    assert.match(renamed.said, /is called console-2, and keeps that name/);
+    assert.match(settingsOf(folder), /^COMPOSE_PROJECT_NAME=console-2$/m);
+    assert.equal(started(folder).length, 2);
+  });
+
+  test("a restore is made on no other folder's board, and says the same ways on", async () => {
+    const folder = installed("restoring", "0.9.0");
+    copyFileSync(join(SCRIPT, "../restore.sh"), `${folder}/deploy/restore.sh`);
+    mkdirSync(`${folder}/deploy/backup`);
+    for (const file of ["console-backup.dump", "console-backup-roles.sql"]) {
+      writeFileSync(`${folder}/deploy/backup/${file}`, "rows\n");
+    }
+    const stopped = await shell(folder, ["./restore.sh", "backup"], {
+      RIG_TAKEN: NAME,
+      RIG_FOLDER: `${root}/first/deploy`,
+      RIG_DATABASE: "refuses",
+    });
+    assert.equal(stopped.status, 1, stopped.said);
+    assert.match(stopped.said, /^install: docker has a console called skillcdn-console/);
+    assert.match(stopped.said, /^restore: nothing was changed$/m);
+    // The way to a second console installs one: it is no line that only looks, as this asked.
+    assert.match(stopped.said, /^ {4}\S*install\.sh --name console-2 --port 11299$/m);
+    // The one call to its database is the one that was refused.
+    assert.deepEqual(
+      asked(folder, "").filter((line) => /^docker (compose (?!version)|exec -i)/.test(line)),
+      [],
+    );
+  });
+
+  test("--name takes what compose takes for a name", async () => {
+    const folder = installed("misnamed", "0.9.0", null);
+    for (const name of ["Console", "-two", "two consoles", "a/b"]) {
+      const said = await run(folder, ["--name", name]);
+      assert.equal(said.status, 1, said.said);
+      assert.match(said.said, /^install: --name is lowercase letters/);
+    }
+    assert.deepEqual(asked(folder, ""), []);
   });
 });

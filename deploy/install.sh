@@ -27,6 +27,9 @@
 #   --url ORIGIN   the origin people and agents use, such as https://console.example.com; it is
 #                  what signing in is registered with, and is kept once a provider is set
 #   --port PORT    the port of this host the console listens on (11199 unless said)
+#   --name NAME    what docker calls this installation, skillcdn-console unless said: a second
+#                  console on this host is made in a folder of its own, under a name and a port
+#                  of its own, said the first time and kept in the settings
 #   --bind ADDRESS the address of this host it listens on: 127.0.0.1 unless said, 0.0.0.0 where
 #                  the proxy in front is on another machine
 #   --packs DIR    the organization's packs: DIR/<name>, each a directory in the SkillCDN
@@ -46,6 +49,8 @@
 #   --offline      reach nothing outside this host: check every file against the bundle's
 #                  digests, stopping where they are missing or a file differs, load the images
 #                  they name beside this script, and never pull
+#   --whose        only look whether docker has another folder's installation under this one's
+#                  name, say so where it has, and stop: what every run looks at first
 #   --no-start     pull the image, write the settings and stop
 #
 # It reads no secret from its arguments and takes none. The database password is made here, and
@@ -88,6 +93,8 @@ github_app=false
 org=""
 admins=""
 github_url=""
+name=""
+whose=false
 offline=false
 start=true
 
@@ -112,7 +119,7 @@ rest=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --update | --release) ;;
-    --image | --url | --port | --bind | --packs | --org | --admins | --github-url) [ $# -lt 2 ] || rest+=("$1" "$2") ;;
+    --image | --url | --port | --bind | --packs | --org | --admins | --github-url | --name) [ $# -lt 2 ] || rest+=("$1" "$2") ;;
     *) rest+=("$1") ;;
   esac
   case "$1" in
@@ -131,9 +138,11 @@ while [ $# -gt 0 ]; do
     --org) [ $# -ge 2 ] || fail "--org takes an organization's login"; org=$2; shift 2 ;;
     --admins) [ $# -ge 2 ] || fail "--admins takes logins, with commas between"; admins=$2; shift 2 ;;
     --github-url) [ $# -ge 2 ] || fail "--github-url takes an origin"; github_url=$2; shift 2 ;;
+    --name) [ $# -ge 2 ] || fail "--name takes a name, such as console-2"; name=$2; shift 2 ;;
+    --whose) whose=true; shift ;;
     --offline) offline=true; shift ;;
     --no-start) start=false; shift ;;
-    -h | --help) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -165,6 +174,10 @@ case "$github_url" in
   http://*/* | https://*/* | *[!0-9a-zA-Z:/._-]*) fail "--github-url is your GitHub Enterprise Server's origin, such as https://github.example.com, without a path" ;;
   http://* | https://*) ;;
   *) fail "--github-url is your GitHub Enterprise Server's origin, such as https://github.example.com" ;;
+esac
+case "$name" in
+  "") ;;
+  [!0-9a-z]* | *[!0-9a-z_-]*) fail "--name is lowercase letters, digits, - and _, a letter or a digit first, such as console-2" ;;
 esac
 if [ -n "$org" ] && ! $github_app; then
   fail "--org goes with --github-app: it names the organization the app is registered under"
@@ -216,6 +229,115 @@ setting() {
   [ -f "$env_file" ] || return 0
   sed -n "s/^$1=//p" "$env_file" | tail -n 1
 }
+
+# What a line of the settings says while no run here has seen the console ready (mark_first).
+not_yet="# Nothing has run here yet: install.sh takes this line out once the console was ready."
+
+# What docker calls this installation, by which compose knows its containers and its volumes:
+# what the shell or the settings name, else the name compose.yaml has for every checkout alike.
+named_here=${COMPOSE_PROJECT_NAME:-$(setting COMPOSE_PROJECT_NAME)}
+named_here=${named_here:-$(sed -n 's/^name: *//p' "$here/compose.yaml" | head -n 1)}
+
+# The containers of a name, those of one service of compose.yaml where it is said.
+containers() {
+  local only=(--filter "label=com.docker.compose.project=$1")
+  [ -z "${2:-}" ] || only+=(--filter "label=com.docker.compose.service=$2")
+  docker ps -aq "${only[@]}" 2>/dev/null || true
+}
+
+# Whether the settings beside this script are those the database of a name was made with: "yes"
+# where their password opens it, or, where it does not run, where its container was made with
+# it; "no" where it is refused, or there is none; nothing where neither can be told. A database
+# keeps the password of its first start, so this holds where the folder was moved, and where
+# another folder's containers took the place of this one's. The password goes in the
+# environment, and is no argument.
+these_settings_open() {
+  local box said
+  local -x PGPASSWORD
+  PGPASSWORD=$(setting POSTGRES_PASSWORD)
+  if [ -z "$PGPASSWORD" ]; then
+    echo no
+    return 0
+  fi
+  box=$(containers "$1" postgres | head -n 1 || true)
+  [ -n "$box" ] || return 0
+  # By the container's own address: on its loopback PostgreSQL asks for no password.
+  if said=$(MSYS_NO_PATHCONV=1 docker exec -e PGPASSWORD "$box" sh -c 'psql -h "$(hostname -i | cut -d" " -f1)" -U console -d console -Atc "select 1"' 2>&1 </dev/null); then
+    echo yes
+    return 0
+  fi
+  case "$said" in
+    *"password authentication failed"*) echo no ;;
+    *)
+      if docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$box" 2>/dev/null | tr -d '\r' | grep -xF "POSTGRES_PASSWORD=$PGPASSWORD" >/dev/null; then
+        echo yes
+      fi
+      ;;
+  esac
+}
+
+# Stops where docker has another installation of this one's name on this host (ADR-0171): compose
+# would put this folder's containers in the place of that one's, on its database, which these
+# settings do not open, and neither console would run. Before anything is pulled, written or
+# started.
+not_anothers() {
+  local project=$1 folder="" volume opens id one line others="" i
+  [ -n "$project" ] || return 0
+  opens=$(these_settings_open "$project")
+  [ "$opens" != yes ] || return 0
+  for id in $(containers "$project"); do
+    one=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null | tr -d '\r' || true)
+    # The same folder by another spelling, a link or a drive's letter, is this one.
+    if [ -n "$one" ] && ! [ "$one" -ef "$here" ]; then
+      folder=$one
+      break
+    fi
+  done
+  volume=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.volume=postgres-data 2>/dev/null | head -n 1 || true)
+  if [ -n "$folder" ]; then
+    line="docker has a console called $project on this host already, and it is another folder's: $folder"
+  elif [ -n "$volume" ] && [ "$opens" = no ]; then
+    line="docker has the database of a console called $project on this host already ($volume), and this folder does not hold the settings it was made with, whose password alone opens it"
+  else
+    return 0
+  fi
+  # What this run was told goes on being said, but for the name and the port of before, and for
+  # what only looks, as restore.sh asks it.
+  for ((i = 0; i < ${#rest[@]}; i += 1)); do
+    case "${rest[i]}" in
+      --name | --port) i=$((i + 1)) ;;
+      --whose) ;;
+      *) others="$others $(printf '%q' "${rest[i]}")" ;;
+    esac
+  done
+  {
+    echo "install: $line"
+    echo "  Nothing was changed. Begun from here, this console would take the place of that one on its database, and neither would run."
+    if [ -n "$folder" ] && [ -f "$folder/install.sh" ]; then
+      echo "  To go on with that one, run its own script:"
+      echo "    bash $(printf '%q' "$folder/install.sh")"
+    else
+      echo "  To go on with that one, run the script of the folder it was made in, or put that folder's .env beside this script and run this again."
+    fi
+    echo "  To have a second console beside it, give this one a name and a port of its own:"
+    echo "    $me$others --name console-2 --port 11299"
+    echo "  To give that one up: this deletes its containers and its database, with everything on its board, and nothing brings it back:"
+    echo "    docker compose -p $project down -v"
+  } >&2
+  exit 1
+}
+
+if [ -n "$name" ] && [ "$name" != "$named_here" ]; then
+  # A name is an installation's from its first start: under another, compose would begin an
+  # empty database, and what is on the board would seem gone.
+  if [ -n "$(setting CONSOLE_IMAGE)" ] && ! grep -qxF "$not_yet" "$env_file" && [ "$(these_settings_open "$named_here")" != no ]; then
+    fail "the console of this folder is called $named_here, and keeps that name: a second console is made in a folder of its own, with --name there. Nothing was changed"
+  fi
+  export COMPOSE_PROJECT_NAME=$name
+  named_here=$name
+fi
+not_anothers "$named_here"
+! $whose || exit 0
 
 # A value of what the registration of a GitHub App answered, by its name, or nothing.
 registered=""
@@ -363,7 +485,6 @@ fi
 # Whether nothing has run here yet, which is said to whoever's first installation fails, since
 # there is nothing they could go back to: the settings name no image and there is no console's
 # container; or a line in the settings says that the runs before this one never saw it ready.
-not_yet="# Nothing has run here yet: install.sh takes this line out once the console was ready."
 first=false
 if [ -z "$was" ]; then
   [ -n "$(cd "$here" && docker compose ps -aq api 2>/dev/null)" ] || first=true
@@ -681,6 +802,7 @@ fi
 chmod 600 "$env_file" 2>/dev/null || true
 mark_first
 set_setting CONSOLE_IMAGE "$image"
+[ -z "$name" ] || set_setting COMPOSE_PROJECT_NAME "$name"
 # compose.yaml names the database's image by its digest, and an image loaded from a bundle
 # answers to its name alone: offline, the settings name it as the bundle carries it.
 if $offline && [ -f "$here/VERSION" ]; then

@@ -7,6 +7,8 @@ What it prints never holds a secret, so its lines may be read to the person as t
 |---|---|
 | `the docker daemon does not answer` | Docker is not running: the person starts Docker Desktop, or the service. Run the script again. |
 | Port 11199 is taken, or `docker compose` says a port is allocated | `bash console/deploy/install.sh --port <another>`: the console is then at `http://127.0.0.1:<another>`, the address of every later step. |
+| `docker has a console called ... on this host already`, or `the database of a console called ...` | Nothing was changed. An earlier install is on this computer, below: [A console that is there already](#a-console-that-is-there-already). |
+| Signing in at this console signs the person out of another one at `127.0.0.1` | A browser keeps one session for `127.0.0.1`, whatever the port. Each console is opened in a window of its own: another profile of the browser, or a private window. |
 | `port 11196 of this host must be free` | Whatever listens on 11196 is stopped; the page that registers the app has no other port. |
 | `no image ... could be pulled` | The registry is not reached, or holds no image of that version: `bash console/deploy/install.sh --build` builds it from the clone, which takes some minutes: in the background where the host cuts a command short. |
 | `--verify needs gh, signed in ... or cosign`, or `where ... came from could not be verified` | Nothing was installed. The machine has neither tool, or the release has no attestation, as those up to 0.6.7 have none. Tell the person which; without `--verify` the script installs the image and does not check who built it, which is theirs to choose. |
@@ -29,6 +31,18 @@ What it prints never holds a secret, so its lines may be read to the person as t
 | `EACCES` from `npm install -g`, which ends with 243 | npm installs into a folder of root's here, as a Node.js of the system's packages does. Say so to the person, and give npm a folder of their own: `npm config set prefix ~/.local`, then `export PATH="$HOME/.local/bin:$PATH"`, a line their shell's start file gets too, and the install again. Never with `sudo`: the command would be root's, and so would every update of it. |
 | `console login` ends with exit 3 | The approval still waits: tell the person the address and the code again, and run the same command again while the code lasts. |
 | `node --version` is older than 24 | 22 runs the command today and is not what the package is tested on; older does not run it. The person installs a current Node.js. |
+
+## A console that is there already
+
+Docker knows a console by its name, `skillcdn-console`, and not by its folder.
+An earlier install may be there though its folder was deleted, where it was not taken down first.
+The script says which folder it is of, and three ways on; the person chooses:
+
+- **Going on with that one:** its own script, in its folder, and nothing of this one's.
+- **A second one beside it:** the line with `--name console-2 --port 11299`.
+  The name is said this once, and the port is then the one of every later address.
+- **Giving that one up:** the `docker compose -p skillcdn-console down -v` it prints, which deletes that board with everything on it: on their word alone.
+  Then step 2 is run again.
 
 ## Registering by hand
 

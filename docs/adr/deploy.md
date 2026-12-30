@@ -108,8 +108,10 @@ The manifest asks for the least; what GitHub hands back is untrusted, and never 
 A person's own app is registered public, since GitHub lets nobody but its owner sign in with a private one, and an organization's private unless the console is said to take in people from outside it.
 The install script turns signing in on and makes the first administrator with the image's role `admin` (ADR-0244).
 A skill, `trying-a-console`, takes a trial on one machine to a first task worked to its end.
+Docker knows an installation by a name every checkout has alike, so the script stops, before it changes anything, where one of its name is there whose database its settings do not open, and `--name` makes a second console beside it.
 Why: nobody can sign in to a console just installed until a person fills a form at the provider and carries two secrets into a file.
-Rejected: a first administrator let in without a provider on the loopback, where a request through a proxy on the machine arrives too; one GitHub App of the project's for every installation, which every console would depend on; the registration served by the console before a provider is set, where whoever reaches it first names its provider;
+Rejected: a name made of the folder, under which an installation that was moved would begin an empty database;
+a first administrator let in without a provider on the loopback, where a request through a proxy on the machine arrives too; one GitHub App of the project's for every installation, which every console would depend on; the registration served by the console before a provider is set, where whoever reaches it first names its provider;
 a command of `console` for it, which is the board's client, while a console's host need not have Node.js.
 Spec: [deploy/README.md](../../deploy/README.md), "Installing with the script"; [SKILL.md](../../skills/trying-a-console/SKILL.md), "Trying the console on one computer".
 

@@ -292,6 +292,13 @@ It writes `deploy/.env` with a database password of its own making, readable by 
 `--packs <dir>` names the directory of the organization's packs, and `--image <ref>` another image, an organization's own with its plugins say.
 It takes no secret as an argument and prints none.
 
+Docker knows the installation by a name and not by its folder: `skillcdn-console`, the project of `compose.yaml`, in every checkout alike.
+Where the host has an installation of that name already, whose database the settings beside this script do not open, the script stops before it pulls, writes or starts anything: compose would put this folder's containers in the place of that one's, on its database, and neither would run.
+It names the folder the other one is of, and three ways on: that folder's own script; a second console, `deploy/install.sh --name console-2 --port 11299`; or that one given up, with the command that deletes its containers and its database.
+A folder that was moved goes on where it is, since its settings open the database.
+The name is said once: it is kept in the settings as `COMPOSE_PROJECT_NAME`, by which `docker compose` goes in that folder too, and an installation keeps the one it first ran under.
+In one browser, two consoles at `127.0.0.1` share the session cookie whatever their ports are, so signing in at one signs that browser out of the other.
+
 The image it pulls is written into the settings by its digest, the one the pull named, `CONSOLE_IMAGE=ghcr.io/skillcdn/console:<version>@sha256:...`, and `compose.yaml` names the database's image by its digest ([ADR-0249](../docs/adr/deploy.md)):
 a restart or a `docker compose up` runs those two images, whatever their tags mean later, until the script is run again.
 A run takes the image it is told with `--image`; else the image of the release its files are of, where the settings name none or one of `ghcr.io/skillcdn/console`; else the installation's own image as the settings name it, which it does not pull.

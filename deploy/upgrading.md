@@ -11,7 +11,7 @@ A deployment on a platform holds the same things in the platform's services and 
 
 | What | Where the smallest install keeps it | Without it |
 |---|---|---|
-| The database | The volume `postgres-data` of the compose project, `skillcdn-console_postgres-data` unless the project was named otherwise | Everything on the board is gone: the people with their tokens and sessions, the projects and what is on them, the agent accounts with their secrets and transcripts, what the plugins keep, and, where no bucket is set, the files. |
+| The database | The volume `postgres-data` of the compose project, `skillcdn-console_postgres-data` unless the installation was made with `--name` | Everything on the board is gone: the people with their tokens and sessions, the projects and what is on them, the agent accounts with their secrets and transcripts, what the plugins keep, and, where no bucket is set, the files. |
 | The files | Rows of the database; where the settings name a bucket (`S3_*`, [The bucket](README.md#the-bucket)), its objects | The board still names a file that was handed in or attached, and nobody can read it. |
 | The settings, `.env` | Beside `compose.yaml`, readable by its owner alone | Two of its values cannot be made again, `AUTH_SECRET` and `POSTGRES_PASSWORD` (below); the rest is written or registered again. |
 | The packs | `packs/` beside `compose.yaml`, or the directory `--packs` named | The organization's packs are not served until the directory is synchronized again from where they are kept; nothing of them is in the database. |
