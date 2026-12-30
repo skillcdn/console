@@ -250,7 +250,6 @@ describe("what someone new meets", () => {
     for (const key of ["line-one", "line-two"]) {
       await sent(admin, "POST", "/api/v1/projects", { key, name: key, visibility: "workspace" });
     }
-    await admin.context().close();
     const line = (page: Page) => page.getByText("No agent of yours is connected yet.");
     /** A board, once it stands: what is asked for is there by then, or is not. */
     const board = async (page: Page, key: string) => {
@@ -276,10 +275,10 @@ describe("what someone new meets", () => {
     await elsewhere.getByText("console login").first().waitFor();
     await elsewhere.context().close();
 
-    // Whoever closed nothing reads it still.
-    const other = await signedIn("carol");
-    await board(other, "line-one");
-    await line(other).waitFor();
-    await other.context().close();
+    // Whoever closed nothing reads it still: the administrator, who looks after no agent account
+    // whatever the tests before this one gave the others.
+    await board(admin, "line-one");
+    await line(admin).waitFor();
+    await admin.context().close();
   });
 });
