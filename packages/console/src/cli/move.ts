@@ -122,8 +122,11 @@ interface Tree {
   head?: string;
   /** Whether it is a repository with no files beside it. */
   bare?: boolean;
-  /** Whether git was told that its folder may be away for a while, on a drive say. */
-  locked?: boolean;
+  /**
+   * Whether git says that its folder is gone for good. It does not of one it was told to wait for,
+   * on a drive say; and a git before 2.31 says it of none.
+   */
+  prunable?: boolean;
 }
 
 /** What git is asked for the files that are not committed, new ones too where its configuration hides them. */
@@ -154,7 +157,7 @@ function treesIn(lines: readonly string[]): readonly Tree[] {
       trees.push({ at: said });
     } else if (tree !== undefined && word === "HEAD" && !/^0+$/.test(said)) {
       tree.head = said;
-    } else if (tree !== undefined && (word === "bare" || word === "locked")) {
+    } else if (tree !== undefined && (word === "bare" || word === "prunable")) {
       tree[word] = true;
     }
   }
@@ -223,12 +226,11 @@ async function deskLooks(
   };
   /**
    * What another worktree of a repository holds that the repository was not asked for: its files,
-   * and the commits it stands at that are on no branch. One whose folder is gone holds no file,
-   * unless git was told to wait for it.
+   * and the commits it stands at that are on no branch.
    */
   const apart = async (folder: string, tree: Tree, here: boolean): Promise<string | undefined> =>
     inWords(
-      here ? await git(tree.at, ...NOT_COMMITTED) : tree.locked === true ? undefined : none,
+      here ? await git(tree.at, ...NOT_COMMITTED) : none,
       tree.head === undefined
         ? none
         : await git(folder, "log", tree.head, "--not", "--branches", "--remotes", "--format=%h"),
@@ -283,6 +285,8 @@ async function deskLooks(
       if (here) {
         looked.push({ folder: tree.at, name: nameOf(tree.at), within: "" });
       }
+      // One that is not there may hold files yet, unless it is gone for good.
+      whole &&= here || tree.prunable === true;
       say(nameOf(tree.at), await apart(folder, tree, here));
     }
   }

@@ -92,7 +92,7 @@ Some commands need more than their row:
   Moved to the cloud, the last line says when the console's own begins, and of a machine that is not heard of that it begins without what is kept there and is left it once that machine is back.
   The account itself runs it so, `console agent move me --to cloud --check` anywhere in its desk, which is the nearest folder above that holds its `runner.json` or what its runner keeps, and there alone git, the product's memory, the jobs of `runner.json` and the other consoles its command is signed in at are looked at: files are named and counted, and none is read.
   What a browser is signed in at and what was added to the product (`product`) are never looked at.
-  The checkouts under `work/` are found folder by folder and looked into as the desk is, each with every worktree of its repository, wherever that stands and whether or not git leaves its folder out.
+  The checkouts under `work/` are found folder by folder and looked into as the desk is, each with every worktree of its repository, wherever that stands and whether or not git leaves its folder out. A worktree whose folder is not there says the commits it stands at, and `not looked at` of its files unless git calls it prunable, which a git before 2.31 does of none.
   `none found` is said only of what was looked through whole, and of what was not, `not looked at`, or that not all of it was; `node_modules` is not named, which a package manager puts back.
   Without `--check` the account is refused: where it runs is its supervisors' to say.
   With `--json`: `handle`, `to`, `driver`, `ready`, `needs` (`need`, `ready`), `leaves` (`what`, `looked`, `found`), `moved` and `revision`.

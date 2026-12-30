@@ -180,8 +180,10 @@ describe("the look at a desk, by git itself", { timeout: 120_000 }, () => {
     const away = join(dir, "away");
     await git(app, "worktree", "add", "--quiet", "--detach", away);
     renameSync(away, join(dir, "unplugged"));
-    // Gone for good, as git has it: no file of it is left, and it stands at no commit of its own.
-    expect((await looks()).work).toEqual({ looked: "none" });
+    // Gone for good, where git says so: no file of it is left, and it stands at no commit of its
+    // own. A git before 2.31 does not tell it from one that is away.
+    const says = (await git(app, "worktree", "list", "--porcelain")).includes("\nprunable ");
+    expect((await looks()).work).toEqual({ looked: says ? "none" : "not_looked_at" });
     await git(app, "worktree", "lock", away);
     expect((await looks()).work).toEqual({ looked: "not_looked_at" });
     await git(app, "worktree", "unlock", away);
@@ -199,6 +201,18 @@ describe("the look at a desk, by git itself", { timeout: 120_000 }, () => {
     await git(app, "worktree", "add", "--quiet", "--detach", gone);
     await commit(gone, { "fix.ts": "" });
     rmSync(gone, { recursive: true, force: true, maxRetries: 5 });
-    expect((await looks()).work?.found).toMatch(/gone\/: 1 commit not pushed$/);
+    expect((await looks()).work?.found).toMatch(/gone\/: 1 commit not pushed/);
+  });
+
+  it("says the commit of a worktree git was told to wait for, and that its files were not looked at", async () => {
+    const app = join(desk, "work", "app");
+    const away = join(dir, "away");
+    await git(app, "worktree", "add", "--quiet", "--detach", away);
+    await commit(away, { "fix.ts": "" });
+    await git(app, "worktree", "lock", away);
+    renameSync(away, join(dir, "unplugged"));
+    expect((await looks()).work?.found).toMatch(
+      /away\/: 1 commit not pushed; and not all of it was looked at$/,
+    );
   });
 });
