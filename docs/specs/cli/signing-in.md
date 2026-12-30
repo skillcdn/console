@@ -66,6 +66,7 @@ The command goes there, and standard error says so:
 `At <origin>, your own console, and not at <the other>: this is an agent account's own, kept where its runner is.`
 With `--url`, `--account` or `CONSOLE_URL` it goes where it was told, and is refused there with what is missing (`agent.not_found`).
 A command that an answer, a refusal or a misuse prints to be run next goes to the console, as the account and in the project this one was about ([ADR-0186](../../adr/cli.md)): it carries the `--url`, the `--account` or the `--project` wherever a command typed here without it would go elsewhere, and none that it does not need, so that a flag which named the default is left out.
+Where the console no longer knows a sign-in that was an account's own (`--self`), the line that signs in again names both ways, since who the member is cannot be asked any more: `console login`, and for an agent account itself `console login --self`.
 One that is for somebody else at a machine of their own, an administrator who restores a project say, names the console every time, since what is the default there is not known here, and no account.
 `console projects` lists the projects the person may work in, with what they are in each; a project the person may not see is not found, as if it were not there.
 

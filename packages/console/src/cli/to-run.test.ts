@@ -18,6 +18,7 @@ import {
   lineForAnother,
   lineToRun,
   OF_NO_CONSOLE,
+  signInAgain,
   withAtHand,
 } from "./to-run.js";
 
@@ -94,7 +95,7 @@ describe("a line the command prints to be run next", () => {
     );
   });
 
-  it("signs in at the console that asks for it, as the account itself where the session was its own", () => {
+  it("signs in at the console that asks for it, and says both ways where the session was an account's own", () => {
     // A sign-in goes by the flag, the environment and the default alone, whatever the directory
     // is bound to: there it would make the default console's session anew.
     const directory = { project: "web", url: OTHER, directory: "/work/app" };
@@ -102,7 +103,7 @@ describe("a line the command prints to be run next", () => {
     const login = (flags: AtHand["typed"], logins: Credentials, account?: string) =>
       withAtHand(typed(flags, logins, { directory }), () => {
         goingTo(OTHER, account);
-        return lineToRun("console login");
+        return signInAgain();
       });
     expect(login({}, kept, "carol")).toBe(`console login --url ${OTHER}`);
     expect(login({}, TWO_CONSOLES, "carol")).toBe("console login");
@@ -110,7 +111,13 @@ describe("a line the command prints to be run next", () => {
       ...kept,
       logins: kept.logins.map((each) => (each.url === OTHER ? { ...each, self: true } : each)),
     };
-    expect(login({}, own, "carol")).toBe(`console login --url ${OTHER} --self`);
+    // Who the member is cannot be asked any more, and `--self` is refused to a person (ADR-0084).
+    expect(login({}, own, "carol")).toBe(
+      `console login --url ${OTHER}, or for an agent account itself console login --self --url ${OTHER}`,
+    );
+    // Another account's login at that console says nothing of this one's.
+    expect(login({}, own, "bob")).toBe(`console login --url ${OTHER}`);
+    expect(withAtHand(undefined, signInAgain)).toBe("console login");
     // Signing out is of a login kept here, whatever the environment holds.
     const env = { url: OTHER, token: "cns_t_env" };
     expect(line(typed({ url: OTHER }, kept, { env }), "console logout")).toBe(

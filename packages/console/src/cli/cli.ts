@@ -387,6 +387,7 @@ import {
   goingTo,
   lineForAnother,
   lineToRun,
+  signInAgain,
   typedAgain,
   withAtHand,
 } from "./to-run.js";
@@ -1225,9 +1226,7 @@ async function personIdOf(
   if (value === "me") {
     const me = await session.client.me();
     if (me.person === null) {
-      throw failed(
-        `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
-      );
+      throw failed(`The console does not know this token. Sign in again: ${signInAgain()}`);
     }
     return me.person.id;
   }
@@ -1309,9 +1308,7 @@ async function ownOrNamedAccountOf(session: Session, word: string): Promise<stri
   }
   const { person } = await session.client.me();
   if (person === null) {
-    throw failed(
-      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
-    );
+    throw failed(`The console does not know this token. Sign in again: ${signInAgain()}`);
   }
   if (person.kind !== "agent" || typeof person.handle !== "string") {
     throw misuse(
@@ -2080,9 +2077,7 @@ const whoami: Command = async (args, io) => {
   const me = await session.client.me();
   const person = me.person;
   if (person === null) {
-    throw failed(
-      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
-    );
+    throw failed(`The console does not know this token. Sign in again: ${signInAgain()}`);
   }
   await rememberZone(io, session, me.workspace.timeZone ?? undefined);
   // The project the directory names is asked of the console (ADR-0112): a key repeated from a
@@ -6223,9 +6218,7 @@ const serve: Command = async (args, io) => {
   const me = await session.client.me();
   const person = me.person;
   if (person === null) {
-    throw failed(
-      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
-    );
+    throw failed(`The console does not know this token. Sign in again: ${signInAgain()}`);
   }
   let web: WebRoot | undefined;
   if (dir !== undefined) {
@@ -11002,9 +10995,7 @@ const desk: Command = async (args, io) => {
   const me = await session.client.me();
   const person = me.person;
   if (person === null) {
-    throw failed(
-      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
-    );
+    throw failed(`The console does not know this token. Sign in again: ${signInAgain()}`);
   }
   // An agent account's desk is setup's, and none of its own files is written here (ADR-0115).
   // The shell of its pages is the one thing this command writes for it, into the desk it names
@@ -12772,7 +12763,7 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       // The environment's pair goes before a login, which would change nothing while it is set.
       return atHand()?.going?.via === "environment"
         ? `The token in CONSOLE_TOKEN is not one the console knows, any more or at all. Set one it knows; or unset CONSOLE_URL and CONSOLE_TOKEN, and a person signs the command in: ${lineToRun(`console login --url ${seen.refusedAt}`)}\n`
-        : `The token is not one the console knows, any more or at all. A person signs the command in again: ${lineToRun("console login")}\n`;
+        : `The token is not one the console knows, any more or at all. A person signs the command in again: ${signInAgain()}\n`;
     case "auth.deactivated":
       return `Tell the person: they are taken back in on the People page, by an administrator or by their organization, and this token works again then. ${lineToRun("console logout")} forgets it here meanwhile.\n`;
     case "auth.not_admitted":

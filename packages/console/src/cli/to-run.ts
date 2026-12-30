@@ -168,13 +168,8 @@ export function flagsToRun(command: string): readonly string[] {
   if (named !== undefined) {
     flags.push("--url", named);
   }
-  if (name === "login") {
-    const self = at.credentials?.logins.some(
-      (login) => login.url === url && login.account === account && login.self === true,
-    );
-    return self === true && !says(command, "self") ? [...flags, "--self"] : flags;
-  }
-  return account === undefined ||
+  return name === "login" ||
+    account === undefined ||
     says(command, "account") ||
     reached(at, name, { url: named }).account === account
     ? flags
@@ -210,6 +205,24 @@ export function lineToRun(command: string): string {
     commandLine(command, flags) ??
     `${command} (with ${flagNamesOf(flags)} as this command was given, quoted for your shell)`
   );
+}
+
+/**
+ * What signs the command in again where the console no longer knows its sign-in. One that was
+ * the account itself says both ways: who the member is cannot be asked any more, and
+ * `--self` is an agent account's alone (ADR-0084), where a person may have used it before.
+ */
+export function signInAgain(): string {
+  const at = hand.getStore();
+  const url = at?.going?.url ?? at?.typed.url;
+  const account = at?.going === undefined ? at?.typed.account : at.going.account;
+  const self = at?.credentials?.logins.some(
+    (login) => login.url === url && login.account === account && login.self === true,
+  );
+  const line = lineToRun("console login");
+  return self === true
+    ? `${line}, or for an agent account itself ${lineToRun("console login --self")}`
+    : line;
 }
 
 /**
