@@ -201,6 +201,18 @@ describe("the frame of a plugin's page", () => {
     }
   });
 
+  it.each([
+    ["a file of a bundle", () => `${AT}/web/${version}/index.css`],
+    ["the console's stylesheet", () => "/api/v1/plugin-runtime/console.css"],
+  ])("holds %s once however many are being sent it", async (_, path) => {
+    const pieces = await Promise.all(
+      [1, 2, 3].map(async () => (await h.request(path())).body?.getReader().read()),
+    );
+    const [first] = pieces;
+    expect(first?.value?.length).toBeGreaterThan(0);
+    expect(new Set(pieces.map((piece) => piece?.value?.buffer)).size).toBe(1);
+  });
+
   it("serves the console's stylesheet for the frames", async () => {
     const css = await h.request("/api/v1/plugin-runtime/console.css");
     expect(css.status).toBe(200);

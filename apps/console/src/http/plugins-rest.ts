@@ -4,7 +4,7 @@
 // found.
 
 import { createHash } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { extname, resolve, sep } from "node:path";
 import {
@@ -74,6 +74,7 @@ import { errorBody } from "./app.js";
 import { type Access, administratorRequired, foreignOrigin, signInRequired } from "./auth.js";
 import { feedUnsettled } from "./feed-refusals.js";
 import { takesForm } from "./form.js";
+import { createPageFiles, inPieces } from "./page-files.js";
 import type { PictureCache } from "./pictures.js";
 import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
@@ -266,6 +267,7 @@ export function registerPluginsRest(
   dependencies: PluginsRestDependencies,
 ): void {
   const { plugins, access, clock, logger, pictures, ownOrigin, web } = dependencies;
+  const bytesOf = createPageFiles();
 
   /**
    * The faces of the console's own build, for the frames: the `@font-face` rules of the
@@ -1471,14 +1473,17 @@ export function registerPluginsRest(
       if (!realFile.startsWith(`${realRoot}${sep}`)) {
         return notFound(c);
       }
-      bytes = await readFile(realFile);
+      bytes = await bytesOf(realFile);
     } catch {
       return notFound(c);
     }
     const type = BUNDLE_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
     const served = frameFile(bytes, type, web.holds, { kept: web.kept });
     c.header("content-type", type);
-    c.header("content-length", String(served.body.byteLength));
+    c.header(
+      "content-length",
+      String(served.parts.reduce((length, part) => length + part.byteLength, 0)),
+    );
     c.header("cache-control", served.cacheControl);
     // The frame's origin is opaque, and a module script, as a font, is fetched with CORS: the
     // bundle, which holds no secret, is readable from any origin, or the browser runs none of it.
@@ -1488,13 +1493,13 @@ export function registerPluginsRest(
     // A frame may go to a file of its own bundle, where the frame's policy is gone, and an SVG is
     // a document that runs scripts: a file is loaded, under the frame's policy, and is never a page.
     c.header("content-security-policy", "default-src 'none'; sandbox");
-    return c.body(new Uint8Array(served.body).buffer);
+    return c.body(inPieces(served.parts));
   });
 
   app.get(`${PLUGIN_RUNTIME}/console.css`, async (c) => {
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(CONSOLE_STYLESHEET);
+      bytes = await bytesOf(CONSOLE_STYLESHEET);
     } catch (error) {
       logger.error(
         { err: error },
@@ -1508,7 +1513,7 @@ export function registerPluginsRest(
     c.header("cross-origin-resource-policy", "cross-origin");
     c.header("access-control-allow-origin", "*");
     c.header("x-content-type-options", "nosniff");
-    return c.body(new Uint8Array(bytes).buffer);
+    return c.body(inPieces([bytes]));
   });
 
   // The console's faces, for the frames: the build's @font-face rules, and their files, fonts

@@ -44,7 +44,8 @@ const NO_WEBRTC = new TextEncoder().encode(
 const KEPT = "public, max-age=31536000, immutable";
 
 /**
- * A file of a bundle as a frame is served it, and how long it may be kept. A script whose first
+ * A file of a bundle as a frame is served it, one part behind another and none of them a copy,
+ * and how long it may be kept. A script whose first
  * line can change under one version is kept nowhere, or a browser or a cache on the way would go
  * on running one without the line after the capability is withdrawn. Nor is anything kept where
  * the bundle itself changes under one version (`kept: false`): the console a plugin is looked at
@@ -56,12 +57,12 @@ export function frameFile(
   contentType: string,
   holds: FrameHolds,
   { kept = true }: { readonly kept?: boolean } = {},
-): { readonly body: Uint8Array; readonly cacheControl: string } {
+): { readonly parts: readonly Uint8Array[]; readonly cacheControl: string } {
   if (!contentType.startsWith("text/javascript")) {
-    return { body: bytes, cacheControl: kept ? KEPT : "no-store" };
+    return { parts: [bytes], cacheControl: kept ? KEPT : "no-store" };
   }
   return {
-    body: holds.webrtc ? bytes : Buffer.concat([NO_WEBRTC, bytes]),
+    parts: holds.webrtc ? [bytes] : [NO_WEBRTC, bytes],
     cacheControl: holds.changing || !kept ? "no-store" : KEPT,
   };
 }

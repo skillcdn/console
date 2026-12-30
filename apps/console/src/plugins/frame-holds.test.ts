@@ -31,10 +31,11 @@ describe("what a plugin's frames hold (ADR-0066)", () => {
 
   it("begins every script by taking WebRTC out, unless the plugin holds it", () => {
     const held = frameFile(bytes, SCRIPT, { webrtc: true, changing: false });
-    expect(text(held.body)).toBe("run();\n");
+    expect(held.parts).toEqual([bytes]);
     const without = frameFile(bytes, SCRIPT, { webrtc: false, changing: false });
-    expect(text(without.body).startsWith('if(typeof globalThis!=="object")')).toBe(true);
-    expect(text(without.body).endsWith("\nrun();\n")).toBe(true);
+    const served = text(Buffer.concat(without.parts));
+    expect(served.startsWith('if(typeof globalThis!=="object")')).toBe(true);
+    expect(served.endsWith("\nrun();\n")).toBe(true);
   });
 
   it("keeps a script for its version, and nowhere where its first line can change", () => {
@@ -51,7 +52,7 @@ describe("what a plugin's frames hold (ADR-0066)", () => {
 
   it("leaves everything that is not a script as it is, kept for its version", () => {
     const style = frameFile(bytes, "text/css; charset=utf-8", { webrtc: false, changing: true });
-    expect(text(style.body)).toBe("run();\n");
+    expect(style.parts).toEqual([bytes]);
     expect(style.cacheControl).toBe("public, max-age=31536000, immutable");
   });
 
