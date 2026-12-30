@@ -1858,6 +1858,8 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
       /** How long an answer takes. */
       readonly takes?: number;
       readonly live?: boolean;
+      /** How the account takes some of them, by its own word. */
+      readonly words?: Readonly<Record<string, WriterHow>>;
     },
     kept = new Map<string, string>(),
   ) {
@@ -1882,6 +1884,9 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
         return answer;
       },
     };
+    for (const [writer, how] of Object.entries(over.words ?? {})) {
+      t.says(writer, how);
+    }
     const outside = outsidersOf(host, SHAPE);
     if (over.live === true) {
       outside.own("P1", t.now());
@@ -2023,6 +2028,17 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
     expect(none.asked).toHaveLength(2);
     // Any of them may be a supervisor's: whatever that wake does not carry is handed over.
     expect(none.outside.counts().waiting).toBe(120);
+
+    // One the account has gathered by its word is not the one that wakes, whoever they are: the
+    // latest that may stands before it, and one taken at once by that word may as any other.
+    const said = await found({
+      strangers: 4,
+      workspaces: 1,
+      answers: () => undefined,
+      words: { W3: "now", W4: "gathered", W5: "off" },
+    });
+    expect(said.wakes).toEqual(["W3"]);
+    expect(said.outside.counts()).toMatchObject({ waiting: 4, left: 0 });
   });
 
   it("wakes for a member's message in a conversation the account answers in, however few outside wrote after it, and otherwise once for all of them", async () => {
