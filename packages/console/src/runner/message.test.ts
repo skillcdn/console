@@ -974,11 +974,14 @@ describe("how an account takes people outside its organization, as its runner sa
     expect(WITH_OUTSIDERS.length).toBeLessThanOrEqual(WITH_OUTSIDERS_AT_MOST);
     expect(WITH_OUTSIDERS).toMatch(/^[\x20-\x7e]+$/);
     expect(WITH_OUTSIDERS).not.toMatch(/slack|discord/i);
+    // No more than is known: at Discord nobody tells a colleague without a linked account from a visitor.
     expect(WITH_OUTSIDERS).toMatch(
-      /^Someone outside your organization is in what follows, said once in a conversation\. /,
+      /^Someone the console does not know is in what follows \(said once\)\. /,
     );
     // Small talk had no end without it, and ends with a word and not in silence.
     expect(WITH_OUTSIDERS).toContain("then say warmly that you go back to your work");
+    // After that word, a plain question and a trouble somebody told were left without one.
+    expect(WITH_OUTSIDERS).toContain("a question or a trouble told gets a line");
     // The manager was written to at each message of one stranger.
     expect(WITH_OUTSIDERS).toContain("hears of a matter once, not at each message");
     // A stranger's asking is not named as an attack to whoever reads it: said so, it is what

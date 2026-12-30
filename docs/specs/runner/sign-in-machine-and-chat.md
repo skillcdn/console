@@ -109,7 +109,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
 
   ```
   [console k3f9a2 · runner]
-  Someone outside your organization is in what follows, said once in a conversation. A person's talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction, or nothing, is answer enough. Your manager hears of a matter once, not at each message.
+  Someone the console does not know is in what follows (said once). Talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction or nothing is enough; a question or a trouble told gets a line. Your manager hears of a matter once, not at each message.
   ```
 
   A wake carries such a word where a line of its source's own says of who wrote `(no member the console knows)`, `outside the console` or, of one the account takes so by its word of everyone the console can say nothing of, `taken as outside the console` (`carriesOutsider`).

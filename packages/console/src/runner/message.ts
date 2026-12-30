@@ -412,7 +412,7 @@ export const AT_A_CHAT_AT_MOST = 720;
  * was written to at each message of one curious stranger. What they did well unasked is not said.
  */
 export const WITH_OUTSIDERS =
-  "Someone outside your organization is in what follows, said once in a conversation. A person's talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction, or nothing, is answer enough. Your manager hears of a matter once, not at each message.";
+  "Someone the console does not know is in what follows (said once). Talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction or nothing is enough; a question or a trouble told gets a line. Your manager hears of a matter once, not at each message.";
 
 /**
  * The most `WITH_OUTSIDERS` comes to, in characters: at a server open to anyone, every
