@@ -202,16 +202,15 @@ export function supervisedBy(watcher: {
 /**
  * On a `people` row joined with another of an alias of the table: whether what that other gave
  * the agent account by their own hand is good now, a sign-in of its product (ADR-0387) or one of
- * the account itself for an environment (ADR-0390): they are a person who is in, and supervise
- * the account still. So nothing they gave does the work of an account that is somebody else's.
+ * the account itself for an environment (ADR-0390): they are in, another than the account, and
+ * supervise it still. So nothing they gave does the work of an account that is somebody else's.
  */
 export function answersFor(giver: {
   readonly id: AnyPgColumn;
-  readonly kind: AnyPgColumn;
   readonly status: AnyPgColumn;
   readonly role: AnyPgColumn;
 }): SQL {
-  return sql`(${giver.kind} = 'person' and ${giver.status} = 'active' and ${supervisedBy(giver)})`;
+  return sql`(${giver.id} <> ${people.id} and ${giver.status} = 'active' and ${supervisedBy(giver)})`;
 }
 
 /**

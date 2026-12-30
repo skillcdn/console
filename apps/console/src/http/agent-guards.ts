@@ -51,32 +51,37 @@ export interface AgentGuards {
     from?: "in a browser",
   ): Promise<Seen | Response>;
   /**
-   * The agent account `:handle` names, by a person who supervises it at the console's own pages;
-   * or the refusal. What is a person's alone to give an account, a sign-in of theirs or one of
-   * the account itself for a place it works at, no token of theirs asks for, and no agent.
+   * The agent account `:handle` names, by whoever supervises it and is signed in at the console's
+   * own pages, a person or an agent account; or the refusal. What whoever is there gives an
+   * account by their own hand, a sign-in of theirs or one of the account itself for a place it
+   * works at, no token of theirs asks for, and no command.
    */
   byHand(
     c: Context<AppEnv>,
-  ): Promise<{ readonly person: PersonRecord; readonly agent: PersonRecord } | Response>;
+  ): Promise<{ readonly by: PersonRecord; readonly agent: PersonRecord } | Response>;
   /**
    * The agent account `:handle` names, read by a supervisor of it or by the account itself, as
    * `me` or by its handle, on a session of its own; or the refusal. `handle` is given by
    * whoever asks again after the handler has returned, a stream asking whether its reader
    * still reads: the framework names a path's parameters to a handler while it runs, and to
-   * nothing after it.
+   * nothing after it. `gives` says whether they may change what is given by hand (`byHand`),
+   * so that a page offers it to nobody it would be refused to.
    */
   reading(
     c: Context<AppEnv>,
     handle?: string,
-  ): Promise<{ readonly caller: AccessCaller; readonly agent: PersonRecord } | Response>;
+  ): Promise<
+    | { readonly caller: AccessCaller; readonly agent: PersonRecord; readonly gives: boolean }
+    | Response
+  >;
 }
 
 /**
- * Whether a person asks with their own hand: on their own session at a browser, with no token
- * and no command, and no agent account. What only such a one may do is shown to no other.
+ * Whether a member asks with their own hand: on their own session at a browser, with no token
+ * and no command, whatever kind they are.
  */
-export const ownHand = (caller: AccessCaller): boolean =>
-  caller.token === undefined && caller.command === undefined && caller.person.kind === "person";
+const ownHand = (caller: AccessCaller): boolean =>
+  caller.token === undefined && caller.command === undefined;
 
 export const noSuchAgent = (c: Context<AppEnv>): Response =>
   c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
@@ -172,15 +177,9 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
         return asked;
       }
       const { caller, agent } = asked;
-      if (caller.token !== undefined || caller.command !== undefined || !access.fromOwnPages(c)) {
-        return sessionRequired(c);
-      }
-      return caller.person.kind === "person"
-        ? { person: caller.person, agent }
-        : c.json(
-            errorBody("auth.forbidden", "Only a person who supervises the account may do this."),
-            403,
-          );
+      return ownHand(caller) && access.fromOwnPages(c)
+        ? { by: caller.person, agent }
+        : sessionRequired(c);
     },
 
     async running(c) {
@@ -203,7 +202,7 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
     async reading(c, handle = c.req.param("handle")) {
       if (handle === "me") {
         const caller = await own(c);
-        return caller instanceof Response ? caller : { caller, agent: caller.person };
+        return caller instanceof Response ? caller : { caller, agent: caller.person, gives: false };
       }
       const caller = await access.caller(c);
       if (caller === undefined) {
@@ -215,7 +214,9 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
       }
       // The account reads its own by its handle too, signed in as itself.
       const itself = agent.person.id === caller.person.id && caller.token === undefined;
-      return agent.supervised || itself ? { caller, agent: agent.person } : notSupervised(c);
+      return agent.supervised || itself
+        ? { caller, agent: agent.person, gives: agent.supervised && ownHand(caller) }
+        : notSupervised(c);
     },
   };
 }

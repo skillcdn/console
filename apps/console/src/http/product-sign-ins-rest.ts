@@ -1,7 +1,7 @@
 // The sign-in of its product an agent account at the console works with (ADR-0386, ADR-0387,
-// docs/specs/runner/at-the-console.md): linked and taken away by a person who supervises the
+// docs/specs/runner/at-the-console.md): linked and taken away by whoever supervises the
 // account, from the console's own pages and by nothing else, so that no token of theirs and no
-// agent that works for them hands on what is theirs alone to give. What is read of one is that
+// command hands on what is theirs alone to give. What is read of one is that
 // it is there, whose hand linked it and until when; no route answers a sign-in, whoever asks.
 
 import {
@@ -32,7 +32,7 @@ import {
 import { signInOfText } from "../hosting/sign-in-files.js";
 import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
-import { createAgentGuards, ownHand } from "./agent-guards.js";
+import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, sessionRequired } from "./auth.js";
 import type { AppEnv } from "./request-context.js";
@@ -73,7 +73,7 @@ export function registerProductSignInsRest(
   const invalid = (c: Context<AppEnv>, field: string): Response =>
     c.json(errorBody("request.invalid", `${field} cannot be read.`), 400);
 
-  /** What is said of an account's sign-ins to whoever reads; `hand` is the person who reads with their own hand, and nobody where a token, a command or an account does. */
+  /** What is said of an account's sign-ins to whoever reads; `hand` is whoever supervises it and reads with their own hand, and nobody where a token, a command or the account does. */
   const answer = async (
     c: Context<AppEnv>,
     agent: PersonRecord,
@@ -139,11 +139,11 @@ export function registerProductSignInsRest(
     if (found instanceof Response) {
       return found;
     }
-    const { agent, caller } = found;
-    return answer(c, agent, ownHand(caller) ? caller.person : undefined);
+    const { agent, caller, gives } = found;
+    return answer(c, agent, gives ? caller.person : undefined);
   });
 
-  // The file a machine keeps the product's sign-in in, brought by its person.
+  // The file a machine keeps the product's sign-in in, brought by whoever holds it.
   app.post(ALL, tooLarge, async (c) => {
     const found = await byHand(c);
     if (found instanceof Response) {
@@ -153,7 +153,7 @@ export function registerProductSignInsRest(
     if (!parsed.success) {
       return invalid(c, "The file");
     }
-    const { person, agent } = found;
+    const { by, agent } = found;
     const none = await nothingRuns(c, agent);
     if (none !== undefined || secrets === undefined) {
       return none ?? sessionRequired(c);
@@ -168,10 +168,10 @@ export function registerProductSignInsRest(
       driver,
       form: "file",
       files: read.files,
-      by: person,
+      by,
       now: clock.now(),
     });
-    return answer(c, agent, person);
+    return answer(c, agent, by);
   });
 
   // A sign-in at the product's own page: begun, answered with the code it gave, or let go of.
@@ -184,7 +184,7 @@ export function registerProductSignInsRest(
     if (!parsed.success) {
       return invalid(c, "The product");
     }
-    const { person, agent } = found;
+    const { by, agent } = found;
     const none = await nothingRuns(c, agent);
     if (none !== undefined) {
       return none;
@@ -192,10 +192,10 @@ export function registerProductSignInsRest(
     await beginLinking(database, {
       account: agent,
       driver: parsed.data.driver,
-      by: person,
+      by,
       now: clock.now(),
     });
-    return answer(c, agent, person);
+    return answer(c, agent, by);
   });
   app.post(`${LINKING}/code`, tooLarge, async (c) => {
     const found = await byHand(c);
@@ -209,14 +209,14 @@ export function registerProductSignInsRest(
     try {
       await answerLinking(database, secrets, {
         account: found.agent,
-        by: found.person,
+        by: found.by,
         code: parsed.data.code,
         now: clock.now(),
       });
     } catch (error) {
       return refused(c, error);
     }
-    return answer(c, found.agent, found.person);
+    return answer(c, found.agent, found.by);
   });
   app.delete(LINKING, async (c) => {
     const found = await byHand(c);
@@ -224,7 +224,7 @@ export function registerProductSignInsRest(
       return found;
     }
     await endLinking(database, found.agent.id);
-    return answer(c, found.agent, found.person);
+    return answer(c, found.agent, found.by);
   });
 
   // After the one above, whose word is no product's name.
@@ -240,12 +240,12 @@ export function registerProductSignInsRest(
         driver: (HOSTED_DRIVERS as readonly string[]).includes(driver)
           ? (driver as HostedDriver)
           : "",
-        by: found.person,
+        by: found.by,
         now: clock.now(),
       });
     } catch (error) {
       return refused(c, error);
     }
-    return answer(c, found.agent, found.person);
+    return answer(c, found.agent, found.by);
   });
 }

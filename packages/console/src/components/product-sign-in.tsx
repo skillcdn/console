@@ -56,7 +56,7 @@ export interface ProductSignInPanelProps {
   readonly signIns: RestProductSignIns;
   /** The product the account's settings name, whose sign-in it works with. */
   readonly driver: string;
-  /** Whether the reader may link one: a person who supervises the account, while something runs accounts at the console. */
+  /** Whether the reader may link one: whoever supervises the account, while something runs accounts at the console. */
   readonly links: boolean;
   /** Whether the reader may take one away, or stop one that is being linked: whoever supervises the account, wherever it runs. */
   readonly unlinks: boolean;

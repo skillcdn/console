@@ -6,6 +6,7 @@ import process from "node:process";
 import {
   agentPath,
   type HostedDriver,
+  REST_ROUTES,
   type RestProductSignIns,
   restAgentSettingsSchema,
   restProductSignInsSchema,
@@ -53,7 +54,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   listed: ["alice", "bob"],
   secret: SECRET,
 });
-const { send, readAs, sendAs, makeAgent, idOf, tokenOf } = apiOf(h);
+const { send, readAs, sendAs, makeAgent, commandOf, idOf, tokenOf } = apiOf(h);
 const secrets = createSecrets(SECRET);
 const within = { timeout: 30_000, interval: 20 };
 const root = mkdtempSync(join(tmpdir(), "console-linking-"));
@@ -274,6 +275,43 @@ describe("a sign-in at the product's own page", () => {
     expect((await filesOf("codex-cloud"))?.["auth.json"]).toContain("invented-access-alices");
     await expect.poll(() => inside(one.dir), within).toEqual([]);
     await expect.poll(() => one.signIns.waits(), within).toBe(false);
+  });
+
+  it("is linked by an agent account that supervises, shown to it alone, and used while it does", async () => {
+    await makeAgent(alice, { login: "eli", handle: "lead", name: "Lead" });
+    const lead = await h.signIn("eli");
+    const under = async (managerId: string) =>
+      send(alice, "PATCH", `${REST_ROUTES.people}/${mira}`, { managerId });
+    expect(
+      await errorOf(await send(lead, "POST", `${signInsPath}/linking`, { driver: "codex-cloud" })),
+    ).toBe("auth.forbidden");
+    expect((await under(await idOf(lead))).status).toBe(200);
+    for (const secret of [await tokenOf(lead, "its agent"), await commandOf(lead)]) {
+      const asked = send(bearer(secret), "POST", `${signInsPath}/linking`, {
+        driver: "codex-cloud",
+      });
+      expect(await errorOf(await asked)).toBe("auth.session_required");
+    }
+    const product = codexSignIn();
+    const one = await role(product.spawn);
+    await send(lead, "POST", `${signInsPath}/linking`, { driver: "codex-cloud" });
+    await expect.poll(async () => (await linking(lead))?.state, within).toBe("shown");
+    expect(await linking(lead)).toMatchObject({ yours: true, code: "QK7M-2XW9P" });
+    expect(await linking(bearer(await commandOf(lead)))).toMatchObject({
+      yours: false,
+      code: null,
+    });
+    expect(await linking()).toMatchObject({
+      startedBy: { login: "eli" },
+      yours: false,
+      code: null,
+    });
+    product.runs[0]?.signs("leads");
+    await expect.poll(async () => (await read()).items.length, within).toBe(1);
+    expect((await read()).items[0]).toMatchObject({ linkedBy: { login: "eli" }, standing: "good" });
+    await expect.poll(() => one.linked(), within).toBe(1);
+    expect((await under(await idOf(bob))).status).toBe(200);
+    expect((await read()).items[0]).toMatchObject({ standing: "left" });
   });
 
   it("takes the code its page gives, says of one cut short that it was none, and waits for another", async () => {

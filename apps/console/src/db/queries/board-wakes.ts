@@ -1083,7 +1083,7 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
   if (account === undefined) {
     return [];
   }
-  // At the console it is a person's own sign-in that they linked (ADR-0389): they are told of
+  // At the console it is a sign-in of their own that somebody linked (ADR-0389): they are told of
   // it, whoever the account reports to, since nobody else can link it again as theirs.
   const { detail } = event.data;
   const linked = detail === "linked" || detail === "ended";

@@ -9,7 +9,7 @@ import { notErased, type PersonRecord, personColumns, stillIn, toPerson } from "
 import { answeredFor } from "./sessions.js";
 
 // The environments an agent account's command is signed in at, away from every machine
-// (ADR-0390): each a session of the account made for that place by a person who supervises it.
+// (ADR-0390): each a session of the account made for that place by whoever supervises it.
 // It lets in whom the account's own session lets in, ends on its day whether it is used or not,
 // and lets nobody in once whoever made it, who alone was shown its secret, supervises the account
 // no more. It is no sign-in of the account's: no list of those holds it, and none of what ends

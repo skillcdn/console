@@ -5,7 +5,7 @@ import { takenTrimmed } from "./text.js";
 
 // The environment an agent's product works in, away from every machine of a person's
 // (docs/specs/runner/a-desk-away.md): the `console` command there is signed in as the account
-// by a session made for that environment (ADR-0390), which a person who supervises the account
+// by a session made for that environment (ADR-0390), which whoever supervises the account
 // makes on its page and puts there once. Here is what the console says of one, which is never
 // the session's secret after it was made.
 
@@ -44,7 +44,7 @@ export type RestAgentEnvironment = z.infer<typeof restAgentEnvironmentSchema>;
 
 /** `GET /api/v1/agents/<handle>/environments`: those that were not ended and whose day has not passed, the newest first. */
 export const restAgentEnvironmentsSchema = z.object({
-  /** Whether the reader may make one and end one: a person who supervises the account, with their own hand. A token, a command and an agent account read alone. */
+  /** Whether the reader may make one and end one: whoever supervises the account, with their own hand. A token, a command and the account itself read alone. */
   changes: z.boolean(),
   items: z.array(restAgentEnvironmentSchema),
 });

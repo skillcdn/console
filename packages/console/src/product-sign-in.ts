@@ -3,7 +3,7 @@ import { HOSTED_DRIVERS } from "./agent-hosting.js";
 import { restPersonSchema } from "./schemas.js";
 
 // The sign-in of its product an agent account at the console works with (ADR-0386, ADR-0387,
-// docs/specs/runner/at-the-console.md): linked by a person who supervises the account, for that
+// docs/specs/runner/at-the-console.md): linked by whoever supervises the account, for that
 // account alone. Here is what the console says of one, which is never the sign-in.
 
 /** How long a sign-in that was begun waits for its person, in minutes: as long as the codes the products give. */
@@ -106,7 +106,7 @@ export type RestProductSignIn = z.infer<typeof restProductSignInSchema>;
 
 /** `GET /api/v1/agents/<handle>/product-sign-ins`: the products' sign-ins linked for the account, a product each, and the one that is being linked. */
 export const restProductSignInsSchema = z.object({
-  /** Whether the reader may change them: a person who supervises the account, with their own hand. A token, a command and an agent account read alone. */
+  /** Whether the reader may change them: whoever supervises the account, with their own hand. A token, a command and the account itself read alone. */
   changes: z.boolean(),
   items: z.array(restProductSignInSchema),
   linking: z.nullable(restProductSignInLinkingSchema),

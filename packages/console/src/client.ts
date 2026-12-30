@@ -1203,7 +1203,7 @@ export interface ConsoleClient {
   productSignIns(handle: string, signal?: AbortSignal): Promise<RestProductSignIns>;
   /**
    * Begins a sign-in at the product's own page for the account; its link stands in what is read
-   * of the sign-ins once the product gave it. For a person who supervises it, on the console's
+   * of the sign-ins once the product gave it. For whoever supervises it, on the console's
    * own pages, as everything that changes one.
    */
   linkProductSignIn(handle: string, input: RestProductSignInLinkInput): Promise<RestProductSignIns>;
@@ -1222,7 +1222,7 @@ export interface ConsoleClient {
   agentEnvironments(handle: string, signal?: AbortSignal): Promise<RestAgentEnvironments>;
   /**
    * Makes the account's sign-in for one environment, and answers it this once: whoever holds it
-   * is the account. For a person who supervises it, on the console's own pages, as is its end.
+   * is the account. For whoever supervises it, on the console's own pages, as is its end.
    */
   makeAgentEnvironment(
     handle: string,

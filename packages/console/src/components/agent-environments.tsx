@@ -14,7 +14,7 @@ import { Button, Callout, CopyButton, shownName, Time } from "./ui.js";
 
 export interface AgentEnvironmentsProps {
   readonly environments: readonly RestAgentEnvironment[];
-  /** Whether the reader may make one and end one: a person who supervises the account, on the console's own pages. */
+  /** Whether the reader may make one and end one: whoever supervises the account, on the console's own pages. */
   readonly changes: boolean;
   /** The one just made, until the reader is done with it. */
   readonly made?: RestAgentEnvironmentMade | undefined;

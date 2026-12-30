@@ -176,7 +176,7 @@ describe("a sign-in of an agent account for an environment", () => {
     expect((await get(bearer(command), REST_ROUTES.me)).status).toBe(200);
   });
 
-  it("is a person's to make at the console's own pages, and nobody else's", async () => {
+  it("is a supervisor's to make at the console's own pages, a person's or an agent account's, and nobody else's", async () => {
     const made = await make("Kept");
     const each = async (as: As) => [
       await refusal(await send(as, "POST", PATH, { name: "Mine" })),
@@ -199,8 +199,7 @@ describe("a sign-in of an agent account for an environment", () => {
     for (const [status] of await each({ cookie: bob, origin: "https://elsewhere.example" })) {
       expect(status).toBe(403);
     }
-    // The account makes none of itself, from its page or where one is signed in already, nor
-    // does an agent account that supervises it.
+    // The account makes none of itself, from its page or where one is signed in already.
     expect(await each(await h.signIn("carol"))).toEqual(both(403, "auth.forbidden"));
     expect(await each(bearer(made.secret))).toEqual(both(403, "auth.forbidden"));
     await makeAgent(alice, { login: "eli", handle: "lead", name: "Lead" });
@@ -208,15 +207,35 @@ describe("a sign-in of an agent account for an environment", () => {
     const under = async (managerId: string) =>
       send(alice, "PATCH", `${REST_ROUTES.people}/${mira}`, { managerId });
     expect((await under(await idOf(lead))).status).toBe(200);
-    expect(await each(lead)).toEqual(both(403, "auth.forbidden"));
-    // What each of them reads says so before they press anything.
+    // An agent account that supervises it does as a person does: by its own hand, and by no
+    // command or token of its own. What each reads says so before they press anything.
     const changes = async (as: As) => (await readAs(restAgentEnvironmentsSchema, as, PATH)).changes;
-    expect(await changes(lead)).toBe(false);
+    expect(await changes(lead)).toBe(true);
+    for (const secret of [await tokenOf(lead, "its agent"), await commandOf(lead)]) {
+      expect(await each(bearer(secret))).toEqual(both(403, "auth.session_required"));
+      expect(await changes(bearer(secret))).toBe(false);
+    }
+    const its = await sendAs(
+      restAgentEnvironmentMadeSchema,
+      lead,
+      "POST",
+      PATH,
+      { name: "By lead" },
+      201,
+    );
+    expect(its.environment).toMatchObject({ madeBy: { login: "eli" }, standing: "good" });
+    const opens = async () => (await get(bearer(its.secret), agentPath("me", "secrets"))).status;
+    expect(await opens()).toBe(200);
     expect((await under(await idOf(bob))).status).toBe(200);
+    // Whoever it was, what they gave ends with their supervision.
+    expect(await opens()).toBe(401);
+    await end(its.environment.id);
     expect(await changes(bob)).toBe(true);
     for (const as of [await tokenOf(bob, "a third agent"), made.secret]) {
       expect(await changes(bearer(as))).toBe(false);
     }
+    // The account reads its own with its own hand, and gives itself nothing.
+    expect(await changes(await h.signIn("carol"))).toBe(false);
     expect((await listed()).map((one) => one.name)).toEqual(["Kept"]);
     // Read by the account itself too, there as anywhere.
     const own = await readAs(

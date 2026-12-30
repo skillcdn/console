@@ -26,7 +26,7 @@ import {
 } from "./people.js";
 
 // The sign-ins of the products an agent account at the console works with (ADR-0386, ADR-0387).
-// One is linked by a person who supervises the account, for that account and no other: it is
+// One is linked by whoever supervises the account, for that account and no other: it is
 // sealed with the account's id and the product in it, so that a row moved to another opens for
 // nobody, and it is opened here alone, for one call of the account, by the process that has the
 // account. It is good for as long as whoever linked it supervises the account: one person's
@@ -50,7 +50,7 @@ export type SignInFiles = Readonly<Record<string, string>>;
 const linkers = alias(people, "linkers");
 
 /**
- * Whether whoever linked a sign-in may have it used still: a person who is in, and supervises
+ * Whether whoever linked a sign-in may have it used still: one who is in, and supervises
  * the account now. Read on `people` as the account's row, joined with `linkers`.
  */
 const stillLinked = answersFor(linkers);

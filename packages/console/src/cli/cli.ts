@@ -9239,7 +9239,7 @@ const moveNeedLine = (
     ],
     sign_in: [
       "a sign-in of the product is linked",
-      `no sign-in of the product is linked, or it is out: a person who supervises the account links one at ${of.page}`,
+      `no sign-in of the product is linked, or it is out: whoever supervises the account links one, signed in at ${of.page}`,
     ],
     place: [
       "the place it works in is named",

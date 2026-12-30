@@ -3080,7 +3080,7 @@ export const en = {
         toItsPage: "Open its page",
         down: "This console does not run agent accounts now, so this one would not begin. Whoever operates the console starts its runner role. What is done here is kept.",
         viaToken:
-          "Its sign-ins are linked and made by a person signed in at the console itself: open this page there.",
+          "Its sign-ins are linked and made by whoever supervises it, signed in at the console itself: open this page there.",
         toDo: "What to do",
         where: {
           title: "Its product",

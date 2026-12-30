@@ -1,5 +1,5 @@
 // The environments an agent account's command is signed in at (ADR-0390,
-// docs/specs/runner/a-desk-away.md): made and ended by a person who supervises the account, on
+// docs/specs/runner/a-desk-away.md): made and ended by whoever supervises the account, on
 // the console's own pages. A session made here is the account to whoever holds it, so no token
 // makes one: a person's agent holds a token of theirs, and never another member's credential.
 
@@ -26,7 +26,7 @@ import {
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
-import { createAgentGuards, ownHand } from "./agent-guards.js";
+import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, sessionRequired } from "./auth.js";
 import { problemOf } from "./problem.js";
@@ -80,7 +80,7 @@ export function registerAgentEnvironmentsRest(
       return found;
     }
     const body: RestAgentEnvironments = {
-      changes: ownHand(found.caller),
+      changes: found.gives,
       items: (await listEnvironments(database, found.agent.id, clock.now())).map(shown),
     };
     return c.json(body);
@@ -100,7 +100,7 @@ export function registerAgentEnvironmentsRest(
     if (origin === undefined) {
       return sessionRequired(c);
     }
-    const { person, agent } = found;
+    const { by, agent } = found;
     const now = clock.now();
     const secret = newToken(COMMAND_SESSION_PREFIX);
     let environment: EnvironmentRecord;
@@ -112,7 +112,7 @@ export function registerAgentEnvironmentsRest(
         expiresAt: new Date(
           now.getTime() + (parsed.data.days ?? DEFAULT_ENVIRONMENT_DAYS) * DAY_MS,
         ),
-        by: person,
+        by,
         now,
       });
     } catch (error) {
@@ -121,7 +121,7 @@ export function registerAgentEnvironmentsRest(
     // Who made which account's; never the secret.
     logger.info(
       {
-        person: person.id,
+        person: by.id,
         agent: agent.id,
         environment: environment.id,
         requestId: c.get("requestId"),
@@ -138,18 +138,18 @@ export function registerAgentEnvironmentsRest(
     if (found instanceof Response) {
       return found;
     }
-    const { person, agent } = found;
+    const { by, agent } = found;
     const id = c.req.param("id");
     try {
       if (!UUID.test(id)) {
         throw new EnvironmentError("agent.environment_not_found");
       }
-      await endEnvironment(database, { account: agent, id, by: person, now: clock.now() });
+      await endEnvironment(database, { account: agent, id, by, now: clock.now() });
     } catch (error) {
       return refused(c, error);
     }
     logger.info(
-      { person: person.id, agent: agent.id, environment: id, requestId: c.get("requestId") },
+      { person: by.id, agent: agent.id, environment: id, requestId: c.get("requestId") },
       "a sign-in of an agent account for an environment was ended",
     );
     return c.body(null, 204);
