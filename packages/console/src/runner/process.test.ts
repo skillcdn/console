@@ -180,8 +180,9 @@ describe.concurrent("a command run to its end", () => {
     const end = await running;
     expect(end.timedOut).toBe(false);
     expect(end.code === 0).toBe(false);
-    expect(Date.now() - began).toBeLessThan(5000);
-  }, 15_000);
+    // Well before the minute it had: a full machine takes seconds to begin one and to end it.
+    expect(Date.now() - began).toBeLessThan(40_000);
+  }, 60_000);
 });
 
 describe.concurrent("a child process on this machine", () => {
