@@ -21,6 +21,7 @@ Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several rol
 
 An index on a table the board writes all the time is built beside the running console and not by a migration: it is listed with its statements in `BUILT_INDEXES`, outside the schema and its migrations, and `migrate` builds it concurrently after the migrations, in no transaction, still holding the migrations' lock.
 On a partitioned table, the transcript's events, it is built a partition at a time and each then made a part of the table's (`BUILT_PARTITIONED_INDEXES`), since PostgreSQL builds none concurrently on the whole; a partition made since has its own from the table.
+Making it a part waits two seconds at the most for whoever is at the partition, since all who come after stand behind it, and is tried again.
 A build that fails is said in the log and does not fail the run; the next run builds what is missing or was left not valid.
 A run of the migrations that finds their lock held tries again and never waits for it in a statement.
 Why: a migration runs in one transaction, and an index built there holds the table shared for the length of the build, so every write of the board waits; a statement that waits for the lock holds a snapshot a concurrent build waits for, which ends the build as a deadlock.

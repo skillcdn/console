@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "pg";
 import { MARK_OF_EVENT } from "./transcript-marks.js";
 
@@ -47,9 +48,10 @@ export const BUILT_INDEXES: readonly BuiltIndex[] = [
 /**
  * An index of the same kind on a table that is partitioned, which PostgreSQL builds beside its
  * writers a partition at a time and never whole: each partition's own is built `concurrently`
- * and then made a part of the table's, which is an entry of the catalog and holds nothing. A
- * partition made since has its own from the table (`ensureMonths`), and one brought back is
- * given it as it is attached.
+ * and then made a part of the table's, which reads no row, and waits for whoever read or wrote
+ * the partition in a transaction still open while everybody who comes after stands behind it. A
+ * partition made since has its own from the table (`ensureMonths`), and one brought back is given
+ * it as it is attached.
  */
 export interface BuiltPartitionedIndex {
   readonly schema: string;
@@ -82,8 +84,11 @@ export const BUILT_PARTITIONED_INDEXES: readonly BuiltPartitionedIndex[] = [
  * next run of `migrate` builds it.
  */
 const BUILD_LOCK_WAIT = "60s";
-/** How long the entry of a partitioned table's index waits for the writers under way: those that come after stand behind it meanwhile. */
+/** How long an entry of the catalog waits for whoever is at the table, or at a partition of it: those that come after stand behind it meanwhile. */
 const ENTRY_LOCK_WAIT = "2s";
+/** How often a partition's own index is tried to be made a part of the table's, and the pause between, in which whoever stood behind goes on: the queries use the index meanwhile, a part or not. */
+const ENTRY_TRIES = 5;
+const ENTRY_PAUSE_MS = 1_000;
 
 export interface IndexesBuilt {
   /** The indexes this run built, anew or again. */
@@ -147,7 +152,26 @@ export async function buildIndexes(
   return { built, failed };
 }
 
-/** Builds what is missing of one partitioned table's index, and says whether anything was. */
+/** Makes a partition's own index a part of the table's: waits for no lock longer than an entry does, and tries again. */
+async function attached(client: Client, statement: string): Promise<void> {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      await client.query(statement);
+      return;
+    } catch (error) {
+      const waited = (error as { readonly code?: unknown }).code === "55P03";
+      if (!waited || tries === ENTRY_TRIES) {
+        throw error;
+      }
+      await sleep(ENTRY_PAUSE_MS);
+    }
+  }
+}
+
+/**
+ * Builds what is missing of one partitioned table's index, and says whether anything was. A
+ * partition that cannot have its own now keeps none of the others from it, and is said at the end.
+ */
 async function buildPartitioned(
   client: Client,
   index: BuiltPartitionedIndex,
@@ -181,7 +205,7 @@ async function buildPartitioned(
      order by child.relname`,
     [named(index.table), whole],
   );
-  for (const { name } of without.rows) {
+  const buildOwn = async (name: string): Promise<void> => {
     const own = `${name}_${index.name}`;
     const left = await client.query<{ valid: boolean }>(
       "select indisvalid as valid from pg_index where indexrelid = to_regclass($1)",
@@ -196,8 +220,21 @@ async function buildPartitioned(
         `create index concurrently ${client.escapeIdentifier(own)} on ${named(name)} ${index.shape}`,
       );
     }
-    await client.query(`alter index ${whole} attach partition ${named(own)}`);
-    built = true;
+    await wait(ENTRY_LOCK_WAIT);
+    await attached(client, `alter index ${whole} attach partition ${named(own)}`);
+  };
+  const failures: unknown[] = [];
+  for (const { name } of without.rows) {
+    try {
+      await buildOwn(name);
+      built = true;
+    } catch (error) {
+      failures.push(error);
+    }
+    await wait(lockWait);
+  }
+  if (failures.length > 0) {
+    throw failures[0];
   }
   return built;
 }

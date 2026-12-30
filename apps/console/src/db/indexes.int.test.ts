@@ -211,7 +211,7 @@ describe("the index of a table that is partitioned, built a partition at a time"
     await client.query(`drop index transcript.${MARKS}`);
     const holder = await connect();
     await holder.query("begin");
-    await holder.query("lock table transcript.events_2031_02 in share mode");
+    await holder.query("lock table transcript.events_2031_01 in share mode");
     const builder = await connect();
     expect(await buildIndexes(builder, "200ms")).toEqual({
       built: [],
@@ -220,23 +220,51 @@ describe("the index of a table that is partitioned, built a partition at a time"
     await holder.query("commit");
     expect(await marks(client)).toEqual({
       "transcript.events": false,
-      "transcript.events_2031_01": true,
+      "transcript.events_2031_02": true,
     });
     // And what a build leaves whose session ended within it: the month's own, marked not valid.
-    await client.query(`create index ${own("2031_02")} on transcript.events_2031_02 (n)`);
+    await client.query(`create index ${own("2031_01")} on transcript.events_2031_01 (n)`);
     await client.query(
       "update pg_index set indisvalid = false where indexrelid = to_regclass($1)",
-      [`transcript.${own("2031_02")}`],
+      [`transcript.${own("2031_01")}`],
     );
     const run = await migrateDatabase(testDatabase.connectionString);
     expect(run.indexes).toEqual({ built: [MARKS], failed: [] });
     expect(await marks(client)).toEqual(EACH);
     const { rows } = await client.query<{ shape: string }>(
       "select pg_get_indexdef(to_regclass($1)) as shape",
-      [`transcript.${own("2031_02")}`],
+      [`transcript.${own("2031_01")}`],
     );
     expect(rows[0]?.shape).toContain("month, session_id, ");
   });
+
+  it("holds nobody who reads a month for longer than an entry waits, and tries again", async () => {
+    // What a build leaves that ended before it made a month's own a part of the table's.
+    const client = await connect();
+    const shape = BUILT_PARTITIONED_INDEXES[0]?.shape;
+    await client.query(`drop index transcript.${MARKS}`);
+    await client.query(`create index ${MARKS} on only transcript.events ${shape}`);
+    await client.query(`create index ${own("2031_01")} on transcript.events_2031_01 ${shape}`);
+    const month = "select count(*) from transcript.events_2031_01";
+    const reader = await connect();
+    await reader.query("begin");
+    await reader.query(month);
+    const run = buildIndexes(await connect());
+    await until(async () => {
+      const { rows } = await client.query<{ waits: boolean }>(
+        "select exists (select 1 from pg_locks where relation = to_regclass($1) and not granted) as waits",
+        [`transcript.${own("2031_01")}`],
+      );
+      return rows[0]?.waits === true;
+    });
+    // One that comes meanwhile stands behind it, for as long as the entry waits and no longer.
+    const next = await connect();
+    await next.query("set statement_timeout = '15s'");
+    await next.query(month);
+    await reader.query("commit");
+    expect(await run).toEqual({ built: [MARKS], failed: [] });
+    expect(await marks(client)).toEqual(EACH);
+  }, 60_000);
 
   it("is given to a month that was put away before there was one, as it is brought back", async () => {
     const client = await connect();
