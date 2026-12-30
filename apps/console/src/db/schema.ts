@@ -9,7 +9,10 @@ import {
   type CommentMention,
   DEFAULT_PACK_ROUND,
   GOAL_STATES,
+  HOSTED_DRIVERS,
   LINK_SOURCES,
+  LINK_STATES,
+  type LinkProblem,
   MEMBERSHIP_SOURCES,
   NOTIFICATION_KINDS,
   PACK_NOTE_STATES,
@@ -31,6 +34,7 @@ import {
   SESSION_ENDS,
   SESSION_KINDS,
   SIGN_IN_ENDS,
+  SIGN_IN_FORMS,
   SIGNAL_KINDS,
   SIGNAL_SOURCES,
   TASK_FOLLOW_STATES,
@@ -1053,6 +1057,92 @@ export const runnerRole = pgTable("runner_role", {
   heardAt: instant().notNull(),
   until: instant().notNull(),
 });
+
+/** The ways a product's sign-in is linked, and where one that was begun stands (docs/specs/runner/at-the-console.md). */
+const hostedSignIn = (table: { readonly driver: AnyPgColumn }) =>
+  sql`${table.driver} in (${sql.raw(literals(HOSTED_DRIVERS))})`;
+
+/**
+ * The sign-in of its product an account at the console works with (ADR-0386, ADR-0387): one a
+ * product, for that account alone. Its files are sealed with the account and the product in
+ * them, so that a row moved to another opens for nobody; `version` is another number at every
+ * writing, by which what a product wrote anew is kept over the writing it was handed and over
+ * no other. `linked_by` is who linked it, for as long as whose supervision it is used; it goes
+ * with them. `ends_at` is when the product says that it ends, `out_at` since when nobody is
+ * signed in with it, and `told_days` the last of the days ahead that was told of (ADR-0389).
+ */
+export const agentProductSignIns = pgTable(
+  "agent_product_sign_ins",
+  {
+    personId: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    driver: text().notNull(),
+    version: bigint({ mode: "number" }).notNull(),
+    sealed: text().notNull(),
+    form: text({ enum: SIGN_IN_FORMS }).notNull(),
+    linkedById: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    linkedAt: instant().notNull(),
+    endsAt: instant(),
+    outAt: instant(),
+    toldDays: integer(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.personId, table.driver] }),
+    index("agent_product_sign_ins_linker_idx").on(table.linkedById),
+    check("agent_product_sign_ins_driver_check", hostedSignIn(table)),
+    check(
+      "agent_product_sign_ins_form_check",
+      sql`${table.form} in (${sql.raw(literals(SIGN_IN_FORMS))})`,
+    ),
+  ],
+);
+
+/**
+ * A sign-in at a product's own page that a person began for an account and that is not linked
+ * yet (ADR-0387): one an account, for fifteen minutes. The role runs the product's command for
+ * it (`held_by`) and writes the link and the code the person is shown; `answer` is the code the
+ * product's page gave, sealed, from when they hand it over until the command has it.
+ */
+export const agentProductLinks = pgTable(
+  "agent_product_links",
+  {
+    personId: uuid()
+      .primaryKey()
+      .references(() => people.id, { onDelete: "cascade" }),
+    /** Another at every beginning: what is written of one that was let go of is of none. */
+    id: uuid().notNull(),
+    driver: text().notNull(),
+    state: text({ enum: LINK_STATES }).notNull(),
+    startedById: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    startedAt: instant().notNull(),
+    endsAt: instant().notNull(),
+    heldBy: uuid(),
+    link: text(),
+    code: text(),
+    takesCode: boolean().notNull().default(false),
+    answer: text(),
+    problem: text().$type<LinkProblem>(),
+  },
+  (table) => [
+    uniqueIndex("agent_product_links_id_idx").on(table.id),
+    index("agent_product_links_starter_idx").on(table.startedById),
+    check("agent_product_links_driver_check", hostedSignIn(table)),
+    check(
+      "agent_product_links_state_check",
+      sql`${table.state} in (${sql.raw(literals(LINK_STATES))})`,
+    ),
+    // One that came to nothing holds nothing to sign in with.
+    check(
+      "agent_product_links_failed_check",
+      sql`${table.state} <> 'failed' or (${table.link} is null and ${table.code} is null and ${table.answer} is null)`,
+    ),
+  ],
+);
 
 /**
  * A file a supervisor sent with a tell (ADR-0095): of that signal, kept with the

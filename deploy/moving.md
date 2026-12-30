@@ -90,7 +90,7 @@ One that stays is served again with `admin workspace resume acme`, and its secre
 ### What a copy does not hold
 
 - **The operator's record** of what was done to the workspace, and the settings the operator keeps for the whole deployment, the provider's app among them.
-- **What was sealed**, without the file of its secret: the pack tokens, the agent accounts' secrets and the secrets offered to them are in the copy, and open under that secret alone.
+- **What was sealed**, without the file of its secret: the pack tokens, the agent accounts' secrets, the secrets offered to them and the sign-ins to the products they work with at the console are in the copy, and open under that secret alone.
   A console started without it answers as before, and each value is entered again by whoever holds it.
 - **What is written after it**, which is why the workspace is suspended first.
 

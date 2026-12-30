@@ -10,9 +10,10 @@ import {
   type CloudCall as CodexCall,
   codexCloud,
 } from "../../../../packages/console/src/runner/testing/codex-cloud.js";
-import { HOMES, type OpenedSignIn, type SendAccount, type SignInKeeper } from "../hosting/sends.js";
+import type { OpenedSignIn, SendAccount, SignInKeeper } from "../hosting/sends.js";
+import { HOMES } from "../hosting/sign-in-files.js";
 
-// Test support: what an account at the console runs with (ADR-0380), in place of the
+// Test support: what an account at the console runs with (ADR-0380, ADR-0386), in place of the
 // products and of the table of sign-ins. The products are the package's own stand-ins, which
 // refuse what the real commands refuse; in front of them stands one who reads what a call was
 // handed, its environment and every file of its home, as a product would. Every sign-in is
@@ -25,19 +26,22 @@ export { claudeCloud, codexCloud };
 export const inventedSignIn = (
   of: Pick<SendAccount, "personId" | "driver">,
   writing = 1,
-): Readonly<Record<string, string>> =>
-  of.driver === "codex-cloud"
+): Readonly<Record<string, string>> => {
+  const word = `invented-${of.personId}-${writing}`;
+  return of.driver === "codex-cloud"
     ? {
         "auth.json": JSON.stringify({
           auth_mode: "chatgpt",
-          tokens: { access_token: `invented-${of.personId}-${writing}` },
+          OPENAI_API_KEY: null,
+          tokens: { id_token: word, access_token: word, refresh_token: word },
         }),
       }
     : {
         ".credentials.json": JSON.stringify({
-          claudeAiOauth: { accessToken: `invented-${of.personId}-${writing}` },
+          claudeAiOauth: { accessToken: word, refreshToken: word, scopes: ["user:inference"] },
         }),
       };
+};
 
 const keyOf = (account: SendAccount): string =>
   `${account.workspace}/${account.personId}/${account.driver}`;
@@ -126,7 +130,7 @@ export function readingWhatIsHanded(start: (handed: Handed, ...as: Parameters<Sp
 export function whoseSignIn(handed: Handed, driver: HostedDriver): string | undefined {
   const { folder, files } = HOMES[driver];
   const text = handed.files[`home/${folder}/${files[0]}`];
-  return text === undefined ? undefined : /invented-(.+)-\d+"/.exec(text)?.[1];
+  return text === undefined ? undefined : /invented-([^"]+)-\d+"/.exec(text)?.[1];
 }
 
 export type { ClaudeCall, CodexCall };

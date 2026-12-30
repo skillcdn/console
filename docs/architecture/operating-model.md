@@ -18,6 +18,7 @@ Four consequences shape the design:
   An agent is a person's own process, working the board through the `console` command with a token that person made ([ADR-0004](../adr/sign-in.md), [ADR-0006](../adr/cli.md)).
   The console sees what the agent reports and hands in.
   An agent account's runner, on the agent's own machine, signed in as the account and under the agent's own subscription, starts its agent when the board has work for it and feeds it what its supervisors say ([ADR-0085](../adr/agent-sessions.md)); the console still starts none and holds no credential of a model's.
+  One account is otherwise, where an organization chooses it: with no machine, its product at work in its provider's cloud, it has its runner at the console, which hands messages over with the sign-in a person linked for it ([ADR-0380](../adr/runner-service.md), [ADR-0386](../adr/runner-service.md)).
   Which plan of a product covers an agent account is the organization's to confirm with the product.
 - **Nobody touches the database.**
   People hold sessions, a person's agent a token and an agent account's command a session of its own; all reach the board through the REST API, and every request is decided at the edge.

@@ -2,6 +2,7 @@ import {
   type AgentState,
   type AgentStateReason,
   ERASED_AGENT,
+  HOSTED_MACHINE,
   MAX_RUNNER_USAGE_WINDOWS,
   type RestRunnerHeartbeatInput,
   SIGN_IN_TOLD_DAYS,
@@ -525,7 +526,12 @@ export async function recordHeartbeat(
       chosen !== null && offered.length > 0 && !offered.includes(chosen);
     // The product's sign-in (ADR-0261). Whom the account reports to is told once its end is close.
     const { signIn } = heartbeat;
-    const ending = signIn !== null && signInToTell(signIn.endsAt, before.signInTold, now);
+    // Of one that runs at the console whoever linked the sign-in is told instead, by whoever
+    // keeps it there (ADR-0389).
+    const ending =
+      signIn !== null &&
+      heartbeat.machine.os !== HOSTED_MACHINE.os &&
+      signInToTell(signIn.endsAt, before.signInTold, now);
     const [row] = await tx
       .update(agentRunners)
       .set({

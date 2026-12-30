@@ -81,6 +81,7 @@ export const BY_PLACE: Readonly<Record<string, Kind | { readonly is: string }>> 
   "/secret-offers/": "offer",
   "/secret-approvals/": "approval",
   "/sign-ins/": "agentSession",
+  "/product-sign-ins/": { is: "codex-cloud" },
   "/wakes/": "wake",
   "/signals/": { is: "2" },
   "/signals/:number/files/": "signalFile",
@@ -448,6 +449,21 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   },
   "DELETE /api/v1/agents/:handle/secret-approvals/:id": { ...NO_BODY, turn: 5 },
   "DELETE /api/v1/agents/:handle/sign-ins/:id": { ...NO_BODY, turn: 8 },
+  // No role that runs accounts is up by now, without which no product's sign-in is taken.
+  "POST /api/v1/agents/:handle/product-sign-ins": {
+    body: () => ({ driver: "codex-cloud", text: "{}" }),
+    own: "409 agent.no_hosting",
+  },
+  "POST /api/v1/agents/:handle/product-sign-ins/linking": {
+    body: () => ({ driver: "codex-cloud" }),
+    own: "409 agent.no_hosting",
+  },
+  "POST /api/v1/agents/:handle/product-sign-ins/linking/code": {
+    body: () => ({ code: "a-code" }),
+    own: "409 agent.sign_in_not_begun",
+  },
+  "DELETE /api/v1/agents/:handle/product-sign-ins/linking": NO_BODY,
+  "DELETE /api/v1/agents/:handle/product-sign-ins/:driver": { ...NO_BODY, turn: 8 },
   "GET /api/v1/agents/:handle/sessions/:id/events/stream": STREAM,
   "GET /api/v1/agents/:handle/sessions/:id/files/:file": PREVIEW,
   "POST /api/v1/agents/:handle/sessions/:id/events/:n/seal": {

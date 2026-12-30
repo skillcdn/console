@@ -96,6 +96,23 @@ Why: a person who has a subscription and no machine that stays on had no way to 
 Rejected: a second, smaller runner for this, whose rules would drift from the first; a container an account, which costs memory for an agent that works elsewhere and a right to start containers; the work in the `worker`, whose jobs any number of processes run at once; products that work where the runner is, which would be other people's code run beside everybody's accounts.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md).
 
+## ADR-0386: A product's sign-in at the console is one account's, opened for one call
+
+The sign-in of its product an account works with is a row of its own, sealed under the workspace's secret with the account and the product inside, and opened only by the process that has the account, for one call, into a folder of that call.
+What the product renewed is sealed back over the writing it was handed, by a number drawn anew at every writing, and over no other.
+A call is over once that is done, and its folder goes only then: a product's old sign-in is worth nothing once it has a new one, so the new one is never the thing that is thrown away.
+Why: a sign-in is a person's, and one of them used for another's work is what must never happen; so it is bound where it is kept, held to one process as it is opened, and gone from the disk with the call.
+Rejected: a home an account that stays on the volume, which every later fault could read; the account's secret store, which its agent reads; a count of the writings, by which one linked after another was taken away could pass for it.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The sign-in of its product".
+
+## ADR-0387: A person who supervises the account links the sign-in, and it is used while they do
+
+Linking is an act at the console's own pages by a person who supervises the account: by the product's own command of signing in, which the role runs and whose link and code that person alone is shown, or by the file a machine keeps the sign-in in.
+Once they supervise the account no more it is not used.
+Why: the link signs whoever opens it in, so a token or an agent that could begin one could have a person sign in for it; and an account that passed to another manager would otherwise go on with the sign-in of the one before.
+Rejected: a link any supervisor reads; a sign-in that outlives the supervision, which the page would have to ask the next manager to notice; a form for a password or a sign-in page of the console's own, which would stand between a person and the product.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Linking one".
+
 ## ADR-0388: A product's command is fetched at run time, by a digest written in the code
 
 The image ships no product.
@@ -104,6 +121,14 @@ Another version is a change of the code, with the driver tried against it.
 Why: a product is its maker's, under terms by which the image may not carry it, and larger than the image; what runs beside people's sign-ins has to be the file its maker published, whoever answers for the registry that day.
 Rejected: the package manager's own install, which runs what a package says and resolves a version anew; the digest the registry answers with, which whoever answers for it writes; the newest version, which nobody tried the driver with; a command the operator puts in the image, which every operator would do again at each release, and may do still with a volume filled beforehand.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The product's command".
+
+## ADR-0389: Whoever linked a sign-in is told before it ends, and what comes meanwhile waits
+
+At the console the end of a product's sign-in is told to the person who linked it, seven, three and one days ahead and once it is there, and the account runs no more until one is linked.
+What comes for it stays among its signals, in order, and its runner goes on from the last one it took.
+Why: nobody else can link it again as theirs, the account's manager among them, and the agent, which a machine's runner wakes for it, has no way to; a runner that went on asking a product that refuses would hand each message over in vain.
+Rejected: telling the account's manager, who may be another; one word at the end, when the work already stands.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The end of one".
 
 ## ADR-0390: A runner at the console is signed in by the deployment, for one run
 

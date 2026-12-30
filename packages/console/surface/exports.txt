@@ -58,7 +58,10 @@ entry ./api
 ./api ICON_GROUP_LIST
 ./api ICON_NAMES
 ./api INVITATION_DAYS
+./api LINK_MINUTES
+./api LINK_PROBLEMS
 ./api LINK_SOURCES
+./api LINK_STATES
 ./api LIST_LIMIT
 ./api MAX_AGENT_CONVERSATIONS_FOLLOWED
 ./api MAX_AGENT_ELSEWHERE
@@ -100,6 +103,7 @@ entry ./api
 ./api MAX_LANGUAGE_TAG_LENGTH
 ./api MAX_LFS_POINTER_BYTES
 ./api MAX_LINKS
+./api MAX_LINK_CODE
 ./api MAX_LINK_LABEL_LENGTH
 ./api MAX_LOGIN_LENGTH
 ./api MAX_MESSENGERS
@@ -177,6 +181,7 @@ entry ./api
 ./api MAX_SIGNAL_ATTACHMENTS
 ./api MAX_SIGNAL_KEY_LENGTH
 ./api MAX_SIGNAL_LENGTH
+./api MAX_SIGN_IN_TEXT
 ./api MAX_SKILLS_ADDRESS_LENGTH
 ./api MAX_STREAMS
 ./api MAX_STREAMS_PER_PERSON
@@ -282,7 +287,9 @@ entry ./api
 ./api SIGNAL_SOURCES
 ./api SIGN_IN_ENDS
 ./api SIGN_IN_FAILURES
+./api SIGN_IN_FORMS
 ./api SIGN_IN_PARAM
+./api SIGN_IN_STANDINGS
 ./api SIGN_IN_TOLD_DAYS
 ./api SKILLS_STATUSES
 ./api SUPERVISED_SETTING_KEYS
@@ -593,6 +600,12 @@ entry ./api
 ./api restPluginSettingsPatchSchema
 ./api restPluginWidgetSchema
 ./api restPluginsSchema
+./api restProductSignInCodeInputSchema
+./api restProductSignInFileInputSchema
+./api restProductSignInLinkInputSchema
+./api restProductSignInLinkingSchema
+./api restProductSignInSchema
+./api restProductSignInsSchema
 ./api restProjectGlanceSchema
 ./api restProjectIconSchema
 ./api restProjectInputSchema
@@ -756,7 +769,9 @@ entry ./api
 ./api type IconGroup
 ./api type IconName
 ./api type IconSection
+./api type LinkProblem
 ./api type LinkSource
+./api type LinkState
 ./api type MembershipSource
 ./api type NameableMember
 ./api type NamedService
@@ -966,6 +981,12 @@ entry ./api
 ./api type RestPluginSettingsPatch
 ./api type RestPluginWidget
 ./api type RestPlugins
+./api type RestProductSignIn
+./api type RestProductSignInCodeInput
+./api type RestProductSignInFileInput
+./api type RestProductSignInLinkInput
+./api type RestProductSignInLinking
+./api type RestProductSignIns
 ./api type RestProject
 ./api type RestProjectGlance
 ./api type RestProjectIcon
@@ -1071,6 +1092,8 @@ entry ./api
 ./api type SetupRole
 ./api type SignInEnd
 ./api type SignInFailure
+./api type SignInForm
+./api type SignInStanding
 ./api type SignalKind
 ./api type SignalSender
 ./api type SignalSource

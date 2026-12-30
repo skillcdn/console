@@ -31,6 +31,7 @@ import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { forgetTelling, noticeToldOf, toldBy } from "./plugin-notices.js";
+import { linkerOf } from "./product-sign-ins.js";
 import { excerptOf } from "./runs.js";
 import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
 
@@ -1006,14 +1007,29 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
       ),
     )
     .limit(1);
-  if (account === undefined || account.managerId === null) {
+  if (account === undefined) {
+    return [];
+  }
+  // At the console it is a person's own sign-in that they linked (ADR-0389): they are told of
+  // it, whoever the account reports to, since nobody else can link it again as theirs.
+  const { detail } = event.data;
+  const linked = detail === "linked" || detail === "ended";
+  const told = linked
+    ? await linkerOf(database, account.id, event.data.name ?? "")
+    : account.managerId;
+  if (told === undefined || told === null) {
     return [];
   }
   const concerned = new Concerned();
-  concerned.add([account.managerId], "agent");
+  concerned.add([told], "agent");
   const called = account.handle === null ? login : `@${account.handle}`;
-  const by =
-    event.data.detail === "secret" ? "by the day its secret carries" : "as its product says";
+  const by = detail === "secret" ? "by the day its secret carries" : "as its product says";
+  const said =
+    detail === "ended"
+      ? `The sign-in you linked for the agent account ${called} has ended: what comes for it waits in order until one is linked again, on the account's page, under Settings.`
+      : detail === "linked"
+        ? `The sign-in you linked for the agent account ${called} ends ${until}. Link it again before then, on the account's page, under Settings, and it works on without a pause.`
+        : `The agent account ${called}, which reports to you, is signed in to its product until ${until} (${by}). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent ${account.handle ?? login}`;
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),
@@ -1021,8 +1037,7 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
     new Map(),
     {
       key: `sign-in:${account.handle ?? login}`,
-      words: () =>
-        `The agent account ${called}, which reports to you, is signed in to its product until ${until} (${by}). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent ${account.handle ?? login}`,
+      words: () => said,
       aboutId: account.id,
     },
   );

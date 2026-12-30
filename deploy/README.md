@@ -992,13 +992,16 @@ The name of the role is kept from release to release; what it does stands outsid
 - **One works at a time**, by a lock in the database: a second waits until the first is gone, so that a rollout may start the new one before the old one ends.
   One whose connection to the database is lost lets go of every account and asks for the lock again.
 - **A volume of its own**, named by `RUNNER_DATA_DIR`, that the image's user may write to and no other container mounts.
-  It holds the products' commands, several hundred megabytes each, and for as long as a call lasts the folder the call works in.
-  Nothing in it needs a backup: an empty one is filled again.
+  It holds the products' commands, several hundred megabytes each, and for as long as a call lasts the folder the call works in, with that account's sign-in to its product in it, open to the image's user alone.
+  So it is kept as the database is, and copied nowhere; nothing in it needs a backup, and an empty one is filled again.
 - **The products' commands are not in the image.** Each is its maker's, under its maker's terms.
   The role fetches the one version its driver was tried with from `RUNNER_REGISTRY_URL` as the first account needs it, runs nothing of the package's own at its install, and refuses a file whose digest is not the one written in the image.
   Without a way there, the files may be put on the volume beforehand by whoever keeps it, unpacked as `products/<name>-<version>/`.
+- **The products' sign-ins** are the people's own: whoever supervises an account links one for it on its page, and it is kept sealed under `AUTH_SECRET`, for that account alone.
+  Whether an installation may hold a person's sign-in to a product, a subscription of their own among it, is for whoever operates it to read in that product's terms.
 - **Outbound HTTPS** to the registry, to the providers of the products (OpenAI's and Anthropic's hosts), and to Slack and Discord where an account listens there.
 - **Memory**: the role itself is of the size of an `api`; each call of a product is a process of a few hundred megabytes, `RUNNER_CALLS_AT_ONCE` of them at the most.
+  Beside them as many of the products' commands may wait for a person who signs in, fifteen minutes each at the most, of 60 to 100 MB as they were measured.
   One of Codex lasts as long as the turn, one of Claude Code as long as it takes to hand a message over.
 - **In a deployment of several workspaces** the one role serves them all, each workspace's accounts over its own database and under its own secret.
   A workspace in use has its accounts running; a quiet one is looked at every five minutes, and keeps only those something waits for.

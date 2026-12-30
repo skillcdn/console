@@ -350,6 +350,31 @@ export {
 export { placesFile } from "./placed-files.js";
 export * from "./plugin/rest-schemas.js";
 export {
+  LINK_MINUTES,
+  LINK_PROBLEMS,
+  LINK_STATES,
+  type LinkProblem,
+  type LinkState,
+  MAX_LINK_CODE,
+  MAX_SIGN_IN_TEXT,
+  type RestProductSignIn,
+  type RestProductSignInCodeInput,
+  type RestProductSignInFileInput,
+  type RestProductSignInLinkInput,
+  type RestProductSignInLinking,
+  type RestProductSignIns,
+  restProductSignInCodeInputSchema,
+  restProductSignInFileInputSchema,
+  restProductSignInLinkInputSchema,
+  restProductSignInLinkingSchema,
+  restProductSignInSchema,
+  restProductSignInsSchema,
+  SIGN_IN_FORMS,
+  SIGN_IN_STANDINGS,
+  type SignInForm,
+  type SignInStanding,
+} from "./product-sign-in.js";
+export {
   checkRecords,
   isLfsPointer,
   isRecordDay,

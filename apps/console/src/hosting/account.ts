@@ -4,6 +4,7 @@ import { createClient, HOSTED_DRIVERS, HOSTED_MACHINE } from "@skillcdn/console/
 import {
   createRunner,
   DEFAULT_RUNNER_CONFIG,
+  type Driver,
   keptBySourceOf,
   type Runner,
   type RunnerModules,
@@ -26,8 +27,10 @@ import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { noSooner } from "./fetch.js";
+import type { Room } from "./places.js";
 import { findUntil, type Products } from "./products.js";
-import type { SendAccount, Sends, SignInKeeper } from "./sends.js";
+import type { SendAccount, Sends } from "./sends.js";
+import type { SignIns } from "./sign-ins.js";
 
 // One account at the console (ADR-0380): the runner of the package, the one there is, given a
 // host without a machine. Where a machine gives it a desk, a file for its state and a sign-in
@@ -47,6 +50,8 @@ export interface HostedHost {
   readonly instance: string;
   readonly products: Products;
   readonly sends: Sends;
+  /** Room for the products' commands of signing in, which every workspace shares. */
+  readonly linkRoom: Room;
   readonly modules: RunnerModules;
   readonly wakes: Pick<NonNullable<RunnerOptions["wakes"]>, "fetch" | "socket">;
   readonly clock: Clock;
@@ -65,8 +70,63 @@ export interface HostedPlace {
   readonly origin: string;
   /** The console's own API, in this process. */
   readonly fetch: FetchLike;
-  readonly keeper: SignInKeeper;
+  /** The sign-ins of the workspace's accounts: opened for a call, and told what the product says of them. */
+  readonly signIns: Pick<SignIns, "keeper" | "ends" | "out">;
   readonly logger: Logger;
+}
+
+/**
+ * The driver, with what the product says of its sign-in told to where that is kept: until when
+ * it is good, and that nobody is signed in with it (ADR-0389). The account is then begun with
+ * no more until one is linked, and what came for it waits.
+ */
+function watched(
+  driver: Driver,
+  account: SendAccount,
+  signIns: HostedPlace["signIns"],
+  logger: Logger,
+): Driver {
+  const kept = (work: Promise<void>): Promise<void> =>
+    work.catch((error: unknown) => {
+      logger.error(
+        { err: error, account: account.personId },
+        "what a product says of a sign-in could not be written",
+      );
+    });
+  const { signIn } = driver;
+  const ends = signIn?.ends?.bind(signIn);
+  return {
+    ...driver,
+    ...(ends === undefined
+      ? {}
+      : {
+          signIn: {
+            ...signIn,
+            async ends(env) {
+              const said = await ends(env);
+              const at = Date.parse(said?.endsAt ?? "");
+              if (Number.isFinite(at)) {
+                await kept(signIns.ends(account, new Date(at)));
+              }
+              return said;
+            },
+          },
+        }),
+    start(options) {
+      const session = driver.start(options);
+      return {
+        ...session,
+        events: (async function* () {
+          for await (const event of session.events) {
+            if (event.type === "cannot_go_on" && event.reason === "sign_in") {
+              await kept(signIns.out(account));
+            }
+            yield event;
+          }
+        })(),
+      };
+    },
+  };
 }
 
 /** How a run of an account ended: it was stopped, or it cannot go on as it is, and why. */
@@ -218,16 +278,21 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       const line = (text: string): void => logger.info({ account: personId }, text);
       const runner = createRunner({
         client,
-        driver: make({
-          spawn: host.sends.spawnFor(of, place.keeper),
-          // No call works in a folder but its own, which the calls themselves see to.
-          cwd: "/",
-          command: product.command,
-          version: APP_VERSION,
-          platform: "linux",
-          scratch: () => host.sends.scratch(),
-          cloud: config.cloud,
-        }),
+        driver: watched(
+          make({
+            spawn: host.sends.spawnFor(of, place.signIns.keeper),
+            // No call works in a folder but its own, which the calls themselves see to.
+            cwd: "/",
+            command: product.command,
+            version: APP_VERSION,
+            platform: "linux",
+            scratch: () => host.sends.scratch(),
+            cloud: config.cloud,
+          }),
+          of,
+          place.signIns,
+          logger,
+        ),
         config,
         askAgainAt,
         cwd: "/",

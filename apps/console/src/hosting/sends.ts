@@ -2,11 +2,20 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { HostedDriver } from "@skillcdn/console/api";
-import type { Child, Scratch, Spawn } from "@skillcdn/console/runner";
+import {
+  type Child,
+  cutShownEnd,
+  type Redactor,
+  redactorOf,
+  type Scratch,
+  type Spawn,
+} from "@skillcdn/console/runner";
+import type { SignInFiles } from "../db/queries/product-sign-ins.js";
 import type { Logger } from "../logger.js";
 import type { Places } from "./places.js";
+import { HOMES, signInAt, tokensOf } from "./sign-in-files.js";
 
-// The calls of the products' commands at the console (ADR-0380), each on its own: a folder that
+// The calls of the products' commands at the console (ADR-0386), each on its own: a folder that
 // is made for it, for the console's own user alone, and removed after it; a home in that folder
 // that holds the account's own sign-in and nothing else; and an environment built from nothing,
 // which names that home. No call is handed a path of another's, and the folder the calls' folders
@@ -23,7 +32,7 @@ export interface SendAccount {
 /** A sign-in opened for one call: the files of the product's home, and which writing of it they are. */
 export interface OpenedSignIn {
   readonly version: number;
-  readonly files: Readonly<Record<string, string>>;
+  readonly files: SignInFiles;
 }
 
 /** Where the sign-ins of one workspace's accounts are kept. */
@@ -40,37 +49,6 @@ export interface SignInKeeper {
   renewed(account: SendAccount, from: OpenedSignIn): Promise<number | undefined>;
 }
 
-/** The home each product reads, by the variable that names it, and the files its sign-in is. */
-export const HOMES: Readonly<
-  Record<
-    HostedDriver,
-    {
-      readonly variable: string;
-      readonly folder: string;
-      /** The files of a sign-in: the first is the one without which there is none. */
-      readonly files: readonly string[];
-      /** What else the home begins with: the product's own settings, and never a secret. */
-      readonly begins: Readonly<Record<string, string>>;
-    }
-  >
-> = {
-  "codex-cloud": {
-    variable: "CODEX_HOME",
-    folder: ".codex",
-    files: ["auth.json"],
-    // In a file of its home and in no keyring of the machine, whatever the product finds there.
-    begins: { "config.toml": 'cli_auth_credentials_store = "file"\n' },
-  },
-  "claude-cloud": {
-    variable: "CLAUDE_CONFIG_DIR",
-    folder: ".claude",
-    files: [".credentials.json", ".claude.json"],
-    begins: {},
-  },
-};
-
-/** The most a file of a sign-in holds. */
-export const MAX_SIGN_IN_FILE_BYTES = 64 * 1024;
 /** How often the home of a call under way is looked at for a sign-in the product wrote anew. */
 const LOOK_EVERY_MS = 15_000;
 /** Where a system keeps its programs: all a product is told of the machine. */
@@ -128,9 +106,23 @@ export interface SendsOptions {
   readonly lookEveryMs?: number | undefined;
 }
 
+/** A product's own command of signing in, started for a person who began it (ADR-0387). */
+export interface SigningIn {
+  readonly child: Child;
+  /** What the command wrote into its home, once it said that the person is signed in; nothing where no sign-in is there. */
+  files(): Promise<SignInFiles | undefined>;
+  /** Ends the command where it still runs, and removes its folder. */
+  remove(): Promise<void>;
+}
+
 export interface Sends {
   /** What starts the product's command for one account, in the place of a machine's own. */
   spawnFor(account: SendAccount, keeper: SignInKeeper): Spawn;
+  /**
+   * Starts a product's own command of signing in, in a folder of its own and a home nobody is
+   * signed in in. It takes no place among the calls: it waits for a person, for minutes.
+   */
+  signIn(command: string, args: readonly string[], driver: HostedDriver): Promise<SigningIn>;
   /** Folders for what a message carries, a picture say, each its call's own. */
   scratch(): Promise<Scratch>;
   /** Whether a call that hands something over is under way for the account, or waits for its place. */
@@ -138,12 +130,13 @@ export interface Sends {
   /** Takes stock of what calls that were cut left behind: before the first call. */
   begin(): Promise<void>;
   /**
-   * Of the calls a process before this one was cut in, those of one workspace: a sign-in the
-   * product wrote anew meanwhile is kept, and the folder goes.
+   * Of the calls whose sign-in could not be kept as they ended, for the process was cut or its
+   * database away, those of one workspace: what the product wrote anew is kept, and the folder
+   * goes. Fails where it cannot be kept now either, and may be asked again.
    */
   recover(workspace: string, keeper: SignInKeeper): Promise<void>;
-  /** Removes what is left of calls whose workspace nobody asked for. */
-  forget(): Promise<void>;
+  /** Removes what is left of calls whose workspace is none of those looked after here. */
+  forget(isHere: (workspace: string) => boolean): Promise<void>;
   /** Ends every call at once: the process may work for no account any more. */
   cut(): void;
   /** Ends every call and waits until each is put away. */
@@ -202,7 +195,10 @@ function childToBe(
   };
 }
 
-const readWhose = (text: string): SendAccount & { readonly version: number } => {
+/** Whose a call's folder is, as `whose.json` in it says: the account, and which writing of its sign-in is there. */
+type Whose = SendAccount & { readonly version: number };
+
+const readWhose = (text: string): Whose => {
   const json: unknown = JSON.parse(text);
   const { personId, workspace, driver, version } = Object(json) as Record<string, unknown>;
   if (
@@ -216,48 +212,17 @@ const readWhose = (text: string): SendAccount & { readonly version: number } => 
   return { personId, workspace, driver, version };
 };
 
-/** The files of a sign-in as they stand in a home; nothing where the first is not there, or one is cut short or none. */
-async function filesIn(
-  folder: string,
-  driver: HostedDriver,
-): Promise<Readonly<Record<string, string>> | undefined> {
-  const { folder: home, files } = HOMES[driver];
-  const read: Record<string, string> = {};
-  for (const [index, name] of files.entries()) {
-    const text = await readFile(join(folder, "home", home, name), "utf8").catch(() => undefined);
-    if (text === undefined) {
-      if (index === 0) {
-        return undefined;
-      }
-      continue;
-    }
-    if (Buffer.byteLength(text) > MAX_SIGN_IN_FILE_BYTES) {
-      if (index === 0) {
-        return undefined;
-      }
-      continue;
-    }
-    try {
-      // The product may be in the middle of writing it: read again at the next look.
-      if (typeof JSON.parse(text) !== "object") {
-        return undefined;
-      }
-    } catch {
-      return undefined;
-    }
-    read[name] = text;
-  }
-  return read;
-}
+/** What a product wrote on its standard error, without the sign-in: where its beginning was let go of, what it begins with now may be the end of one. */
+const without = (redact: Redactor, text: string): string =>
+  text.startsWith("\u2026") ? cutShownEnd(redact, text.slice(1), text.length, true) : redact(text);
 
-const same = (
-  a: Readonly<Record<string, string>>,
-  b: Readonly<Record<string, string>>,
-  driver: HostedDriver,
-): boolean => {
-  // What says who may work is the first file; the others go with it and change with every call.
+const homeIn = (folder: string, driver: HostedDriver): string =>
+  join(folder, "home", HOMES[driver].folder);
+
+/** Whether two writings are one: what says who may work is the first file, and the others go with it and change with every call. */
+const same = (a: SignInFiles, b: SignInFiles, driver: HostedDriver): boolean => {
   const [first] = HOMES[driver].files;
-  return first !== undefined && a[first] === b[first];
+  return a[first] === b[first];
 };
 
 export function createSends(options: SendsOptions): Sends {
@@ -268,7 +233,8 @@ export function createSends(options: SendsOptions): Sends {
   const lanes = new Map<string, Promise<void>>();
   const working = new Map<string, number>();
   const asked = new Map<string, Promise<{ lines: string[]; errors: string; end: End }>>();
-  const left = new Map<string, SendAccount & { readonly version: number }>();
+  /** The folders of calls that ended before their sign-in could be kept: of a process that was cut, and of this one. */
+  const left = new Map<string, Whose>();
   let closed = false;
 
   const removed = (path: string): Promise<void> =>
@@ -288,7 +254,7 @@ export function createSends(options: SendsOptions): Sends {
     driver: HostedDriver,
     files: Readonly<Record<string, string>>,
   ): Promise<void> => {
-    const home = join(folder, "home", HOMES[driver].folder);
+    const home = homeIn(folder, driver);
     await mkdir(home, { recursive: true, mode: 0o700 });
     await mkdir(join(folder, "tmp"), { mode: 0o700 });
     await mkdir(join(folder, "work"), { mode: 0o700 });
@@ -365,24 +331,45 @@ export function createSends(options: SendsOptions): Sends {
     );
   };
 
-  /** Keeps what the product wrote anew over what it was handed: one look after another, each against the writing before it. */
+  /** Keeps what a call left behind, over the writing it was handed, and removes its folder; a folder whose sign-in cannot be kept now stays. */
+  const takeUp = async (folder: string, whose: Whose, keeper: SignInKeeper): Promise<void> => {
+    const { version, ...account } = whose;
+    const files = await signInAt(homeIn(folder, account.driver), account.driver);
+    if (files !== undefined) {
+      // Refused where another writing stands since; the same writing again changes nothing.
+      await keeper.renewed(account, { version, files });
+    }
+    left.delete(folder);
+    await removed(folder);
+  };
+
+  /**
+   * Keeps what the product wrote anew over what it was handed: one look after another, each
+   * against the writing before it. Answers what could not be kept, for want of the place it is
+   * kept in: nothing where all is well.
+   */
   const keeperOf = (
     folder: string,
     account: SendAccount,
     keeper: SignInKeeper,
     from: OpenedSignIn,
+    /** Called with a writing before it is kept: what it holds is a secret from then on. */
+    seen: (files: SignInFiles) => void,
   ) => {
     let last: OpenedSignIn | undefined = from;
-    let looking: Promise<void> = Promise.resolve();
-    return (): Promise<void> => {
+    let looking: Promise<Whose | undefined> = Promise.resolve(undefined);
+    return (): Promise<Whose | undefined> => {
       looking = looking.then(async () => {
         if (last === undefined) {
-          return;
+          return undefined;
         }
-        const files = await filesIn(folder, account.driver);
-        if (files === undefined || same(files, last.files, account.driver)) {
-          return;
+        const read = await signInAt(homeIn(folder, account.driver), account.driver);
+        if (read === undefined || same(read, last.files, account.driver)) {
+          return undefined;
         }
+        // One beside it that could not be read now stands as it was handed.
+        const files = { ...last.files, ...read };
+        seen(files);
         try {
           const version = await keeper.renewed(account, { version: last.version, files });
           if (version === undefined) {
@@ -397,13 +384,26 @@ export function createSends(options: SendsOptions): Sends {
               mode: 0o600,
             });
           }
+          return undefined;
         } catch (error) {
-          // Looked at again, and at the call's end; and found by the process after this one.
+          // Looked at again, and at the call's end; then the folder stays for the account's next
+          // call, or for the process after this one.
           logger.error({ err: error, account: account.personId }, "a sign-in could not be kept");
+          return last === undefined ? undefined : { ...account, version: last.version };
         }
       });
       return looking;
     };
+  };
+
+  /** Does a step of a call, whose fault is the log's to say: whoever reads the account reads a few words. */
+  const saying = async <T>(words: string, step: () => Promise<T>): Promise<T> => {
+    try {
+      return await step();
+    } catch (error) {
+      logger.error({ err: error }, words);
+      throw new Error(words);
+    }
   };
 
   const signedIn = (
@@ -430,12 +430,12 @@ export function createSends(options: SendsOptions): Sends {
     working.set(account.personId, (working.get(account.personId) ?? 0) + 1);
     let release: (() => void) | undefined;
     let folder: string | undefined;
-    let look: (() => Promise<void>) | undefined;
-    let looking: ReturnType<typeof setInterval> | undefined;
+    /** What the product wrote anew that could not be kept as the call ended. */
+    let unkept: Whose | undefined;
     const put = async (): Promise<void> => {
-      clearInterval(looking);
-      await look?.();
-      if (folder !== undefined) {
+      if (folder !== undefined && unkept !== undefined) {
+        left.set(folder, unkept);
+      } else if (folder !== undefined) {
         await removed(folder);
       }
       release?.();
@@ -466,24 +466,60 @@ export function createSends(options: SendsOptions): Sends {
         go();
         release = await places.take({ workspace: account.workspace, long, signal });
         go();
-        const opened = await keeper.open(account);
+        const opened = await saying("the account's sign-in could not be read", async () => {
+          for (const [path, whose] of left) {
+            if (whose.workspace === account.workspace && whose.personId === account.personId) {
+              await takeUp(path, whose, keeper);
+            }
+          }
+          return keeper.open(account);
+        });
         if (opened === undefined) {
           throw new Error("no sign-in of the product stands for the account");
         }
         go();
-        folder = await makeFolder();
-        await writeFile(
-          join(folder, WHOSE),
-          JSON.stringify({ ...account, version: opened.version }),
-          { mode: 0o600 },
-        );
-        await makeHome(folder, account.driver, opened.files);
+        const at = await saying("the folder of the call could not be made", async () => {
+          folder = await makeFolder();
+          await writeFile(
+            join(folder, WHOSE),
+            JSON.stringify({ ...account, version: opened.version }),
+            { mode: 0o600 },
+          );
+          await makeHome(folder, account.driver, opened.files);
+          return folder;
+        });
         go();
-        look = keeperOf(folder, account, keeper, opened);
-        const one = started(command, args, folder, account.driver);
-        looking = setInterval(() => void look?.(), options.lookEveryMs ?? LOOK_EVERY_MS);
+        // What the product prints goes into the account's transcript and the log: never with a
+        // word of the sign-in it was handed, nor of one it wrote anew.
+        const tokens = new Set(tokensOf(account.driver, opened.files));
+        let redact: Redactor = redactorOf(tokens);
+        const look = keeperOf(at, account, keeper, opened, (files) => {
+          for (const token of tokensOf(account.driver, files)) {
+            tokens.add(token);
+          }
+          redact = redactorOf(tokens);
+        });
+        const one = started(command, args, at, account.driver);
+        const looking = setInterval(() => void look(), options.lookEveryMs ?? LOOK_EVERY_MS);
         looking.unref();
-        return one;
+        return {
+          write: (line) => one.write(line),
+          end: () => one.end(),
+          lines: (async function* () {
+            for await (const line of one.lines) {
+              yield redact(line);
+            }
+          })(),
+          errors: () => without(redact, one.errors()),
+          kill: (signal) => one.kill(signal),
+          // Over once what the product wrote anew is kept: what is said of the sign-in after a
+          // call is said of the writing the call left.
+          exited: one.exited.then(async (end) => {
+            clearInterval(looking);
+            unkept = await look();
+            return end;
+          }),
+        };
       },
       () => {
         void put();
@@ -499,6 +535,47 @@ export function createSends(options: SendsOptions): Sends {
       return kind === "asks"
         ? asks(command, args, account.driver)
         : signedIn(command, args, account, keeper, kind === "long");
+    },
+
+    async signIn(command, args, driver) {
+      if (closed) {
+        throw new Error(NOT_STARTED.error);
+      }
+      const folder = await makeFolder();
+      const id = Symbol(driver);
+      let away = (): void => undefined;
+      let child: Child;
+      try {
+        await makeHome(folder, driver, {});
+        child = started(command, args, folder, driver);
+      } catch (error) {
+        await removed(folder);
+        throw error;
+      }
+      calls.set(id, {
+        child,
+        away: new Promise<void>((resolve) => {
+          away = resolve;
+        }),
+      });
+      if (closed) {
+        child.kill("SIGKILL");
+      }
+      let removing: Promise<void> | undefined;
+      return {
+        child,
+        files: () => signInAt(homeIn(folder, driver), driver),
+        remove() {
+          removing ??= (async () => {
+            child.kill("SIGKILL");
+            await child.exited;
+            await removed(folder);
+            calls.delete(id);
+            away();
+          })();
+          return removing;
+        },
+      };
     },
 
     async scratch() {
@@ -533,24 +610,18 @@ export function createSends(options: SendsOptions): Sends {
 
     async recover(workspace, keeper) {
       for (const [folder, whose] of left) {
-        if (whose.workspace !== workspace) {
-          continue;
+        if (whose.workspace === workspace) {
+          await takeUp(folder, whose, keeper);
         }
-        const { version, ...account } = whose;
-        const files = await filesIn(folder, account.driver);
-        if (files !== undefined) {
-          // Refused where another writing stands since; the same writing again changes nothing.
-          await keeper.renewed(account, { version, files });
-        }
-        left.delete(folder);
-        await removed(folder);
       }
     },
 
-    async forget() {
-      for (const folder of [...left.keys()]) {
-        left.delete(folder);
-        await removed(folder);
+    async forget(isHere) {
+      for (const [folder, { workspace }] of left) {
+        if (!isHere(workspace)) {
+          left.delete(folder);
+          await removed(folder);
+        }
       }
     },
 

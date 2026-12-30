@@ -24,9 +24,10 @@ import {
 } from "../testing/hosted.js";
 import { seeded } from "../testing/picture-pixels.js";
 import { createPlaces } from "./places.js";
-import { CALL_ENVIRONMENT, createSends, HOMES, type SendAccount } from "./sends.js";
+import { CALL_ENVIRONMENT, createSends, type SendAccount } from "./sends.js";
+import { HOMES } from "./sign-in-files.js";
 
-// The calls of the products at the console (ADR-0380): each is handed its own account's sign-in
+// The calls of the products at the console (ADR-0386): each is handed its own account's sign-in
 // and nothing of another's, in a folder that is gone after it, with an environment of a few
 // names. What a call was handed is read as a product would read it, on a real disk.
 
@@ -233,11 +234,64 @@ describe("a call at the console", () => {
     const { end } = await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
     expect(end).toMatchObject({ code: null, error: expect.stringContaining("no sign-in") });
     expect(at.calls).toEqual([]);
-    // One that cannot be read from where it is kept starts nothing either.
-    const failing = { ...at.signIns.keeper, open: () => Promise.reject(new Error("away")) };
-    expect((await send(at.sends.spawnFor(ONE, failing), ONE)).end).toMatchObject({ error: "away" });
+    // One that cannot be read from where it is kept starts nothing either. Why is the log's to
+    // say: what a database answers names what was asked of it, and the end is read on a page.
+    const fault = new Error("Failed query: select, params: of the row");
+    const failing = { ...at.signIns.keeper, open: () => Promise.reject(fault) };
+    expect((await send(at.sends.spawnFor(ONE, failing), ONE)).end).toMatchObject({
+      code: null,
+      error: "the account's sign-in could not be read",
+    });
+    expect(at.lines.join("\n")).toContain("Failed query");
     expect(at.calls).toEqual([]);
     expect(at.sends.busy(ONE.personId)).toBe(false);
+  });
+
+  it("gives its place up where its folder cannot be made, and says nothing of where that is", async () => {
+    const dir = folderOf();
+    const at = sendsAt(dir, (_handed, child) => child.exits(0), { atOnce: 1, aWorkspace: 1 });
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const spawn = at.sends.spawnFor(ONE, at.signIns.keeper);
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true });
+    const { end } = await send(spawn, ONE);
+    expect(end).toMatchObject({ code: null, error: "the folder of the call could not be made" });
+    expect(at.calls).toEqual([]);
+    expect(at.sends.busy(ONE.personId)).toBe(false);
+    mkdirSync(dir);
+    expect((await send(spawn, ONE)).end.code).toBe(0);
+    await at.sends.close();
+    expect(inside(dir)).toEqual([]);
+  });
+
+  it("says nothing of its sign-in, though its product prints it, as it was handed or as it wrote it anew", async () => {
+    const renewed = inventedSignIn(ONE, 2)["auth.json"] ?? "";
+    const word = (writing: number): string => `invented-${ONE.personId}-${writing}`;
+    const at = sendsAt(folderOf(), (handed, child) => {
+      const auth = handed.files["home/.codex/auth.json"] ?? "";
+      child.says("before", auth, { of: Buffer.from(`a ${word(1)} b`).toString("base64") });
+      writeFileSync(join(handed.home, "auth.json"), renewed);
+      void expect
+        .poll(() => at.signIns.kept.length, { timeout: 5000 })
+        .toBe(1)
+        .then(() => {
+          child.says(renewed, "after");
+          // What it wrote last, whose beginning was let go of in the middle of a word.
+          child.writes(`\u2026${word(1).slice(4)} and ${"a word ".repeat(40)} ${word(2)}`);
+          child.exits(1);
+        });
+    });
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const { child, lines } = await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
+    expect(lines.at(0)).toBe("before");
+    expect(lines.at(-1)).toBe("after");
+    const said = [...lines, child.errors()].join("\n");
+    expect(said).toContain("[withheld]");
+    expect(child.errors()).toContain("a word a word");
+    expect(said).not.toMatch(/nted-|${ONE.personId}/);
+    expect(said).not.toContain(Buffer.from(word(1)).toString("base64").slice(4, 16));
   });
 
   it("asks a product of itself once, with nobody signed in", async () => {
@@ -323,6 +377,94 @@ describe("a sign-in a product writes anew", () => {
     await send(half.sends.spawnFor(ONE, half.signIns.keeper), ONE);
     expect(half.signIns.kept).toEqual([]);
   });
+
+  it("is none where the product emptied the file, or left another thing there: the one before stands", async () => {
+    const left = [
+      "{}",
+      "null",
+      "[]",
+      '{"OPENAI_API_KEY":"a key"}',
+      '{"tokens":{"access_token":"a"}}',
+    ];
+    const at = sendsAt(folderOf(), (handed, child) => {
+      writeFileSync(join(handed.home, "auth.json"), left.shift() ?? "");
+      child.exits(0);
+    });
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    while (left.length > 0) {
+      await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
+    }
+    expect(at.signIns.kept).toEqual([]);
+    expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE));
+  });
+
+  it("is kept before the call is said to be over, so that what is said of it then is said of that one", async () => {
+    const at = sendsAt(
+      folderOf(),
+      (handed, child) => {
+        renews(2, ONE)(handed);
+        child.exits(1);
+      },
+      { lookEveryMs: 60_000 },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const slow = {
+      ...at.signIns.keeper,
+      renewed: async (...as: Parameters<typeof at.signIns.keeper.renewed>) => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return at.signIns.keeper.renewed(...as);
+      },
+    };
+    await send(at.sends.spawnFor(ONE, slow), ONE);
+    expect(at.signIns.kept).toHaveLength(1);
+  });
+
+  it("is not lost where it cannot be kept as the call ends: the next call is handed it, or the next look keeps it", async () => {
+    const dir = folderOf();
+    let away = false;
+    const at = sendsAt(
+      dir,
+      (handed, child) => {
+        if (at.calls.length === 1 || at.calls.length === 3) {
+          renews(at.calls.length + 1, ONE)(handed);
+          away = true;
+        }
+        child.exits(0);
+      },
+      { lookEveryMs: 60_000 },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const keeper = {
+      open: (account: SendAccount) =>
+        away ? Promise.reject(new Error("away")) : at.signIns.keeper.open(account),
+      renewed: (...as: Parameters<typeof at.signIns.keeper.renewed>) =>
+        away ? Promise.reject(new Error("away")) : at.signIns.keeper.renewed(...as),
+    };
+    const spawn = at.sends.spawnFor(ONE, keeper);
+    await send(spawn, ONE);
+    expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 1));
+    expect(inside(dir)).toHaveLength(1);
+    // Where it is kept is away still: nothing is started with the one before.
+    expect((await send(spawn, ONE)).end.error).toBe("the account's sign-in could not be read");
+    expect(inside(dir)).toHaveLength(1);
+    away = false;
+    await send(spawn, ONE);
+    expect(at.calls[1]?.files["home/.codex/auth.json"]).toBe(inventedSignIn(ONE, 2)["auth.json"]);
+    await expect.poll(() => inside(dir), { timeout: 20_000 }).toEqual([]);
+    // Or it is kept at the next look at the workspace, whether another call comes or not.
+    await send(spawn, ONE);
+    expect(inside(dir)).toHaveLength(1);
+    await expect(at.sends.recover("north", keeper)).rejects.toThrow("away");
+    await at.sends.forget((workspace) => workspace === "north");
+    expect(inside(dir)).toHaveLength(1);
+    away = false;
+    await at.sends.recover("north", keeper);
+    expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 4));
+    expect(inside(dir)).toEqual([]);
+  });
 });
 
 describe("a process that was cut", () => {
@@ -349,7 +491,9 @@ describe("a process that was cut", () => {
     await at.sends.recover("north", at.signIns.keeper);
     expect(at.signIns.kept).toHaveLength(1);
     // A workspace nobody looks after any more: its folder goes all the same.
-    await at.sends.forget();
+    await at.sends.forget((workspace) => workspace === "south");
+    expect(inside(dir)).toEqual(["b"]);
+    await at.sends.forget(() => false);
     expect(inside(dir)).toEqual([]);
   });
 

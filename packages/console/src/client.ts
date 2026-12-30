@@ -1,6 +1,13 @@
 import type { PreviewEdge } from "./limits.js";
 import { isPathStep } from "./plugin/bridge.js";
 import {
+  type RestProductSignInCodeInput,
+  type RestProductSignInFileInput,
+  type RestProductSignInLinkInput,
+  type RestProductSignIns,
+  restProductSignInsSchema,
+} from "./product-sign-in.js";
+import {
   AUTH_ROUTES,
   agentPath,
   CLAIM_PATH,
@@ -1158,6 +1165,28 @@ export interface ConsoleClient {
   agentHosting(handle: string, signal?: AbortSignal): Promise<RestAgentHosting>;
   /** Whether the console runs accounts itself, when that was last heard of, and how many of them wait for something; for an administrator. */
   hosting(signal?: AbortSignal): Promise<RestHosting>;
+  /**
+   * The sign-ins of its products an account at the console works with (ADR-0387), and the one
+   * that is being linked: that they are there, by whose hand and until when, and never one.
+   */
+  productSignIns(handle: string, signal?: AbortSignal): Promise<RestProductSignIns>;
+  /**
+   * Begins a sign-in at the product's own page for the account; its link stands in what is read
+   * of the sign-ins once the product gave it. For a person who supervises it, on the console's
+   * own pages, as everything that changes one.
+   */
+  linkProductSignIn(handle: string, input: RestProductSignInLinkInput): Promise<RestProductSignIns>;
+  /** Hands over the code the product's page gave whoever began the sign-in. */
+  answerProductSignIn(
+    handle: string,
+    input: RestProductSignInCodeInput,
+  ): Promise<RestProductSignIns>;
+  /** Lets go of a sign-in that was begun. */
+  stopProductSignIn(handle: string): Promise<RestProductSignIns>;
+  /** Links the file a machine keeps the product's sign-in in. */
+  keepProductSignIn(handle: string, input: RestProductSignInFileInput): Promise<RestProductSignIns>;
+  /** Takes the account's sign-in of a product away. */
+  unlinkProductSignIn(handle: string, driver: string): Promise<RestProductSignIns>;
   /** An agent account says where it listens from now on, by its own command; answers the places as they are then. */
   listen(input: RestListensInput, signal?: AbortSignal): Promise<RestListens>;
   /**
@@ -2508,6 +2537,49 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         undefined,
         restHostingSchema,
         signal,
+      ),
+    productSignIns: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "product-sign-ins")}`,
+        undefined,
+        restProductSignInsSchema,
+        signal,
+      ),
+    linkProductSignIn: (handle, input) =>
+      request(
+        "POST",
+        `${base}${agentPath(handle, "product-sign-ins", "linking")}`,
+        input,
+        restProductSignInsSchema,
+      ),
+    answerProductSignIn: (handle, input) =>
+      request(
+        "POST",
+        `${base}${agentPath(handle, "product-sign-ins", "linking", "code")}`,
+        input,
+        restProductSignInsSchema,
+      ),
+    stopProductSignIn: (handle) =>
+      request(
+        "DELETE",
+        `${base}${agentPath(handle, "product-sign-ins", "linking")}`,
+        undefined,
+        restProductSignInsSchema,
+      ),
+    keepProductSignIn: (handle, input) =>
+      request(
+        "POST",
+        `${base}${agentPath(handle, "product-sign-ins")}`,
+        input,
+        restProductSignInsSchema,
+      ),
+    unlinkProductSignIn: (handle, driver) =>
+      request(
+        "DELETE",
+        `${base}${agentPath(handle, "product-sign-ins", driver)}`,
+        undefined,
+        restProductSignInsSchema,
       ),
     setAgentSettings: (handle, input, signal) =>
       request(

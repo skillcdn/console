@@ -25,6 +25,8 @@ export type SealPurpose =
   | "plugin-secret"
   /** A value of an agent account's secret store (ADR-0087), read back by the account alone. */
   | "agent-secret"
+  /** The sign-in of its product an account at the console works with (ADR-0386), opened for one call of that account; and the code a person brought back for one, until the product's command has it. */
+  | "product-sign-in"
   /** The grant the Workspace's directory at Google is read with (ADR-0242), kept sealed in its row. */
   | "directory-grant"
   /**

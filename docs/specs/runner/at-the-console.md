@@ -62,6 +62,51 @@ The database holds its hash, and the secret stays in the process's memory: it is
 It is good for fifteen minutes, moved on every five while the run lasts, and gone with the run; one a cut process left is removed as the account's next run begins.
 No list of the account's sign-ins holds it, since it is on no device and nobody ends it there: what ends it is the account's setting, or the account being taken out.
 
+## The sign-in of its product
+
+An account at the console works with a sign-in of its product that a person linked for it ([ADR-0386](../../adr/runner-service.md), [ADR-0387](../../adr/runner-service.md)).
+
+- **For one account.** It is linked for that account and that product, and nothing uses it for another: it is sealed under the workspace's secret with the account and the product in it, so that its row put under another account opens for nobody.
+- **By a person who supervises the account**, on the account's page, under Settings, and by nothing else: no token, no command and no agent account links one or takes it away.
+- **For as long as they answer for it.** Once whoever linked it supervises the account no more, or is out, it is not used, the page says so (`left`), and another person who does links their own.
+  So nobody's sign-in does the work of an account that is somebody else's by now.
+- **Opened for one call**, by the process that has the account, into the home of that call, which is removed after it.
+  A product renews its sign-in now and then: what it wrote anew is sealed again over the writing it was handed, and over no other, so that one linked meanwhile stands.
+  What it left there that is no sign-in of its own, an emptied file say, is not kept, and the one before stands.
+  Where the process was cut, or the database was away as the call ended, the call's folder stays on the volume until the next look at the workspace: what the product wrote anew is kept then, and the rest removed.
+- **Shown to nobody.** No route answers a sign-in, no log line holds one, and no page counts more than that one is there, whose hand linked it and until when.
+  What a product prints of the one it was handed is taken out before anything reads it, and stands in no transcript.
+  The feed says that the account's sign-in changed, and by whom.
+- It goes with the account's erasure and with that of whoever linked it, and is sealed again as the deployment's secret is rotated (`migrate reseal`).
+
+### Linking one
+
+Two ways, both on the account's page.
+
+| Way | What a person does |
+|---|---|
+| At the product's own page | They press *Link a sign-in*. The role starts the product's own command of signing in, in a home nobody is signed in in, and the page shows the link it prints: for Codex with a code to type there, for Claude Code with a field for the code that page gives back |
+| As a file | They bring the file a machine keeps the sign-in in, pasted or chosen: `~/.codex/auth.json`, or `~/.claude/.credentials.json`, which a Mac keeps in its keychain instead |
+
+- The link stands for fifteen minutes and is shown to whoever began it alone: whoever signs in there signs the account in as themselves.
+  A link that is not on one of the product's own hosts (`auth.openai.com`, `claude.ai`) is not shown.
+- One that came to nothing says why, for a day: `volume`, `network`, `platform` and `changed` as above, `room` (too many people sign in just now), `link` (the product gave none), `code` (it did not take the code, and waits for another), `expired`, `refused` (it ended without a sign-in), `left` (whoever began it does not supervise the account any more) or `cut` (the process ended).
+- The role waits for as many people at once as it runs calls, in all and of one workspace ([below](#a-call-of-the-product)), and counts the two apart: a person who signs in holds back no agent.
+- Of a file the sign-in alone is kept: a key for the product's API and the sign-ins to other services beside it are left out, and a file that holds a key alone is refused, since the product's cloud asks for a sign-in.
+  One that lacks what the product itself asks for is refused too: Codex reads no file without `id_token`, and Claude Code takes one without `scopes` for nobody's.
+- The file is one made for this account, and the page says so.
+  A product writes its sign-in anew as it uses it, and what it wrote before is good for nothing then: Codex's own documentation gives each copy one place, and one a person goes on working with would be signed out on their machine or here.
+  It gives the line that makes one in a folder of its own, `CODEX_HOME=<folder> codex login` or `CLAUDE_CONFIG_DIR=<folder> claude auth login`, and names the file there; the folder is deleted once the sign-in is linked, since it would be a second place.
+- Unlinking one removes it here, and what is under way with it ends at the next look; at the product it stands until its person signs it out there.
+
+### The end of one
+
+Whoever linked a sign-in is told seven, three and one days before it ends, where the product says when, and once it has ended ([ADR-0389](../../adr/runner-service.md)).
+Nobody is told of an account that runs elsewhere by then or is out, nor whoever linked it once they supervise the account no more.
+It is out as well once the product says that nobody is signed in with it.
+What comes for the account waits in order meanwhile, and is handed over once one is linked again: nothing is lost and nothing said twice.
+Codex renews its sign-in by itself and names no end: of its sign-in only that it ended is told.
+
 ## The product's command
 
 The image ships no product ([ADR-0388](../../adr/runner-service.md)).
@@ -85,4 +130,8 @@ Every call runs as the console's own user, so this keeps a product from meeting 
 
 - Seen, in tests over a real database: the role with the lock, two processes of it, accounts of two workspaces, the package's runner and drivers, with stand-ins that refuse what the real commands refuse in their own words.
 - Seen with the real files: the four packages the console's code names were fetched as data, and their digests are the registry's own.
-- **Not seen**: a product's command run on Linux from the role's volume, and a turn of a real account at the console.
+- Seen with the real commands (0.180.0-alpha.5.1 of Codex, 2.1.358 of Claude Code), on Linux in the image's own base, fetched to a folder and started there by the role's code as the image's user: what `codex login --device-auth` and `claude auth login --claudeai` print up to where a person would sign in, and what the second says of a code cut short and of one that is nobody's.
+  And, with invented files and no network, which of them `codex login status` and `claude auth status` take for a sign-in.
+  Waiting for a person, the first held 60 MB and the second 100 MB.
+- **Not seen**: a turn of a real account at the console, and a sign-in at a product's page to its end, the file it leaves among it.
+  The page says so, and that the file is the other way.

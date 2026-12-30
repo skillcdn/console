@@ -1,4 +1,4 @@
-/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
+/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/product-sign-in.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
 
 /* An agent account's card (ADR-0084): a person's card, with how the account stands across from
    its name, where every card says it. Where the card leads to the account's page, the name's
@@ -1754,6 +1754,23 @@
 
 .sc-agent-invitation .sc-callout .sc-copyable {
   margin: var(--sc-space-2) 0 var(--sc-space-3);
+}
+
+/* A form among those lines keeps apart from the ones around it. */
+.sc-agent-invitation details form {
+  margin-top: var(--sc-space-2);
+}
+
+.sc-agent-invitation .sc-callout form {
+  margin-block: var(--sc-space-2) var(--sc-space-3);
+}
+
+/* What is held for the account, each with a line of words: on a phone the line stands under its
+   name, or it breaks at every word beside it. */
+@media (max-width: 48rem) {
+  .sc-agent-held {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sc-agent-invitation-actions {

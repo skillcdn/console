@@ -66,6 +66,10 @@ On the same day the command the `claude-cloud` driver calls was run by hand, Cla
 **No message was seen taken by a real session**: a session is made by a person at the product's page and by no script, so everything after the call is held by tests against a stand-in.
 Not seen: a message taken, a message sent while a turn runs there, a session's report of its turn and its hooks running there, a desk away at work, a reset, a usage limit, a call that hangs, the driver under a runner with a console, and the driver on a Mac or on Linux; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
 
+**An account at the console** ([at the console](/docs/specs/runner/at-the-console.md)) was run in tests alone, over a real database, with stand-ins of both products' commands.
+On 2026-12-28 and, on Linux, 2026-12-30 the real commands were asked for a sign-in up to where a person would type, and no further.
+Not seen: a sign-in at a product's page to its end, and a turn of a real account there; the page takes the file as the other way.
+
 ## Your browser, and a secret in it
 
 **The browser** was run with no window and with one on a Mac and on Windows, and the relay before it ([ADR-0207](/docs/adr/agent-browser.md)) has run on both:

@@ -16,6 +16,8 @@ import { readSecret, setSecret } from "../db/queries/agent-secrets.js";
 import { startPackConnect } from "../db/queries/pack-connects.js";
 import { resealAll, type SEALED_KINDS } from "../db/queries/reseal.js";
 import {
+  agentProductLinks,
+  agentProductSignIns,
   agentSecretAccesses,
   agentSecretOffers,
   agentSecrets,
@@ -55,6 +57,7 @@ let aliceId: string;
 /** The offer that waits through the rotation, and what it holds: drawn when the test runs. */
 let offerId: string;
 const OFFERED = `offered ${randomUUID()}`;
+const SIGN_IN = `signed in ${randomUUID()}`;
 
 const before = createSecrets(OLD);
 const now = createSecrets(NEW);
@@ -111,6 +114,14 @@ async function sealedValues(): Promise<Record<(typeof SEALED_KINDS)[number], str
     ),
     directoryGrants: some(
       (await handle.select({ sealed: memberDirectories.token }).from(memberDirectories)).map(
+        (row) => row.sealed,
+      ),
+    ),
+    productSignIns: (
+      await handle.select({ sealed: agentProductSignIns.sealed }).from(agentProductSignIns)
+    ).map((row) => row.sealed),
+    productSignInCodes: some(
+      (await handle.select({ sealed: agentProductLinks.answer }).from(agentProductLinks)).map(
         (row) => row.sealed,
       ),
     ),
@@ -201,6 +212,28 @@ beforeAll(async () => {
     domain: "acme.test",
     connectedAt: NOW,
     updatedAt: NOW,
+  });
+  // The sign-in of its product an account at the console works with (ADR-0386), and the code a
+  // person brought back for another.
+  await handle.insert(agentProductSignIns).values({
+    personId: aliceId,
+    driver: "codex-cloud",
+    version: 7,
+    sealed: before.seal("product-sign-in", SIGN_IN),
+    form: "file",
+    linkedById: aliceId,
+    linkedAt: NOW,
+  });
+  await handle.insert(agentProductLinks).values({
+    personId: aliceId,
+    id: randomUUID(),
+    driver: "claude-cloud",
+    state: "sent",
+    startedById: aliceId,
+    startedAt: NOW,
+    endsAt: new Date(NOW.getTime() + 900_000),
+    takesCode: true,
+    answer: before.seal("product-sign-in", "the code of a page"),
   });
   await handle.insert(pluginSecrets).values([
     {
@@ -386,7 +419,7 @@ describe("a rotation of the deployment's secret", () => {
     // reader needs is in the line, and a second one says it in words: read as "nothing left",
     // the answer had the real secret before taken out, and every value lost with it.
     expect(left).toBe(0);
-    const all = 7 + MANY + (MANY - 1) + 2;
+    const all = 9 + MANY + (MANY - 1) + 2;
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatchObject({
       level: 40,
@@ -421,8 +454,8 @@ describe("a rotation of the deployment's secret", () => {
     expect(lines[0]).toMatchObject({
       level: 40,
       msg: "sealed again",
-      resealed: 7 + MANY + (MANY - 1),
-      openedByPrevious: 7 + MANY + (MANY - 1),
+      resealed: 9 + MANY + (MANY - 1),
+      openedByPrevious: 9 + MANY + (MANY - 1),
       unopened: 2,
       left: 0,
       kinds: {
@@ -436,6 +469,8 @@ describe("a rotation of the deployment's secret", () => {
         // The one that waits: the one the account left holds nothing to seal.
         agentSecretOffers: { values: 1, resealed: 1, unopened: 0, left: 0 },
         directoryGrants: { values: 1, resealed: 1, unopened: 0, left: 0 },
+        productSignIns: { values: 1, resealed: 1, unopened: 0, left: 0 },
+        productSignInCodes: { values: 1, resealed: 1, unopened: 0, left: 0 },
       },
     });
     // No value and no secret is in what the step said.
@@ -448,6 +483,8 @@ describe("a rotation of the deployment's secret", () => {
       "token 7",
       OFFERED,
       "the directory's grant",
+      SIGN_IN,
+      "the code of a page",
     ]) {
       expect(said).not.toContain(word);
     }
@@ -470,6 +507,10 @@ describe("a rotation of the deployment's secret", () => {
     );
     expect(now.open("directory-grant", sealed.directoryGrants[0] ?? "")).toBe(
       "the directory's grant",
+    );
+    expect(now.open("product-sign-in", sealed.productSignIns[0] ?? "")).toBe(SIGN_IN);
+    expect(now.open("product-sign-in", sealed.productSignInCodes[0] ?? "")).toBe(
+      "the code of a page",
     );
     for (const [name, value] of [
       ["s0000", "set after the rotation"],

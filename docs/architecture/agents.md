@@ -37,6 +37,8 @@
   An agent account runs the same way without a person at the screen:
   its runner, on a machine of the organization's and in an OS account of the agent's own, signed in as the account, starts the product under the agent's own subscription, keeps its one main session going and feeds it the board's wakes and its supervisors' words ([ADR-0085](../adr/agent-sessions.md));
   the console never starts an agent or holds a model's credential.
+- **With no machine, at the console** ([ADR-0380](../adr/runner-service.md), [specs/runner/at-the-console.md](../specs/runner/at-the-console.md)).
+  An account whose product works in its provider's cloud may have its runner in the image's role `runner`: the same runner, which hands messages over and does no work there, with the sign-in of the product a person linked for that account alone ([ADR-0386](../adr/runner-service.md)).
 - **How an agent account runs is kept by the console** ([ADR-0385](../adr/agent-settings.md), [specs/runner.md](../specs/runner/settings.md)).
   Its settings, the product's driver, the wake sources, the secrets a session is handed by name, what a messenger may cost and where its runner is, are one small document an account in the workspace's database, read by the account and its supervisors and changed by either for the keys that are theirs.
   Its runner asks for them at its start and takes a change between two turns; the desk's `runner.json` says what is of one machine alone, so an account with no machine has settings all the same, and two machines of one account say one thing.

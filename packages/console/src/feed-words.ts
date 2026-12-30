@@ -138,7 +138,10 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       // moment is written.
       const own = event.actor !== null && event.actor.login === data.login;
       const agent = own ? undefined : data.handle === undefined ? login : `@${data.handle}`;
-      return feed.event.agentSignInEnding(agent, data.until?.slice(0, 10));
+      // At the console the sign-in is one a person linked, and it may have ended (ADR-0389).
+      return data.detail === "ended"
+        ? feed.event.agentSignInEnded(agent)
+        : feed.event.agentSignInEnding(agent, data.until?.slice(0, 10));
     }
     case "team.created":
       return feed.event.teamCreated(data.team ?? feed.aTeam);

@@ -10,6 +10,8 @@
 ANY /api/v1/plugins/:key/x/:name
 ANY /api/v1/plugins/:key/x/:name/*
 DELETE /api/v1/agents/:handle/invitation
+DELETE /api/v1/agents/:handle/product-sign-ins/:driver
+DELETE /api/v1/agents/:handle/product-sign-ins/linking
 DELETE /api/v1/agents/:handle/secret-approvals/:id
 DELETE /api/v1/agents/:handle/secrets/:name
 DELETE /api/v1/agents/:handle/sign-ins/:id
@@ -39,6 +41,7 @@ GET /api/v1/agents/:handle
 GET /api/v1/agents/:handle/hosting
 GET /api/v1/agents/:handle/invitation
 GET /api/v1/agents/:handle/listens
+GET /api/v1/agents/:handle/product-sign-ins
 GET /api/v1/agents/:handle/secret-accesses
 GET /api/v1/agents/:handle/secret-accesses ?before
 GET /api/v1/agents/:handle/secret-accesses ?before at least 1
@@ -711,6 +714,9 @@ PATCH /api/v1/teams/:key
 PATCH /api/v1/workspace
 POST /api/v1/agents
 POST /api/v1/agents/:handle/invitation
+POST /api/v1/agents/:handle/product-sign-ins
+POST /api/v1/agents/:handle/product-sign-ins/linking
+POST /api/v1/agents/:handle/product-sign-ins/linking/code
 POST /api/v1/agents/:handle/secret-approvals
 POST /api/v1/agents/:handle/secret-offers
 POST /api/v1/agents/:handle/sessions/:id/events/:n/seal

@@ -12,12 +12,14 @@ import {
   LOOK_EVERY_MS,
   whileHeld,
 } from "../hosting/host.js";
-import { noSignIns } from "../hosting/sign-ins.js";
+import { holdSignIns } from "../hosting/linking.js";
 import type { Logger } from "../logger.js";
 import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { buildApiUnit, workspaceResolver } from "./api.js";
 
+/** The one workspace of a console, as a process that may hold several would name it. */
+const PLACE = "console";
 /** For how long the role's word that it is there holds, over one database: a few looks. */
 const HOLDS_MS = 90_000;
 
@@ -111,18 +113,25 @@ export async function startRunner(
     await database.close();
     throw error;
   }
-  const signIns = noSignIns();
+  const signIns = holdSignIns({
+    workspace: PLACE,
+    database,
+    config: { auth },
+    host,
+    logger,
+    linked: () => look(),
+    lookEveryMs: overrides.linkLookEveryMs,
+  });
   const place: HostedPlace = {
-    key: "console",
+    key: PLACE,
     database,
     origin: auth.publicUrl,
     fetch: inProcessFetch(async (request) => unit.fetch(request)),
-    keeper: signIns.keeper,
+    signIns,
     logger,
   };
   const accounts = createHostedAccounts({ place, host, signedIn: signIns.linked });
   const workspace = workspaceResolver(database, host.clock, config.workspace.name);
-  let recovered = false;
   let under: Promise<void> | undefined;
   const look = (): void => {
     under ??= (async () => {
@@ -134,11 +143,9 @@ export async function startRunner(
         now,
         until: new Date(now.getTime() + HOLDS_MS),
       });
-      if (!recovered) {
-        await host.sends.recover(place.key, signIns.keeper);
-        await host.sends.forget();
-        recovered = true;
-      }
+      await host.sends.recover(PLACE, signIns.keeper);
+      await host.sends.forget((workspace) => workspace === PLACE);
+      await signIns.lookAfter();
       await accounts.look({ all: true, room: true });
     })()
       .catch((error: unknown) => {
@@ -156,6 +163,7 @@ export async function startRunner(
     async close() {
       clearInterval(timer);
       await under;
+      await signIns.close();
       await accounts.close(false);
       host.products.close();
       await host.sends.close();

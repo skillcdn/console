@@ -31,6 +31,7 @@ import type { LiveFeed } from "./live-feed.js";
 import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
+import { registerProductSignInsRest } from "./product-sign-ins-rest.js";
 import { notingCredential, type Protection, protecting } from "./protection.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
@@ -232,6 +233,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
 
   registerAgentSettingsRest(app, { database, access, clock });
   registerAgentHostingRest(app, { database, access, clock });
+  registerProductSignInsRest(app, { database, access, clock, secrets: auth?.secrets });
 
   registerAgentTranscriptRest(app, {
     database,

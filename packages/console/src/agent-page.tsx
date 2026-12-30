@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { HostedDriver } from "./agent-hosting.js";
 import { needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
@@ -61,6 +62,7 @@ import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/a
 import { AgentPictureSave } from "./components/agents.js";
 import { useChanging } from "./components/changed.js";
 import { RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
+import { ProductSignInPanel } from "./components/product-sign-in.js";
 import {
   AgentHandOver,
   AgentInvitationPanel,
@@ -345,6 +347,8 @@ function AgentStart(props: {
   /** What the provider the account signs in through is called. */
   readonly provider: string;
   readonly handOver: HandOver;
+  /** Whether it stands among the settings, where nothing leads to them. */
+  readonly amongSettings?: boolean | undefined;
 }) {
   const words = useWords().agents.page.start;
   const { client, agent, handle, viaToken, handOver } = props;
@@ -363,6 +367,12 @@ function AgentStart(props: {
     [client, handle, viaToken, heard],
   );
   const signIns = useRead(keeperOf(client), readSignIns, { on: agentName(handle) });
+  // Whether the console runs accounts itself, and this one (ADR-0380): such a one takes no machine.
+  const readHosting = useCallback(
+    (signal: AbortSignal) => client.agentHosting(handle, signal),
+    [client, handle],
+  );
+  const hosting = useRead(keeperOf(client), readHosting, { on: agentName(handle) }).value;
   const standing = invitation.failed === undefined ? invitation.value?.invitation : null;
   // What the console knows says first whom the setup went to: whoever it can be handed to and
   // made the invitation that stands has it, whoever looks. A press since then is newer.
@@ -403,9 +413,24 @@ function AgentStart(props: {
       </>
     );
   }
+  const atConsole = (said: { readonly says: string; readonly goOn: string }) => (
+    <p>
+      {said.says}
+      {props.amongSettings !== true && (
+        <>
+          {" "}
+          <a href={agentHref(handle, "settings")}>{said.goOn}</a>
+        </>
+      )}
+    </p>
+  );
+  if (hosting?.hosted === true) {
+    return atConsole(words.hosted);
+  }
   return (
     <div className="sc-agent-start">
       {problem}
+      {hosting?.up === true && atConsole(words.orHosted)}
       <AgentHandOver
         handle={agent.person.handle ?? handle}
         to={handOver.to}
@@ -1142,6 +1167,70 @@ function AgentRuns(props: {
   );
 }
 
+/**
+ * The sign-in of its product, for an account that runs at the console (ADR-0387), linked there
+ * by whoever supervises it. Nothing where the account runs on a machine and none is linked.
+ */
+function AgentProductSignIns(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  readonly viaToken: boolean;
+}) {
+  const words = useWords().agents.page.settings.signIn;
+  const { client, handle } = props;
+  const { busy, error, act } = useAction();
+  const on = agentName(handle);
+  const readSettings = useCallback(
+    (signal: AbortSignal) => client.agentSettings(handle, signal),
+    [client, handle],
+  );
+  const settings = useRead(keeperOf(client), readSettings, { on });
+  const readHosting = useCallback(
+    (signal: AbortSignal) => client.agentHosting(handle, signal),
+    [client, handle],
+  );
+  const hosting = useRead(keeperOf(client), readHosting, { on });
+  const read = useCallback(
+    (signal: AbortSignal) => client.productSignIns(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(keeperOf(client), read, { on });
+  const kept = settings.value?.settings;
+  const signIns = found.value;
+  if (
+    kept === undefined ||
+    signIns === undefined ||
+    (kept.runs !== "hosted" && signIns.items.length === 0)
+  ) {
+    return null;
+  }
+  const change = (work: () => Promise<unknown>): Promise<boolean> =>
+    act(() => work().finally(found.again));
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      <ProductSignInPanel
+        handle={handle}
+        signIns={signIns}
+        driver={kept.driver ?? ""}
+        links={!props.viaToken && kept.runs === "hosted" && hosting.value?.up === true}
+        unlinks={!props.viaToken}
+        busy={busy}
+        onBegin={(driver) =>
+          void change(() => client.linkProductSignIn(handle, { driver: driver as HostedDriver }))
+        }
+        onCode={(code) => change(() => client.answerProductSignIn(handle, { code }))}
+        onStop={() => void change(() => client.stopProductSignIn(handle))}
+        onFile={(driver, text) =>
+          change(() => client.keepProductSignIn(handle, { driver: driver as HostedDriver, text }))
+        }
+        onUnlink={(driver) => void change(() => client.unlinkProductSignIn(handle, driver))}
+      />
+    </section>
+  );
+}
+
 /** What is kept of the agent: its runner, where it is signed in and where it listens, what it runs with, its secrets by name, its persona. */
 function AgentSettings(props: {
   readonly client: ConsoleClient;
@@ -1374,6 +1463,7 @@ function AgentSettings(props: {
           />
         </section>
         <AgentRuns client={client} handle={handle} who="supervisor" />
+        <AgentProductSignIns client={client} handle={handle} viaToken={viaToken} />
         {/* What the runner measured of its machine, and the jobs it runs by itself, each a
             section of its own where the runner said any (ADR-0298). */}
         {runnerMeasured(agent.runner) && (
@@ -1402,6 +1492,7 @@ function AgentSettings(props: {
             viaToken={viaToken}
             provider={props.provider}
             handOver={props.handOver}
+            amongSettings
           />
         </section>
         <section className="sc-panel" aria-label={page.settings.secrets.title}>

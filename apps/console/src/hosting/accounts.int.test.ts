@@ -33,7 +33,7 @@ import {
 import type { HostedHost } from "./account.js";
 import { createHostedAccounts, type HostedAccounts } from "./accounts.js";
 import { inProcessFetch } from "./fetch.js";
-import { createPlaces } from "./places.js";
+import { createPlaces, createRoom } from "./places.js";
 import type { ProductFound } from "./products.js";
 import { createSends, type SendAccount } from "./sends.js";
 
@@ -133,6 +133,7 @@ async function process_(over: Partial<HostedHost> & { found?: ProductFound } = {
       close: () => undefined,
     },
     sends,
+    linkRoom: createRoom({ atOnce: 8, aWorkspace: 4 }),
     modules: ownRunnerModules({ user: "runner" }),
     wakes: {
       fetch: () => Promise.reject(new Error("no messenger here")),
@@ -152,7 +153,11 @@ async function process_(over: Partial<HostedHost> & { found?: ProductFound } = {
       database: h.database,
       origin: h.origin,
       fetch: inProcessFetch(async (request) => h.app.fetch(request)),
-      keeper: signIns.keeper,
+      signIns: {
+        keeper: signIns.keeper,
+        ends: () => Promise.resolve(),
+        out: () => Promise.resolve(),
+      },
       logger,
     },
     host,

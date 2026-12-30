@@ -26,6 +26,8 @@ import {
   agentHosted,
   agentInvitations,
   agentListens,
+  agentProductLinks,
+  agentProductSignIns,
   agentReports,
   agentRunners,
   agentSecretAccesses,
@@ -224,6 +226,18 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
   // And what it was set to run with: the names of its secrets and of what its provider keeps for it.
   await tx.delete(agentSettings).where(eq(agentSettings.personId, personId));
   await tx.delete(agentHosted).where(eq(agentHosted.personId, personId));
+  // The sign-ins its product works with, and of a person those they linked for an account: a
+  // sign-in of theirs is used for nobody once they are gone.
+  await tx
+    .delete(agentProductSignIns)
+    .where(
+      or(eq(agentProductSignIns.personId, personId), eq(agentProductSignIns.linkedById, personId)),
+    );
+  await tx
+    .delete(agentProductLinks)
+    .where(
+      or(eq(agentProductLinks.personId, personId), eq(agentProductLinks.startedById, personId)),
+    );
   await tx.delete(agentSecretOffers).where(eq(agentSecretOffers.personId, personId));
   await tx.delete(agentSecrets).where(eq(agentSecrets.personId, personId));
   return [...new Set(heard.rows.map((row) => row.person_id))];

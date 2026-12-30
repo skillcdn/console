@@ -465,6 +465,23 @@ export async function seedWorkspace(
       .items.find((one) => one.current)?.id ?? "";
   const agentSession =
     signIns.partial().parse((await by("GET", agent("sign-ins"))).json()).items?.[0]?.id ?? "";
+  // Its products' sign-ins at the console, one linked and one begun, which are taken where the
+  // role that runs accounts is up: it is said to be, for as long as these are made.
+  await atWorkspace(deployment, row, (session) =>
+    session.query(
+      "insert into runner_role (workspace_id, instance, version, heard_at, until) select id, $1, '0.9.0', now(), now() + interval '1 hour' from workspaces",
+      [randomUUID()],
+    ),
+  );
+  const invented = `invented-${mark}`;
+  await by("POST", agent("product-sign-ins"), {
+    driver: "codex-cloud",
+    text: JSON.stringify({
+      tokens: { id_token: invented, access_token: invented, refresh_token: invented },
+    }),
+  });
+  await by("POST", agent("product-sign-ins", "linking"), { driver: "claude-cloud" });
+  await atWorkspace(deployment, row, (session) => session.query("delete from runner_role"));
   const connection = async () =>
     restConnectionSchema.parse(
       (await by("POST", REST_ROUTES.connect, { agent: `${mark} laptop` })).json(),

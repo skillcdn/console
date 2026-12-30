@@ -13,10 +13,10 @@ const SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
  * Dotted names in the source that are no failure: the plugin host's members, a file's name, a
- * messenger's host, and a field of a plugin's manifest.
+ * messenger's or a product's host, and a field of a plugin's manifest.
  */
 const NOT_A_FAILURE =
-  /^(store\.icon|console\.[a-z]+|files\.[a-z]+|[a-z]+\.(json|toml|pem|tgz|com|html))$/;
+  /^(store\.icon|console\.[a-z]+|files\.[a-z]+|[a-z]+\.(json|toml|pem|tgz|com|html)|claude\.ai)$/;
 
 /**
  * What the tests and the preview console are made of. The names in it are of invented things, a

@@ -2,6 +2,8 @@ import { and, asc, eq, gt, isNotNull, sql } from "drizzle-orm";
 import type { Rotation, SealPurpose } from "../../auth/secrets.js";
 import { type Database, type Drizzle, drizzleOf } from "../client.js";
 import {
+  agentProductLinks,
+  agentProductSignIns,
   agentSecretOffers,
   agentSecrets,
   memberDirectories,
@@ -29,6 +31,8 @@ export const SEALED_KINDS = [
   "agentSecrets",
   "agentSecretOffers",
   "directoryGrants",
+  "productSignIns",
+  "productSignInCodes",
 ] as const;
 
 export type SealedKind = (typeof SEALED_KINDS)[number];
@@ -375,6 +379,74 @@ const directoryGrants: SealedStore<readonly [string, string]> = {
     ).length === 1,
 };
 
+// The sign-in of its product an account at the console works with (ADR-0386): sealed for the
+// account and the product, and sealed again as it was. The writing stays the one it is by its
+// number, so that what a call under way brings back is kept over it.
+const productSignIns: SealedStore<readonly [string, string]> = {
+  kind: "productSignIns",
+  purpose: "product-sign-in",
+  page: async (db, after, limit) =>
+    (
+      await db
+        .select({
+          personId: agentProductSignIns.personId,
+          driver: agentProductSignIns.driver,
+          sealed: agentProductSignIns.sealed,
+        })
+        .from(agentProductSignIns)
+        .where(
+          after === undefined
+            ? undefined
+            : sql`(${agentProductSignIns.personId}, ${agentProductSignIns.driver}) > (${after[0]}, ${after[1]})`,
+        )
+        .orderBy(asc(agentProductSignIns.personId), asc(agentProductSignIns.driver))
+        .limit(limit)
+    ).map((row) => ({ key: [row.personId, row.driver] as const, sealed: row.sealed })),
+  write: async (db, [personId, driver], was, next) =>
+    (
+      await db
+        .update(agentProductSignIns)
+        .set({ sealed: next })
+        .where(
+          and(
+            eq(agentProductSignIns.personId, personId),
+            eq(agentProductSignIns.driver, driver),
+            eq(agentProductSignIns.sealed, was),
+          ),
+        )
+        .returning({ driver: agentProductSignIns.driver })
+    ).length === 1,
+};
+
+// The code a person brought back from a product's page (ADR-0387), for the seconds until the
+// product's command has it.
+const productSignInCodes: SealedStore<string> = {
+  kind: "productSignInCodes",
+  purpose: "product-sign-in",
+  page: async (db, after, limit) =>
+    (
+      await db
+        .select({ key: agentProductLinks.personId, sealed: agentProductLinks.answer })
+        .from(agentProductLinks)
+        .where(
+          and(
+            isNotNull(agentProductLinks.answer),
+            after === undefined ? undefined : gt(agentProductLinks.personId, after),
+          ),
+        )
+        .orderBy(asc(agentProductLinks.personId))
+        .limit(limit)
+    ).flatMap((row) => (row.sealed === null ? [] : [{ key: row.key, sealed: row.sealed }])),
+  write: async (db, key, was, next) =>
+    (
+      await db
+        .update(agentProductLinks)
+        .set({ answer: next })
+        .where(and(eq(agentProductLinks.personId, key), eq(agentProductLinks.answer, was)))
+        .returning({ key: agentProductLinks.personId })
+    ).length === 1,
+};
+
 /** Reads one kind through, page by page, and writes again what only the secret before opens. */
 async function pass<Key, Handle, Kind extends string>(
   db: Handle,
@@ -457,6 +529,8 @@ export async function resealAll(
     await resealKind(db, rotation, agentStore, limit),
     await resealKind(db, rotation, agentOffers, limit),
     await resealKind(db, rotation, directoryGrants, limit),
+    await resealKind(db, rotation, productSignIns, limit),
+    await resealKind(db, rotation, productSignInCodes, limit),
   ];
 }
 
@@ -467,4 +541,5 @@ export const RESEALED_PURPOSES: readonly SealPurpose[] = [
   "plugin-secret",
   "agent-secret",
   "directory-grant",
+  "product-sign-in",
 ];

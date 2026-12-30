@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPlaces } from "./places.js";
+import { createPlaces, createRoom } from "./places.js";
 
 // How many calls run at once at the console (ADR-0380): in the order they came, a workspace so
 // many, and a place left to those that only hand a message over.
@@ -89,5 +89,25 @@ describe("the places of the calls", () => {
     await settled();
     expect(at.has).toEqual(["c"]);
     expect(await at.ask("late", "x", false, AbortSignal.abort())).toBeUndefined();
+  });
+});
+
+describe("the room of what waits for a person", () => {
+  it("is there or is not, so much in all and so much a workspace, and is given up once", () => {
+    const room = createRoom({ atOnce: 3, aWorkspace: 2 });
+    const first = room.take("a");
+    expect([first, room.take("a")].every((leave) => leave !== undefined)).toBe(true);
+    expect(room.take("a")).toBeUndefined();
+    const other = room.take("b");
+    expect(other).toBeDefined();
+    // All of it is taken, by whichever workspace.
+    expect(room.take("c")).toBeUndefined();
+    first?.();
+    first?.();
+    expect(room.take("c")).toBeDefined();
+    expect(room.take("a")).toBeUndefined();
+    other?.();
+    expect(room.take("a")).toBeDefined();
+    expect(room.take("a")).toBeUndefined();
   });
 });

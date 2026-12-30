@@ -151,6 +151,9 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_settings": { rows: [STANDING] },
   // Of one that runs at the console: what its runner keeps between two runs, a messenger's ids among it.
   "public.agent_hosted": { rows: [STANDING, ELSEWHERE, OUTSIDE_IDS] },
+  // The sign-in of its product it works with there, and one a person is linking: theirs, and the account's to use.
+  "public.agent_product_sign_ins": { rows: [SECRETS, CONNECTS] },
+  "public.agent_product_links": { rows: [SECRETS, CONNECTS] },
   "public.runner_role": {
     none: "whether the role that runs accounts at the console is there, for the workspace: nothing of a member",
   },

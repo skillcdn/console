@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -15,7 +16,8 @@ import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { drizzleOf } from "./db/client.js";
-import { people } from "./db/schema.js";
+import { sayRole } from "./db/queries/hosting.js";
+import { agentProductLinks, people } from "./db/schema.js";
 import { Archivist } from "./jobs/archivist.js";
 import { BoundsWatch } from "./jobs/bounds-watch.js";
 import { Eraser } from "./jobs/eraser.js";
@@ -218,7 +220,9 @@ const NOT_BY: Readonly<Record<Label, (route: string) => string | undefined>> = {
   person: (route) =>
     BY_NOBODY[route] ??
     (route.includes(`${REST_ROUTES.agents}/me/`) ? "an agent account's own" : undefined),
-  account: (route) => BY_NOBODY[route],
+  account: (route) =>
+    BY_NOBODY[route] ??
+    (route.includes("/product-sign-ins") ? "a person's alone, on the console's pages" : undefined),
 };
 const BY_NOBODY: Readonly<Record<string, string>> = {
   [`POST ${REST_ROUTES.connect}`]:
@@ -535,6 +539,9 @@ async function governs(who: Member): Promise<void> {
   await act("POST", agentPath(made, "invitation"));
   await act("DELETE", agentPath(made, "invitation"));
   await supervises(act, "nell", nell.secret, "acme-nell");
+  if (label === "person") {
+    await linksSignIns(who.cookie, "nell");
+  }
 }
 
 /** What a supervisor does with an agent account: every route that names one by its handle. */
@@ -564,6 +571,29 @@ async function supervises(
   const { items } = await readBy(alice, at("sign-ins"));
   const browser = items.find((one: { kind: string }) => one.kind !== "command");
   await act("DELETE", at("sign-ins", browser.id));
+}
+
+/** The sign-in of an account's product at the console, which a person links by their own hand and by no agent's (ADR-0387). */
+async function linksSignIns(cookie: string, handle: string): Promise<void> {
+  const at = (...parts: string[]) => agentPath(handle, "product-sign-ins", ...parts);
+  const now = clock.now();
+  const until = new Date(now.getTime() + DAY);
+  const role = { workspaceId: h.workspace.id, instance: randomUUID(), version: "0.9.0" };
+  await sayRole(h.database, { ...role, now, until });
+  await pass(cookie, "POST", at("linking"), { driver: "claude-cloud" });
+  // As the role writes it, once the product's command showed its page.
+  await db().update(agentProductLinks).set({ state: "shown", takesCode: true });
+  await pass(cookie, "POST", at("linking", "code"), { code: "a-code" });
+  await pass(cookie, "DELETE", at("linking"));
+  const text = JSON.stringify({
+    tokens: { id_token: "invented", access_token: "invented", refresh_token: "too" },
+  });
+  const link = () => pass(cookie, "POST", at(), { driver: "codex-cloud", text });
+  await link();
+  await pass(cookie, "DELETE", at("codex-cloud"));
+  // And once more of each, so that both stand when whoever began them, or the account, is erased.
+  await link();
+  await pass(cookie, "POST", at("linking"), { driver: "claude-cloud" });
 }
 
 /** A member's own: how they set the console, their sessions, their tokens and what connects as them. */
@@ -765,6 +795,7 @@ async function isGoverned(who: Member): Promise<void> {
   await act("DELETE", `${them}/tokens/${token.token.id}`);
   if (who.label === "account") {
     await supervises(act, ACCOUNT.handle, who.secret, who.signsIn);
+    await linksSignIns(alice, ACCOUNT.handle);
   }
   about = undefined;
 }

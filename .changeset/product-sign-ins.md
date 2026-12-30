@@ -1,0 +1,8 @@
+---
+"@skillcdn/console": patch
+---
+
+An agent account at the console works with a sign-in of its product that a person links for it.
+Whoever supervises the account links one on its page, under Settings: at the product's own page, whose link and code the console shows them, or as the file a machine keeps the sign-in in.
+It is kept sealed for that account alone, used while they supervise it, and shown to nobody; they are told seven, three and one days before it ends, and once it has.
+`@skillcdn/console/api` carries `GET /api/v1/agents/<handle>/product-sign-ins` with the routes that link one and take it away, and the client its methods.

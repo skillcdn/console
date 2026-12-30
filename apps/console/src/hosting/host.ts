@@ -10,7 +10,7 @@ import { type RunnerLockOptions, takeRunnerLock } from "../db/runner-lock.js";
 import type { Logger } from "../logger.js";
 import type { HostedHost } from "./account.js";
 import { messengerFetch, messengerSocket } from "./fetch.js";
-import { createPlaces } from "./places.js";
+import { createPlaces, createRoom } from "./places.js";
 import { createProducts } from "./products.js";
 import { createSends } from "./sends.js";
 
@@ -32,6 +32,7 @@ export type HostedOverrides = Partial<HostedHost> & {
   readonly settleMs?: number | undefined;
   readonly startAgainMs?: number | undefined;
   readonly lookEveryMs?: number | undefined;
+  readonly linkLookEveryMs?: number | undefined;
   readonly lock?:
     | Pick<RunnerLockOptions, "askAgainMs" | "lookEveryMs" | "answerWithinMs">
     | undefined;
@@ -74,6 +75,9 @@ export async function createHostedHost(
     instance: overrides.instance ?? randomUUID(),
     products: overrides.products ?? createProducts({ dir: dataDir, registry, logger, clock }),
     sends,
+    // As many of the products' commands of signing in as of their calls: each waits for a person.
+    linkRoom:
+      overrides.linkRoom ?? createRoom({ atOnce: callsAtOnce, aWorkspace: callsAWorkspace }),
     modules: overrides.modules ?? ownRunnerModules({ user: "runner" }),
     wakes: overrides.wakes ?? {
       fetch: messengerFetch(),

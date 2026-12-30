@@ -297,6 +297,11 @@ export const en = {
     "agent.settings_too_large": "An account's settings name a few things: these are too many.",
     "agent.no_hosting":
       "This console runs no agent account itself. Whoever operates it can start the role that does; until then the account runs on a machine.",
+    "agent.sign_in_not_begun":
+      "No sign-in that you began waits for a code. Begin one again on the account's page.",
+    "agent.sign_in_not_linked": "No sign-in of that product is linked for this account.",
+    "agent.sign_in_unread":
+      "That is not a sign-in of the product. Take the file from a machine where the product is signed in through its own page, and bring all of it.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",
@@ -1179,7 +1184,7 @@ export const en = {
         },
         {
           name: "What you connect",
-          says: "Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set.",
+          says: "Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set. Where you link a product's sign-in for an agent account at the console: that sign-in, kept encrypted, that it was you and when, and for as long as you are signing in, fifteen minutes at the most, the product's link and code.",
         },
         {
           name: "The log",
@@ -1212,7 +1217,7 @@ export const en = {
       },
       secrets: {
         name: "Its secrets",
-        says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone. Beside each stand its name, the address of the service it is used at, when it was set and by whom, the day its value ends, and the sign-ins with it that were approved, by whom and when. A record says who set, read or removed one, or approved a sign-in with one or took that back, when, and through which agent. Whoever supervises the account reads all of this, and never a value.",
+        says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone. Beside each stand its name, the address of the service it is used at, when it was set and by whom, the day its value ends, and the sign-ins with it that were approved, by whom and when. A record says who set, read or removed one, or approved a sign-in with one or took that back, when, and through which agent. The sign-in of its product that it works with at the console is kept encrypted too, with who linked it and when: it is opened for the account's own work and for nothing else, given to nobody, and goes when it is taken away. Whoever supervises the account reads all of this, and never a value.",
       },
     },
     /** For whoever is no member and wrote where an agent account reads, to it or not: they read this group. */
@@ -2015,6 +2020,7 @@ export const en = {
       kind: "the kind of account",
       account: "the account at a messenger",
       settings: "the settings",
+      sign_in: "the product's sign-in",
     } as Readonly<Record<string, string>>,
     event: {
       personJoined: () => "joined the board",
@@ -2054,6 +2060,11 @@ export const en = {
           ? `says its sign-in to its product ends ${ends}`
           : `says the sign-in of ${agent} to its product ends ${ends}`;
       },
+      /** A product's sign-in that a person linked for an agent account at the console is no longer good (ADR-0389). */
+      agentSignInEnded: (agent: string | undefined) =>
+        agent === undefined
+          ? "says its sign-in to its product has ended"
+          : `says the sign-in of ${agent} to its product has ended`,
       /** How who is in is read (ADR-0242, ADR-0243), of the organization at GitHub or the Google Workspace directory. */
       directoryConnected: () => "connected the Google Workspace directory",
       directoryDisconnected: () => "disconnected the Google Workspace directory",
@@ -2898,6 +2909,15 @@ export const en = {
             ].join("\n");
           },
         },
+        /** An account that is to run at the console (ADR-0380): no machine, and a sign-in of its product. */
+        hosted: {
+          says: "It runs at the console, with no machine. Once a sign-in of its product is linked, it works.",
+          goOn: "Link it under Settings",
+        },
+        orHosted: {
+          says: "This console runs agent accounts itself: with a product that works in the cloud, this one needs no machine and none of the steps below.",
+          goOn: "Choose it under Settings",
+        },
         steps: "How far it is",
         stepsIntro:
           "Each step is marked done as the console sees it. By hand, take them in this order.",
@@ -3726,6 +3746,65 @@ export const en = {
           revoke: "Revoke",
           loading: "Reading the approved sign-ins",
           couldNotLoad: "The approved sign-ins could not be read.",
+        },
+        // The sign-in of its product, for an account at the console (ADR-0387).
+        signIn: {
+          title: "Its product's sign-in",
+          linked: (by: string) => `Linked by ${by}`,
+          until: "good until",
+          none: "No sign-in is linked: link one, and the account works from then on.",
+          out: "The product signed this one out, or it ended. Link it again: what came meanwhile waits in order.",
+          left: "Whoever linked this sign-in does not supervise the account any more, so it is not used. Link one of your own.",
+          begin: "Link a sign-in",
+          again: "Link it again",
+          unlink: "Unlink",
+          stop: "Stop",
+          another: "Somebody else is linking a sign-in for this account.",
+          asked:
+            "Asking the product for its link. This takes a few seconds, and longer the first time.",
+          sent: "The code is with the product. This takes a few seconds.",
+          steps: "Sign in at the product's own page",
+          open: "Open the page and sign in there:",
+          type: "Type this code there:",
+          bringBack: "The code the page gives you",
+          handOver: "Hand it over",
+          yoursAlone:
+            "Go on only if you began this here yourself. If a website or another person gave you this link or code, stop. Sign in with an account of your own: this agent account alone works with it.",
+          goodUntil: "The link is good until",
+          unseen:
+            "Signing in at the product's page has not been tried to its end yet. If it does not work, bring the sign-in from a machine.",
+          file: "Or bring the sign-in from a machine",
+          alone:
+            "Make a new sign-in for this agent: where it shares the one you use yourself, one of the two may be signed out.",
+          anew: {
+            "codex-cloud": "On Linux or a Mac, run this in a terminal.",
+            "claude-cloud":
+              "On Linux, run this in a terminal. A Mac keeps the sign-in in its keychain, and has no file to bring.",
+          } as Readonly<Record<string, string>>,
+          paste: "What the file holds",
+          where: (file: string) =>
+            `The sign-in is then in ${file}. Delete that folder once it is linked.`,
+          choose: "Choose the file",
+          link: "Link it",
+          tooLarge: "This file is larger than a sign-in is.",
+          kept: "The console keeps it sealed, for this account alone, and shows it to nobody. It is used for as long as you supervise the account.",
+          problems: {
+            volume:
+              "The console was given nowhere to keep the product's command. Bring the sign-in from a machine instead, or ask whoever operates the console.",
+            network: "The product's command could not be fetched. Try again in a minute.",
+            platform:
+              "The product has no command for the system this console runs on. Bring the sign-in from a machine instead.",
+            changed:
+              "What was fetched as the product's command is not what its maker published, and was thrown away. Whoever operates the console reads more in its log.",
+            link: "The product gave no link to its own page. Try again, or bring the sign-in from a machine.",
+            code: "The product did not take that code. Copy all of it, and hand it over again.",
+            expired: "The time to sign in was over. Begin again.",
+            room: "Too many people are signing in here right now. Try again in a few minutes.",
+            refused:
+              "The product ended without a sign-in. Try again, or bring the sign-in from a machine.",
+            left: "Whoever began this does not supervise the account any more.",
+            cut: "The console started anew meanwhile. Begin again.",
+          } as Readonly<Record<string, string>>,
         },
         // How the account runs, as the console keeps it (ADR-0385).
         runs: {

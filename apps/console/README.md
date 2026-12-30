@@ -221,10 +221,12 @@ src/
                  host.ts (what a process of the role is, one at work at a time), accounts.ts (who
                  of a workspace is to run, looked at every few seconds), account.ts (one account:
                  the package's runner, given rows in the place of a desk), sends.ts (a call of a
-                 product's command: a folder, a home and an environment of its own, ADR-0380),
+                 product's command: a folder, a home and an environment of its own, ADR-0386),
                  places.ts (how many calls at once), products.ts (the products' commands,
-                 fetched and held to their integrity, ADR-0388), sign-ins.ts and fetch.ts (the
-                 console's API asked in the process, and a messenger at its own hosts alone)
+                 fetched and held to their integrity, ADR-0388), sign-ins.ts (a product's sign-in as the
+                 role opens it, ADR-0386), linking.ts (one that a person makes at the product's page,
+                 ADR-0387), sign-in-files.ts (one they bring as a file) and fetch.ts (the console's
+                 API asked in the process, and a messenger at its own hosts alone)
   ports/         the interfaces the domain needs implemented: the clock, the identity provider's
                  side of signing in, the organization at the git host that says who is in, the
                  blob store for the files runs hand in and the source of the credentials it signs
@@ -444,6 +446,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   who runs, who waits and why, one conversation over the end of a process, a rest in a quiet workspace, and that of two processes one alone writes and hands on.
   `sends.test.ts` holds every call to its own account's sign-in, folder and environment, whatever goes on beside it and however it ends; `products.int.test.ts` what is fetched as a product's command and what is refused, from a registry of the test's own;
   `host.int.test.ts` and `src/db/runner-lock.int.test.ts` one process at work at a time, whatever becomes of its lock; `places.test.ts` whose turn it is, and `fetch.test.ts` how a runner asks.
+  `sign-ins.int.test.ts` holds each account of two workspaces to its own product's sign-in, whatever fails between, a renewal that races another among it, and what is told of an end;
+  `linking.int.test.ts` a sign-in at a product's page, from the link to the files, `sign-in-files.test.ts` one brought as a file, and `src/http/product-sign-ins.int.test.ts` who may link one and what is answered of it.
   `src/roles/runner.int.test.ts` runs the role as the image does, and `src/tenancy/runner.int.test.ts` over the workspaces of a deployment.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;
@@ -534,6 +538,8 @@ Every row that belongs to a board carries `workspace_id` and `project_id`, and e
 | `agent_listens` | Where an agent account listens at a messenger by its own word ([ADR-0190](../../docs/adr/messenger.md)). | primary key (`person_id`, `source`, `place`) |
 | `agent_settings` | How an agent account runs, as the console keeps it ([ADR-0385](../../docs/adr/agent-settings.md)). | primary key `person_id` |
 | `agent_hosted` | An agent account the console runs itself, or that waits to be run ([ADR-0380](../../docs/adr/runner-service.md)). | primary key `person_id` |
+| `agent_product_sign_ins` | The sign-in of its product an account at the console works with, sealed ([ADR-0386](../../docs/adr/runner-service.md)). | primary key `(person_id, driver)`; index on `linked_by_id` |
+| `agent_product_links` | A sign-in at a product's page that a person began for an account and that is not linked yet ([ADR-0387](../../docs/adr/runner-service.md)). | primary key `person_id`; unique `id`; index on `started_by_id` |
 | `runner_role` | That the role which runs accounts at the console is there, for the workspace, and until when its word holds. | primary key `workspace_id` |
 | `agent_writers` | How an agent account takes a writer at a messenger by its own word ([ADR-0355](../../docs/adr/messenger.md)). | primary key (`person_id`, `source`, `writer`) |
 | `agent_accounts` | An account an agent account holds elsewhere ([ADR-0089](../../docs/adr/agent-accounts.md)): the account (`person_id`; rows go with it), the `service` by its short name, what the agent is called there (`name`), and who recorded it (`set_by_id`), through which `agent`, when (`set_at`). No secret; read by whoever sees the account, so that taking it out knows what to close. | `(person_id, service)` |
@@ -672,6 +678,10 @@ Some tables need more than their row:
 - `agent_hosted`: the account (`person_id`; the row goes with it), the process of the `runner` role that has it (`held_by`, a number the process gives itself, without which nothing of the account is written or opened by it);
   `state`, what its runner keeps between two runs, and `kept`, by the wake source's name, the ids and moments that source keeps, never a word of a message;
   `waits`, why it does not run, in one word, `resting_at`, since when it was let go of with nothing to do, and `updated_at`.
+- `agent_product_sign_ins`: the account (`person_id`) and the product (`driver`; checked), `sealed`, the files of the sign-in with both of those in them, under the purpose `product-sign-in`, and `version`, another number at every writing;
+  `form` (`page`, `file`; checked), who linked it and when (`linked_by_id`, `linked_at`; the row goes with either), `ends_at`, when the product says that it ends, `told_days`, the last of the days ahead that was told of, and `out_at`, since when nobody is signed in with it.
+- `agent_product_links`: the account (`person_id`), `id`, another at every beginning, the product (`driver`; checked), who began it, when and until when it is good (`started_by_id`, `started_at`, `ends_at`), and `state` (`asked`, `shown`, `sent`, `failed`; checked);
+  `held_by`, the process that runs the product's command for it, the `link` and the `code` whoever began it is shown, `takes_code`, `answer`, the code the page gave them, sealed until the command has it, and `problem`, why it came to nothing, in one word: one that failed holds no link and no code (checked).
 - `runner_role`: the workspace (`workspace_id`), the process (`instance`), its `version`, when it last said so (`heard_at`) and until when that holds (`until`).
 - `agent_listens`: the account (`person_id`; rows go with it), the wake `source` by its name, the `place` as that source's keys spell it, `<conversation>` or `<conversation>:<thread>`, which the console keeps as a name;
   whether the word lets a thread go or leaves a conversation out of what is gathered for the account (`off`, [ADR-0216](../../docs/adr/messenger.md);

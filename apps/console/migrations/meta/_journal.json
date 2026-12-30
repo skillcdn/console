@@ -729,6 +729,13 @@
       "when": 1798497736645,
       "tag": "0103_agent_hosting",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1798500577418,
+      "tag": "0104_product_sign_ins",
+      "breakpoints": true
     }
   ]
 }

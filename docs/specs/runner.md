@@ -8,7 +8,7 @@
 The runner is the program on an agent account's machine that keeps its agent going with nobody at the screen.
 It runs in the agent's own OS account, signed in as the account ([ADR-0084](../adr/agent-accounts.md)): the command's session is its only credential to the console.
 It starts the agent's product as a child process, the product's own unmodified binary under the agent's own subscription; feeds it what the console sends; reports what the product does; and says every thirty seconds that it is there.
-The console calls no model API and starts no agent, still.
+The console calls no model API and starts no agent, still; the runner of an account with no machine is one it keeps itself, which only hands messages over to a product at work in its provider's cloud ([an agent account at the console](runner/at-the-console.md)).
 
 ## The pages
 
@@ -44,7 +44,7 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 | [What was written at Discord while nothing listened](runner/discord-gap.md) | What is read once a session is begun anew after a gap: when, which places and in which order, the read of a place, one wake a place, Discord's limits on requests, what one pass asks at the most, the runner's line, what is not found and what is assumed of Discord |
 | [Status, sending and reading at Discord](runner/discord-status-and-sending.md) | The words beside the bot's name while the agent thinks, works or waits for a limit, and the sign that the bot types where a message is on its way; `console agent say` and `console agent messages` at Discord: a reply, a thread opened by a name, words in several messages |
 | [The service](runner/the-service.md) | How the runner is kept running (`launchd`, `launchd-daemon`, `systemd-user`, `task-scheduler`), what a logout ends, holding the machine awake, and what is said after a stretch it did not run |
-| [An agent account at the console](runner/at-the-console.md) | `runs: hosted`, an account with no machine: the image's role `runner`, when such an account runs, rests or waits and why (`waits`), its session, the product's command and a call of it |
+| [An agent account at the console](runner/at-the-console.md) | `runs: hosted`, an account with no machine: the image's role `runner`, when such an account runs, rests or waits and why (`waits`), its session, the sign-in of its product and who links one, the product's command and a call of it |
 | [The driver](runner/the-driver.md) | What every driver is to the runner: its interface, what it can (`can`: `steer`, `resume`, `images`), what it says (`taken`, `turn_completed`, `background`, `cannot_go_on`, `usage`, `conversation`), and what comes with a new one |
 | [A desk away](runner/a-desk-away.md) | A driver whose product works on a machine the runner cannot reach (`desk: "away"`): what the runner leaves undone there, what the agent reads in its place, a message the product may have taken (`outcome_unknown`), and what the product's own session reports (`told`) |
 | [The `claude` driver](runner/the-claude-driver.md) | Claude Code: its flags and permission mode, its classifier, steering a turn, what is read of its stream, its allowance and limit, model and effort, signing in |

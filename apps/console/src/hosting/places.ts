@@ -22,6 +22,41 @@ export interface Places {
   }): Promise<(() => void) | undefined>;
 }
 
+/** Room for what waits for a person, which nobody stands in line for: there is some now, or there is none. */
+export interface Room {
+  /** Takes some for a workspace and answers what gives it up; nothing where the process or the workspace has its share. */
+  take(workspace: string): (() => void) | undefined;
+}
+
+export function createRoom(bounds: { readonly atOnce: number; readonly aWorkspace: number }): Room {
+  const of = new Map<string, number>();
+  let taken = 0;
+  return {
+    take(workspace) {
+      const its = of.get(workspace) ?? 0;
+      if (taken >= bounds.atOnce || its >= bounds.aWorkspace) {
+        return undefined;
+      }
+      taken += 1;
+      of.set(workspace, its + 1);
+      let held = true;
+      return () => {
+        if (!held) {
+          return;
+        }
+        held = false;
+        taken -= 1;
+        const left = (of.get(workspace) ?? 1) - 1;
+        if (left === 0) {
+          of.delete(workspace);
+        } else {
+          of.set(workspace, left);
+        }
+      };
+    },
+  };
+}
+
 export function createPlaces(bounds: {
   readonly atOnce: number;
   readonly aWorkspace: number;

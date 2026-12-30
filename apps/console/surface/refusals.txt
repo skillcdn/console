@@ -15,6 +15,9 @@ agent.setting_own 403
 agent.setting_supervised 403
 agent.settings_changed 409
 agent.settings_too_large 413
+agent.sign_in_not_begun 409
+agent.sign_in_not_linked 404
+agent.sign_in_unread 400
 agent.stopped 409
 agent.too_many_accounts 409
 agent.too_many_listens 409

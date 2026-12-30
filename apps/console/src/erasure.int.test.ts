@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import {
   agentPath,
   ERASED_LOGIN,
   NOTIFICATION_KINDS,
   projectPath,
   REST_ROUTES,
+  restAgentSchema,
   restAgentSessionSchema,
   restCommentSchema,
   restCommentsSchema,
@@ -25,6 +27,8 @@ import {
   agentHosted,
   agentInvitations,
   agentListens,
+  agentProductLinks,
+  agentProductSignIns,
   agentReports,
   agentSecretAccesses,
   agentSecretApprovals,
@@ -73,6 +77,27 @@ const clock = { now: () => new Date(TODAY + offset * DAY + (Date.now() - begunAt
 const on = (days: number) => {
   offset = days;
 };
+
+/** A product's sign-in somebody linked for an account, sealed as nothing here opens it. */
+const linked = (personId: string, linkedById: string, linkedAt: Date) => ({
+  personId,
+  driver: "codex-cloud" as const,
+  version: 1,
+  sealed: "sealed-sign-in",
+  form: "file" as const,
+  linkedById,
+  linkedAt,
+});
+/** One somebody began at the product's page. */
+const linking = (personId: string, startedById: string, startedAt: Date) => ({
+  personId,
+  id: randomUUID(),
+  driver: "codex-cloud" as const,
+  state: "asked" as const,
+  startedById,
+  startedAt,
+  endsAt: new Date(startedAt.getTime() + 900_000),
+});
 
 /** What says who the person is, each spelled as nothing else in the database is. */
 const ZEPH = {
@@ -234,6 +259,10 @@ const GOES = [
   "public.agent_writers.person_id",
   "public.agent_settings.person_id",
   "public.agent_hosted.person_id",
+  "public.agent_product_sign_ins.person_id",
+  "public.agent_product_sign_ins.linked_by_id",
+  "public.agent_product_links.person_id",
+  "public.agent_product_links.started_by_id",
   "public.agent_secrets.person_id",
   "public.agent_secret_accesses.person_id",
   "public.agent_secret_offers.person_id",
@@ -504,6 +533,14 @@ describe("a person erased", () => {
       await db()
         .insert(packNotes)
         .values({ workspaceId, body: "The release skill lacks a step.", authorId: zephId });
+      // The sign-in of a product they linked for the account, and another they began to.
+      const nellId = (await readAs(restAgentSchema, alice, agentPath("nell"))).person.id;
+      await db()
+        .insert(agentProductSignIns)
+        .values(linked(nellId, zephId, now));
+      await db()
+        .insert(agentProductLinks)
+        .values(linking(nellId, zephId, now));
       await db()
         .update(people)
         .set({
@@ -886,6 +923,12 @@ describe("an agent account erased", () => {
         .insert(agentHosted)
         .values({ personId: quillId, kept: { slack: [["C0001", now.toISOString()]] } })
         .onConflictDoNothing();
+      await db()
+        .insert(agentProductSignIns)
+        .values(linked(quillId, aliceId, now));
+      await db()
+        .insert(agentProductLinks)
+        .values(linking(quillId, aliceId, now));
       await db()
         .insert(agentInvitations)
         .values({

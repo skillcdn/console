@@ -23,7 +23,7 @@ import {
   LOOK_EVERY_MS,
   whileHeld,
 } from "../hosting/host.js";
-import { noSignIns, type SignIns } from "../hosting/sign-ins.js";
+import { type HeldSignIns, holdSignIns } from "../hosting/linking.js";
 import type { Logger } from "../logger.js";
 import { workspaceResolver } from "../roles/api.js";
 import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
@@ -69,7 +69,7 @@ export interface WorkspacesRunnerOverrides extends HostedOverrides {
 interface Held {
   readonly row: WorkspaceRow;
   readonly database: Database;
-  readonly signIns: SignIns;
+  readonly signIns: HeldSignIns;
   readonly accounts: HostedAccounts;
   readonly workspaceId: () => Promise<string>;
   saidAt: number | undefined;
@@ -177,8 +177,6 @@ export async function startWorkspacesRunner(
   const said = new Map<string, string>();
   const lanes = new Map<string, Promise<void>>();
   const queued = new Set<string>();
-  /** The workspaces a call that was cut may have left something of: looked at once, whatever they are at. */
-  const recovered = new Set<string>();
   const opening = atMost(WORKSPACES_AT_A_TIME);
   let closed = false;
 
@@ -243,7 +241,15 @@ export async function startWorkspacesRunner(
         return undefined;
       }
       said.delete(row.id);
-      const signIns = noSignIns();
+      const signIns = holdSignIns({
+        workspace: row.id,
+        database,
+        config: { auth: own.auth },
+        host,
+        logger: logger.child({ slug: row.slug }),
+        linked: () => void look(row.id),
+        lookEveryMs: overrides.linkLookEveryMs,
+      });
       const workspace = workspaceResolver(database, clock, own.workspace.name, false);
       return {
         row,
@@ -255,7 +261,7 @@ export async function startWorkspacesRunner(
             database,
             origin: own.auth.publicUrl,
             fetch: fetchOf(row.id),
-            keeper: signIns.keeper,
+            signIns,
             logger: logger.child({ slug: row.slug }),
           },
           host,
@@ -276,6 +282,7 @@ export async function startWorkspacesRunner(
       return;
     }
     holds.delete(id);
+    await held.signIns.close();
     await held.accounts.close(how.rests);
     if (!how.rests) {
       // The role is there for the quiet ones too: only where it ends does it say so.
@@ -318,13 +325,11 @@ export async function startWorkspacesRunner(
       });
       held.saidAt = now;
     }
-    if (!recovered.has(id)) {
-      await host.sends.recover(id, held.signIns.keeper);
-      recovered.add(id);
-    }
+    await host.sends.recover(id, held.signIns.keeper);
     const awake = isAwake(row, now);
+    await held.signIns.lookAfter();
     await held.accounts.look({ all: awake, room: held.accounts.running() > 0 || room() });
-    if (!awake && held.accounts.running() === 0) {
+    if (!awake && held.accounts.running() === 0 && !held.signIns.waits()) {
       await shut(id, { rests: true });
     }
   };
@@ -380,7 +385,6 @@ export async function startWorkspacesRunner(
   };
 
   let passing: Promise<void> | undefined;
-  let passed = false;
   const passQuiet = (): void => {
     if (closed || passing !== undefined) {
       return;
@@ -390,10 +394,10 @@ export async function startWorkspacesRunner(
       .filter((row) => row.state === "active" && !holds.has(row.id) && !queued.has(row.id));
     passing = severalAtATime(quiet, WORKSPACES_AT_A_TIME, ({ id }) => look(id))
       .then(async () => {
-        if (!passed && !closed) {
-          passed = true;
-          // What a cut call left of a workspace that is not here any more, or could not be read.
-          await host.sends.forget();
+        if (!closed) {
+          // What a call left of a workspace that runs nothing any more. One that could not be
+          // read now keeps it for the next look, or a sign-in written anew would be lost.
+          await host.sends.forget((id) => registry.byId(id)?.state === "active");
         }
       })
       .catch((error: unknown) => {
