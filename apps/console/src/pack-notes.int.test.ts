@@ -914,5 +914,15 @@ describe("the round of a person who keeps the pack (ADR-0178)", () => {
     expect(await rounds()).toBe(before + 1);
     expect(await told("2026-12-26T19:00:00.000Z", "noor")).toEqual([]);
     expect(await rounds()).toBe(before + 1);
+    // One that turned the kind off has the wake alone.
+    await send(as("noor"), "PUT", `${REST_ROUTES.notifications}/settings`, {
+      kinds: { skills: false },
+    });
+    now = new Date("2026-12-27T01:00:00.000Z");
+    await leave("eli", { body: "And one more." });
+    const raised = await written();
+    expect(await told("2026-12-27T18:00:00.000Z", "noor")).toEqual([]);
+    expect(await rounds()).toBe(before + 2);
+    expect(await written()).toBe(raised);
   });
 });
