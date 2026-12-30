@@ -1647,8 +1647,15 @@ export type RestWriter = z.infer<typeof restWriterSchema>;
 export const restWritersSchema = z.object({ items: z.array(restWriterSchema) });
 export type RestWriters = z.infer<typeof restWritersSchema>;
 
-/** `GET /api/v1/agents/<handle>/wakes`: the wakes the account keeps for later, the soonest first. */
-export const restOwnWakesSchema = z.object({ items: z.array(restOwnWakeSchema) });
+/**
+ * `GET /api/v1/agents/<handle>/wakes`: the wakes the account keeps for later, the soonest first.
+ * The answer to one that was taken away says `waiting` where the last one it raised still waits
+ * for the agent: the number of its signal, whose words say that it is not to be done.
+ */
+export const restOwnWakesSchema = z.object({
+  items: z.array(restOwnWakeSchema),
+  waiting: z.optional(z.number()),
+});
 export type RestOwnWakes = z.infer<typeof restOwnWakesSchema>;
 
 /** A wake source by its name, as an account's settings name one and a wake's key begins with it. */

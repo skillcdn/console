@@ -82,6 +82,7 @@ import {
   OwnWakeError,
   type OwnWakeRecord,
   takeWakeAway,
+  type WakeTaken,
   wakeTakenAway,
 } from "../db/queries/agent-wakes.js";
 import type { Actor } from "../db/queries/events.js";
@@ -904,11 +905,14 @@ export function registerAgentRunnerRest(
     return c.json(restSignal(sent), 201);
   });
 
-  /** The wakes an account keeps for later, the soonest first. */
-  const wakesOf = async (accountId: string): Promise<RestOwnWakes> => {
+  /** The wakes an account keeps for later, the soonest first, and of one `taken` away what still waits of it. */
+  const wakesOf = async (accountId: string, taken?: WakeTaken): Promise<RestOwnWakes> => {
     const kept = await listOwnWakes(database, accountId);
     const last = await lastOf(database, accountId, kept);
-    return { items: kept.map((wake, index) => restOwnWake(wake, last[index])) };
+    return {
+      items: kept.map((wake, index) => restOwnWake(wake, last[index])),
+      ...(taken?.waiting === undefined ? {} : { waiting: taken.waiting }),
+    };
   };
 
   app.get(`${OWN}/wakes`, async (c) => {
@@ -924,10 +928,11 @@ export function registerAgentRunnerRest(
     if (caller instanceof Response) {
       return caller;
     }
-    if (!(await cancelOwnWake(database, caller.person.id, c.req.param("key")))) {
+    const taken = await cancelOwnWake(database, caller.person.id, c.req.param("key"));
+    if (taken === undefined) {
       return c.json(errorBody("wake.not_found", "The account keeps no wake of that name."), 404);
     }
-    return c.json(await wakesOf(caller.person.id));
+    return c.json(await wakesOf(caller.person.id, taken));
   });
 
   // What an account keeps for later is read by its supervisors too, beside its record.
@@ -946,10 +951,10 @@ export function registerAgentRunnerRest(
     }
     const { caller, agent } = found;
     const now = clock.now();
-    const taken = await takeWakeAway(database, agent.id, c.req.param("key"), (wake) =>
-      wakeTakenAway(agent, wake, caller.person, now),
+    const taken = await takeWakeAway(database, agent.id, c.req.param("key"), (wake, waiting) =>
+      wakeTakenAway(agent, wake, waiting, caller.person, now),
     );
-    if (!taken) {
+    if (taken === undefined) {
       return c.json(errorBody("wake.not_found", "The account keeps no wake of that name."), 404);
     }
     wakes.nudge(agent.id);
@@ -957,7 +962,7 @@ export function registerAgentRunnerRest(
       { agent: agent.id, by: caller.person.id, requestId: c.get("requestId") },
       "a supervisor took a wake of an agent account's own away",
     );
-    return c.json(await wakesOf(agent.id));
+    return c.json(await wakesOf(agent.id, taken));
   });
 
   /**

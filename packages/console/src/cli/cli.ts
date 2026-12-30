@@ -7884,12 +7884,16 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   const session = await open(io, values);
   if (on(values, "cancel")) {
     const named = key ?? OWN_WAKE_KEY;
-    await session.client.cancelOwnWake(named);
+    const { waiting } = await session.client.cancelOwnWake(named);
     answer(
       io,
       session,
-      own("console agent wake me --cancel", { cancelled: named }),
-      () => `The wake ${named} is taken away.`,
+      own("console agent wake me --cancel", {
+        cancelled: named,
+        ...(waiting === undefined ? {} : { waiting }),
+      }),
+      () =>
+        `The wake ${named} is taken away.${waiting === undefined ? "" : ` The last one it raised, #${waiting}, still waits for you: it is not to be done.`}`,
     );
     return EXIT.ok;
   }
@@ -8020,12 +8024,19 @@ const takeWakeAway = async (
   }
   const session = await open(io, values);
   const handle = await accountOf(session, given);
-  await supervising(session, handle, () => session.client.cancelOwnWake(key, handle));
+  const { waiting } = await supervising(session, handle, () =>
+    session.client.cancelOwnWake(key, handle),
+  );
   answer(
     io,
     session,
-    own("console agent wake <handle> --cancel", { handle, cancelled: key }),
-    () => `The wake ${key} of @${handle} is taken away, and it is told so with what wakes it next.`,
+    own("console agent wake <handle> --cancel", {
+      handle,
+      cancelled: key,
+      ...(waiting === undefined ? {} : { waiting }),
+    }),
+    () =>
+      `The wake ${key} of @${handle} is taken away, and it is told so with what wakes it next.${waiting === undefined ? "" : ` The last one it raised, #${waiting}, still waits for it: it is told not to do that one either.`}`,
   );
   return EXIT.ok;
 };

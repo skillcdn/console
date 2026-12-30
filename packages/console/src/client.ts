@@ -1138,8 +1138,8 @@ export interface ConsoleClient {
   raiseOwnWake(input: RestOwnWakeInput): Promise<RestOwnWakeRaised>;
   /** The wakes an agent account keeps for later, the soonest first; for its supervisors, and as `me` for the account. */
   ownWakes(handle: string, signal?: AbortSignal): Promise<RestOwnWakes>;
-  /** Takes a wake kept for later away, by what it is called: the account's own, or, by its handle, by a supervisor of it, which the account is told. */
-  cancelOwnWake(key: string, handle?: string): Promise<void>;
+  /** Takes a wake kept for later away, by what it is called: the account's own, or, by its handle, by a supervisor of it, which the account is told. What is left, and what of it still waits. */
+  cancelOwnWake(key: string, handle?: string): Promise<RestOwnWakes>;
   /** Where an agent account listens at a messenger by its own word (ADR-0190); for its supervisors, and as `me` for the account and its runner. */
   listens(handle: string, signal?: AbortSignal): Promise<RestListens>;
   /**
@@ -2515,14 +2515,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       request("POST", `${base}${agentPath("me", "wakes")}`, input, restOwnWakeRaisedSchema),
     ownWakes: (handle, signal) =>
       request("GET", `${base}${agentPath(handle, "wakes")}`, undefined, restOwnWakesSchema, signal),
-    cancelOwnWake: async (key, handle = "me") => {
-      await request(
-        "DELETE",
-        `${base}${agentPath(handle, "wakes", key)}`,
-        undefined,
-        restOwnWakesSchema,
-      );
-    },
+    cancelOwnWake: (key, handle = "me") =>
+      request("DELETE", `${base}${agentPath(handle, "wakes", key)}`, undefined, restOwnWakesSchema),
     listens: (handle, signal) =>
       request(
         "GET",

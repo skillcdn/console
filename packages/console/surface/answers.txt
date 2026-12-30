@@ -152,7 +152,9 @@ console agent signals me --files, one of files --json: size
 console agent signals me --files, one of files --json: path
 console agent wake <handle> --cancel --json: handle
 console agent wake <handle> --cancel --json: cancelled
+console agent wake <handle> --cancel --json: waiting (may be left out)
 console agent wake me --cancel --json: cancelled
+console agent wake me --cancel --json: waiting (may be left out)
 console desk --json: directory
 console desk --json: written
 console desk --json: kept

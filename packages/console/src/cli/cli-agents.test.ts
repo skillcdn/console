@@ -1160,12 +1160,20 @@ describe("configuring, as the person", () => {
     it("is taken away by a supervisor of the account, who keeps none for it", async () => {
       const { calls, cli, refuses } = fakeConsole({
         ...accounts("mira"),
-        "DELETE /api/v1/agents/mira/wakes/week-report": { body: { items: [] } },
+        "DELETE /api/v1/agents/mira/wakes/week-report": [
+          { body: { items: [] } },
+          { body: { items: [], waiting: 12 } },
+        ],
       });
       const gone = await cli("agent wake mira --cancel --key week-report");
       expect(calls.at(-1)?.key).toBe("DELETE /api/v1/agents/mira/wakes/week-report");
       expect(gone.out()).toBe(
         "The wake week-report of @mira is taken away, and it is told so with what wakes it next.\n",
+      );
+      // The last one it raised, which waits for the account yet, is not to be done either.
+      const waits = await cli("agent wake mira --cancel --key week-report");
+      expect(waits.out()).toContain(
+        "wakes it next. The last one it raised, #12, still waits for it: it is told not to do that one either.",
       );
       const before = calls.length;
       for (const args of [

@@ -122,7 +122,7 @@ With neither `at` nor `every` it answers `201` with `{ "signal": { "number" }, "
 An account raises 30 within an hour, counted apart from its runner's and together with those kept for later as they are raised: one more is `signal.too_many` (`429`), with `retry-after`.
 A browser's session asks from the console's own pages alone (`auth.forbidden_origin`), as wherever something is changed.
 With `at`, a moment to come within 31 days (`request.invalid` otherwise), the wake is kept under `key`, `wake` where none is said, up to 40 lowercase letters, digits and hyphens, a second under a key taking the first one's place: `201` with `{ "signal": null, "kept": { "key", "at", "text", "createdAt" } }`; an account keeps 20 (`wake.too_many`, `409`).
-`GET /api/v1/agents/me/wakes` answers `{ "items": [...] }`, the soonest first, as `GET /api/v1/agents/<handle>/wakes` does to the account's supervisors; `DELETE /api/v1/agents/me/wakes/<key>` takes one away and answers what is left (`wake.not_found`, `404`).
+`GET /api/v1/agents/me/wakes` answers `{ "items": [...] }`, the soonest first, as `GET /api/v1/agents/<handle>/wakes` does to the account's supervisors; `DELETE /api/v1/agents/me/wakes/<key>` takes one away and answers what is left (`wake.not_found`, `404`), with `waiting`, the number of its signal, where the last one it raised still waits for the agent.
 The worker raises a wake kept when its moment has come ([runner.md](../runner/an-accounts-own-wakes.md)).
 
 **One that comes again** ([ADR-0397](../../adr/runner.md)).
@@ -132,7 +132,7 @@ The console counts its first time by the workspace's clock: `at` beside it is ta
 `201` answers `{ "signal": null, "kept", "replaced"? }`: `kept` with `every` and `at`, its next time, and `replaced`, the wake whose place it took.
 A wake with `at` and no `every` under the key of one that comes again is `wake.comes_again` (`409`), and nothing is changed.
 Where wakes are listed, one that comes again has `every`, `last`, `{ "signal", "at", "how" }`, once it was raised, and `passed`, `{ "times", "since" }`, where it came without a wake of its own since.
-`DELETE /api/v1/agents/<handle>/wakes/<key>` takes a wake of the account's away for a supervisor of it (`auth.forbidden`, `403`; `wake.not_found`, `404`), answers what is left, and tells the account by a signal that waits.
+`DELETE /api/v1/agents/<handle>/wakes/<key>` takes a wake of the account's away for a supervisor of it (`auth.forbidden`, `403`; `wake.not_found`, `404`), answers the same, and tells the account by a signal that waits.
 
 **A new conversation an account begins for itself** ([ADR-0154](../../adr/agent-sessions.md)).
 `POST /api/v1/agents/me/reset`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else): `{ "text" }`, why, which is needed, up to `MAX_SIGNAL_LENGTH` characters and not blank (`request.invalid`); nothing else it sends is read.

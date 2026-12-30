@@ -3,7 +3,7 @@ import { and, asc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { nextTime, timesCome } from "../../comes-again.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { agentSignals, agentWakes, people } from "../schema.js";
+import { agentRunners, agentSignals, agentWakes, people } from "../schema.js";
 import { calledInWords, lockedRunner, type SignalInput, writeSignal } from "./agent-runners.js";
 import { supervisor } from "./agent-secret-offers.js";
 import { tellAgent } from "./changes.js";
@@ -154,21 +154,59 @@ export async function keepOwnWake(
   });
 }
 
+/** The last raising of a wake that comes again, where it still waits for its agent: its signal's number. */
+const lastWaiting = (wake: OwnWakeRecord, delivered: number): number | undefined =>
+  wake.raised !== undefined && wake.raised.taken === undefined && wake.raised.signal > delivered
+    ? wake.raised.signal
+    : undefined;
+
+/**
+ * Says in the words of the last raising of a wake that is taken away that it is not to be done,
+ * where it still waits for its agent: it is on the record, and is handed over all the same. Its
+ * signal's number, which whoever took the wake away is told.
+ */
+async function callOff(
+  tx: Transaction,
+  personId: string,
+  wake: OwnWakeRecord,
+  who: "You" | "A supervisor of yours",
+): Promise<number | undefined> {
+  const [runner] = await tx
+    .select({ delivered: agentRunners.delivered })
+    .from(agentRunners)
+    .where(eq(agentRunners.personId, personId));
+  const number = lastWaiting(wake, runner?.delivered ?? 0);
+  if (number !== undefined) {
+    const line = `\n(${who} took this away since: it is not to be done.)`;
+    await tx
+      .update(agentSignals)
+      .set({ text: sql`${agentSignals.text} || ${line}::text` })
+      .where(and(eq(agentSignals.personId, personId), eq(agentSignals.number, number)));
+  }
+  return number;
+}
+
 /** How much of a wake's own words is said back to the account that kept it. */
 const WORDS_SAID = 200;
 
 /**
  * What an account is told of a wake of its own that a supervisor took away (ADR-0397): who, which
- * one, and the beginning of its words, which are the account's. It begins no turn.
+ * one, whether the last one it raised still waits, and the beginning of its words, which are the
+ * account's. It begins no turn.
  */
 export function wakeTakenAway(
   account: PersonRecord,
   wake: OwnWakeRecord,
+  waiting: number | undefined,
   by: PersonRecord,
   now: Date,
 ): SignalInput {
   const words = wake.text.replaceAll(/\s+/g, " ").trim();
   const came = wake.every === undefined ? "" : `, which came again ${everyWords(wake.every)}`;
+  const last =
+    waiting === undefined
+      ? ""
+      : ` The last one it raised, #${waiting}, still waits for you: it is not to be done either.`;
   const said =
     words.length === 0
       ? ""
@@ -179,7 +217,7 @@ export function wakeTakenAway(
     by: undefined,
     source: "console",
     key: `wake:${wake.key}`,
-    text: `${supervisor(by)} took away your wake ${wake.key}${came}. It is raised no more: do not keep it again by yourself.${said}`,
+    text: `${supervisor(by)} took away your wake ${wake.key}${came}. It is raised no more: do not keep it again by yourself.${last}${said}`,
     names: [calledInWords(by)],
     set: undefined,
     waits: true,
@@ -197,27 +235,34 @@ export async function listOwnWakes(database: Database, personId: string): Promis
   return rows.map(toWake);
 }
 
-/** Takes a wake kept for later away, by its name, as its account does; whether there was one. */
+/** What came of a wake that was taken away: the signal it was raised as last, where that still waits for its agent. */
+export interface WakeTaken {
+  readonly waiting: number | undefined;
+}
+
+/** Takes a wake kept for later away, by its name, as its account does; nothing where there was none. */
 export async function cancelOwnWake(
   database: Database,
   personId: string,
   key: string,
-): Promise<boolean> {
+): Promise<WakeTaken | undefined> {
   return drizzleOf(database).transaction(async (tx) => {
-    const rows = await tx
+    const [row] = await tx
       .delete(agentWakes)
       .where(and(eq(agentWakes.personId, personId), eq(agentWakes.key, key)))
-      .returning({ key: agentWakes.key });
-    if (rows.length > 0) {
-      await tellAgent(tx, personId);
+      .returning();
+    if (row === undefined) {
+      return undefined;
     }
-    return rows.length > 0;
+    const waiting = await callOff(tx, personId, toWake(row), "You");
+    await tellAgent(tx, personId);
+    return { waiting };
   });
 }
 
 /**
  * Takes one away as a supervisor does, with the signal the account is told by, in one
- * transaction; whether there was one. The account's runner is held before the wake, as a raising
+ * transaction; nothing where there was none. The account's runner is held before the wake, as a raising
  * holds them, so that neither waits for the other: one that was raised or kept anew meanwhile is
  * read once more, and the one that stands is taken.
  */
@@ -225,22 +270,30 @@ export async function takeWakeAway(
   database: Database,
   personId: string,
   key: string,
-  tells: (wake: OwnWakeRecord) => SignalInput,
-): Promise<boolean> {
+  tells: (wake: OwnWakeRecord, waiting: number | undefined) => SignalInput,
+): Promise<WakeTaken | undefined> {
   const db = drizzleOf(database);
   const [row] = await db
-    .select()
+    .select({ wake: agentWakes, delivered: agentRunners.delivered })
     .from(agentWakes)
+    .leftJoin(agentRunners, eq(agentRunners.personId, agentWakes.personId))
     .where(and(eq(agentWakes.personId, personId), eq(agentWakes.key, key)));
   if (row === undefined) {
-    return false;
+    return undefined;
   }
-  const wake = toWake(row);
+  const wake = toWake(row.wake);
+  const waiting = lastWaiting(wake, row.delivered ?? 0);
   try {
     await db.transaction((tx) =>
-      writeSignal(tx, { ...tells(wake), within: (held) => takeOwnWake(held, personId, wake) }),
+      writeSignal(tx, {
+        ...tells(wake, waiting),
+        within: async (held) => {
+          await takeOwnWake(held, personId, wake);
+          await callOff(held, personId, wake, "A supervisor of yours");
+        },
+      }),
     );
-    return true;
+    return { waiting };
   } catch (error) {
     if (error instanceof OwnWakeGone) {
       return takeWakeAway(database, personId, key, tells);
@@ -381,12 +434,14 @@ export async function raiseAgain(
         .set({ at: next, zone, ...set })
         .where(and(eq(agentWakes.personId, account.id), eq(agentWakes.key, wake.key)));
     };
-    const { raised, passed: stood } = toWake(row);
-    if (raised !== undefined && raised.taken === undefined && raised.signal > runner.delivered) {
+    const read = toWake(row);
+    const stood = read.passed;
+    const last = lastWaiting(read, runner.delivered);
+    if (last !== undefined) {
       const [waiting] = await tx
         .select({ text: agentSignals.text })
         .from(agentSignals)
-        .where(and(eq(agentSignals.personId, account.id), eq(agentSignals.number, raised.signal)));
+        .where(and(eq(agentSignals.personId, account.id), eq(agentSignals.number, last)));
       const passed = { times: row.passed + times, since: row.passedSince ?? wake.at };
       if (waiting !== undefined) {
         // The line is the last of its words, and takes the place of the one before it.
@@ -395,9 +450,7 @@ export async function raiseAgain(
         await tx
           .update(agentSignals)
           .set({ text: `${words}\n${input.passedLine(passed)}` })
-          .where(
-            and(eq(agentSignals.personId, account.id), eq(agentSignals.number, raised.signal)),
-          );
+          .where(and(eq(agentSignals.personId, account.id), eq(agentSignals.number, last)));
       }
       await move({ passed: passed.times, passedSince: passed.since });
       await tellAgent(tx, account.id);

@@ -419,4 +419,47 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     );
     expect((await send(mira, "DELETE", agentPath("me", "wakes", "notes"))).status).toBe(200);
   });
+
+  it("is taken away with the last one it raised, where that still waits for its agent", async () => {
+    await delivered(0);
+    const wednesdays = { days: ["wednesday"], at: "09:00" };
+    for (const key of ["prices", "stock"]) {
+      await kept({ key, every: wednesdays, text: `Look at the ${key}.` });
+    }
+    await at("2026-12-23T00:00:03.000Z");
+    const waits = async (key: string) => {
+      const [signal] = await raised(key);
+      return { number: signal?.number, last: signal?.text.split("\n").at(-1) };
+    };
+    // By a supervisor: the answer names it, its own words say so, and so does what the account
+    // is told, for a runner that had it already.
+    const prices = await waits("prices");
+    const away = await sendAs(
+      restOwnWakesSchema,
+      alice,
+      "DELETE",
+      agentPath("mira", "wakes", "prices"),
+    );
+    expect(away.waiting).toBe(prices.number);
+    expect((await waits("prices")).last).toBe(
+      "(A supervisor of yours took this away since: it is not to be done.)",
+    );
+    expect((await raised("wake:prices"))[0]?.text).toContain(
+      `by yourself. The last one it raised, #${prices.number}, still waits for you: it is not to be done either. Its words: Look at the prices.`,
+    );
+    // By the account, which is answered.
+    const stock = await waits("stock");
+    const own = await sendAs(restOwnWakesSchema, mira, "DELETE", agentPath("me", "wakes", "stock"));
+    expect(own).toEqual({ items: [], waiting: stock.number });
+    expect((await waits("stock")).last).toBe("(You took this away since: it is not to be done.)");
+    // One that was handed over is the agent's to finish or to leave, and nothing is said of it.
+    await kept({ key: "stock", every: wednesdays, text: "Look at the stock." });
+    await at("2026-12-30T00:00:03.000Z");
+    const taken = (await raised("stock")).at(-1);
+    await delivered(taken?.number ?? 0);
+    expect(
+      await sendAs(restOwnWakesSchema, mira, "DELETE", agentPath("me", "wakes", "stock")),
+    ).toEqual({ items: [] });
+    expect((await raised("stock")).at(-1)?.text).toBe(taken?.text);
+  });
 });
