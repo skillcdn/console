@@ -490,6 +490,46 @@ describe("a sign-in a product writes anew", () => {
     expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 4));
     expect(inside(dir)).toEqual([]);
   });
+
+  it("is kept by its own workspace alone where the account of another has the same id", async () => {
+    const dir = folderOf();
+    const there: SendAccount = { ...ONE, workspace: "south" };
+    const at = sendsAt(
+      dir,
+      (handed, child) => {
+        if (at.calls.length === 1) {
+          renews(2, ONE)(handed);
+        }
+        child.exits(0);
+      },
+      { lookEveryMs: 60_000 },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    at.signIns.link(there, 7);
+    const { open } = at.signIns.keeper;
+    const away = { open, renewed: () => Promise.reject(new Error("away")) };
+    await send(at.sends.spawnFor(ONE, away), ONE);
+    expect(inside(dir)).toHaveLength(1);
+    // The other's keeper writes to the other's database: what it is asked to keep would be the
+    // sign-in of its own account from now on.
+    const asked: SendAccount[] = [];
+    const theirs = {
+      open,
+      renewed: async (account: SendAccount) => {
+        asked.push(account);
+        return undefined;
+      },
+    };
+    expect((await send(at.sends.spawnFor(there, theirs), there)).end.code).toBe(0);
+    expect(asked).toEqual([]);
+    expect(at.calls[1]?.files["home/.codex/auth.json"]).toBe(inventedSignIn(ONE, 7)["auth.json"]);
+    await at.sends.recover("south", theirs);
+    expect(asked).toEqual([]);
+    await at.sends.recover("north", at.signIns.keeper);
+    expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 2));
+    expect(inside(dir)).toEqual([]);
+  });
 });
 
 describe("a process that was cut", () => {
