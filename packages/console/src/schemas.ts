@@ -3585,6 +3585,11 @@ export const restDecisionSchema = z.object({
   /** Markdown: what a person needs to know to answer. */
   body: z.string(),
   options: z.array(restDecisionOptionSchema),
+  /**
+   * While it waits, a mark of what it asks, its question, its context and its options: another
+   * once any of them is, and the same whatever else changes. An answer says it back.
+   */
+  asked: z.optional(z.string()),
   /** The task the decision is about, or `null`. */
   taskId: z.nullable(uuid),
   /** The task's number, when there is a task, or `null`. */
@@ -3830,6 +3835,12 @@ export const restAnswerInputSchema = z
     /** The person's own answer, when none of the options is it: one line, worded as an option is. */
     own: z.optional(line(MAX_OPTION_LABEL_LENGTH)),
     note: z.optional(paragraphs(MAX_NOTE_LENGTH)),
+    /**
+     * The decision's `asked` as whoever answers read it: refused with
+     * `decision.changed_meanwhile` where it asks something else by now. Left out, the answer is
+     * to whatever it asks.
+     */
+    asked: z.optional(z.string().check(z.minLength(1), z.maxLength(64))),
   })
   .check(
     z.refine(
@@ -4972,6 +4983,8 @@ export const restErrorSchema = z.object({
     ),
     /** With `plugin.unavailable` and `plugin.timeout`, where the call ended because the plugin was ended: why. */
     ended: z.optional(restPluginEndSchema),
+    /** With `decision.changed_meanwhile`: the decision as it asks now. */
+    decision: z.optional(restDecisionSchema),
   }),
 });
 export type RestError = z.infer<typeof restErrorSchema>;

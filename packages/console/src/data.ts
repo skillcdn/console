@@ -1269,9 +1269,17 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       answerDecisionIn: (projectKey, id, input) =>
         client.project(projectKey).answerDecision(id, input),
       async answerDecision(id, input) {
-        const decision = await scope().answerDecision(id, input);
-        onProject.current?.wrote.decision(decision);
-        return decision;
+        try {
+          const decision = await scope().answerDecision(id, input);
+          onProject.current?.wrote.decision(decision);
+          return decision;
+        } catch (failure) {
+          // Refused, since it asks something else by now: the pages show what, to be answered anew.
+          if (failure instanceof ApiError && failure.decision !== undefined) {
+            onProject.current?.wrote.decision(failure.decision);
+          }
+          throw failure;
+        }
       },
       async updateDecision(id, patch) {
         const decision = await scope().updateDecision(id, patch);

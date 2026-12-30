@@ -97,6 +97,7 @@ export const REFUSALS = {
   "comment.too_many_files": 400,
   "decision.not_found": 404,
   "decision.answered": 409,
+  "decision.changed_meanwhile": 409,
   "decision.plugin_addressed": 409,
   "decision.invalid_task": 400,
   "decision.invalid_run": 400,

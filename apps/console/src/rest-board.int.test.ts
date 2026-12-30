@@ -35,7 +35,7 @@ import { tinyPng } from "./testing/picture-bytes.js";
 // and run in order. Needs PostgreSQL.
 
 const h = boardOf(process.env.TEST_DATABASE_URL, { providers: [createFixtureProvider()] });
-const { get, send, readAs, sendAs } = apiOf(h);
+const { get, send, readAs, sendAs, idOf } = apiOf(h);
 let alice: string;
 let bob: string;
 
@@ -317,6 +317,69 @@ describe("decisions", () => {
     expect(
       (await readAs(restDecisionSchema, alice, `${IN}/decisions/${decision.id}`)).answer?.option,
     ).toBe("2");
+  });
+
+  it("take an answer to what was read, and refuse one where it asks something else by now (ADR-0055)", async () => {
+    const raised = (question: string) =>
+      sendAs(
+        restDecisionSchema,
+        alice,
+        "POST",
+        `${IN}/decisions`,
+        { question, body: "One seat.", options: [{ label: "Yes" }, { label: "No" }] },
+        201,
+      );
+    // Its context is written anew between the reading and the answer: refused at both addresses,
+    // with what it asks now, and nothing is kept.
+    const changed = await raised("Buy a seat?");
+    expect(changed.asked).toMatch(/^[\w-]{24}$/);
+    const mended = await sendAs(restDecisionSchema, bob, "PATCH", `${IN}/decisions/${changed.id}`, {
+      body: "Ten seats, for ten years.",
+    });
+    expect(mended.asked).not.toBe(changed.asked);
+    for (const at of [`${IN}/decisions/${changed.id}`, `/api/v1/decisions/${changed.id}`]) {
+      const late = await send(alice, "POST", `${at}/answer`, { option: "1", asked: changed.asked });
+      expect(late.status, at).toBe(409);
+      const { error } = restErrorSchema.parse(await late.json());
+      expect(error.code).toBe("decision.changed_meanwhile");
+      expect(error.decision).toEqual(mended);
+    }
+    // The answer to what it asks now is taken, and an answered one carries no mark.
+    const answered = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions/${changed.id}/answer`,
+      { own: "Two seats", asked: mended.asked },
+    );
+    expect(answered.answer).not.toBeNull();
+    expect(answered.asked).toBeUndefined();
+
+    // Whom it is for is nothing it asks: the row is written, and the mark is the one read.
+    const handedOn = await raised("Buy a desk?");
+    const addressed = await sendAs(
+      restDecisionSchema,
+      alice,
+      "PUT",
+      `${IN}/decisions/${handedOn.id}/deciders`,
+      { deciderIds: [await idOf(bob)] },
+    );
+    expect(addressed.decider.login).toBe("bob");
+    expect(addressed.asked).toBe(handedOn.asked);
+    const taken = await send(bob, "POST", `${IN}/decisions/${handedOn.id}/answer`, {
+      option: "2",
+      asked: handedOn.asked,
+    });
+    expect(taken.status).toBe(200);
+
+    // An answer that names none is to whatever it asks, as from an older client.
+    const unnamed = await raised("Buy a lamp?");
+    await sendAs(restDecisionSchema, bob, "PATCH", `${IN}/decisions/${unnamed.id}`, {
+      body: "Two.",
+    });
+    expect(
+      (await send(alice, "POST", `${IN}/decisions/${unnamed.id}/answer`, { option: "1" })).status,
+    ).toBe(200);
   });
 
   it("keep what was asked as it was once they are answered, and take what followed (ADR-0055)", async () => {

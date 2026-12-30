@@ -44,6 +44,7 @@ import {
   type RestDecisions,
   type RestDocuments,
   type RestErased,
+  type RestError,
   type RestEvents,
   type RestGoals,
   type RestMembers,
@@ -1311,6 +1312,20 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     };
   };
 
+  /** Why an answer was refused; where the decision asks something else by now, with what it asks. */
+  const notAnswered = async (
+    c: Context<AppEnv>,
+    person: PersonRecord,
+    error: unknown,
+  ): Promise<Response> => {
+    if (!(error instanceof DecisionError) || error.decision === undefined) {
+      return failure(c, error);
+    }
+    const said = errorBody(error.code, error.message);
+    const decision = await decisionTo(person, error.decision);
+    return c.json({ error: { ...said.error, decision } } satisfies RestError, statusOf(error.code));
+  };
+
   // The workspace: its people, its projects, its own events, and the tokens.
 
   // A picture from elsewhere, for a page that shows one (ADR-0048): fetched by the console and
@@ -2483,6 +2498,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         option: input.option,
         own: input.own,
         note: input.note,
+        asked: input.asked,
         now: clock.now(),
       });
       logger.info(
@@ -2491,7 +2507,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       );
       return c.json(await decisionTo(person, decision));
     } catch (error) {
-      return failure(c, error);
+      return notAnswered(c, person, error);
     }
   });
 
@@ -3910,6 +3926,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         option: input.option,
         own: input.own,
         note: input.note,
+        asked: input.asked,
         now: clock.now(),
       });
       logger.info(
@@ -3918,7 +3935,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       );
       return c.json(await decisionTo(found.person, decision));
     } catch (error) {
-      return failure(c, error);
+      return notAnswered(c, found.person, error);
     }
   });
 

@@ -261,6 +261,8 @@ export const en = {
       "Too many of the connections you approved are not finished yet. Try again in a few minutes.",
     "credentials.unavailable": "The console's credentials could not be read. Try again later.",
     "decision.answered": "This decision has already been answered.",
+    "decision.changed_meanwhile":
+      "The question was changed after you read it. Read it again, then answer.",
     "decision.invalid_decider": "The person named to decide can't work in this project.",
     "decision.invalid_run": "The run is not the asker's, or it has ended.",
     "decision.invalid_task": "The task is not in this project.",

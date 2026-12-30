@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   MAX_DECIDERS,
   MAX_DECISIONS_PER_PROJECT,
@@ -90,11 +91,15 @@ export interface DecisionRecord {
 
 /** What is wrong with a decision a person asked for. `code` is what the API answers with. */
 export class DecisionError extends DomainError {
+  /** With `decision.changed_meanwhile`: the decision as it asks now. */
+  readonly decision: DecisionRecord | undefined;
+
   constructor(
     code:
       | "decision.not_found"
       | "decision.invalid_task"
       | "decision.answered"
+      | "decision.changed_meanwhile"
       | "decision.no_such_option"
       | "decision.invalid_run"
       | "decision.invalid_decider"
@@ -102,8 +107,10 @@ export class DecisionError extends DomainError {
       | "decision.plugin_addressed"
       | "decision.too_many"
       | "decision.too_many_files",
+    decision?: DecisionRecord | undefined,
   ) {
     super(code, DECISION_ERROR_WORDS[code]);
+    this.decision = decision;
   }
 }
 
@@ -112,6 +119,8 @@ const DECISION_ERROR_WORDS = {
   "decision.invalid_task": "the task is not one of the project",
   "decision.answered":
     "the decision has been answered and stays as it was asked: ask a new one for what else is to be decided",
+  "decision.changed_meanwhile":
+    "the decision asks something else than when it was read: read it again, then answer",
   "decision.no_such_option": "the option is not one of the decision's",
   "decision.invalid_run": "the run is not the asker's, or is over",
   "decision.invalid_decider": "the person named to decide may not work in the project",
@@ -438,6 +447,21 @@ const whoseOwn = (decision: {
 }): readonly string[] => [decision.raisedById, decision.deciderId, ...decision.deciderIds];
 
 /**
+ * A mark of what a decision asks, its question, its context and its options, and of nothing else
+ * of it (ADR-0055): `updated_at` moves with whom it is for as well. Long enough that whoever
+ * raises a decision finds no two texts of one mark.
+ */
+export function markOfAsked(
+  decision: Pick<DecisionRecord, "question" | "body" | "options">,
+): string {
+  const { question, body, options } = decision;
+  return createHash("sha256")
+    .update(JSON.stringify([question, body, options.map(({ id, label, key }) => [id, label, key])]))
+    .digest("base64url")
+    .slice(0, 24);
+}
+
+/**
  * Answers a decision that waits, with one of its options or with the person's own words, and
  * tells the board. The person's own answer becomes one more option, numbered after the ones
  * given and marked `own`, and is the one chosen, so that every reader of the answer finds a
@@ -455,10 +479,12 @@ export async function answerDecision(
     /** The person's own answer, when none of the options is it. */
     readonly own: string | undefined;
     readonly note: string | undefined;
+    /** The mark of what whoever answers read, to be refused where it asks something else by now; nothing where they name none. */
+    readonly asked?: string | undefined;
     readonly now: Date;
   },
 ): Promise<DecisionRecord> {
-  const { scope, actor, decisionId, option, own, note, now } = input;
+  const { scope, actor, decisionId, option, own, note, asked, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     const [current] = await tx
       .select({
@@ -481,6 +507,12 @@ export async function answerDecision(
     }
     if (current.answeredAt !== null) {
       throw new DecisionError("decision.answered");
+    }
+    if (asked !== undefined && asked !== markOfAsked(current)) {
+      throw new DecisionError(
+        "decision.changed_meanwhile",
+        await readDecision(tx, scope, decisionId),
+      );
     }
     const options: RestDecisionOption[] =
       own === undefined

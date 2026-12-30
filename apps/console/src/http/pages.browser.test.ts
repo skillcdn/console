@@ -2082,6 +2082,73 @@ describe("a form two people have open at once", () => {
   });
 });
 
+describe("an answer to a decision, on the pages (ADR-0055)", () => {
+  it("is to the text it was chosen under: written anew since, the page shows that and asks again", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "seats", name: "Seats" });
+    const task = (await sent(page, "POST", "/api/v1/projects/seats/tasks", {
+      title: "Buy the seats",
+    })) as { readonly id: string; readonly number: number };
+    const project = (id: string) => `/projects/seats/decisions/${id}`;
+    const discussion = () => `/projects/seats/tasks/${task.number}`;
+    const mine = () => "/decisions";
+    const ownAddress = (id: string) => `/decisions/${id}`;
+    // Somebody writes the context anew while the answer is on its way; or before, and the page,
+    // which hears of it, draws it above what was chosen: all but the last, which reads once.
+    for (const [at, when] of [
+      [project, "on its way"],
+      [discussion, "on its way"],
+      [mine, "on its way"],
+      [ownAddress, "on its way"],
+      [project, "before"],
+      [discussion, "before"],
+      [mine, "before"],
+    ] as const) {
+      const { id } = (await sent(page, "POST", "/api/v1/projects/seats/decisions", {
+        question: "Buy a seat?",
+        body: "One seat, for a month.",
+        options: [{ label: "Yes, buy" }, { label: "No" }],
+        taskId: task.id,
+      })) as { readonly id: string };
+      const where = `${at(id)}, ${when}`;
+      const now = `Ten seats, for ten years (${id}).`;
+      const writeAnew = () =>
+        sent(page, "PATCH", `/api/v1/projects/seats/decisions/${id}`, { body: now });
+      const drawnAnew = page.locator(".sc-main").getByText(now);
+      const statuses: number[] = [];
+      page.on("response", (response) => {
+        if (response.url().endsWith(`/${id}/answer`)) {
+          statuses.push(response.status());
+        }
+      });
+      await page.goto(`${console_.origin}${at(id)}`);
+      const form = page.locator(".sc-answer-form");
+      await form.getByText("Yes, buy").click();
+      if (when === "before") {
+        await writeAnew();
+        await drawnAnew.waitFor();
+      } else {
+        const answerAt = (url: URL) => url.pathname.endsWith(`/${id}/answer`);
+        const meanwhile = async (route: Route) => {
+          await writeAnew();
+          await route.continue();
+        };
+        await page.route(answerAt, meanwhile, { times: 1 });
+      }
+      const press = form.getByRole("button", { name: "Answer" });
+      await press.click();
+      await page.getByText("The question was changed after you read it.").waitFor();
+      await drawnAnew.waitFor();
+      expect(statuses, where).toEqual([409]);
+      // What was chosen is still chosen, and the answer to what is asked now is taken.
+      await press.click();
+      await form.waitFor({ state: "detached" });
+      expect(statuses, where).toEqual([409, 200]);
+    }
+    await page.context().close();
+  });
+});
+
 describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)", () => {
   /** A refusal of the console's own, by its code and its status. */
   const refused = (status: number, code: string) => ({

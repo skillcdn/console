@@ -51,6 +51,7 @@ connect.approved 409
 connect.not_found 404
 connect.too_many 429
 decision.answered 409
+decision.changed_meanwhile 409
 decision.invalid_decider 400
 decision.invalid_run 400
 decision.invalid_task 400

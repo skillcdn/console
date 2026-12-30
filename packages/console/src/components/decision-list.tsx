@@ -137,7 +137,13 @@ function AnswerForm(props: {
   const [own, setOwn] = useState(false);
   const [ownText, setOwnText] = useState("");
   const [note, setNote] = useState("");
+  // The mark of what was asked as the answer was chosen: the text above is drawn anew while a
+  // note is written, and the answer is to the one it was chosen under.
+  const [asked, setAsked] = useState<string | undefined>(undefined);
   const chooseOwn = () => {
+    if (!own) {
+      setAsked(undefined);
+    }
     setOwn(true);
     setChosen(undefined);
   };
@@ -148,6 +154,16 @@ function AnswerForm(props: {
     : chosen === undefined
       ? undefined
       : { option: chosen };
+  // Taken from what is drawn once something is chosen, and again once an answer was refused,
+  // which shows what is asked by then.
+  if (
+    answer !== undefined &&
+    asked === undefined &&
+    decision.asked !== undefined &&
+    props.busy !== true
+  ) {
+    setAsked(decision.asked);
+  }
   const name = `decision-${decision.id}`;
   return (
     <form
@@ -158,7 +174,10 @@ function AnswerForm(props: {
           props.onAnswer(decision, {
             ...answer,
             ...(note.trim() === "" ? {} : { note: note.trim() }),
+            // Where something else is asked by now, the console refuses the answer.
+            ...(asked === undefined ? {} : { asked }),
           });
+          setAsked(undefined);
         }
       }}
     >
@@ -176,6 +195,7 @@ function AnswerForm(props: {
               onChange={() => {
                 setChosen(option.id);
                 setOwn(false);
+                setAsked(undefined);
               }}
             />
             <span>{option.label}</span>

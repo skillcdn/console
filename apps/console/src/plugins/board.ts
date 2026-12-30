@@ -1006,6 +1006,8 @@ export class PluginBoard {
             option: chosen?.id,
             own,
             note: given.data.note,
+            // A plugin says nothing of what the person had read: the answer is to what it asks.
+            asked: undefined,
             now: this.options.clock.now(),
           });
           return restDecision(answered);

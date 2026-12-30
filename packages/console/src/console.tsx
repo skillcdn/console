@@ -1437,8 +1437,10 @@ function TaskPage(props: {
         }
         onAnswer={(decision, input) =>
           void act(async () => {
-            await data.actions.answerDecision(decision.id, input);
-            await readThread(task.id);
+            // Read again after a refusal too: the decision may ask something else by now.
+            await data.actions
+              .answerDecision(decision.id, input)
+              .finally(() => readThread(task.id));
           })
         }
         onUpdateDecision={(decision, patch) =>
@@ -3989,10 +3991,19 @@ function MyDecisionPage(props: { readonly id: string; readonly data: ConsoleData
           reached={reached}
           onAnswer={(_decision, input) =>
             void act(async () => {
-              const answered = await answerReachedDecision(id, input);
-              setReached((current) =>
-                current === undefined ? current : { ...current, decision: answered },
-              );
+              const show = (decision: RestDecision) =>
+                setReached((current) =>
+                  current === undefined ? current : { ...current, decision },
+                );
+              try {
+                show(await answerReachedDecision(id, input));
+              } catch (failure) {
+                // Refused, since it asks something else by now: shown, to be answered anew.
+                if (failure instanceof ApiError && failure.decision !== undefined) {
+                  show(failure.decision);
+                }
+                throw failure;
+              }
             })
           }
           addressing={{
@@ -4455,8 +4466,8 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
   // they left it, is answered here as it is read here.
   const onAnswer = (_projectKey: string, decision: RestDecision, input: RestAnswerInput) =>
     void act(async () => {
-      await answerReachedDecision(decision.id, input);
-      await reload();
+      // Read again after a refusal too: the decision may ask something else by now.
+      await answerReachedDecision(decision.id, input).finally(reload);
     });
   const held = (read: DecisionsRead) => ({
     items: read.items ?? [],

@@ -425,6 +425,8 @@ export class ApiError extends Error {
   readonly retryAfter: number | undefined;
   /** Why the plugin the call was made into was ended, and the call with it. */
   readonly ended: RestPluginEnd | undefined;
+  /** The decision as it asks now, where it refused an answer to what it asked before. */
+  readonly decision: RestDecision | undefined;
 
   constructor(
     status: number,
@@ -433,6 +435,7 @@ export class ApiError extends Error {
     character?: TextProblem | undefined,
     retryAfter?: number | undefined,
     ended?: RestPluginEnd | undefined,
+    decision?: RestDecision | undefined,
   ) {
     super(message);
     this.name = "ApiError";
@@ -441,6 +444,7 @@ export class ApiError extends Error {
     this.character = character;
     this.retryAfter = retryAfter;
     this.ended = ended;
+    this.decision = decision;
   }
 }
 
@@ -1550,8 +1554,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     if (!parsed.success) {
       return new ApiError(status, "invalid_response", INVALID, undefined, after);
     }
-    const { code, message, character, ended } = parsed.data.error;
-    return new ApiError(status, code, message, character, after, ended);
+    const { code, message, character, ended, decision } = parsed.data.error;
+    return new ApiError(status, code, message, character, after, ended, decision);
   };
   /** What a response holds as JSON; nothing where that is not what it holds. */
   const bodyOf = (response: Response): Promise<unknown> => response.json().catch(() => undefined);

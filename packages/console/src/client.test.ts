@@ -3,7 +3,7 @@ import { rollAvatar } from "./avatar.js";
 import { ApiError, createClient, type FetchLike } from "./client.js";
 import { PERSON_HEADER } from "./routes.js";
 import { restRunBriefSchema } from "./schemas.js";
-import { aProject, aRun, aTask, person, WHEN } from "./testing/fixtures.js";
+import { aDecision, aProject, aRun, aTask, person, WHEN } from "./testing/fixtures.js";
 
 const PERSON = person();
 const PROJECT = aProject();
@@ -180,6 +180,19 @@ describe("createClient", () => {
     await expect(
       createClient({ fetch: send }).project("web").tasks({ state: "done" }),
     ).rejects.toMatchObject({ code: "plugin.unavailable", ended });
+  });
+
+  it("carries a decision as it asks now with the refusal of an answer to what it asked before", async () => {
+    const decision = aDecision({ body: "Ten seats.", asked: "as-it-asks-now" });
+    const { send } = fakeFetch({
+      [`POST /api/v1/decisions/${decision.id}/answer`]: {
+        status: 409,
+        body: { error: { code: "decision.changed_meanwhile", message: "changed", decision } },
+      },
+    });
+    await expect(
+      createClient({ fetch: send }).answerDecision(decision.id, { option: "1", asked: "before" }),
+    ).rejects.toMatchObject({ code: "decision.changed_meanwhile", decision });
   });
 
   it("turns an error body into an ApiError with its code", async () => {
