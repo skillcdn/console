@@ -731,6 +731,42 @@ describe("taking a workspace away", () => {
     }
   }, 180_000);
 
+  it("ends a session that came in after the last look and before its role was shut", async () => {
+    const row = await deployment.make("between");
+    const query = Client.prototype.query;
+    let came: Promise<Client> | undefined;
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
+      this: Client,
+      ...asked: unknown[]
+    ) {
+      const [first] = asked;
+      const text = String(
+        typeof first === "object" && first !== null && "text" in first ? first.text : first,
+      );
+      const ask = (): unknown => Reflect.apply(query, this, asked);
+      if (came !== undefined || !text.startsWith(`alter role "${row.databaseName}" with nologin`)) {
+        return ask();
+      }
+      // It stands at the door of its database, where the drop would wait for it.
+      came = signedInAs(row).then(async (session) => {
+        await Reflect.apply(query, session, [
+          `begin; alter role current_user in database "${row.databaseName}" set work_mem = '4MB'`,
+        ]);
+        return session;
+      });
+      return came.then(ask, ask);
+    } as typeof query);
+    try {
+      const { said, refused } = await remove("between");
+      expect(refused, said).toBe(false);
+      expect(await came).toBeDefined();
+      expect(beyondTheRecord(await found(row))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      await came?.then((session) => session.end()).catch(() => {});
+    }
+  }, 180_000);
+
   it("ends them again where one came back while the role was not to be shut yet, and says who holds it where it stays so", async () => {
     const row = await deployment.make("returns");
     const { admin } = deployment;
