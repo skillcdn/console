@@ -336,7 +336,6 @@ describe("what a plugin that means harm takes of the machine and of the process 
   it("is counted by what its database sent, though every answer is refused", async () => {
     const wide = `select ${Array.from({ length: 40 }, (_, n) => `n as c${n}`).join(", ")} from generate_series(1, 19000) as n`;
     const came = vi.spyOn(HostShare.prototype, "came");
-    const waited = vi.spyOn(HostShare.prototype, "within");
     try {
       const refused = { refused: expect.stringMatching(/^a result holds 10000 rows at most$/) };
       const four = Array.from({ length: 4 }, () => queried(north, wide, wide));
@@ -345,16 +344,18 @@ describe("what a plugin that means harm takes of the machine and of the process 
       expect(answers).toHaveLength(8);
       expect(answers[0]?.values).toBe(19_000 * 40);
       // Two seconds and more of the thread were counted, which a slow machine spreads over so long
-      // that they are its share. With two more at once it is past that anywhere, and its next call
-      // waits for its turn.
+      // that they are its share. With two more at once it is past that anywhere, and what it asks
+      // next is read once that is made up for.
       const [share] = came.mock.contexts as HostShare[];
       share?.came({ bytes: 0, values: 2_000 * 3_000 });
-      waited.mockClear();
+      let madeUp = false;
+      void share?.within()?.then(() => {
+        madeUp = true;
+      });
       expect(await queried(north, "select 1 as n")).toEqual([{ got: expect.anything() }]);
-      expect(waited.mock.results.some(({ value }) => value instanceof Promise)).toBe(true);
+      expect(madeUp).toBe(true);
     } finally {
       came.mockRestore();
-      waited.mockRestore();
     }
   }, 120_000);
 
