@@ -363,11 +363,12 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(memberSignedInAs(people, "gh", " BOB ")).toBe(BOB);
     expect(memberSignedInAs(people, "google", "flora@acme.example")).toBe(flora);
     expect(memberSignedInAs(people, "google", "bob")).toBeUndefined();
-    // Nobody for a login nobody has, for one that is an agent account's already, and for an
-    // administrator's: the console refuses those two in words of its own.
+    // An administrator is asked about as any member is: they keep their role (ADR-0180).
+    expect(memberSignedInAs(people, "gh", "alice")).toBe(ALICE);
+    // Nobody for a login nobody has, and for one that is an agent account's already, which the
+    // console refuses in words of its own.
     expect(memberSignedInAs(people, "gh", "acme-vesta")).toBeUndefined();
     expect(memberSignedInAs(people, "gh", "acme-mira")).toBeUndefined();
-    expect(memberSignedInAs(people, "gh", "alice")).toBeUndefined();
     expect(memberSignedInAs(people, undefined, "bob")).toBeUndefined();
     expect(memberSignedInAs(people, "gh", "")).toBeUndefined();
   });

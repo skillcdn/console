@@ -602,7 +602,7 @@ export function suggestLogin(handle: string, provider: RestProvider | undefined)
  * The member who signs in with a login at a provider, among the people the form has: the one
  * whom adding an agent account with that login would make the account (ADR-0104). Logins are
  * compared as the hosts compare them, without regard to case. Nobody for a login that is an
- * agent account's already, or an administrator's: the console refuses those in its own words.
+ * agent account's already: the console refuses it in its own words.
  */
 export function memberSignedInAs(
   people: readonly RestPerson[],
@@ -617,8 +617,7 @@ export function memberSignedInAs(
     (person) =>
       person.login.toLowerCase() === spelled &&
       hostOfLogin(person.login) === host &&
-      person.kind !== "agent" &&
-      person.role !== "admin",
+      person.kind !== "agent",
   );
 }
 
@@ -710,7 +709,7 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
   const loginOk = host !== undefined && isLoginAt(host, login.trim());
   // The member who signs in with the login written, if one does: a persona's proposed login may
   // spell a colleague's, and adding the account would make them it for good. An agent account
-  // and an administrator are refused by the console in its own words.
+  // is refused by the console in its own words.
   const spelled = login.trim().toLowerCase();
   const member = loginOk ? memberSignedInAs(props.people, host, login) : undefined;
   const convert = member !== undefined && converting === spelled;
