@@ -1,4 +1,5 @@
 import { setTimeout as after } from "node:timers/promises";
+import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Client, type ClientConfig, Pool, type PoolClient } from "pg";
 import * as schema from "./schema.js";
@@ -393,6 +394,18 @@ export function createDatabase(options: DatabaseOptions): Database {
   });
   handles.set(database, drizzle({ client: pool, schema, casing: "snake_case" }));
   return database;
+}
+
+/** What kept a question from reaching a database, as the driver threw it; nothing where it answers. */
+export async function unreached(
+  database: Database,
+): Promise<{ readonly error: unknown } | undefined> {
+  try {
+    await drizzleOf(database).execute(sql`select 1`);
+    return undefined;
+  } catch (error) {
+    return { error };
+  }
 }
 
 /** For this directory only: the ORM behind a {@link Database}. */

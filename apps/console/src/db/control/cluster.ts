@@ -144,7 +144,7 @@ export async function made<T>(doing: string, run: () => Promise<T>, hidden?: str
 }
 
 /** A list of names as one array of text, for a statement that asks about several; of none, too. */
-const namesOf = (names: readonly string[]): SQL =>
+export const namesOf = (names: readonly string[]): SQL =>
   sql`array[${sql.join(
     names.map((name) => sql`${name}`),
     sql`, `,
@@ -444,49 +444,6 @@ export async function readLetIn(
     granted: string[];
   }>(
     sql`with recursive named as (select d.oid, d.datname, d.datdba, coalesce(d.datacl, acldefault('d', d.datdba)) as acl from pg_database d where d.datname = any(${namesOf(databases)})), holds(db, role) as (select n.oid, a.grantee from named n cross join lateral aclexplode(n.acl) a where a.privilege_type = 'CONNECT' and a.grantee <> 0 union select n.oid, n.datdba from named n union select h.db, m.member from holds h join pg_auth_members m on m.roleid = h.role where m.inherit_option) select n.datname::text as database, pg_get_userbyid(n.datdba)::text as owner, array(select distinct r.rolname::text from holds h join pg_roles r on r.oid = h.role where h.db = n.oid and not r.rolsuper order by 1) as roles, array(select distinct r.rolname::text from aclexplode(n.acl) a join pg_roles r on r.oid = a.grantee where a.privilege_type = 'CONNECT' order by 1) as granted from named n order by 1`,
-  );
-  return rows;
-}
-
-/** Sessions of a workspace's role that stand at the door of a database which is not its own. */
-export interface AtAnothersDoor {
-  /** The role, a workspace's own or one made for a part of it. */
-  readonly role: string;
-  /** The databases whose lock they hold or wait for. */
-  readonly databases: readonly string[];
-  /** The sessions' numbers at the server. */
-  readonly pids: readonly number[];
-}
-
-/**
- * The databases of a server that are nobody's and every deployment's: the one a workspace's is
- * copied from, which is then not copied while somebody stands at its door, and those that whoever
- * is kept out elsewhere may still sign in to.
- */
-const EVERYONES: readonly string[] = ["template0", "template1", "postgres"];
-
-/**
- * The sessions of the workspaces' roles that hold or wait for the lock on a database, as an
- * object of the server, that is not their own. Any role may ask for one: it changes a setting
- * of its own in a database it names, in a transaction it leaves open, or asks for a database
- * to be dropped, which is refused only once the lock was got. A session that waits for the lock
- * alone keeps everyone who connects to that database waiting behind it, and no right of the
- * server's takes that away. Of those that concern this deployment alone, by the names of its
- * workspaces' databases and its control database: a role of one of them, wherever it stands, or
- * whoever stands at one of theirs or at one that is everyone's ({@link EVERYONES}), another
- * deployment's role among them. What stands at another's alone is that one's to read.
- */
-export async function readAtOthersDoors(
-  control: ControlDatabase,
-  server: { readonly database: string },
-  names: readonly string[],
-): Promise<AtAnothersDoor[]> {
-  const { rows } = await controlDrizzleOf(control).execute<{
-    role: string;
-    databases: string[];
-    pids: number[];
-  }>(
-    sql`select a.usename::text as role, array_agg(distinct d.datname::text order by d.datname::text) as databases, array_agg(distinct a.pid order by a.pid) as pids from pg_locks l join pg_stat_activity a on a.pid = l.pid join pg_database d on d.oid = l.objid where l.locktype = 'object' and l.classid = 'pg_database'::regclass and a.usename ~ ${WORKSPACE_ROLE_NAME.source} and d.datname <> left(a.usename::text, 19) and (left(a.usename::text, 19) = any(${namesOf(names)}) or d.datname = any(${namesOf([server.database, ...names, ...EVERYONES])})) group by a.usename order by 1`,
   );
   return rows;
 }

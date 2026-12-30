@@ -801,8 +801,12 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Any user of a PostgreSQL server may hold or ask for the lock on any of its databases, by name: with a setting of its own there, changed in a transaction that is left open, or with a `DROP DATABASE`, which is refused only once it has the lock.
   While it waits, nobody new connects to that database, be it another workspace's or the control database, and no right the server knows takes that away; at `template0`, which every workspace's database is copied from, it keeps each deployment at that server from making one.
   Only the console's own processes sign in as a workspace's user, and they do nothing of the kind: it takes a user whose password got out.
-  `admin workspace check` looks for such a session before it signs in to any workspace, signs in to none whose database is held, and names it with the statements that end it, which the control database's user may run; `ALTER ROLE "<user>" NOLOGIN;` before them keeps it from coming back, and its workspace from being served, until `LOGIN` is given again.
-  A user of another deployment at the same server is named as somebody at the server, with the statement a superuser runs; where you have no superuser, as at a managed server, that deployment's own check says what its control database's user runs.
+  `admin workspace check` looks for whoever stands there before it signs in to any workspace, by the lock and whatever the user is called, signs in to none whose database is held, and names each with the statements that end its sessions and who runs them.
+  The control database's user runs them for every user it made: a workspace's, at its own database's door too, and one that stayed of a workspace that is gone; `ALTER ROLE "<user>" NOLOGIN;` before them keeps a workspace's from coming back, and its workspace from being served, until `LOGIN` is given again.
+  Anyone else is named as somebody at the server, with the statement a superuser runs, or the control database's user where it is a member of `pg_signal_backend`, as a managed server's first user may be.
+  Where you have neither, whoever that user belongs to ends its sessions: another deployment's own check says what its control database's user runs.
+  `migrate`, `admin workspace new`, `adopt` and `delete` say the same of whoever they waited for in vain at a door.
+  A server that keeps prepared transactions (`max_prepared_transactions` above `0`, which the console has no use for) lets one hold a lock with no session left; it is said as one.
   Where the database is the control database itself, no `admin workspace` word gets in.
   Run the same as the control database's user, connected to `postgres`, or to any other database that lets it in, a workspace's among them, which it owns: this says who stands there,
   `SELECT a.usename, a.pid, d.datname FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid JOIN pg_database d ON d.oid = l.objid WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass;`
@@ -818,7 +822,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
   It logs `workspace migrated` for each, with the schema it is at (`latest`) and, where this run brought it there, the one it was at (`from`), and ends with `workspaces migrated`.
   One it could not migrate is left behind while the others go on: it logs `workspace left behind` with the workspace's short name (`slug`) and `why`, ends with `workspaces left behind`, whose `behind` names each, and exits with `1`.
-  `why` is what the database said, that another run held the workspace's migrations' lock, or that what the control database keeps sealed of the workspace does not open under `AUTH_SECRET`.
+  `why` is what the database said, with who stands at its door where it let nobody in, that another run held the workspace's migrations' lock, or that what the control database keeps sealed of the workspace does not open under `AUTH_SECRET`.
   Where that workspace's database answers, the run writes the schema it holds into the registry, so that `admin workspace list` says of it what `admin workspace check` says.
   Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
   A workspace half made is not migrated, and is said as a warning, whose `finish` is the command that finishes it, whole but for the login.
@@ -877,6 +881,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   The control database's user is among them: it administers the workspaces' users, and where it still holds what one of them holds, as a statement of a mend that was run by itself leaves it, the check says so with what takes that back.
   A workspace whose database lets anyone else in, as one put back from a copy may, is served to nobody until that is mended, while the others are served beside it: the log names its database in an error, and the check names it whatever the workspace is doing.
   Its log says at once what it reads, and names a workspace whose database takes more than two seconds to let its user in.
+  One whose user was not let in is said with the server's own reason, or, where the server said nothing for fifteen seconds, with that.
   A line of what does not hold names the workspace and its database, and ends with the statements that mend it, where any do.
   Statements that belong together are one transaction, from `begin` to `commit`: run them all in one session, and one that is cut off leaves nothing done.
   Run them as the user the line says, connected to the database it says; where it says neither, as the control database's user, or as a superuser where the server refuses that one.

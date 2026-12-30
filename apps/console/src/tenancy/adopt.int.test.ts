@@ -594,6 +594,36 @@ describe("an adoption that stops at a step", () => {
     await heldApart(inRows, "strayed");
   }, 120_000);
 
+  it("says who stands at the door of the console's database where the server let nothing by", async () => {
+    const single = await copyOf("door");
+    const { admin, run } = inRows;
+    const reports = `console_test_${run}_reports`;
+    const password = randomBytes(18).toString("base64url");
+    inRows.dropLater("role", reports);
+    await admin.query(`create role ${reports} login password '${password}'`);
+    const there = new Client({ connectionString: inRows.urlOf("postgres", reports, password) });
+    await there.connect();
+    try {
+      const stopped = await adopt(inRows, single, { slug: "door" }, async (step) => {
+        if (step === "rights") {
+          await there.query(
+            `begin; alter role current_user in database "${single.database}" set work_mem = '4MB'`,
+          );
+        }
+      });
+      expect(stopped).toMatchObject({
+        refused: true,
+        said: expect.stringMatching(
+          `^door is half taken in, and served to nobody: it stopped at its name: .*the database answered 55P03, .*; somebody at the server, the role "${reports}", holds or waits for a lock on "${single.database}", and whoever connects there may wait for as long as it does; mend it, as a superuser, with: select pg_terminate_backend\\(pid\\) from pg_stat_activity where usesysid = [0-9]+ and pid in \\([0-9]+\\)\\. Run the same words again once that is mended$`,
+        ),
+      });
+    } finally {
+      await there.end();
+    }
+    await adopted(inRows, {}, { slug: "door" });
+    await heldApart(inRows, "door");
+  }, 120_000);
+
   it("keeps the secret it came with until every value opens under its own, and goes on from there", async () => {
     const single = await copyOf("held_up");
     const within = async (...statements: string[]) =>

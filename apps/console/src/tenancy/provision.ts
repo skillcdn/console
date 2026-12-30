@@ -3,11 +3,10 @@ import { hostOfLogin } from "@skillcdn/console/api";
 import { PLUGIN_SQL_CONNECTIONS } from "@skillcdn/console/plugin";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
-  type AtAnothersDoor,
   ClusterRefusal,
   type ControlServer,
   closeControlDatabase,
@@ -28,6 +27,7 @@ import {
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
+import { type AtADoor, readDoors } from "../db/control/doors.js";
 import { isMadeByInvitation } from "../db/control/invitations.js";
 import {
   holdMakingLock,
@@ -40,6 +40,7 @@ import {
   findWorkspaceRow,
   type InvitationUsed,
   insertWorkspaceRow,
+  listWorkspaceRows,
   markWorkspaceMade,
   newWorkspaceId,
   noteMaking,
@@ -376,31 +377,123 @@ export const schemaAmiss = (name: string): Amiss => ({
   inside: schemaGiven(name),
 });
 
+/** What the registry says of a workspace, as whoever says whose a role or a database is needs it. */
+type Named = Pick<WorkspaceRow, "slug" | "databaseName">;
+
+/** Whose a role is, a workspace's own or one made for a part of it: its name begins with the database's. */
+export const workspaceOfRole = <Row extends Named>(
+  role: string | undefined,
+  rows: readonly Row[],
+): Row | undefined => rows.find((row) => role?.startsWith(row.databaseName));
+
+/** Who stands at a door, as a line that names no workspace before it calls them. */
+export function whoStands({ role, id, pids, endedBy }: AtADoor, rows: readonly Named[]): string {
+  if (role === undefined) {
+    return pids.length === 0
+      ? "somebody at the server, in a transaction prepared to be ended later,"
+      : `somebody at the server, a role that is gone (${id}),`;
+  }
+  const named = `the role ${quoted(role)}`;
+  const whose = workspaceOfRole(role, rows);
+  if (whose !== undefined) {
+    return `${named} of ${whose.slug}`;
+  }
+  return endedBy === "administrator" && WORKSPACE_DATABASE_NAME.test(role.slice(0, 19))
+    ? `${named} of a workspace that is gone`
+    : `somebody at the server, ${named},`;
+}
+
+/** Databases as a line says them: a role's own as its own, and each workspace's with its short name. */
+function doorsNamed(door: AtADoor, rows: readonly Named[]): string {
+  const said = door.databases.slice(0, NAMES_SAID).map((name) => {
+    if (door.role?.startsWith(name) && WORKSPACE_DATABASE_NAME.test(name)) {
+      return "its own database";
+    }
+    const whose = rows.find((row) => row.databaseName === name);
+    return `${quoted(name)}${whose === undefined ? "" : ` (${whose.slug})`}`;
+  });
+  const more = door.databases.length - said.length;
+  return `${said.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
 /**
- * That a workspace's sessions stand at the door of a database that is not its own
- * (`readAtOthersDoors`), and what ends them: the control database's role may end a session of a
- * role whose rights it holds, and lends itself those for as long as that takes. That is less
- * than the server's own role for it, `pg_signal_backend`, which only a superuser gives and which
- * ends every session of the server that is no superuser's. A role that is no workspace's of the
- * registry (`ours`) is somebody's at the server, another deployment's it may be, whose rights this
- * one's role cannot lend itself.
+ * That somebody stands at the doors of some databases (`readDoors`), `who` as the line calls
+ * them, and what ends it. The control database's role may end a session of a role whose rights it
+ * holds, and lends itself those of one it administers for as long as that takes: that is less than
+ * the server's own role for it, `pg_signal_backend`, which only a superuser gives and which ends
+ * every session of the server that is no superuser's. A role it neither holds nor administers is
+ * somebody's at the server, another deployment's it may be, whose rights it cannot lend itself.
+ * The sessions are found by the role's number, whatever it is called.
  */
-export const doorAmiss = ({ role, databases, pids }: AtAnothersDoor, ours: boolean): Amiss => {
-  const ended = `select pg_terminate_backend(pid) from pg_stat_activity where usename = '${role}' and pid in (${pids.join(", ")})`;
+export const doorAmiss = (door: AtADoor, who: string, rows: readonly Named[]): Amiss => {
+  const { role, id, databases, pids, endedBy } = door;
+  const ended = `select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${id} and pid in (${pids.join(", ")})`;
   return {
-    said: `${ours ? `its role ${quoted(role)}` : `somebody at the server, the role ${quoted(role)} of no workspace of the registry's,`} holds or waits for a lock on ${saidNames(databases)}, no database of its own, and whoever connects there may wait for as long as it does${
+    said: `${who} holds or waits for a lock on ${doorsNamed(door, rows)}, and whoever connects there may wait for as long as it does${
       databases.includes("template0") ? ", and so may whoever makes a workspace" : ""
     }`,
-    by: ours ? "the control database's role" : "a superuser",
-    mend: ours
-      ? atOnce(
-          `grant ${quoted(role)} to current_user with inherit true, set false`,
-          ended,
-          `revoke ${quoted(role)} from current_user`,
-        )
-      : ended,
+    by: endedBy === "superuser" ? "a superuser" : "the control database's role",
+    mend:
+      pids.length === 0
+        ? "rollback prepared '<gid>', connected to the database it was prepared in: select gid, owner, database from pg_prepared_xacts says both"
+        : endedBy === "administrator" && role !== undefined
+          ? atOnce(
+              `grant ${quoted(role)} to current_user with inherit true, set false`,
+              ended,
+              `revoke ${quoted(role)} from current_user`,
+            )
+          : ended,
   };
 };
+
+/**
+ * What a step says that waited in vain: for a lock (`55P03`), for as long as a statement may take
+ * (`57014`), or for a connection, where nothing was answered and there is no code.
+ */
+const WAITED = /\b(?:55P03|57014|timeout)\b|did not take a connection/;
+
+/**
+ * That a workspace's role was not let in to its database, in the server's own words: that the
+ * password is wrong only where the server says so, and that nothing was answered where it was not.
+ */
+export function notLetIn(error: unknown): string {
+  const words = wordsOf(error);
+  if (/^28P01\b/.test(words)) {
+    return `its role is not let in to its database with what the control database keeps: ${words}`;
+  }
+  return WAITED.test(words)
+    ? `its database did not let its role in within ${CONNECT_MS / 1000} s, and nobody is seen to stand at its door: ${words}`
+    : `its role is not let in to its database: ${words}`;
+}
+
+/**
+ * The words of whatever stopped a step (`wordsOf`), and where it waited in vain, who stands at the
+ * doors it goes through: `databases`, those of the workspace it is of, beside those `readDoors`
+ * always looks at, the one every workspace's is copied from among them. The server says of a lock
+ * only that it was not got, and of a connection nothing; and whoever stands there is why the next
+ * run stops too.
+ */
+export async function wordsAtTheDoor(
+  control: ControlDatabase,
+  databases: readonly string[],
+  error: unknown,
+): Promise<string> {
+  const words = wordsOf(error);
+  if (error instanceof Stopped || !WAITED.test(words)) {
+    return words;
+  }
+  try {
+    const doors = await readDoors(control, databases);
+    const rows = doors.length === 0 ? [] : await listWorkspaceRows(control);
+    return [
+      words,
+      ...doors.map((door) => amissLine(doorAmiss(door, whoStands(door, rows), rows))),
+    ].join("; ");
+  } catch {
+    // A server that answers nothing now does not say who keeps it from answering.
+    return words;
+  }
+}
 
 /**
  * What must hold of the role of one of a workspace's plugins (ADR-0372), or what does not: it
@@ -889,7 +982,9 @@ async function makeWorkspace(
         await noteMaking(control, workspace.id, { step }, clock.now());
         return await run();
       } catch (error) {
-        throw error instanceof Stopped ? error : new Stopped(step, wordsOf(error));
+        throw error instanceof Stopped
+          ? error
+          : new Stopped(step, await wordsAtTheDoor(control, [name], error));
       }
     };
 

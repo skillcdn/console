@@ -78,7 +78,7 @@ import {
   roleAmiss,
   saidNames,
   separationAmiss,
-  wordsOf,
+  wordsAtTheDoor,
   workspaceAmiss,
 } from "./provision.js";
 import { workspaceConfigOf } from "./unit-config.js";
@@ -336,7 +336,15 @@ async function takeIn(
         found = await look(options, asked, { server, session, address, row, stands });
       } catch (error) {
         // Nothing was written yet: whatever could not be read refuses it.
-        return await refused(error instanceof Stopped ? error.message : wordsOf(error));
+        return await refused(
+          error instanceof Stopped
+            ? error.message
+            : await wordsAtTheDoor(
+                control,
+                [decodeURIComponent(new URL(address).pathname.slice(1))],
+                error,
+              ),
+        );
       }
     }
     if (row === undefined) {
@@ -979,7 +987,10 @@ async function takeOver(
     if (standing?.state === "active") {
       return { said: `${slug} is taken in, and answers at ${row.host}`, refused: false };
     }
-    const why = error instanceof Stopped ? error.message : wordsOf(error);
+    const why =
+      error instanceof Stopped
+        ? error.message
+        : await wordsAtTheDoor(control, [name, adoptedFrom ?? name], error);
     await recordOperatorAct(control, actOf("failed", row.id, { step, said: why }));
     const untouched = (await adoptionStands(control, row).catch(() => undefined)) === "untouched";
     return {

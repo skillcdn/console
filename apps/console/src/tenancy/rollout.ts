@@ -26,7 +26,7 @@ import {
   type WorkspacesPlugins,
   type WorkspacesPluginsOptions,
 } from "./plugins.js";
-import { wordsOf } from "./provision.js";
+import { wordsAtTheDoor } from "./provision.js";
 import { severalAtATime } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
@@ -222,7 +222,8 @@ export async function rollOutWorkspaces(
         await upgradePluginsOf(row);
       } catch (error) {
         behind.push(row.slug);
-        logger.error({ slug: row.slug, why: wordsOf(error) }, "workspace left behind");
+        const why = await wordsAtTheDoor(control, [row.databaseName], error);
+        logger.error({ slug: row.slug, why }, "workspace left behind");
         await noteWhereItStands(row.id, keys.databaseUrl);
       }
     });

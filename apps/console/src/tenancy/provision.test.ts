@@ -7,14 +7,17 @@ import {
   type RoleRights,
   refusalFrom,
 } from "../db/control/cluster.js";
+import type { AtADoor } from "../db/control/doors.js";
 import { findWorkspaceRow } from "../db/control/workspaces.js";
 import {
   amissLine,
   databaseAmiss,
   doorAmiss,
   lentAmiss,
+  notLetIn,
   roleAmiss,
   serverRefusal,
+  whoStands,
   wordsOf,
 } from "./provision.js";
 
@@ -153,18 +156,89 @@ describe("a line of what does not hold", () => {
   });
 
   it("says who stands at a door as whose role it is, and what waits behind", () => {
-    const door = { role: role.name, databases: ["postgres", "template0"], pids: [41, 42] };
-    const ended = `select pg_terminate_backend(pid) from pg_stat_activity where usename = '${role.name}' and pid in (41, 42)`;
-    const waits = `holds or waits for a lock on "postgres", "template0", no database of its own, and whoever connects there may wait for as long as it does, and so may whoever makes a workspace; mend it, as`;
-    expect(amissLine(doorAmiss(door, false))).toBe(
-      `somebody at the server, the role "${role.name}" of no workspace of the registry's, ${waits} a superuser, with: ${ended}`,
+    const acme = { slug: "acme", databaseName: role.name };
+    const globex = { slug: "globex", databaseName: `cw_${"b".repeat(16)}` };
+    const rows = [acme, globex];
+    const door: AtADoor = {
+      role: role.name,
+      id: 16_412,
+      databases: [role.name, globex.databaseName, "template0"],
+      pids: [41, 42],
+      endedBy: "administrator",
+    };
+    const line = (over: Partial<AtADoor>, of = rows): string => {
+      const at = { ...door, ...over };
+      return amissLine(doorAmiss(at, whoStands(at, of), of));
+    };
+    const ended =
+      "select pg_terminate_backend(pid) from pg_stat_activity where usesysid = 16412 and pid in (41, 42)";
+    const lends = (name: string): string =>
+      `the control database's role, with: begin; grant "${name}" to current_user with inherit true, set false; ${ended}; revoke "${name}" from current_user; commit`;
+    const waits = (databases: string): string =>
+      `holds or waits for a lock on ${databases}, and whoever connects there may wait for as long as it does, and so may whoever makes a workspace; mend it, as`;
+    const own = waits(`its own database, "${globex.databaseName}" (globex), "template0"`);
+    expect(line({})).toBe(`the role "${role.name}" of acme ${own} ${lends(role.name)}`);
+    const plugin = `${role.name}_p_club`;
+    expect(line({ role: plugin })).toBe(`the role "${plugin}" of acme ${own} ${lends(plugin)}`);
+    // One that stayed of a workspace that is gone, and another deployment's: the name is alike.
+    expect(line({}, [globex])).toBe(
+      `the role "${role.name}" of a workspace that is gone ${own} ${lends(role.name)}`,
     );
-    expect(amissLine(doorAmiss(door, true))).toBe(
-      `its role "${role.name}" ${waits} the control database's role, with: begin; grant "${role.name}" to current_user with inherit true, set false; ${ended}; revoke "${role.name}" from current_user; commit`,
+    expect(line({ endedBy: "superuser" }, [globex])).toBe(
+      `somebody at the server, the role "${role.name}", ${own} a superuser, with: ${ended}`,
     );
-    expect(amissLine(doorAmiss({ ...door, databases: ["postgres"] }, false))).not.toContain(
-      "makes a workspace",
+    // Whatever it is called, by whoever may end it.
+    const theirs = waits(`"${role.name}" (acme), "${globex.databaseName}" (globex), "template0"`);
+    for (const [called, said] of [
+      ["reports", "reports"],
+      [`o'hara "x"`, `o'hara ""x""`],
+    ] as const) {
+      const who = `somebody at the server, the role "${said}",`;
+      expect(line({ role: called, endedBy: "superuser" })).toBe(
+        `${who} ${theirs} a superuser, with: ${ended}`,
+      );
+      expect(line({ role: called, endedBy: "asker" })).toBe(
+        `${who} ${theirs} the control database's role, with: ${ended}`,
+      );
+      expect(line({ role: called })).toBe(`${who} ${theirs} ${lends(said)}`);
+    }
+    // A role that was dropped while its session went on, and what outlives a session.
+    expect(line({ role: undefined, endedBy: "superuser" })).toBe(
+      `somebody at the server, a role that is gone (16412), ${theirs} a superuser, with: ${ended}`,
     );
+    expect(line({ role: undefined, id: 0, pids: [], endedBy: "superuser" })).toBe(
+      `somebody at the server, in a transaction prepared to be ended later, ${theirs} a superuser, with: rollback prepared '<gid>', connected to the database it was prepared in: select gid, owner, database from pg_prepared_xacts says both`,
+    );
+    expect(line({ databases: ["postgres"] })).not.toContain("makes a workspace");
+    expect(line({ databases: ["a", "b", "c", "d", "e", "f", "g"] })).toContain(
+      'a lock on "a", "b", "c", "d", "e" and 2 more, and',
+    );
+  });
+
+  it("says why a role is not let in by the server's own word, and of the password only where that was it", () => {
+    /** As the ORM throws it: its own error quotes the statement, and the driver's is beneath it. */
+    const failed = (cause: Error): Error =>
+      Object.assign(new Error("Failed query: select 1", { cause }), { query: "select 1" });
+    const refusal = (code: string, words: string): Error =>
+      failed(Object.assign(new Error(words), { code }));
+    expect(notLetIn(refusal("28P01", 'password authentication failed for user "cw_a"'))).toBe(
+      'its role is not let in to its database with what the control database keeps: 28P01, password authentication failed for user "cw_a"',
+    );
+    expect(notLetIn(refusal("53300", 'too many connections for role "cw_a"'))).toBe(
+      'its role is not let in to its database: 53300, too many connections for role "cw_a"',
+    );
+    expect(notLetIn(refusal("ECONNREFUSED", "connect ECONNREFUSED 127.0.0.1:5432"))).toBe(
+      "its role is not let in to its database: ECONNREFUSED, connect ECONNREFUSED 127.0.0.1:5432",
+    );
+    // What the pool says where nothing was answered: no code, and so no reason of the server's.
+    for (const words of [
+      "Connection terminated due to connection timeout",
+      "timeout exceeded when trying to connect",
+    ]) {
+      expect(notLetIn(failed(new Error(words)))).toBe(
+        `its database did not let its role in within 15 s, and nobody is seen to stand at its door: ${words}`,
+      );
+    }
   });
 
   it("takes back what the control database's role was lent, and never its administering the role", () => {

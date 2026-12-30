@@ -11,12 +11,12 @@ import {
   ClusterRefusal,
   makeWorkspaceDatabase,
   makeWorkspaceRole,
-  readAtOthersDoors,
   readControlServer,
   readLent,
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
+import { readDoors } from "../db/control/doors.js";
 import { holdMakingLock } from "../db/control/making.js";
 import {
   findWorkspaceRow,
@@ -32,7 +32,9 @@ import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys, ownerDatabaseUrl, workspaceDatabaseUrl } from "./keys.js";
 import { amissLine, doorAmiss, provisionWorkspace, workspaceAmiss } from "./provision.js";
+import { removeWorkspace } from "./removal.js";
 import { runControlMigrate } from "./roles.js";
+import { rollOutWorkspaces } from "./rollout.js";
 
 // The making of a workspace against a real server (ADR-0364), by a control database's role that
 // is no superuser, as a managed database's is none: what is made, that every right holds where
@@ -1215,7 +1217,7 @@ describe("what a mend lends the control database's role", () => {
       }
     };
     const [door] = mendsIn(
-      `  ${amissLine(doorAmiss({ role: acme.databaseName, databases: ["postgres"], pids: [0] }, true))}`,
+      `  ${amissLine(doorAmiss({ role: acme.databaseName, id: 0, databases: ["postgres"], pids: [0], endedBy: "administrator" }, "it", []))}`,
     );
     const lends = door?.statements ?? [];
     expect(lends).toHaveLength(5);
@@ -1269,8 +1271,72 @@ describe("what a mend lends the control database's role", () => {
   });
 });
 
-describe("a workspace's role at the door of a database that is not its own", () => {
-  it("is named by the check, and the control database's role ends its sessions with what the line says", {
+/** The number of a role at the server. */
+async function numberOf(role: string): Promise<number | undefined> {
+  const { rows } = await deployment.admin.query<{ id: number }>(
+    "select oid as id from pg_roles where rolname = $1",
+    [role],
+  );
+  return rows[0]?.id;
+}
+
+/**
+ * Somebody at a database's door, as whoever may sign in at the server stands there: one session
+ * that changes a setting of its own role's in that database and leaves the transaction open, and
+ * one that waits to drop the database, behind which everyone who connects there waits.
+ */
+async function standsAt(url: string, database: string) {
+  const [holds, waits] = [url, url].map((connectionString) => new Client({ connectionString })) as [
+    Client,
+    Client,
+  ];
+  const pids: (number | undefined)[] = [];
+  for (const session of [holds, waits]) {
+    // Ended by the server while nothing is asked.
+    session.on("error", () => {});
+    await session.connect();
+    const { rows } = await session.query<{ pid: number }>("select pg_backend_pid() as pid");
+    pids.push(rows[0]?.pid);
+  }
+  await holds.query("begin");
+  await holds.query(
+    `alter role current_user in database ${holds.escapeIdentifier(database)} set work_mem = '4MB'`,
+  );
+  const dropping = waits
+    .query(`drop database ${waits.escapeIdentifier(database)}`)
+    .catch((error: { code?: string }) => error.code);
+  const waiting = async (): Promise<unknown[]> =>
+    (
+      await deployment.admin.query("select 1 from pg_locks where pid = $1 and not granted", [
+        pids[1],
+      ])
+    ).rows;
+  await expect.poll(waiting, { timeout: 20_000, interval: 50 }).toHaveLength(1);
+  return {
+    pids,
+    listed: [...pids].sort((one, other) => Number(one) - Number(other)).join(", "),
+    dropping,
+    leave: async (): Promise<void> => {
+      await holds.end().catch(() => {});
+      await dropping;
+      await waits.end().catch(() => {});
+    },
+  };
+}
+
+/** A role of the server that is no workspace's, and where it signs in. */
+async function plainRole(name: string): Promise<string> {
+  const { admin, urlOf } = deployment;
+  const password = randomBytes(18).toString("base64url");
+  deployment.dropLater("role", name);
+  await admin.query(
+    `create role ${admin.escapeIdentifier(name)} login password ${admin.escapeLiteral(password)}`,
+  );
+  return urlOf("postgres", encodeURIComponent(name), password);
+}
+
+describe("whoever stands at a database's door", () => {
+  it("is named by the check, a workspace's role by its workspace, and the control database's role ends its sessions with what the line says", {
     timeout: MAKING_MS,
   }, async () => {
     const { control } = deployment;
@@ -1298,14 +1364,15 @@ describe("a workspace's role at the door of a database that is not its own", () 
         [acme.databaseName],
       );
       const role = `"${acme.databaseName}"`;
-      const line = `  acme (${acme.databaseName}): its role ${role} holds or waits for a lock on "${globex.databaseName}", no database of its own, and whoever connects there may wait for as long as it does; mend it, as the control database's role, with: begin; grant ${role} to current_user with inherit true, set false; select pg_terminate_backend(pid) from pg_stat_activity where usename = '${acme.databaseName}' and pid in (${sessions.map(({ pid }) => pid).join(", ")}); revoke ${role} from current_user; commit`;
+      const line = `  acme (${acme.databaseName}): its role ${role} holds or waits for a lock on "${globex.databaseName}" (globex), and whoever connects there may wait for as long as it does; mend it, as the control database's role, with: begin; grant ${role} to current_user with inherit true, set false; select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${await numberOf(acme.databaseName)} and pid in (${sessions.map(({ pid }) => pid).join(", ")}); revoke ${role} from current_user; commit`;
       const { lines, log } = await checked();
       expect(lines).toContain(line);
       // Nobody new gets in to the other's database meanwhile: it is not waited for, and is said.
       expect(lines).toContain(
         `  globex (${globex.databaseName}): not signed in to while a lock on its database is held or waited for, as is said above: whether its role gets in, and how far its schema is, the check says once that has ended`,
       );
-      expect(lines.join("\n")).not.toContain("its role does not reach its database");
+      expect(lines.join("\n")).not.toContain("let its role in");
+      expect(lines.join("\n")).not.toContain("is not let in");
       // Said before any of them is signed in to: what is read, and how many are not waited for.
       expect(log[0]).toEqual({
         level: 30,
@@ -1341,7 +1408,7 @@ describe("a workspace's role at the door of a database that is not its own", () 
   it("is named wherever it stands, and whoever stands at one of theirs as somebody at the server", {
     timeout: MAKING_MS,
   }, async () => {
-    const { admin, control, controlDatabase, run, urlOf } = deployment;
+    const { admin, control, run, urlOf } = deployment;
     const { acme, globex, url } = await twoWorkspaces();
     // As another deployment at the server has them: a role of a workspace's name, and a database.
     const other = `cw_${randomBytes(8).toString("hex")}`;
@@ -1375,15 +1442,17 @@ describe("a workspace's role at the door of a database that is not its own", () 
       const held = [acme.databaseName, globex.databaseName].sort();
       await stands(stranger, other, ...held);
       const { lines } = await checked();
-      const waits =
-        "no database of its own, and whoever connects there may wait for as long as it does";
+      const waits = "and whoever connects there may wait for as long as it does";
       expect(lines).toContainEqual(
         expect.stringMatching(
           `^  acme \\(${acme.databaseName}\\): its role "${acme.databaseName}" holds or waits for a lock on "${theirs}", ${waits}; mend it, as the control database's role, with: begin; .* in \\(${pids.ours}\\); `,
         ),
       );
       // Its rights are not this one's role's to lend itself.
-      const line = `  somebody at the server, the role "${other}" of no workspace of the registry's, holds or waits for a lock on "${held.join('", "')}", ${waits}; mend it, as a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where usename = '${other}' and pid in (${pids.stranger})`;
+      const slugs = held.map(
+        (one) => `"${one}" (${one === acme.databaseName ? "acme" : "globex"})`,
+      );
+      const line = `  somebody at the server, the role "${other}", holds or waits for a lock on ${slugs.join(", ")}, ${waits}; mend it, as a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${await numberOf(other)} and pid in (${pids.stranger})`;
       expect(lines).toContain(line);
       expect(lines).toContain(
         `  acme (${acme.databaseName}), globex (${globex.databaseName}): not signed in to while locks on their databases are held or waited for, as is said above: whether their roles get in, and how far their schemas are, the check says once that has ended`,
@@ -1403,12 +1472,18 @@ describe("a workspace's role at the door of a database that is not its own", () 
     await passing.connect();
     try {
       const pid = await pidOf(passing);
-      const everyones = ["postgres", "template0", "template1"];
-      await stands(passing, other, ...everyones);
-      const doors = await readAtOthersDoors(control, { database: controlDatabase }, [
-        acme.databaseName,
-      ]).finally(() => passing.query("rollback"));
-      expect(doors).toContainEqual({ role: other, databases: everyones, pids: [pid] });
+      const always = [deployment.controlDatabase, "postgres", "template0", "template1"].sort();
+      await stands(passing, other, ...always);
+      const doors = await readDoors(control, [], { passingMs: 0 }).finally(() =>
+        passing.query("rollback"),
+      );
+      expect(doors).toContainEqual({
+        role: other,
+        id: await numberOf(other),
+        databases: always,
+        pids: [pid],
+        endedBy: "superuser",
+      });
     } finally {
       await passing.end();
     }
@@ -1453,19 +1528,357 @@ describe("a workspace's role at the door of a database that is not its own", () 
       // Why it was not let in, and not that what the control database keeps of it is wrong.
       expect(lines).toContainEqual(
         expect.stringContaining(
-          `"${acme.databaseName}" holds or waits for a lock on "${globex.databaseName}"`,
+          `"${acme.databaseName}" holds or waits for a lock on "${globex.databaseName}" (globex)`,
         ),
       );
       expect(lines).toContainEqual(
         expect.stringContaining(`  globex (${globex.databaseName}): not signed in to while a lock`),
       );
-      expect(lines.join("\n")).not.toContain("its role does not reach its database");
+      expect(lines.join("\n")).not.toContain("let its role in");
+      expect(lines.join("\n")).not.toContain("is not let in");
     } finally {
       for (const session of [holds, waits, inAcme]) {
         await session.end().catch(() => {});
       }
       await dropping;
     }
+  });
+
+  it("is named at its own workspace's door too, and ended as anywhere else", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { acme, url } = await twoWorkspaces();
+    const there = await standsAt(url, acme.databaseName);
+    try {
+      const role = `"${acme.databaseName}"`;
+      const line = `  acme (${acme.databaseName}): its role ${role} holds or waits for a lock on its own database, and whoever connects there may wait for as long as it does; mend it, as the control database's role, with: begin; grant ${role} to current_user with inherit true, set false; select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${await numberOf(acme.databaseName)} and pid in (${there.listed}); revoke ${role} from current_user; commit`;
+      const { lines, log } = await checked();
+      expect(lines).toContain(line);
+      expect(lines).toContain(
+        `  acme (${acme.databaseName}): not signed in to while a lock on its database is held or waited for, as is said above: whether its role gets in, and how far its schema is, the check says once that has ended`,
+      );
+      expect(log).not.toContainEqual(expect.objectContaining({ slug: "acme" }));
+      await mendBy(line);
+      await gone(...there.pids);
+      expect(await checked()).toMatchObject({ refused: false });
+    } finally {
+      await there.leave();
+    }
+  });
+
+  it("is named whatever its role is called, before any workspace is signed in to, by who may end it", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, control, controlRole, run } = deployment;
+    const { acme } = await twoWorkspaces();
+    const reports = `console_test_${run} o'hara "reports"`;
+    const passes = `console_test_${run}_passes`;
+    const there = await standsAt(await plainRole(reports), acme.databaseName);
+    // One whose role goes while it waits there: its session goes on, under nobody's name.
+    const nobody = new Client({ connectionString: await plainRole(passes) });
+    nobody.on("error", () => {});
+    await nobody.connect();
+    const id = await numberOf(passes);
+    const waiting = nobody.query(`drop database "${acme.databaseName}"`).catch(() => {});
+    const { rows } = await admin.query<{ pid: number }>(
+      "select pid from pg_stat_activity where usename = $1",
+      [passes],
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await admin.query("select 1 from pg_locks where pid = $1 and not granted", [
+              rows[0]?.pid,
+            ])
+          ).rows,
+        { timeout: 20_000, interval: 50 },
+      )
+      .toHaveLength(1);
+    await admin.query(`drop role "${passes}"`);
+    try {
+      const waits = `holds or waits for a lock on "${acme.databaseName}" (acme), and whoever connects there may wait for as long as it does; mend it, as`;
+      const ended = `with: select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${await numberOf(reports)} and pid in (${there.listed})`;
+      const who = `  somebody at the server, the role "console_test_${run} o'hara ""reports""",`;
+      const gonesLine = `  somebody at the server, a role that is gone (${id}), ${waits} a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${id} and pid in (${rows[0]?.pid})`;
+      const { lines, log } = await checked();
+      expect(lines).toContain(`${who} ${waits} a superuser, ${ended}`);
+      expect(lines).toContain(gonesLine);
+      expect(lines).toContainEqual(
+        expect.stringContaining(`  acme (${acme.databaseName}): not signed in to while a lock`),
+      );
+      expect(lines.join("\n")).not.toContain("is not let in");
+      expect(log).not.toContainEqual(expect.objectContaining({ slug: "acme" }));
+      await mendBy(gonesLine);
+      await waiting;
+      // Where the control database's role may end anybody's session, as a managed server's first
+      // user may, no superuser is needed.
+      await admin.query(`grant pg_signal_backend to "${controlRole}"`);
+      try {
+        const line = `${who} ${waits} the control database's role, ${ended}`;
+        expect((await checked()).lines).toContain(line);
+        await mendBy(line);
+      } finally {
+        await admin.query(`revoke pg_signal_backend from "${controlRole}"`);
+      }
+      await gone(...there.pids);
+      expect(await checked()).toMatchObject({ refused: false });
+      expect(await readDoors(control, [acme.databaseName])).toEqual([]);
+    } finally {
+      await nobody.end().catch(() => {});
+      await there.leave();
+    }
+  });
+
+  it("is named as this deployment's own where its workspace is gone, and ended without a superuser", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { config, urlOf } = deployment;
+    const { globex } = await twoWorkspaces();
+    // As one that stayed, whose sessions a build before this one had left.
+    const stayed = `cw_${randomBytes(8).toString("hex")}`;
+    const password = randomBytes(18).toString("base64url");
+    deployment.dropLater("role", stayed);
+    const maker = new Client({ connectionString: config.control.url });
+    await maker.connect();
+    await maker.query(`create role "${stayed}" login password ${maker.escapeLiteral(password)}`);
+    await maker.end();
+    const there = await standsAt(urlOf("postgres", stayed, password), globex.databaseName);
+    try {
+      const { lines } = await checked();
+      const line = lines.find((one) => one.includes(stayed)) ?? "";
+      expect(line).toContain(
+        `  the role "${stayed}" of a workspace that is gone holds or waits for a lock on "${globex.databaseName}" (globex), `,
+      );
+      expect(line).toContain("; mend it, as the control database's role, with: begin; ");
+      await mendBy(line);
+      await gone(...there.pids);
+      expect(await checked()).toMatchObject({ refused: false });
+    } finally {
+      await there.leave();
+    }
+  });
+
+  it("is not named where it only passes, as a grant or a rename does", async () => {
+    const { control, urlOf, run } = deployment;
+    const { acme } = await twoWorkspaces();
+    const url = new URL(await plainRole(`console_test_${run}_grants`));
+    const passing = new Client({ connectionString: urlOf("postgres", url.username, url.password) });
+    await passing.connect();
+    try {
+      await passing.query(
+        `begin; alter role current_user in database "${acme.databaseName}" set work_mem = '4MB'`,
+      );
+      const reading = readDoors(control, [acme.databaseName], { passingMs: 1_500 });
+      setTimeout(() => void passing.query("rollback"), 500);
+      expect(await reading).toEqual([]);
+    } finally {
+      await passing.end();
+    }
+  });
+
+  it("is told from whoever waits behind it to sign in or to copy the database, and from one who came since", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, adminUrlOf, control, controlDatabase, run } = deployment;
+    const { acme } = await twoWorkspaces();
+    const [stands, comes] = [`console_test_${run}_stands`, `console_test_${run}_comes`];
+    const late = new Client({ connectionString: await plainRole(comes) });
+    const copies = new Client({ connectionString: adminUrlOf("postgres") });
+    const signsIn = new Client({ connectionString: adminUrlOf(acme.databaseName) });
+    for (const session of [late, copies, signsIn]) {
+      session.on("error", () => {});
+    }
+    await late.connect();
+    await copies.connect();
+    const there = await standsAt(await plainRole(stands), acme.databaseName);
+    const waitFor = (mode: string) =>
+      expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "select 1 from pg_locks where objid = (select oid from pg_database where datname = $1) and mode = $2 and not granted",
+                [acme.databaseName, mode],
+              )
+            ).rows,
+          { timeout: 20_000, interval: 50 },
+        )
+        .toHaveLength(1);
+    const copying = copies
+      .query(`create database "console_test_${run}_copy" template "${acme.databaseName}"`)
+      .catch((error: { code?: string }) => error.code);
+    await waitFor("ShareLock");
+    const signingIn = signsIn.connect().catch(() => {});
+    await waitFor("RowExclusiveLock");
+    let coming: Promise<unknown> = Promise.resolve();
+    try {
+      const { rows } = await admin.query<{ now: string }>("select clock_timestamp()::text as now");
+      const reading = readDoors(control, [acme.databaseName], { passingMs: 3_000 });
+      // Looked at once by now: what comes to the door from here on was not seen there before.
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "select 1 from pg_stat_activity where datname = $1 and state = 'idle' and query like '%pg_locks%' and state_change > $2::timestamptz",
+                [controlDatabase, rows[0]?.now],
+              )
+            ).rows,
+          { timeout: 20_000, interval: 50 },
+        )
+        .toHaveLength(1);
+      coming = late.query(
+        `alter role current_user in database "${acme.databaseName}" set work_mem = '4MB'`,
+      );
+      await waitFor("AccessShareLock");
+      // The server is other test files' too: only who is at this one's door is asked after.
+      expect(
+        (await reading).filter(({ databases }) => databases.includes(acme.databaseName)),
+      ).toEqual([
+        {
+          role: stands,
+          id: await numberOf(stands),
+          databases: [acme.databaseName],
+          pids: [...there.pids].sort((one, other) => Number(one) - Number(other)),
+          endedBy: "superuser",
+        },
+      ]);
+    } finally {
+      await admin.query(
+        "select pg_cancel_backend(pid) from pg_stat_activity where query like 'create database%' and query like $1",
+        [`%console_test_${run}_copy%`],
+      );
+      expect(await copying).toBe("57014");
+      await there.leave();
+      await Promise.all([coming, signingIn]);
+      await Promise.all([late, copies, signsIn].map((session) => session.end().catch(() => {})));
+    }
+  });
+
+  it("is no process of the console's at its work, and is a superuser's to end where it is one", async () => {
+    const { admin, adminUrlOf, config, control, controlRole } = deployment;
+    const { acme } = await twoWorkspaces();
+    const sessions: Client[] = [];
+    // The setting of another role for each: two sessions that write one wait for each other.
+    const standing = async (connectionString: string, application_name: string, of: string) => {
+      const session = new Client({ connectionString, application_name });
+      session.on("error", () => {});
+      sessions.push(session);
+      await session.connect();
+      const { rows } = await session.query<{ role: string; pid: number }>(
+        "select current_user::text as role, pg_backend_pid() as pid",
+      );
+      await session.query(
+        `begin; alter role ${of} in database "${acme.databaseName}" set work_mem = '4MB'`,
+      );
+      return rows[0];
+    };
+    await admin.query(`grant pg_signal_backend to "${controlRole}"`);
+    try {
+      await standing(config.control.url, "console-worker", "current_user");
+      const operator = await standing(config.control.url, "psql", `"${acme.databaseName}"`);
+      const above = await standing(adminUrlOf("postgres"), "console-worker", "current_user");
+      const doors = await readDoors(control, [acme.databaseName], { passingMs: 0 });
+      const found = doors
+        .filter(({ databases }) => databases.includes(acme.databaseName))
+        .map(({ role, pids, endedBy }) => ({ role, pids, endedBy }));
+      expect(found).toHaveLength(2);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          { role: controlRole, pids: [operator?.pid], endedBy: "asker" },
+          { role: above?.role, pids: [above?.pid], endedBy: "superuser" },
+        ]),
+      );
+    } finally {
+      await Promise.all(sessions.map((session) => session.end()));
+      await admin.query(`revoke pg_signal_backend from "${controlRole}"`);
+    }
+  });
+
+  it("is what a rollout, a making and a deletion say that it stopped them", {
+    timeout: 3 * MAKING_MS,
+  }, async () => {
+    const { config, control, make, run } = deployment;
+    const row = await make("doorway");
+    const reports = `console_test_${run}_doorway`;
+    const there = await standsAt(await plainRole(reports), row.databaseName);
+    const stands = `; somebody at the server, the role "${reports}", holds or waits for a lock on "${row.databaseName}" (doorway), and whoever connects there may wait for as long as it does; mend it, as a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where usesysid = ${await numberOf(reports)} and pid in (${there.listed})`;
+    const asked = {
+      slug: "doorway",
+      name: row.name,
+      host: row.host,
+      administrator: "ada",
+    };
+    try {
+      const log: Record<string, unknown>[] = [];
+      const logger = pino(
+        { base: undefined, timestamp: false },
+        { write: (line: string) => void log.push(JSON.parse(line) as Record<string, unknown>) },
+      );
+      expect(await rollOutWorkspaces(config, logger)).toEqual({ left: 1 });
+      expect(log.find((one) => one.msg === "workspace left behind")).toMatchObject({
+        slug: "doorway",
+        why: `the database did not take a connection within 15 s${stands}`,
+      });
+
+      await setWorkspaceState(control, row.id, "making");
+      const stopped = await provisionWorkspace({ config, control, now }, asked);
+      expect(stopped).toMatchObject({ outcome: "failed", step: "database" });
+      expect("said" in stopped && stopped.said).toMatch(
+        /^the workspace's database could not be closed to every role: the database answered 55P03, /,
+      );
+      expect("said" in stopped && stopped.said.endsWith(stands)).toBe(true);
+
+      const kept = await removeWorkspace(
+        { config, control, logger, now, settle: () => Promise.resolve() },
+        "doorway",
+      );
+      expect(kept.refused).toBe(true);
+      expect(kept.said).toContain(
+        "it stopped at its database: the workspace's database could not be dropped: the database answered 55P03, ",
+      );
+      expect(kept.said).toContain(`${stands}. Still to go: its database, `);
+    } finally {
+      await there.leave();
+    }
+    const logger = pino({ level: "silent" });
+    expect(
+      await removeWorkspace(
+        { config, control, logger, now, settle: () => Promise.resolve() },
+        "doorway",
+      ),
+    ).toMatchObject({ refused: false });
+  });
+});
+
+describe("a workspace whose role is not let in", () => {
+  it("is said so in the server's own words, and of its password only where the server says so", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, config, control } = deployment;
+    const { acme } = await twoWorkspaces();
+    const keys = openWorkspaceKeys(config, acme);
+    const role = `"${acme.databaseName}"`;
+    const acmes = `  acme (${acme.databaseName}): its role is not let in to its database`;
+    try {
+      await admin.query(`alter role ${role} connection limit 0`);
+      expect((await checked()).lines).toContain(
+        `${acmes}: 53300, too many connections for role ${role}`,
+      );
+      await admin.query(`alter role ${role} password null`);
+      expect((await checked()).lines).toContain(
+        `${acmes} with what the control database keeps: 28P01, password authentication failed for user ${role}`,
+      );
+    } finally {
+      const password = decodeURIComponent(new URL(keys?.databaseUrl ?? "").password);
+      await makeWorkspaceRole(control, {
+        name: acme.databaseName,
+        verifier: scramVerifier(password),
+        connections: config.control.connectionLimit,
+      });
+    }
+    expect(await checked()).toMatchObject({ refused: false });
   });
 });
 

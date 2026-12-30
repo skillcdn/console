@@ -1,18 +1,17 @@
 import type { WorkspacesConfig } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { createDatabase, unreached } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
-  type AtAnothersDoor,
   type ControlServer,
   isPluginRoleOf,
   mayUsePublicSchema,
-  readAtOthersDoors,
   readControlServer,
   readDatabases,
   readLeftRoles,
   readLent,
   readRoles,
 } from "../db/control/cluster.js";
+import { type AtADoor, readDoors } from "../db/control/doors.js";
 import { lentToControl } from "../db/control/takeover.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
@@ -29,6 +28,7 @@ import {
   doorAmiss,
   lentAmiss,
   membersAmiss,
+  notLetIn,
   quoted,
   saidNames,
   schemaAmiss,
@@ -36,7 +36,9 @@ import {
   strayConnects,
   superuserRefusal,
   versionRefusal,
+  whoStands,
   workspaceAmiss,
+  workspaceOfRole,
 } from "./provision.js";
 import { HELD_THEN, heldLine, leftAtServer } from "./removal.js";
 
@@ -114,16 +116,16 @@ export async function checkWorkspaces(
     return { holds: false, amiss: [old], notes, workspaces: rows.length, behind: 0 };
   }
   const names = rows.map((row) => row.databaseName);
-  const doors = new Map<string, AtAnothersDoor>();
-  const readDoors = async (): Promise<void> => {
-    for (const door of await readAtOthersDoors(control, server, names)) {
-      doors.set(door.role, door);
+  const doors = new Map<number, AtADoor>();
+  const lookAtDoors = async (): Promise<void> => {
+    for (const door of await readDoors(control, names)) {
+      doors.set(door.id, door);
     }
   };
   const isHeld = (row: WorkspaceRow): boolean =>
     row.databaseUrlSealed === null &&
     [...doors.values()].some((door) => door.databases.includes(row.databaseName));
-  await readDoors();
+  await lookAtDoors();
   logger.info(
     { workspaces: rows.length, held: rows.filter(isHeld).length },
     "reading what keeps each workspace from the others",
@@ -164,9 +166,6 @@ export async function checkWorkspaces(
   const amissOf = (row: WorkspaceRow, found: readonly Amiss[]): void => {
     amiss.push(...found.map((one) => `${calledOf(row)}: ${amissLine(one)}`));
   };
-  /** Whose a role is, a workspace's own or one made for a part of it: its name begins with the database's. */
-  const rowOfRole = (role: string): WorkspaceRow | undefined =>
-    rows.find((row) => role.startsWith(row.databaseName));
   /** Those that were not signed in to, since somebody is at their databases' doors. */
   const unread: WorkspaceRow[] = [];
   let behind = 0;
@@ -237,17 +236,15 @@ export async function checkWorkspaces(
       SIGN_IN_SAID_AFTER_MS,
     );
     try {
-      const reached = await database.ping();
+      const refused = await unreached(database);
       clearTimeout(saying);
-      if (!reached) {
+      if (refused !== undefined) {
         // Whoever came to its door meanwhile may be why, and is then at the next ones' too.
-        await readDoors();
+        await lookAtDoors();
         if (isHeld(row)) {
           unread.push(row);
         } else {
-          amiss.push(
-            `${calledOf(row)}: its role does not reach its database with what the control database keeps`,
-          );
+          amiss.push(`${calledOf(row)}: ${notLetIn(refused.error)}`);
         }
       } else {
         // One whose database is gone since it answered is no reason to say nothing of the others.
@@ -301,15 +298,15 @@ export async function checkWorkspaces(
     }
   }
   for (const door of doors.values()) {
-    const whose = rowOfRole(door.role);
+    const whose = workspaceOfRole(door.role, rows);
     if (whose === undefined) {
-      amiss.push(amissLine(doorAmiss(door, false)));
+      amiss.push(amissLine(doorAmiss(door, whoStands(door, rows), rows)));
     } else {
-      amissOf(whose, [doorAmiss(door, true)]);
+      amissOf(whose, [doorAmiss(door, `its role ${quoted(door.role ?? "")}`, rows)]);
     }
   }
   for (const lent of await readLent(control, names)) {
-    const whose = rowOfRole(lent.role);
+    const whose = workspaceOfRole(lent.role, rows);
     if (whose === undefined) {
       amiss.push(amissLine(lentAmiss(lent, "the role")));
     } else if (whose.state !== "deleting") {

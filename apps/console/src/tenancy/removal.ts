@@ -30,7 +30,7 @@ import type { Stop } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands } from "./adopt.js";
 import { halfMade } from "./half-made.js";
-import { quoted, wordsOf } from "./provision.js";
+import { quoted, wordsAtTheDoor } from "./provision.js";
 
 // The taking away of a workspace (ADR-0370): served to nobody first, then its database, its
 // roles, its files and its row, in that order, so that the registry names it for as long as
@@ -266,7 +266,7 @@ async function giveUp(
     ({ held } = await dropWorkspaceRoles(server, row.databaseName));
   } catch (error) {
     return {
-      said: `${halfMade(row)}: the role made for it could not be taken away: ${wordsOf(error)}`,
+      said: `${halfMade(row)}: the role made for it could not be taken away: ${await wordsAtTheDoor(server, [row.databaseName], error)}`,
       refused: true,
     };
   }
@@ -407,7 +407,7 @@ async function takeAway(
     };
   } catch (error) {
     const canceled = error instanceof ClusterRefusal && error.sqlState === "57014";
-    const why = `${wordsOf(error)}${canceled && step === "database" ? `: ${HELD_UP}` : ""}`;
+    const why = `${await wordsAtTheDoor(server, [name], error)}${canceled && step === "database" ? `: ${HELD_UP}` : ""}`;
     await recordOperatorAct(control, {
       act: "workspace delete",
       workspaceId: row.id,
