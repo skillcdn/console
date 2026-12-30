@@ -269,7 +269,7 @@ export class Skills {
     }
     const { address, where, pack } = opened;
     try {
-      const read = await pack.skill(path, cursor);
+      const read = withPlainWords(await pack.skill(path, cursor));
       return read.status === "ready"
         ? { ...this.#at(address, where, "ready"), read }
         : { ...this.#at(address, where, read.status), read: null };

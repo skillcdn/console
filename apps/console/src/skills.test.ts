@@ -143,6 +143,40 @@ describe("the skills of the board", () => {
     expect(read.mount).toMatchObject({ address: "/gh/acme/skills@v1", commit: COMMIT });
   });
 
+  it("are called as a person sees them where one is loaded too, its content the repository's own", async () => {
+    const { source } = sourceOf([READY]);
+    const hidden = "\u{E0061}\u200B";
+    const skills = new Skills({
+      config: { source: "https://skillcdn.test", address: ADDRESS },
+      deployment: {
+        open: (...asked) => {
+          const pack = source.open(...asked);
+          if (pack === undefined) {
+            return undefined;
+          }
+          return {
+            ...pack,
+            skill: async (path) =>
+              ({
+                status: "ready",
+                path,
+                name: `review${hidden}`,
+                description: `Reviews a change.${hidden}`,
+                content: `# Review${hidden}`,
+              }) as unknown as RestSkill,
+          };
+        },
+      },
+      clock: { now: () => new Date(0) },
+    });
+    const { read } = await skills.load(undefined, "review/SKILL.md", undefined);
+    expect(read).toMatchObject({
+      name: "review",
+      description: "Reviews a change.",
+      content: `# Review${hidden}`,
+    });
+  });
+
   it("say there are none without an address, and ask nobody", async () => {
     const { source, calls } = sourceOf([READY]);
     const skills = new Skills({
