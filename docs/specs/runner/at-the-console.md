@@ -155,6 +155,7 @@ Two ways, both on the account's page.
 - Once its time is over nobody is shown the link or the code, and neither is kept: the role lets go of them within seconds, and where it is gone the worker's sweep does, every fifteen minutes.
 - One that came to nothing says why, for a day: `volume`, `network`, `platform` and `changed` as above, `room` (too many people sign in just now), `link` (the product gave none), `code` (it did not take the code, and waits for another), `expired`, `refused` (it ended without a sign-in), `left` (whoever began it does not supervise the account any more) or `cut` (the process ended).
   After `volume`, `platform` and `changed` the page offers no file either: the product's command runs every call of the account, and no sign-in helps where the console has none.
+  What is said, and what is not offered, is of the product the settings name: one that came to nothing with another product says nothing here.
 - The role waits for as many people at once as it runs calls, in all and of one workspace ([below](#a-call-of-the-product)), and counts the two apart: a person who signs in holds back no agent.
 - Of a file the sign-in alone is kept: a key for the product's API and the sign-ins to other services beside it are left out, and a file that holds a key alone is refused, since the product's cloud asks for a sign-in.
   One that lacks what the product itself asks for is refused too: Codex reads no file without `id_token`, and Claude Code takes one without `scopes` for nobody's.

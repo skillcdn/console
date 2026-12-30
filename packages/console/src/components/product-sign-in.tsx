@@ -280,7 +280,10 @@ export function ProductSignInPanel(props: ProductSignInPanelProps) {
   const busy = props.busy === true;
   const { linking } = signIns;
   const mine = signIns.items.find((item) => item.driver === driver);
-  const failed = linking?.state === "failed" ? linking.problem : undefined;
+  // Why the last one came to nothing, of this product alone: said of another, once the account's
+  // settings name a new one, it would be no word of the one that is offered here.
+  const failed =
+    linking?.state === "failed" && linking.driver === driver ? linking.problem : undefined;
   const under = linking !== null && linking.state !== "failed" ? linking : undefined;
   // The console has no command of the product to run, which every call of the account needs: a
   // sign-in brought as a file would be linked, and the account would not run all the same.

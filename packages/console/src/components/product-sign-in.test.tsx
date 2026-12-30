@@ -190,6 +190,35 @@ describe("the sign-in of an account's product", () => {
     }
   });
 
+  it("says why one came to nothing of its own product alone, and offers another one whole", () => {
+    for (const pack of [ENGLISH, KOREAN]) {
+      const its = pack.messages.agents.page.settings.signIn;
+      for (const problem of ["volume", "platform", "changed", "expired"] as const) {
+        const drawnFor = (driver: string) =>
+          readOf(
+            drawPanel(
+              {
+                driver,
+                signIns: {
+                  changes: true,
+                  items: [],
+                  linking: { ...LINKING, state: "failed", link: null, code: null, problem },
+                },
+              },
+              pack,
+            ),
+          );
+        expect(drawnFor("codex-cloud"), problem).toContain(its.problems[problem]);
+        // The account was set to another product since.
+        const other = drawnFor("claude-cloud");
+        expect(other, problem).not.toContain(its.problems[problem]);
+        for (const said of [its.none, its.begin, its.unseen, its.file]) {
+          expect(other, problem).toContain(said);
+        }
+      }
+    }
+  });
+
   it("offers nothing to whoever may not link one, or where the product works on a machine", () => {
     const reads = drawPanel({
       links: false,
