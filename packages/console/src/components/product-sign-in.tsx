@@ -282,6 +282,9 @@ export function ProductSignInPanel(props: ProductSignInPanelProps) {
   const mine = signIns.items.find((item) => item.driver === driver);
   const failed = linking?.state === "failed" ? linking.problem : undefined;
   const under = linking !== null && linking.state !== "failed" ? linking : undefined;
+  // The console has no command of the product to run, which every call of the account needs: a
+  // sign-in brought as a file would be linked, and the account would not run all the same.
+  const commandless = failed === "volume" || failed === "platform" || failed === "changed";
   return (
     <div className="sc-agent-invitation">
       {signIns.items.length > 0 && (
@@ -342,14 +345,18 @@ export function ProductSignInPanel(props: ProductSignInPanelProps) {
               {mine === undefined ? words.begin : words.again}
             </Button>
           </div>
-          <p className="sc-field-hint">{words.unseen}</p>
-          <SignInFile
-            key={driver}
-            driver={driver}
-            handle={props.handle}
-            busy={busy}
-            onFile={props.onFile}
-          />
+          {!commandless && (
+            <>
+              <p className="sc-field-hint">{words.unseen}</p>
+              <SignInFile
+                key={driver}
+                driver={driver}
+                handle={props.handle}
+                busy={busy}
+                onFile={props.onFile}
+              />
+            </>
+          )}
           <p className="sc-field-hint">{words.kept}</p>
         </>
       )}

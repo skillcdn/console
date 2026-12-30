@@ -157,6 +157,26 @@ describe("the sign-in of an account's product", () => {
         expect(page.signIn.problems[why], why).not.toContain(machine);
         expect(page.signIn.problems[why], why).toBe(page.runs.hosting.waits[why]);
       }
+      // Nor does the page offer the file beneath it, as it does where the product's page alone failed.
+      const beneath = (problem: string) =>
+        readOf(
+          drawPanel(
+            {
+              signIns: {
+                changes: true,
+                items: [],
+                linking: { ...LINKING, state: "failed", link: null, code: null, problem },
+              },
+            },
+            pack,
+          ),
+        );
+      for (const why of ["volume", "platform", "changed"]) {
+        expect(beneath(why), why).toContain(page.signIn.begin);
+        expect(beneath(why), why).not.toContain(page.signIn.file);
+        expect(beneath(why), why).not.toContain(page.signIn.unseen);
+      }
+      expect(beneath("link")).toContain(page.signIn.file);
       const anew = pack === ENGLISH ? "for this agent" : "이 에이전트가 쓸 로그인";
       for (const said of [
         page.signIn.unseen,
