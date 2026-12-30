@@ -1,11 +1,8 @@
 import type { Server } from "node:http";
-import type { Socket } from "node:net";
 import { type HttpBindings, serve } from "@hono/node-server";
 import type { Logger } from "../logger.js";
+import { createConnections } from "./connections.js";
 import { readyForNext } from "./unread-body.js";
-
-/** How often a server that closes looks for connections with nothing under way on them. */
-const LOOK_AGAIN_MS = 250;
 
 export interface ServerOptions {
   readonly fetch: Parameters<typeof serve>[0]["fetch"];
@@ -15,30 +12,39 @@ export interface ServerOptions {
   readonly keepAliveMs: number;
   readonly requestTimeoutMs: number;
   readonly logger: Logger;
+  /** How long an answer has to arrive that was sent whole, for tests. */
+  readonly arrivesWithinMs?: number | undefined;
 }
 
 export interface RunningServer {
   /** The port actually listened on. */
   readonly port: number;
   /**
-   * Stops accepting, lets requests in flight finish and closes each connection once nothing is
+   * Stops accepting, lets requests in flight finish and ends each connection once nothing is
    * under way on it. Resolves once every one is gone, or once the grace period is `over` and what
    * is still open has been cut off.
    */
   close(over: AbortSignal): Promise<void>;
+  /** How many connections are open. */
+  readonly open: number;
 }
 
 /** Listens, and resolves once it does; rejects when the port cannot be taken. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   const { logger } = options;
+  const connections = createConnections({ arrivesWithinMs: options.arrivesWithinMs });
   const server = serve({
     fetch: async (request, env) => {
+      // It speaks HTTP/1.1, whatever else the adapter could be made to.
+      const { incoming, outgoing } = env as HttpBindings;
+      if (!connections.takes(outgoing)) {
+        return new Response(null, { status: 503 });
+      }
       try {
         return await options.fetch(request, env);
       } finally {
-        // It speaks HTTP/1.1, whatever else the adapter could be made to.
-        const { incoming, outgoing } = env as HttpBindings;
         await readyForNext(incoming, outgoing);
+        connections.ahead(outgoing);
       }
     },
     hostname: options.host,
@@ -49,13 +55,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       keepAliveTimeout: options.keepAliveMs,
       requestTimeout: options.requestTimeoutMs,
       headersTimeout: Math.min(options.requestTimeoutMs, 60_000),
+      ServerResponse: connections.Answer,
     },
   }) as Server;
-  const sockets = new Set<Socket>();
-  server.on("connection", (socket) => {
-    sockets.add(socket);
-    socket.once("close", () => sockets.delete(socket));
-  });
+  server.on("connection", connections.keep);
+  // Node takes down what it calls idle as its server begins to close, an answer that is still
+  // being sent among it.
+  server.closeIdleConnections = () => undefined;
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
@@ -70,30 +76,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         // Whatever is still open when the grace period ends is cut off.
         const force = (): void => {
           logger.warn("grace period over; closing open connections");
-          server.closeAllConnections();
+          connections.cut();
         };
         over.addEventListener("abort", force, { once: true });
-        // A connection whose answer is under way now is idle once that is out, and is kept for a
-        // next request then: nothing but another look closes it before the grace is over. One
-        // that was opened ahead of use and has sent nothing by then is closed here as well: to
-        // the server it is busy, with a request to come.
-        const again = setInterval(() => {
-          server.closeIdleConnections();
-          for (const socket of sockets) {
-            if (socket.bytesRead === 0) {
-              socket.destroy();
-            }
-          }
-        }, LOOK_AGAIN_MS);
         server.close(() => {
-          clearInterval(again);
           over.removeEventListener("abort", force);
           resolve();
         });
-        server.closeIdleConnections();
+        connections.close();
         if (over.aborted) {
           force();
         }
       }),
+    get open() {
+      return connections.open;
+    },
   };
 }

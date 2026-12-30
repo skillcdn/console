@@ -39,6 +39,7 @@ A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a sin
 On `SIGTERM` the process stops accepting work, drains what is in flight and exits within the grace period.
 That bound is one rule for the `api` and the `worker`, over one database or several (`withinGrace`, `apps/console/src/stop.ts`), and counts from the signal, which the entry point listens for before it loads the role.
 The jobs are told as the signal comes, beside the requests that finish: a first pass learns of it between two sweeps.
+The server keeps by itself which answers are under way on each connection (`src/http/connections.ts`): one is until the system took its last byte, whatever it is made of, and its connection is then ended and waited for, never taken down.
 When the grace is over every pool the role opened is cut off, a silent database's and a plugin's too, its sessions ended at the server as well, whatever they wait for.
 The exit codes and the probes are the process contract in [`deploy/README.md`](../../deploy/README.md#process-contract).
 

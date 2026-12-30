@@ -1043,6 +1043,7 @@ Why one does not run is on its page, and in the log where it is the operator's t
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, each connection closes once nothing is under way on it, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off, and the process has ended less than a second later.
+  An answer is under way until its last byte was sent, however slowly it is read; its connection is then ended and waited for until the client hangs up, half a minute at the most, which a proxy in front does at once.
   The grace counts from the signal, for a process that was still starting too.
   A `worker`, or an `api` that does its work, begins no other sweep, over one database or over many: it ends the one each job is in, and what is left is the next process's.
   A `runner` lets go of the accounts it runs, and has a product's command that is at a call end; the next process goes on with them.

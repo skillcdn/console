@@ -23,6 +23,11 @@ export interface OneConnection {
   readonly over: Promise<void>;
   /** Resolves once the connection is no more, which this side hears of as it sends. */
   readonly gone: Promise<void>;
+  /** Reads nothing from here on, so that what comes stays on its way; {@link OneConnection.read} goes on. */
+  hold(): void;
+  read(): void;
+  /** Says this side's last, and hears the other's out. */
+  end(): void;
   /** Hangs up. */
   destroy(): void;
 }
@@ -71,7 +76,9 @@ function bodyIn(
 export async function oneConnection(port: number): Promise<OneConnection> {
   const socket = connect({ host: "127.0.0.1", port, noDelay: true, allowHalfOpen: true });
   await once(socket, "connect");
+  /** What came and is no answer's yet: a part of `held`, which has room for more behind it. */
   let came = Buffer.alloc(0);
+  let held = came;
   let ended: string | undefined;
   let look: () => void = () => undefined;
   const gone = new Promise<void>((resolve) => {
@@ -88,7 +95,16 @@ export async function oneConnection(port: number): Promise<OneConnection> {
     socket.on("error", (error) => end(`cut (${error.message})`));
   });
   socket.on("data", (part: Buffer) => {
-    came = Buffer.concat([came, part]);
+    const bytes = came.length + part.length;
+    if (came.byteOffset + bytes > held.byteOffset + held.length) {
+      // Twice the room each time, or an answer of many megabytes is copied once for each part of it.
+      held = Buffer.allocUnsafeSlow(2 * bytes);
+      came.copy(held);
+      came = held.subarray(0, came.length);
+    }
+    const from = came.byteOffset - held.byteOffset;
+    part.copy(held, from + came.length);
+    came = held.subarray(from, from + bytes);
     look();
   });
 
@@ -145,6 +161,9 @@ export async function oneConnection(port: number): Promise<OneConnection> {
         };
         look();
       }),
-    destroy: () => socket.destroy(),
+    hold: () => void socket.pause(),
+    read: () => void socket.resume(),
+    end: () => void socket.end(),
+    destroy: () => void socket.destroy(),
   };
 }

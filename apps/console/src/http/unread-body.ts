@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { setImmediate } from "node:timers/promises";
 import { MAX_FILE_BYTES } from "@skillcdn/console/api";
 
@@ -83,7 +84,14 @@ export async function readyForNext(
     if (!closing) {
       closing = true;
       socket.end();
-      void letGoBy(incoming).then(() => destroySoon.call(socket));
+      void letGoBy(incoming).then((over) => {
+        destroySoon.call(socket);
+        if (!over) {
+          // The server waits here for the sender to hang up (`connections.ts`). One that goes on
+          // sending does not: its connection goes as Node has it, once the answer has left.
+          Socket.prototype.destroySoon.call(socket);
+        }
+      });
     }
   };
 }
