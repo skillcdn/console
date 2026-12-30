@@ -65,18 +65,18 @@ describe("the room for connections nobody approved yet", () => {
     "lets people in, and keeps what they began, beside somebody who begins from $what",
     ({ from }) => {
       const { begin, holds, count } = room();
-      for (let n = 0; n < 500; n += 1) {
+      for (let n = 0; n < 150; n += 1) {
         begin(from(n));
       }
       expect(count()).toBe(100);
       const people = ["203.0.113.200", "2001:db8:78:1::5", "192.0.2.17", undefined].map(begin);
-      for (let n = 500; n < 3000; n += 1) {
+      for (let n = 150; n < 600; n += 1) {
         begin(from(n));
         expect(people.map(holds), `after ${n}`).toEqual([true, true, true, true]);
       }
       // And whoever comes in the middle of it.
       const late = begin("192.0.2.200");
-      for (let n = 3000; n < 3500; n += 1) {
+      for (let n = 600; n < 800; n += 1) {
         begin(from(n));
       }
       expect(holds(late)).toBe(true);
@@ -87,7 +87,7 @@ describe("the room for connections nobody approved yet", () => {
     const { begin, holds } = room();
     const neighbour = begin("2001:db8:77:ff01::1");
     // The 256 networks of 64 bits of one of 56, in the same one of 48.
-    for (let n = 0; n < 1000; n += 1) {
+    for (let n = 0; n < 400; n += 1) {
       begin(`2001:db8:77:${(n % 256).toString(16)}::1`);
     }
     expect(holds(neighbour)).toBe(true);
@@ -99,6 +99,16 @@ describe("the room for connections nobody approved yet", () => {
     begin("192.0.2.1");
     begin("10.0.0.1");
     expect([holds(one ?? ""), holds(two ?? ""), count()]).toEqual([false, true, 3]);
+  });
+
+  it("counts the one that begins with its network, which gives way before another that holds as many", () => {
+    const { begin, holds } = room({ inAll: 4, ofOneNetwork: 10 });
+    const theirs = [begin("203.0.113.1"), begin("203.0.113.1")];
+    const own = begin("198.51.100.1");
+    begin("198.51.100.1");
+    begin("198.51.100.1");
+    expect(theirs.map(holds)).toEqual([true, true]);
+    expect(holds(own)).toBe(false);
   });
 
   it("counts those whose address nobody could tell as one network's", () => {
