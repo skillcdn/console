@@ -7819,6 +7819,9 @@ export function ownWakeMoment(
   return undefined;
 }
 
+/** The command that prints the wakes an account keeps for later whole. */
+const wakesInFull = (handle: string): string => lineToRun(`console agent signals ${handle} --json`);
+
 /** The command that takes a wake of the account's own away, as its answers print it. */
 const takesAway = (key: string): string =>
   lineToRun(`console agent wake me --cancel${key === OWN_WAKE_KEY ? "" : ` --key ${key}`}`);
@@ -7831,17 +7834,19 @@ const takesAway = (key: string): string =>
  */
 function wakeKeptAnswer(kept: RestOwnWake, replaced: RestOwnWake | undefined): string {
   const place =
-    replaced === undefined ? [] : [`It took the place of: ${formatOwnWakeLine(replaced)}`];
+    replaced === undefined
+      ? []
+      : [`It took the place of: ${formatOwnWakeLine(replaced, undefined)}`];
   return (
     kept.every === undefined
       ? [
-          `Kept: ${formatOwnWakeLine(kept)}`,
+          `Kept: ${formatOwnWakeLine(kept, wakesInFull("me"))}`,
           ...place,
           `Take it away: ${takesAway(kept.key)}`,
           "It is raised once, and a second under its name takes its place. Work that comes again is kept once: --every day --at 09:00 --key <name> (or --every monday,thursday, --every month --on 1, --every 4h).",
         ]
       : [
-          `Kept: ${formatOwnWakeLine(kept)}`,
+          `Kept: ${formatOwnWakeLine(kept, wakesInFull("me"))}`,
           ...place,
           "It comes by itself until it is taken away: keep nothing for its next time. The session it reaches may know nothing but its words: what to do, where the answer goes, and on whose word.",
           `Change it: the same command under --key ${kept.key}; said without words, its words stay. Take it away: ${takesAway(kept.key)}`,
@@ -8170,7 +8175,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
     found.items.length === 0 && kept.length === 0
       ? "No signal yet."
       : [
-          ...kept.map(formatOwnWakeLine),
+          ...kept.map((wake) => formatOwnWakeLine(wake, wakesInFull(handle))),
           ...found.items.map((signal) => formatSignalLine(signal, found.delivered)),
           ...(found.more
             ? [

@@ -556,7 +556,13 @@ export function formatAgent(
         ]),
     ...(wakes.length === 0
       ? []
-      : ["its wakes that come again:", ...wakes.map((wake) => `  ${formatOwnWakeLine(wake)}`)]),
+      : [
+          "its wakes that come again:",
+          ...wakes.map(
+            (wake) =>
+              `  ${formatOwnWakeLine(wake, lineToRun(`console agent ${agent.person.handle} --json`))}`,
+          ),
+        ]),
     ...(agent.hours === undefined
       ? []
       : [
@@ -792,18 +798,28 @@ const WAKE_WENT: Readonly<Record<WakeEnd, string>> = {
   under_way: "its turn is under way",
 };
 
+/** How much of a wake's words its line says: of one raised once, what tells it from others; of one that comes again as much as most have, since they are said anew whole to change them. */
+const WAKE_WORDS = { once: 120, again: 600 } as const;
+
 /**
  * A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and
  * the first words of what it says; of one that comes again (ADR-0397) how often, its next time,
- * how the last one went and since when it is kept as it is.
+ * how the last one went and since when it is kept as it is. Words that are cut of one that comes
+ * again are said to be, with `inFull`, the command that prints them whole: whoever changes the wake
+ * says them anew. No command prints one whose place was taken, and so its words are never cut.
  */
-export function formatOwnWakeLine(wake: RestOwnWake): string {
+export function formatOwnWakeLine(wake: RestOwnWake, inFull: string | undefined): string {
   const words = wake.text.replaceAll(/\s+/g, " ").trim();
-  const said =
-    words.length === 0 ? "" : `  ${words.length > 120 ? `${words.slice(0, 119)}…` : words}`;
+  const most =
+    inFull === undefined
+      ? Number.POSITIVE_INFINITY
+      : WAKE_WORDS[wake.every === undefined ? "once" : "again"];
+  const cut = words.length > most;
+  const said = words.length === 0 ? "" : `  ${cut ? `${words.slice(0, most - 1)}…` : words}`;
   if (wake.every === undefined) {
     return `to come  ${wake.key}  ${moment(wake.at)}${said}`;
   }
+  const whole = cut ? `\n  Its words whole: ${inFull}` : "";
   const { last, passed } = wake;
   const went =
     last === undefined
@@ -813,7 +829,7 @@ export function formatOwnWakeLine(wake: RestOwnWake): string {
     passed === undefined
       ? ""
       : `, and came ${passed.times === 1 ? "once" : `${passed.times} times`} more meanwhile, from ${moment(passed.since)}`;
-  return `comes again  ${wake.key}  ${everyWords(wake.every)}, next ${moment(wake.at)}; ${went}${more}; kept since ${moment(wake.createdAt)}${said}`;
+  return `comes again  ${wake.key}  ${everyWords(wake.every)}, next ${moment(wake.at)}; ${went}${more}; kept since ${moment(wake.createdAt)}${said}${whole}`;
 }
 
 /**

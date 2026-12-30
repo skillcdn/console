@@ -1186,6 +1186,41 @@ describe("configuring, as the person", () => {
         "to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.\n",
       );
     });
+
+    it("is read whole where it comes again, by whoever is to change its words (ADR-0397)", async () => {
+      const words = (length: number) => "x".repeat(length);
+      const every = { at: "09:00" };
+      const duty = (key: string, text: string) => kept({ key, text, every });
+      const { cli } = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "GET /api/v1/agents/me/signals": { body: { items: [], more: false, delivered: 0 } },
+        "GET /api/v1/agents/me/wakes": {
+          body: {
+            items: [
+              kept({ text: words(300) }),
+              duty("lines", words(600)),
+              duty("report", words(601)),
+            ],
+          },
+        },
+        "POST /api/v1/agents/me/wakes": {
+          status: 201,
+          body: { signal: null, kept: kept(), replaced: kept({ text: words(700) }) },
+        },
+      });
+      // One raised once is told by its first words; a duty is read whole, up to a length at which
+      // it is cut and said to be, with the command that prints the rest.
+      const record = await cli("agent signals me", at);
+      const lines = record.out().trimEnd().split("\n");
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toContain(`${words(300).slice(0, 119)}…`);
+      expect(lines[1]?.endsWith(`  ${words(600)}`)).toBe(true);
+      expect(lines[2]?.endsWith("…")).toBe(true);
+      expect(lines[3]).toBe("  Its words whole: console agent signals me --json");
+      // What a new one took the place of stands nowhere else: whole, however long.
+      const moved = await cli("agent wake me look --in 30", at);
+      expect(moved.out()).toContain(words(700));
+    });
   });
 
   it("begins a new conversation for an agent account's own, with why, when its turn is over (ADR-0154)", async () => {
