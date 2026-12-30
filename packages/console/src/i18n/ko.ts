@@ -1525,7 +1525,7 @@ export const ko: Messages = {
       title: "내 데스크",
       line: "내 깃 계정에 두는, 에이전트와 일하는 나만의 공간입니다. 에이전트의 대화창에서 이렇게 말하세요:",
       quote: (origin) =>
-        `이 명령들을 차례로 실행해. 각 명령이 말하는 대로 한 다음 넘어가:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}\nconsole desk`,
+        `이 명령들을 차례로 실행해. 각 명령이 말하는 대로 한 다음 넘어가:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}\nconsole desk --url ${origin}`,
     },
   },
 
@@ -2813,7 +2813,7 @@ export const ko: Messages = {
           `${name}에게 알려지며, 받을지 말지는 계정이 직접 정합니다. 값은 여기에 한 번 입력하거나 파일의 내용으로 넣으며, 누구에게도 보이지 않습니다. 받지 않은 제안은 ${days}일 뒤 사라집니다.`,
         waits: (name: string) =>
           `받을지 말지는 ${name} 계정이 직접 정합니다. 값은 보이지 않습니다.`,
-        own: "명령으로 받거나 받지 않습니다: console secrets --offered",
+        own: (origin) => `명령으로 받거나 받지 않습니다: console secrets --offered --url ${origin}`,
         name: "이름",
         namePlaceholder: "mail.password",
         value: "값",

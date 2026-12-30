@@ -104,7 +104,7 @@ Tell the person: "Open <address> and sign in with <provider>; you are an adminis
 Make the first project: Projects, New project, a key such as `general`, its name, and the skills address <address or none>.
 Tell me the key."
 Then connect this agent: `console login --url <address> --agent deploying-a-console`, which shows an address and a code and ends; relay them, run it once more as it says, and the person approves on the console's own pages.
-`console use <key>` in the run's folder.
+`console use <key> --url <address>` in the run's folder, after which every command there goes to this console: a machine that was signed in to another one keeps that one as its default.
 A console that takes in people from outside says on its first day where they ask: `console workspace public --sign-in-note "<one line>" --sign-in-link https://<a page of the organization's>`, which the sign-in page shows to whoever is not in yet.
 `--contact "<who answers>"` and `--policy-link https://<the policy>` of the same command are shown on the page of what the console keeps, `/kept`; ask the person for each, and leave out what they do not have.
 A private pack: `console project pack-token <key> --connect`, which prints a page at SkillCDN and a code; relay them, and the person, signed in at SkillCDN as someone who may open the repository, checks the code and approves there; the command says when the pack is connected, and `console skills` then lists it.

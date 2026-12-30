@@ -210,8 +210,7 @@ export function ConnectWords(props: ConnectWordsProps) {
       <p>{words.doesTheRest}</p>
       <p>{words.byHand}</p>
       <pre className="sc-code">
-        npm install -g @skillcdn/console{"\n"}console login --url {props.origin}
-        {"\n"}console use {"<project key>"}
+        {`npm install -g @skillcdn/console\nconsole login --url ${props.origin}\nconsole use <project key> --url ${props.origin}`}
       </pre>
     </section>
   );

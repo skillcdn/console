@@ -1112,7 +1112,9 @@ function AgentOffers(props: {
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
       {shown.length > 0 && <AgentSecretOfferList offers={shown} />}
       {own ? (
-        <p className="sc-field-hint">{words.own}</p>
+        <p className="sc-field-hint">
+          {words.own(typeof window === "undefined" ? "" : window.location.origin)}
+        </p>
       ) : (
         <AgentSecretOfferForm
           account={personName(agent.person)}

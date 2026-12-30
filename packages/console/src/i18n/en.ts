@@ -1664,7 +1664,7 @@ export const en = {
       title: "A desk of your own",
       line: "A place of your own to work with your agent, kept at your git account. Tell your agent, in its own chat:",
       quote: (origin: string) =>
-        `Run these in order, doing what each one says before the next:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}\nconsole desk`,
+        `Run these in order, doing what each one says before the next:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}\nconsole desk --url ${origin}`,
     },
   },
 
@@ -3022,7 +3022,8 @@ export const en = {
         intro: (name: string, days: number) =>
           `${name} is told, and takes it or leaves it. The value is typed here once, or taken from a file's text, and shown to nobody; an offer not taken is gone after ${days} days.`,
         waits: (name: string) => `${name} takes each or leaves it. Never a value.`,
-        own: "Take one or leave one with your command: console secrets --offered",
+        own: (origin: string) =>
+          `Take one or leave one with your command: console secrets --offered --url ${origin}`,
         name: "Name",
         namePlaceholder: "mail.password",
         value: "Value",

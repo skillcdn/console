@@ -119,7 +119,7 @@ Then, in the run's folder:
 
 ```sh
 console login --url https://<hostname> --agent deploying-a-console     # relay the address and the code and run it once more as it says; the person approves
-console use <key>
+console use <key> --url https://<hostname>                              # from here on every command in this folder goes to this console
 printf '# Deployment check\n\nHanded in by the deploying agent on <date> to prove the bucket.\n' > scratch/deployment-check.md
 NUMBER=$(console task new "Deployment check" --body "What this run deployed, in a few lines: the size, the address, what is owed." --json | jq -r .number)
 RUN_ID=$(console take "$NUMBER" --json | jq -r .run.id)                 # take answers the run and the task

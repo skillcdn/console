@@ -380,7 +380,7 @@ describe("a desk of one's own, on the Agents page", () => {
   const COMMANDS = [
     "npm install -g @skillcdn/console",
     "console login --url https://console.acme.example",
-    "console desk",
+    "console desk --url https://console.acme.example",
   ];
   /** The block as it is copied: what stands in the one place a copy is made from. */
   const quoteOf = (html: string): string | undefined =>
@@ -399,7 +399,7 @@ describe("a desk of one's own, on the Agents page", () => {
       ...COMMANDS,
     ]);
     // The pages come when they are asked for, and the command's own last lines say the rest:
-    // no flag, nothing of what the agent will do, nothing of a login that is there already.
+    // nothing of what the agent will do, nothing of a login that is there already.
     expect(html).not.toContain("--web");
     expect(html).not.toContain("whoami");
     // One line over the block, one block to copy, and nothing under it.

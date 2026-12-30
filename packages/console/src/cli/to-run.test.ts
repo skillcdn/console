@@ -314,7 +314,7 @@ describe("the sources of the command and of the runner", () => {
   const COMMAND = new RegExp(`(?<![\\w./@-])console (?:${words.join("|")}|…)(?![\\w-])`);
   /** The words of a text, each slot of it as an ellipsis; one that holds a command, as the command it is. */
   const textOf = (node: Node, source: string): string | undefined => {
-    if (node.type === "Literal") {
+    if (node.type === "Literal" || node.type === "JSXText") {
       return typeof node.value === "string" ? node.value : undefined;
     }
     if (node.type !== "TemplateLiteral") {
@@ -388,5 +388,71 @@ describe("the sources of the command and of the runner", () => {
     expect(early, "a line made as its module loads: make it in a function").toEqual([]);
     // One that is no more is taken off the list.
     expect(AS_IT_IS.filter((one) => !met.has(one.join(" ")))).toEqual([]);
+  });
+
+  /** What a page says of a command that is nothing to copy, by how it begins, in both languages. */
+  const NAMED_ON_A_PAGE: readonly (readonly [begins: string, why: string])[] = [
+    ["console desk check, run in the desk", "it reads the desk's files, and asks no console"],
+    ["데스크에서 console desk check", "it reads the desk's files, and asks no console"],
+    ["An agent reads these with the console command", "the form an agent reads a pack by"],
+    ["에이전트는 콘솔 명령(console skill", "the form an agent reads a pack by"],
+    ["Go by the skill running-an-agent", "its slots name the console, for whoever is not of it"],
+    ["running-an-agent 스킬대로 해.", "its slots name the console, for whoever is not of it"],
+    ["launchd, in the account's login", "the form the agent moves its runner by, in its desk"],
+    ["launchd, 계정의 로그인 세션 안에서", "the form the agent moves its runner by, in its desk"],
+    ["The status and the secrets are changed with", "the form the account changes them by"],
+    ["상태 표시와 시크릿은", "the form the account changes them by"],
+    ["The status is changed with", "the form the account changes it by"],
+    ["상태 표시는", "the form the account changes it by"],
+  ];
+
+  // As the command's own, but for "the console runs", which a page says of the console, and a
+  // slot after the word, which is a version there.
+  const ON_A_PAGE = new RegExp(
+    `(?<![\\w./@-])console (?:${words.filter((word) => word !== "runs").join("|")}|runs(?= -|$))(?![\\w-])`,
+  );
+
+  it("show no command on a page but one that names the console the page is of", async () => {
+    const folder = fileURLToPath(new URL("..", import.meta.url));
+    const files = (
+      await Promise.all(
+        ["", "components/", "i18n/"].map(async (of) =>
+          (await readdir(`${folder}${of}`)).map((name) => `${of}${name}`),
+        ),
+      )
+    )
+      .flat()
+      .filter(
+        (name) =>
+          !/\.test\.tsx?$/.test(name) && (name.endsWith(".tsx") || /^i18n\/.*\.ts$/.test(name)),
+      );
+    const elsewhere: string[] = [];
+    const met = new Set<string>();
+    for (const file of files) {
+      const source = await readFile(`${folder}${file}`, "utf8");
+      visit(parseAst(source, { lang: file.endsWith("x") ? "tsx" : "ts" }).body, (node) => {
+        const said = textOf(node, source);
+        // Whoever copies a line runs it on a machine whose default console may be another's, and
+        // a login there leaves that one the default: each line says where it goes. One written
+        // among a page's marks is cut at each slot, and is written as one text instead.
+        const lines = (said ?? "").split("\n").filter((line) => ON_A_PAGE.test(line));
+        if (
+          lines.length === 0 ||
+          (node.type !== "JSXText" && lines.every((line) => / --(?:url|console) …/.test(line)))
+        ) {
+          return;
+        }
+        const right = NAMED_ON_A_PAGE.find(([begins]) => said?.startsWith(begins));
+        if (right === undefined) {
+          elsewhere.push(
+            `${file}:${source.slice(0, node.start).split("\n").length} ${lines.join(" | ").slice(0, 160)}`,
+          );
+        } else {
+          met.add(right[0]);
+        }
+      });
+    }
+    expect(elsewhere, "a command to copy that does not say --url <the page's console>").toEqual([]);
+    expect(NAMED_ON_A_PAGE.filter(([begins]) => !met.has(begins))).toEqual([]);
   });
 });

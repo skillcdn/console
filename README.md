@@ -136,7 +136,7 @@ A person approves a code in the browser, and the token is never shown:
 ```sh
 npm install -g @skillcdn/console
 console login --url https://console.example.com       # shows an address and a code; a person approves, signed in
-console use web                                       # the project this checkout works in
+console use web --url https://console.example.com     # the project this checkout works in, at that console
 ```
 
 Then tell the agent: "Run `console help`, then take task #7 from the console and work it: report as you go, ask when a person must decide, finish when done."

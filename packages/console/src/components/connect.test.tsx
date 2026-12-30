@@ -50,6 +50,11 @@ describe("connecting an agent", () => {
     expect(words).toContain(
       "npm install -g @skillcdn/console\nconsole login --url https://console.test</pre>",
     );
+    // A login leaves another console the default where one was signed in to before: the line
+    // that binds the folder says which it is of.
+    expect(words).toContain(
+      "\nconsole login --url https://console.test\nconsole use &lt;project key&gt; --url https://console.test</pre>",
+    );
     expect(words).toContain("Tell your agent");
     expect(words).toContain(">Copy<");
   });

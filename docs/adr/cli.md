@@ -101,7 +101,7 @@ A line the command prints to be run is spelled by the `skillcdn` command's own r
 The library that reads a pack is loaded by the commands that read one and by nothing else: no command loads it to spell a word, and a test that reads the sources holds both.
 Where a word has no spelling every shell takes, no line is printed and the `skillcdn` command's sentence stands in its place; a sentence stays the console's only where the line is not of a pack's read.
 It goes where its command went: one function (`cli/to-run.ts`) adds the console, the account and the project at hand, each only where a command typed here without it would go elsewhere, and a test that reads the sources refuses a command printed without it.
-A line for somebody else's machine names the console every time and no account; a refusal made at the console carries no command, since what one needs is known on the machine alone.
+A line for somebody else's machine, as one on a page of the console is, names the console every time and no account; a refusal made at the console carries no command, since what one needs is known on the machine alone.
 Why: a take that names its project otherwise loads the whole library, the reads of a pack and what they depend on, to spell one word, and an agent account in its desk names it at every take; and two wordings of one thing is how two commands come to differ.
 A line written by hand left a flag out, and run as printed it signed in at another console, bound a folder to that one's project, or made an account there.
 Rejected: keeping the console's own sentences beside the exported ones; importing the entry point wherever a line is made, since one module keeps the rule in one place and the test reads one import;
