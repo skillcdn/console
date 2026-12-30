@@ -51,9 +51,6 @@ const SETTINGS_PATH = "/settings";
 export function registerDirectoryRest(app: Hono<AppEnv>, dependencies: DirectoryRestDependencies) {
   const { database, access, workspace, readings, organization } = dependencies;
   const { connect } = readings;
-  if (organization === undefined && connect === undefined) {
-    return;
-  }
 
   const iso = (date: Date | null | undefined): string | null => date?.toISOString() ?? null;
 

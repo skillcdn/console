@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { REST_ROUTES } from "@skillcdn/console/api";
 import { FRONT_PAGES, FRONT_ROUTES } from "@skillcdn/console/front-door/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -310,6 +311,15 @@ describe("a browser at the front door", () => {
     await page.waitForURL((url) => url.origin === at("harbor-lab") && url.pathname === "/");
     const me = await page.evaluate("fetch('/api/v1/me').then((answer) => answer.json())");
     expect(me).toMatchObject({ person: { login: "bob", role: "admin" } });
+    // The settings of what is theirs now say of nothing in it that it went wrong.
+    const directory = page.waitForResponse((answer) =>
+      answer.url().endsWith(REST_ROUTES.workspaceDirectory),
+    );
+    await page.goto(`${at("harbor-lab")}/settings`);
+    expect((await directory).status()).toBe(200);
+    await heading(page, "Services").waitFor();
+    await page.waitForLoadState("networkidle");
+    expect(await page.getByRole("alert").allTextContents()).toEqual([]);
     await bob.own.close();
 
     // The link is used up, for the next who has it.

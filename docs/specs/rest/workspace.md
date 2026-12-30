@@ -77,6 +77,7 @@ The worker writes `workspace.bound_near` once each time a bound comes near ([the
 How who is in is read ([ADR-0242](../../adr/workspace.md), [ADR-0243](../../adr/workspace.md)), for an administrator, signed in or through their agent's token:
 `{ "organization": { "name", "readAt", "members", "failingSince", "failure" } | null, "google": { "domain", "connected", "account", "connectedAt", "connectedById", "readAt", "members", "failingSince", "failure" } | null }`.
 `organization` is the organization at the git host the deployment names, `null` where it names none; `google` the Workspace's directory, `null` where no Workspace domain is named.
+Where neither is, as in every workspace of a deployment that holds several, both are `null`, and `POST .../read` answers the same with nothing read.
 `readAt` is when a reading last went through and `members` how many it listed in, `null` until one has.
 `failingSince` is when every reading since began to fail, and `failure` why, a word of `DIRECTORY_FAILURES`, `null` while readings go through:
 

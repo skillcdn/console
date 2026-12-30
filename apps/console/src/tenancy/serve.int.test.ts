@@ -180,6 +180,19 @@ describe("the api of a deployment that holds several workspaces", () => {
     }
   });
 
+  it("says to a workspace's administrator that nothing says who is in but the workspace itself", async () => {
+    const path = REST_ROUTES.workspaceDirectory;
+    for (const [method, at] of [
+      ["GET", path],
+      ["POST", `${path}/read`],
+    ] as const) {
+      const answered = await serving.ask(hostOf("acme"), at, { method, headers: bearer(ada) });
+      expect(answered.status, answered.text).toBe(200);
+      expect(answered.json()).toEqual({ organization: null, google: null });
+    }
+    expect((await serving.ask(hostOf("acme"), path)).status).toBe(401);
+  });
+
   it("builds a workspace's unit once, however many ask at once", async () => {
     const answers = await Promise.all(
       Array.from({ length: 12 }, () => serving.ask(hostOf("initech"), REST_ROUTES.me)),

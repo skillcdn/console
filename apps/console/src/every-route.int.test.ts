@@ -84,6 +84,7 @@ const READ_NO_BODY = [
   `POST ${REST_ROUTES.projects}/:key/pack-token/connect/claim`,
   `POST ${REST_ROUTES.projects}/:key/docs/:path/archive`,
   `POST ${REST_ROUTES.projects}/:key/docs/:path/restore`,
+  `POST ${REST_ROUTES.workspaceDirectory}/read`,
   `POST ${REST_ROUTES.workspacePackToken}/connect`,
   `POST ${REST_ROUTES.workspacePackToken}/connect/claim`,
   `POST ${REST_ROUTES.rules}/archive`,

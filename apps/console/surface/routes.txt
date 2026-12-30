@@ -641,6 +641,7 @@ GET /api/v1/work
 GET /api/v1/work ?brief
 GET /api/v1/work ?brief = "false"
 GET /api/v1/work ?brief = "true"
+GET /api/v1/workspace/directory
 GET /api/v1/workspace/hosting
 GET /api/v1/workspace/pack-token/connect
 GET /api/v1/workspace/skills
@@ -809,6 +810,7 @@ POST /api/v1/rules/archive
 POST /api/v1/teams
 POST /api/v1/teams/:key/members
 POST /api/v1/tokens
+POST /api/v1/workspace/directory/read
 POST /api/v1/workspace/pack-token/connect
 POST /api/v1/workspace/pack-token/connect/claim
 PUT /api/v1/agents/:handle/secrets/:name

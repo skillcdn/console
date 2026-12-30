@@ -165,6 +165,8 @@ const OPEN_PAGE = "the workspace says who it is and how to come in";
 const THE_MACHINES = "the machine's pack, which every workspace reads";
 /** A workspace as an operator's page showed it, by an id: these are asked by nobody who operates anything. */
 const SHOWN = { workspace: "00000000-0000-4000-8000-000000000000" } as const;
+const NO_DIRECTORY =
+  "that nothing but the workspace itself says who is in it: a directory is a deployment's of one";
 const NO_CODE = "whether a code is out: a pack of the machine is read with none";
 
 /** The arguments of the routes that need any, by method and path. */
@@ -265,6 +267,8 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "GET /api/v1/workspace/usage": {
     anyones: "numbers alone, held by a test of their own: what is written at one of them",
   },
+  "GET /api/v1/workspace/directory": { anyones: NO_DIRECTORY },
+  "POST /api/v1/workspace/directory/read": { ...NO_BODY, anyones: NO_DIRECTORY },
   "PATCH /api/v1/workspace": {
     body: (r) => ({ contact: "the front desk", packKeeperId: r.person }),
   },
