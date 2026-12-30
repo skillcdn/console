@@ -2814,6 +2814,7 @@ async function takenOf(
     stands,
     waits: heard.waits,
     direct: heard.direct,
+    app: heard.from.bot_id !== undefined,
     who: `${writerOf(heard.from, heard.own)}${standsSaid(stands)}`,
     where,
     words: heard.words,

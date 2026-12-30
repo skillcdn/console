@@ -98,6 +98,7 @@ export async function discordTaken(
     stands,
     waits: heard.waits,
     direct: where.direct,
+    app: author.bot,
     who: `${discordWriterOf(message, NO_WRITERS, servers)}${standsSaid(stands)}`,
     where: where.direct
       ? `the direct conversation ${where.id}`

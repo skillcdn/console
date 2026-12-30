@@ -10,6 +10,7 @@ import {
   consoleStands,
   OUTSIDERS_A_DAY,
   OUTSIDERS_AN_HOUR,
+  OUTSIDERS_APP_AN_HOUR,
   OUTSIDERS_AT_WORK_MOST_MS,
   OUTSIDERS_EVERY_MS,
   OUTSIDERS_LEAST_MS,
@@ -485,6 +486,50 @@ describe("a conversation the account answered in wakes it at once for a while (A
     await t.pass(HOUR + MINUTE);
     t.outside.own("P1", t.now());
     expect(t.take("W1", "P1", "outsider")).toBe("settle");
+  });
+
+  it("wakes at once for three messages of an app from outside within an hour, and gathers the rest, however often the two answer each other", async () => {
+    const app = { app: true };
+    const t = desk();
+    const taken: OutsiderTaken[] = [];
+    // The account answers each time it is woken, which keeps the place live: the app writes on.
+    for (let sent = 0; sent < 6; sent += 1) {
+      t.outside.own("P1", t.now());
+      taken.push(t.take("W1", "P1", "outsider", app));
+      await t.pass(MINUTE);
+    }
+    expect(taken).toEqual(["settle", "settle", "settle", "held", "held", "held"]);
+    expect(OUTSIDERS_APP_AN_HOUR).toBe(3);
+    // A person there has a person's bound, and an app of the console's own has none.
+    expect(t.take("W2", "P1", "outsider")).toBe("settle");
+    expect(t.take("W3", "P1", "member", app)).toBe("wake");
+    // So has a member of another console the account is one of: an agent account there works with it.
+    expect([1, 2, 3, 4].map(() => t.take("W4", "P1", "elsewhere", app))).toEqual([
+      "settle",
+      "settle",
+      "settle",
+      "settle",
+    ]);
+    // The hour slides for it as for anyone.
+    await t.pass(HOUR);
+    t.outside.own("P1", t.now());
+    expect(t.take("W1", "P1", "outsider", app)).toBe("settle");
+  });
+
+  it("gives an app from outside the bound of a person where the account takes it at once, and never more than the desk says", () => {
+    const t = desk();
+    t.says("W1", "now");
+    const taken = Array.from({ length: OUTSIDERS_AN_HOUR + 1 }, () =>
+      t.take("W1", "P1", "outsider", { app: true }),
+    );
+    expect(taken.filter((how) => how === "settle")).toHaveLength(OUTSIDERS_AN_HOUR);
+    expect(taken.at(-1)).toBe("held");
+    const tight = desk({ bounds: { hour: 1 } });
+    tight.outside.own("P1", tight.now());
+    expect([1, 2].map(() => tight.take("W1", "P1", "outsider", { app: true }))).toEqual([
+      "settle",
+      "held",
+    ]);
   });
 
   it("goes by the bounds the desk says, and gathers everything with none", () => {

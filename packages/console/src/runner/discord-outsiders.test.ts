@@ -183,6 +183,31 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await t.ended;
   });
 
+  it("wakes at once for a bot of nobody's three times within the hour where the account answers it, and gathers what it writes on", async () => {
+    const helper = { id: OTHER, username: "a helper", bot: true };
+    const t = await standing({ writers: told, beats: true });
+    for (let turn = 0; turn < 6; turn += 1) {
+      await t.event(
+        "MESSAGE_CREATE",
+        typed({ id: idAt(9000 - turn * 1000), author: { id: BOT, bot: true }, content: "Thanks." }),
+      );
+      await t.event(
+        "MESSAGE_CREATE",
+        typed({ id: idAt(8500 - turn * 1000), author: helper, ...named }),
+      );
+      await t.pass(MINUTE);
+    }
+    expect(keysOf(t)).toEqual([8500, 7500, 6500].map((id) => `discord:${CHANNEL}:${idAt(id)}`));
+    // The rest is handed over in one wake, which says how to take it otherwise.
+    await t.pass(25 * MINUTE);
+    expect(keysOf(t).slice(3)).toEqual(["discord:outside"]);
+    expect(t.lines(3)[1]).toContain(
+      `the account ${OTHER} through an app, outside the console, 3 messages`,
+    );
+    t.stop.abort();
+    await t.ended;
+  });
+
   it("hands over what a stranger typed without a character the console takes in no text, and a file alone by its mark", async () => {
     const t = await standing({ writers: told, beats: true });
     // A family joined by U+200D, which stays one picture, and a space of no width, which hides.

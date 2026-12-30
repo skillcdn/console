@@ -55,6 +55,11 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   The hour is counted from the account's own word, so a writer does not keep it open alone; it is kept under `out:o:<place>` and holds over a runner started again.
 - **The bounds.**
   One outsider causes at most twenty wakes at once within an hour, the sixty minutes before each message, counted by the minute, and outsiders altogether a hundred within a day, the day counted in UTC; past either, what they write is gathered again, and members wake as ever.
+  An app or a bot from outside causes at most three within the hour (`OUTSIDERS_APP_AN_HOUR`), or as many as the account's setting says where that is fewer, counted with the same counter.
+  A member of another console the account is a member of has the twenty of a person, through an app too: an agent account there works with this one.
+  It is one where the messenger says so of the message: at Slack a `bot_id`, which a member's message written through an app carries too, at Discord a bot's account.
+  So two that answer each other cost the account three wakes within an hour beside its hand-overs, whatever it makes of them, and a customer's tool it talks with is still answered at once.
+  With `console agent hear <source>:<account> --now` such a writer has the twenty of a person, which an agent account of another console that works with this one needs.
   A hundred is about four an hour around the clock, or five conversations of twenty exchanges each; the hand-overs are bounded by the interval, forty-eight a day at thirty minutes.
   Both and the interval are settings of the account that its supervisors alone say (`gather.outsiders`, [An agent account's settings](settings.md)): they are cost.
 
@@ -65,7 +70,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   | Word | What the writer says to the account |
   |---|---|
   | none (`--default`) | is taken by the table above |
-  | `--now` | wakes it at once, an outsider's too, within the bounds |
+  | `--now` | wakes it at once, an outsider's too, within the bounds; an app's or a bot's from outside within a person's |
   | `--gathered` | is handed over gathered, a member's too |
   | `--off` | is neither: counted, by writer, and no word of it kept or carried |
 

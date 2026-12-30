@@ -586,6 +586,47 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(one.askedOf.flat().some((asked) => asked.account === "B0THEIRS")).toBe(false);
   });
 
+  it("wakes at once for an app from outside three times within the hour where the account answered, and gathers what it writes on", async () => {
+    const EXTERNAL = "D0EXT";
+    const said = (seconds: number, over: Record<string, unknown> = {}) =>
+      event(
+        direct({
+          channel: EXTERNAL,
+          user: EXT,
+          team: "T0OTHER",
+          user_team: "T0OTHER",
+          ts: at(seconds),
+          ...over,
+        }),
+        true,
+      );
+    const clock = clockAt(T0);
+    // Written with a member's own token, as an agent account elsewhere writes: a member's, through an app.
+    const bot = { bot_id: "B0THEIRS" };
+    for (const [over, wakes] of [
+      [bot, 3],
+      [{}, 5],
+    ] as const) {
+      const one = fakeHost({
+        member: TOKEN,
+        now: clock.now,
+        arrives: [
+          event(direct({ channel: EXTERNAL, user: MEMBER, team: "T0ACME", ts: at(0) }), true),
+          ...[1, 2, 3, 4, 5].flatMap((nth) => [
+            said(nth * 60, over),
+            () => undefined,
+            clock.pass(1),
+          ]),
+        ],
+        read: members(),
+        writers: told,
+      });
+      await run(one.host);
+      expect(keysOf(one), JSON.stringify(over)).toHaveLength(wakes);
+      expect(one.host.kept.get(`out:p:${EXT}/${EXTERNAL}`)?.split(" ")[0]).toBe(String(5 - wakes));
+    }
+  });
+
   it("takes an app as it always did where the messenger does not say which workspace the account is of", async () => {
     const one = fakeHost({
       member: TOKEN,

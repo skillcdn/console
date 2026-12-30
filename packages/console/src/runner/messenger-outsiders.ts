@@ -42,6 +42,8 @@ export const OUTSIDERS_EVERY_MS = 30 * 60_000;
 export const OUTSIDERS_LEAST_MS = GATHER_LEAST_MS;
 /** How many wakes at once one outsider causes within an hour, and outsiders altogether within a day, where the desk says nothing. */
 export const OUTSIDERS_AN_HOUR = 20;
+/** The same of an app or a bot, which answers whatever answers it: two that keep each other going cost so much and no more, whatever the account makes of it. */
+export const OUTSIDERS_APP_AN_HOUR = 3;
 export const OUTSIDERS_A_DAY = 100;
 /** For how long after the account's last word in a place what an outsider writes there wakes at once. */
 export const OUTSIDERS_LIVE_MS = 60 * 60_000;
@@ -121,6 +123,8 @@ export interface OutsiderWritten {
   readonly waits: boolean;
   /** Whether it was said in a direct conversation, which a hand-over says first. */
   readonly direct: boolean;
+  /** Whether it was written through an app, or by a bot, as the messenger says it. */
+  readonly app?: boolean | undefined;
   /** The writer and the place as a line of the source's says them. */
   readonly who: string;
   readonly where: string;
@@ -1125,13 +1129,19 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       one.left = 0;
       const answered = numberAt(`${OWN}${place}`);
       const live = answered > 0 && now() - answered < OUTSIDERS_LIVE_MS;
+      // An app the account did not say to take at once has a bound of its own within the hour's,
+      // but for a member of another console it is one of, who may be an agent account there.
+      const hour =
+        written.app === true && how !== "now" && !elsewhere
+          ? Math.min(bounds.hour, OUTSIDERS_APP_AN_HOUR)
+          : bounds.hour;
       const wakes =
         how !== "gathered" &&
         how !== "off" &&
         !beside &&
         (!outsider ||
           ((how === "now" || elsewhere || live) &&
-            hourCount(one.hour, minute()) < bounds.hour &&
+            hourCount(one.hour, minute()) < hour &&
             dayOf().wakes < bounds.day));
       if (wakes && !outsider) {
         keepWriter(writer, one);

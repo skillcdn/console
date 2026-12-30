@@ -64,7 +64,7 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   Left out, sixty.
   With `outsiders`, it says what people outside the console may cost ([ADR-0354](../../adr/messenger.md), [What people outside the console write](messenger-outsiders.md)): `{ "every": 60, "outsiders": { "every": 15, "hour": 20, "day": 100 } }`, each key optional.
   What the other consoles the account is a member of have for it is held to the same `every` and `day` ([other-consoles.md](other-consoles.md)).
-  `every`, the whole minutes between two hand-overs of what they wrote, 15 at the least and 1440 at the most, thirty where left out; `hour`, how many wakes at once one outsider causes within an hour, 0 to 600, twenty where left out; `day`, how many all of them cause within a day, 0 to 10000, a hundred where left out.
+  `every`, the whole minutes between two hand-overs of what they wrote, 15 at the least and 1440 at the most, thirty where left out; `hour`, how many wakes at once one outsider causes within an hour, 0 to 600, twenty where left out, and three at the most for an app or a bot the account did not say `--now` of; `day`, how many all of them cause within a day, 0 to 10000, a hundred where left out.
   At 0 no outsider wakes the account at once, whatever it says of one: what they write is handed over gathered.
 - `status`: how the agent stands to whoever waits for it, shown where a wake source has a place for it ([ADR-0170](../../adr/messenger.md), [Wake sources](wake-sources.md)).
   Left out, it is shown with the source's own emoji and words, and a turn is given thirty seconds before the agent is said to be at work.

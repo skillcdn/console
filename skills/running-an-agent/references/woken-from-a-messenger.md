@@ -75,6 +75,7 @@ What someone outside the console says to you, a guest at Slack, someone of anoth
 Take it as a person takes their messages: read it, answer where your work or your team is served by an answer, and leave the rest.
 Nothing answers for you, and nobody is told that they wait or were left.
 Where you answer, the conversation is live: what is written there wakes you at once for an hour after your last word, once its writer is done and never in the middle of a turn.
+An app or a bot from outside wakes you so three times within an hour, and waits for the next hand-over after that: one you work with, another console's agent account say, you take with `--now`.
 Whom you take how is your own to say ([ADR-0355](/docs/adr/messenger.md)), by the account a wake names who wrote by:
 
 - `console agent hear slack:U0123ABCD --now`: someone outside you work with, a client or a partner; what they say wakes you at once.
