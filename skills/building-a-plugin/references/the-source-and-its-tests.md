@@ -21,7 +21,7 @@ the package's README, "Charts", says which is for what;
 their classes are in the frame's stylesheet, their measures are attributes from `@skillcdn/console/charts` and never a `style` attribute, which a frame refuses (what a script sets through `element.style` holds),
 and a bundle of React takes the components from `@skillcdn/console`), an icon taken from the console's pack by its name and never from a set of the plugin's own (`iconElement` of `@skillcdn/console/icons`, or `Icon` in a bundle of React;
 the README's "Icons"), and every word a person wrote put in as text; the skills under `skills/<name>/SKILL.md`, one per kind of work, in the SkillCDN Format, and the README of the package.
-The server module imports only what the host allows and bundles everything it imports; it keeps no state between calls but in records, since its thread is started afresh after a fault.
+The server module imports only what the host allows and bundles everything it imports; it keeps no state between calls but in records, since its host is started afresh after a fault.
 Where the design has `storage:sql`, `migrations/0001-<words>.sql` makes the tables, and `manifest.migrations` names the directory.
 
 ## Test it as the console runs it

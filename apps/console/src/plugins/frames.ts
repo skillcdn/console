@@ -12,7 +12,12 @@
 // reference and a cycle each time they are met, and one over it is no message.
 import { deserialize, serialize } from "node:v8";
 import type { FromHost } from "./protocol.js";
-import { ANSWER_BYTES_AT_MOST, CALL_BYTES_AT_MOST, MESSAGE_BYTES_AT_MOST } from "./protocol.js";
+import {
+  ANSWER_BYTES_AT_MOST,
+  CALL_BYTES_AT_MOST,
+  MESSAGE_BYTES_AT_MOST,
+  THREAD_ENDS,
+} from "./protocol.js";
 
 /** The length of a frame's length. */
 const HEAD_BYTES = 4;
@@ -281,8 +286,10 @@ export function fromHostOf(value: unknown): FromHost | undefined {
         (value.fields === undefined || isRecord(value.fields))
         ? (value as unknown as FromHost)
         : undefined;
-    case "thread":
-      return value.event === "ended" && isString(value.reason)
+    case "ended":
+      return THREAD_ENDS.some((why) => why === value.why) &&
+        isString(value.reason) &&
+        (value.late === undefined || isString(value.late))
         ? (value as unknown as FromHost)
         : undefined;
     default:

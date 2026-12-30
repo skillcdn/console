@@ -31,7 +31,8 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
 
 ## The host
 
-- The `api` and `worker` roles each spawn a child process for each plugin from the console's own code (`dist/plugin-host.js`), as `node --permission --allow-fs-read=<PLUGINS_DIR>,<each plugin's directory>,<the host's own directory> --allow-worker dist/plugin-host.js`, with an environment of nothing but what Node needs, no database credentials, and no configuration but what the parent sends it:
+- The `api` and `worker` roles each spawn a child process for each plugin from the console's own code (`dist/plugin-host.js`), as `node --permission --allow-fs-read=<PLUGINS_DIR>,<each plugin's directory>,<the host's own directory> --allow-worker dist/plugin-host.js`.
+  It has an environment of nothing but what Node and its C library need, no database credentials, and no configuration but what the parent sends it:
   the plugin to load and its limits ([ADR-0238](../../adr/plugins.md)).
   The parent writes to the host's standard input and reads from its fourth descriptor frames of a length in four bytes and a value in V8's serialization, not Node's IPC channel: a plugin's thread can write into its host's descriptors, so a frame over its bound, one that does not read as a value, or a value that is no host's message ends that host, which is started again as one that died.
   A frame holds 11 MiB at most: the longest of twice the bound of a message, the longest answer the console hands a plugin whole, a file or an outbound answer of 10 MiB, and the bytes a call on `ctx` carries, a request's body of 10 MiB, and a mebibyte for what stands around the bytes.
@@ -56,11 +57,16 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   A call still waiting when the call it was made in reaches its bound is refused `plugin.timeout`, one whose turn comes after that call ended is dropped unperformed, and what waits of a plugin whose host ends is refused `plugin.unavailable`.
 - The host's main thread is the broker: a call on `ctx` is a message from the thread to the broker to the parent, which decides and performs it and answers; a message is JSON up to 4 MiB, its bytes counted as bytes:
   a call's bytes, a request's body or a payload to sign, up to 10 MiB beside its JSON, and an answer's, a query's export, with its JSON ([ADR-0284](../../adr/plugins.md)); files a person sends travel as handles the parent resolves.
-- A thread that runs past its time (`ctx.signal` fires first, then the broker ends it), grows past its memory or crashes is ended alone;
-  so is one that works on for half a minute with no call running in it, and one that holds more than `PLUGIN_MEMORY_MB_AT_MOST` and 256 MiB with its bytes, which are outside the heap that V8 bounds and are read of its host's process twice a second;
-  the broker starts it afresh, and the call that was running fails as `plugin.timeout` or `plugin.unavailable`.
+- A thread is over when a call runs past its time (`ctx.signal` fires first, half a second before), when it grows past its memory, when it works on for half a minute with no call running in it, and when it crashes or ends itself.
+  It is past its memory with more in its heap than `PLUGIN_MEMORY_MB_AT_MOST`, which V8 bounds, and with more than that and 256 MiB in all with its bytes, which are outside the heap and are read of its host's process twice a second.
+  Before bytes end a thread it is told once to let go of what nobody holds, and what is there half a second later counts; past twice the 256 MiB it is ended at once.
+- **A host ends with its thread, whatever ended that**, and the next one is a new process: a process keeps much of what its thread let go, which would count against the thread after it.
+  The call that ran past its time fails as `plugin.timeout`, whatever else ran as `plugin.unavailable`.
   Module-level state does not survive; state is in records.
-- A host that dies is restarted by its parent, after a wait that doubles to thirty seconds; while it is away, its plugin's calls are `plugin.unavailable`, and every other plugin and the console answer on.
+  So that a thread that goes on is not held to account for what it let go either, a host's C library is told to give pieces of 32 KiB and more back at once (`MALLOC_MMAP_THRESHOLD_` and its kin, which glibc reads).
+- A host that was up for ten seconds is started again at once, whatever ended it, and a call that comes meanwhile waits for it.
+  One that ended sooner, or did not start, is let be first, for a second and twice as long after each in a row, thirty seconds at most; until then its plugin's calls are `plugin.unavailable`.
+  Every other plugin and the console answer on.
 - The `migrate` role spawns the hosts to run upgrades and stops them.
   `WORKER_IN_PROCESS` means one set of hosts.
   Each host is a Node process of about 49 MiB beside its plugin's thread (Node 24, under the permission model).
@@ -77,7 +83,7 @@ What differs is how the hosts are kept:
 - A process has at most `WORKSPACES_PLUGIN_HOSTS_AT_MOST` hosts up at once, every workspace's together, and one workspace at most half of them, two at least.
   Past that the host that was called longest ago, of those in which nothing runs, is ended for the next; the plugin notices nothing but that its module is loaded again, as after any restart.
   A call that finds every host at work waits ten seconds at most, beside its own time, and is refused `plugin.unavailable`.
-- A host that ended by itself is started again by the next call after its wait, which doubles to thirty seconds and begins anew once a host was up for as long.
+- A host that ended by itself is started again by the next call, once it was let be where it ended soon.
 - A hook or a job that found no place, or was cut off as the process ended its work for the workspace, has failed at nothing: no try is counted, no event says so, and the next pass runs it.
   Such an end waits ten seconds for what runs.
 - A workspace in use has its hooks and jobs by the same timers as one console's.

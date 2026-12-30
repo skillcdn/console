@@ -31,6 +31,10 @@ import {
 import type { FromWorker, PluginCall, ToWorker, WireError } from "./protocol.js";
 import { CALL_BYTES_AT_MOST, tooLarge } from "./protocol.js";
 
+/** The engine's own, which the host is started with for this and the plugin does not see. */
+const collect = globalThis.gc;
+Reflect.deleteProperty(globalThis, "gc");
+
 const { key, server } = workerData as { key: string; server: string };
 const port = ((): NonNullable<typeof parentPort> => {
   if (parentPort === null) {
@@ -491,6 +495,9 @@ async function main(): Promise<void> {
       }
       case "abort":
         running.get(message.id)?.abort();
+        return;
+      case "collect":
+        collect?.();
         return;
       case "ctx-result": {
         const waiting = pending.get(message.id);

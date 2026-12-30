@@ -29,10 +29,11 @@ import type {
   HostPlugin,
   LoadReply,
   PluginCall,
+  ThreadEnd,
   ToHost,
   WireError,
 } from "./protocol.js";
-import { MESSAGE_BYTES_AT_MOST, UNAVAILABLE } from "./protocol.js";
+import { MESSAGE_BYTES_AT_MOST, TIMEOUT, UNAVAILABLE } from "./protocol.js";
 
 /** A call on `ctx`, as the handler decides it: which plugin, in which call, asks what. */
 export interface ContextCall {
@@ -69,8 +70,8 @@ export interface PluginHostOptions {
   readonly execPath?: string | undefined;
   readonly logger: Logger;
   readonly onContext: ContextHandler;
-  /** A plugin's thread ended, or its module loaded again after its host came back. */
-  readonly onThreadEnded?: ((plugin: string, reason: string) => void) | undefined;
+  /** A plugin's thread ended and its host with it, or its module loaded in the next one. */
+  readonly onThreadEnded?: ((plugin: string, why: ThreadEnd, reason: string) => void) | undefined;
   readonly onReloaded?: ((plugin: string, reply: LoadReply) => void) | undefined;
   /**
    * How many calls on `ctx` the plugins run at once together (ADR-0239): half the database's
@@ -79,6 +80,8 @@ export interface PluginHostOptions {
   readonly contextCallsAtOnce?: number | undefined;
   /** How long a host that ended waits to be started again, the first time; a second unless a test says otherwise. */
   readonly restartMs?: number | undefined;
+  /** How long a host is up before its end is taken for the end of one that was well; `WELL_MS` unless a test says otherwise. */
+  readonly wellMs?: number | undefined;
   /**
    * How long a host gets to be ready, and then its module to load; `READY_MS` and the host's own
    * bound unless a test says otherwise, whose machine may have much else to do.
@@ -100,10 +103,32 @@ const LOAD_REPLY_MS = 15_000;
 const RESTART_MS_AT_LEAST = 1_000;
 const RESTART_MS_AT_MOST = 30_000;
 
-/** How long a host that ended waits to be started again: twice as long after each start that failed in a row. */
+/**
+ * How long a host was up when its end is taken for the end of one that was well, after which the
+ * next is started at once. A call that runs past its time takes ten seconds and more, so whoever
+ * makes one keeps the plugin from nobody for longer than a start.
+ */
+const WELL_MS = 10_000;
+/** How long a host that said it leaves gets before it is killed. */
+const LEAVE_MS = 2_000;
+
+/** How long a host that was over soon waits to be started again: twice as long after each in a row. */
 export function restartWait(failedStarts: number, atLeast = RESTART_MS_AT_LEAST): number {
   return Math.min(RESTART_MS_AT_MOST, atLeast * 2 ** failedStarts);
 }
+
+/**
+ * What a host's C library is told where it is glibc: a piece of 32 KiB or more is mapped by
+ * itself, and so given back to the machine as soon as nobody holds it, and what is shorter comes
+ * from two arenas. Left to itself it takes pieces of up to 32 MiB from arenas once one as long
+ * was let go, and gives back the end of an arena alone: a host then has hundreds of megabytes
+ * nobody holds, and they count against its plugin.
+ */
+const GIVES_BACK: Readonly<Record<string, string>> = {
+  MALLOC_MMAP_THRESHOLD_: String(32 * 1024),
+  MALLOC_TRIM_THRESHOLD_: String(128 * 1024),
+  MALLOC_ARENA_MAX: "2",
+};
 
 /**
  * The lines of a host's process, by its number at the machine: that it was started, and that it
@@ -183,32 +208,41 @@ interface RunningCall {
   readonly startedAt: number;
 }
 
-/** One plugin's host: its child process, the calls running in it, and its restarts. */
+/**
+ * One plugin's host: its child process, the calls running in it, and the one after it. A process
+ * has one thread in its life and ends with it, so there is one way back from whatever ended
+ * either: a new process.
+ */
 class HostProcess {
   private child: ChildProcess | undefined;
-  private ready: Promise<void> | undefined;
   /** What the child may take of this process's time, and took. */
   private share = new HostShare();
-  /** Whether the child said it is ready, and has not ended since. */
+  /** Whether the child has its module loaded, and neither ended nor said that it is leaving. */
   private up = false;
   private stopping = false;
-  private restarts = 0;
-  private restartTimer: NodeJS.Timeout | undefined;
   private readonly calls = new Map<string, RunningCall & { pending: Pending<CallResult> }>();
   private loading: Pending<LoadReply> | undefined;
   private plugin: HostPlugin;
   private readonly side: HostSide;
+  /** The start under way, the module's load with it, which what is asked meanwhile waits for. */
+  private starting: Promise<LoadReply> | undefined;
+  /** Whether the child said that it leaves, and the end of its process, which is waited for before the next is started. */
+  private told = false;
+  private leaving: Promise<void> = Promise.resolve();
+  /** Since when the child is up, and how many in a row were over soon after that or never came to it. */
+  private upAt: number | undefined;
+  private failures = 0;
+  /** Before when no host is started after one that was over soon, and the timer that starts one kept up. */
+  private notBefore = 0;
+  private restartTimer: NodeJS.Timeout | undefined;
   /** The place the host has, where hosts are started on demand; none while it is not up. */
   private lodger: Lodger | undefined;
-  /** The start under way for a call, which the calls that come meanwhile wait for as well. */
+  /** The start under way for a call, its wait for a place with it. */
   private bringing: Promise<WireError | undefined> | undefined;
   /** How many calls run in the host or wait for it to be up. */
   private wanted = 0;
   /** The end of every process of the host's that was told to end: whoever stops it waits for these too. */
   private ended: Promise<unknown> = Promise.resolve();
-  /** When the host was last started, and before when it is not started again: its wait after a crash. */
-  private broughtAt = 0;
-  private notBefore = 0;
 
   constructor(plugin: HostPlugin, side: HostSide) {
     this.plugin = plugin;
@@ -219,13 +253,6 @@ class HostProcess {
     return this.plugin.key;
   }
 
-  private start(): Promise<void> {
-    if (this.ready === undefined) {
-      this.ready = this.spawn();
-    }
-    return this.ready;
-  }
-
   private spawn(): Promise<void> {
     const { entry, allowRead, env, logger, execPath, onDemand } = this.side.options;
     const key = this.key;
@@ -234,6 +261,7 @@ class HostProcess {
       ...allowRead.map((dir) => `--allow-fs-read=${dir}`),
       "--allow-worker",
       "--disable-warning=PERM0006",
+      "--expose-gc",
       entry,
       // Read by nobody but whoever looks at the machine's processes: whose host this is.
       `--plugin=${key}`,
@@ -242,11 +270,13 @@ class HostProcess {
     // No channel of Node's: frames to the host's standard input, frames back on its fourth
     // descriptor, read in frames.ts under a bound.
     const child = spawn(execPath ?? process.execPath, args, {
-      env: { ...env },
+      env: { ...GIVES_BACK, ...env },
       stdio: ["pipe", "pipe", "pipe", "pipe"],
       windowsHide: true,
     });
     this.child = child;
+    this.told = false;
+    this.upAt = undefined;
     const { pid } = child;
     if (pid !== undefined) {
       logger.debug({ plugin: key, hostPid: pid }, HOST_STARTED);
@@ -307,8 +337,9 @@ class HostProcess {
           }
           if (message.t === "ready") {
             clearTimeout(timer);
-            this.up = true;
             resolve();
+          } else if (message.t === "ended") {
+            this.over(child, message);
           } else {
             this.receive(message);
           }
@@ -322,46 +353,131 @@ class HostProcess {
     // A rejection nobody awaits yet is the exit's to report.
     ready.catch(() => undefined);
     child.on("exit", (code, signal) => {
-      if (this.child !== child) {
-        return;
+      if (this.child === child) {
+        this.died(code, signal);
       }
-      this.child = undefined;
-      this.ready = undefined;
-      this.up = false;
-      this.failEverything();
+    });
+    return ready;
+  }
+
+  /**
+   * The host says that its thread is over and that it leaves: what ran in it has failed, and what
+   * is asked from now on is asked of the next one. It is ended where it does not leave.
+   */
+  private over(
+    child: ChildProcess,
+    { why, reason, late }: Extract<FromHost, { t: "ended" }>,
+  ): void {
+    if (this.told) {
+      return;
+    }
+    this.told = true;
+    this.up = false;
+    const said = reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST);
+    // The console's own line, once a host: not one of those the plugin may log a minute.
+    this.side.options.logger.warn(
+      { plugin: this.key, why, reason: said },
+      "a plugin's thread ended, and its host with it",
+    );
+    this.side.options.onThreadEnded?.(this.key, why, said);
+    this.leaving = new Promise((resolve) => {
+      const timer = setTimeout(() => child.kill("SIGKILL"), LEAVE_MS);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    if (late !== undefined) {
+      this.settle(late, { ok: false, error: TIMEOUT });
+    }
+    this.failEverything();
+  }
+
+  /** The host's process is gone, and nobody here ended it. */
+  private died(code: number | null, signal: NodeJS.Signals | null): void {
+    const { logger, onDemand } = this.side.options;
+    this.child = undefined;
+    this.up = false;
+    this.failEverything();
+    if (this.stopping) {
+      return;
+    }
+    if (!this.told) {
+      logger.error(
+        { plugin: this.key, code, signal },
+        "the plugin's host ended; the plugin is unavailable until it is back",
+      );
+    }
+    if (this.starting !== undefined) {
+      // It did not come up, which whoever starts it is told, and goes on from.
+      return;
+    }
+    const wait = this.letBe();
+    if (onDemand === undefined) {
+      this.startAgain(wait);
+    } else {
+      // The next call starts it again once its wait has passed, and nothing before that does.
+      this.giveUpPlace();
+    }
+  }
+
+  /** Whether the host that is over was well: up for longer than one that fails over and over again. */
+  private wasWell(): boolean {
+    const { wellMs } = this.side.options;
+    const well = this.upAt !== undefined && Date.now() - this.upAt >= (wellMs ?? WELL_MS);
+    this.upAt = undefined;
+    if (well) {
+      this.failures = 0;
+    }
+    return well;
+  }
+
+  /** How long the next host waits to be started after one that ended by itself, or did not start. */
+  private letBe(): number {
+    let wait = 0;
+    if (!this.wasWell()) {
+      wait = restartWait(this.failures, this.side.options.restartMs);
+      this.failures += 1;
+    }
+    this.notBefore = Date.now() + wait;
+    return wait;
+  }
+
+  private giveUpPlace(): void {
+    const { lodger } = this;
+    if (lodger !== undefined) {
+      this.lodger = undefined;
+      this.side.options.onDemand?.room.leave(lodger);
+    }
+  }
+
+  /** Starts a host that is kept up again, and once more, after a longer wait, where it does not start. */
+  private startAgain(wait: number): void {
+    const start = () => {
+      this.restartTimer = undefined;
       if (this.stopping) {
         return;
       }
-      logger.error(
-        { plugin: key, code, signal },
-        "the plugin's host ended; the plugin is unavailable until it is back",
-      );
-      if (this.side.options.onDemand !== undefined) {
-        // The next call starts it again, once its wait has passed, and nothing before that does.
-        this.gone();
-        return;
-      }
-      const wait = restartWait(this.restarts, this.side.options.restartMs);
-      this.restarts += 1;
-      this.restartTimer = setTimeout(() => {
-        this.restartTimer = undefined;
+      void this.start().then((reply) => {
         if (this.stopping) {
           return;
         }
-        this.start()
-          .then(() => {
-            this.restarts = 0;
-            this.send({ t: "load", plugin: this.plugin, strayMs: this.side.options.strayMs });
-          })
-          .catch((error: unknown) => {
-            logger.error(
-              { err: error, plugin: key },
-              "the plugin's host could not be started again",
-            );
-          });
-      }, wait);
-    });
-    return ready;
+        if (reply.ok) {
+          this.side.options.onReloaded?.(this.key, reply);
+          return;
+        }
+        this.side.options.logger.error(
+          { plugin: this.key, error: reply.error, problems: reply.problems },
+          "the plugin's host could not be started again",
+        );
+        this.startAgain(this.letBe());
+      });
+    };
+    if (wait === 0) {
+      start();
+    } else {
+      this.restartTimer = setTimeout(start, wait);
+    }
   }
 
   /** The host wrote what is no message: it is ended, and started again as one that died. */
@@ -410,14 +526,23 @@ class HostProcess {
     return true;
   }
 
+  /** Ends a call with its result; the answer to one that is over is dropped. */
+  private settle(id: string, result: CallResult): void {
+    const entry = this.calls.get(id);
+    if (entry === undefined) {
+      return;
+    }
+    this.calls.delete(id);
+    if (entry.pending.timer !== undefined) {
+      clearTimeout(entry.pending.timer);
+    }
+    entry.pending.resolve(result);
+  }
+
   private failEverything(error: WireError = UNAVAILABLE): void {
     this.side.ended(this.key);
-    for (const [id, entry] of this.calls) {
-      this.calls.delete(id);
-      if (entry.pending.timer !== undefined) {
-        clearTimeout(entry.pending.timer);
-      }
-      entry.pending.resolve({ ok: false, error });
+    for (const id of this.calls.keys()) {
+      this.settle(id, { ok: false, error });
     }
     const loading = this.loading;
     this.loading = undefined;
@@ -434,7 +559,7 @@ class HostProcess {
   }
 
   /** A message from this plugin's host: the plugin's, whatever it says. */
-  private receive(message: Exclude<FromHost, { t: "ready" }>): void {
+  private receive(message: Exclude<FromHost, { t: "ready" | "ended" }>): void {
     const key = this.key;
     switch (message.t) {
       case "loaded": {
@@ -444,25 +569,21 @@ class HostProcess {
           if (pending.timer !== undefined) {
             clearTimeout(pending.timer);
           }
+          this.up = message.reply.ok;
+          this.upAt = Date.now();
           pending.resolve(message.reply);
-        } else {
-          this.side.options.onReloaded?.(key, message.reply);
         }
         return;
       }
       case "result": {
-        const entry = this.calls.get(message.id);
-        if (entry === undefined) {
+        if (!this.calls.has(message.id)) {
           return;
-        }
-        this.calls.delete(message.id);
-        if (entry.pending.timer !== undefined) {
-          clearTimeout(entry.pending.timer);
         }
         // Measured here again: the host measures its answers, and a plugin's thread can write a
         // frame past its host.
         const size = message.result.ok ? (sizeOfValue(message.result.value) ?? 0) : 0;
-        entry.pending.resolve(
+        this.settle(
+          message.id,
           size > MESSAGE_BYTES_AT_MOST
             ? {
                 ok: false,
@@ -515,55 +636,65 @@ class HostProcess {
         });
         return;
       }
-      case "thread":
-        // Within the plugin's lines a minute: its thread may write this one too, as often as it likes.
-        this.side.log(key, (log) =>
-          log.warn(
-            { plugin: key, reason: message.reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST) },
-            "a plugin's thread ended",
-          ),
-        );
-        this.side.options.onThreadEnded?.(key, message.reason);
-        return;
       default:
         return;
     }
   }
 
-  /** Loads the plugin's server module into its host, starting the host where it is not up. */
+  /** Loads a plugin where hosts are kept up, in a new host where one has it loaded already. */
   async load(plugin: HostPlugin): Promise<LoadReply> {
     this.plugin = plugin;
+    await this.starting;
     // A load while the host waits to be started again starts it now, and loads once.
     if (this.restartTimer !== undefined) {
       clearTimeout(this.restartTimer);
       this.restartTimer = undefined;
     }
+    await this.endChild();
+    return this.start();
+  }
+
+  /** Starts the host with its module loaded: once for all who ask meanwhile, and nothing is left of one that fails. */
+  private start(): Promise<LoadReply> {
+    this.starting ??= this.startOnce().finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  private async startOnce(): Promise<LoadReply> {
+    if (this.stopping) {
+      return { ok: false, error: "the plugin's host was told to end", problems: [] };
+    }
+    let reply: LoadReply;
     try {
-      await this.start();
+      await this.spawn();
+      reply = await this.loadModule();
     } catch (error) {
-      return {
+      reply = {
         ok: false,
         error: `the plugin's host could not be started: ${error instanceof Error ? error.message : String(error)}`,
         problems: [],
       };
     }
+    if (!reply.ok) {
+      await this.endChild();
+    }
+    return reply;
+  }
+
+  private loadModule(): Promise<LoadReply> {
     const { startMs, strayMs } = this.side.options;
     return new Promise<LoadReply>((resolve) => {
-      this.loading?.resolve({ ok: false, error: "the plugin is loaded again", problems: [] });
-      if (this.loading?.timer !== undefined) {
-        clearTimeout(this.loading.timer);
-      }
       const timer = setTimeout(
         () => {
-          if (this.loading?.timer === timer) {
-            this.loading = undefined;
-          }
+          this.loading = undefined;
           resolve({ ok: false, error: "the plugin's host did not answer the load", problems: [] });
         },
         (startMs ?? 0) + LOAD_REPLY_MS,
       );
       this.loading = { resolve, timer };
-      if (!this.send({ t: "load", plugin, withinMs: startMs, strayMs })) {
+      if (!this.send({ t: "load", plugin: this.plugin, withinMs: startMs, strayMs })) {
         clearTimeout(timer);
         this.loading = undefined;
         resolve({ ok: false, error: "the plugin's host is not there", problems: [] });
@@ -571,26 +702,11 @@ class HostProcess {
     });
   }
 
-  /** The host is not up any more, by itself: its place is free, and it is let be for a while. */
-  private gone(): void {
-    const { lodger } = this;
-    if (lodger === undefined) {
-      return;
-    }
-    this.lodger = undefined;
-    const now = Date.now();
-    if (now - this.broughtAt >= RESTART_MS_AT_MOST) {
-      // It was well for longer than the longest wait: what ended it is no failure of its start.
-      this.restarts = 0;
-    }
-    this.notBefore = now + restartWait(this.restarts, this.side.options.restartMs);
-    this.restarts += 1;
-    this.side.options.onDemand?.room.leave(lodger);
-  }
-
   /** Brings the host up for a call, with its plugin loaded, or says why it is not. */
   private async bringUp(onDemand: HostsOnDemand): Promise<WireError | undefined> {
-    if (this.child !== undefined && this.up) {
+    // One that is leaving has its place until it is gone.
+    await this.leaving;
+    if (this.up) {
       return undefined;
     }
     if (this.stopping) {
@@ -615,8 +731,7 @@ class HostProcess {
       return WORK_ENDED;
     }
     this.lodger = lodger;
-    this.broughtAt = Date.now();
-    const reply = await this.load(this.plugin);
+    const reply = await this.start();
     if (reply.ok) {
       return undefined;
     }
@@ -627,12 +742,12 @@ class HostProcess {
       { plugin: this.key, error: reply.error, problems: reply.problems },
       "the plugin's host could not be started for a call",
     );
-    await this.endChild();
-    this.gone();
+    this.letBe();
+    this.giveUpPlace();
     return UNAVAILABLE;
   }
 
-  /** Runs one call in the host as `call` does, the host started for it where it is not up. */
+  /** Runs one call in the host as `callKept` does, the host started for it where it is not up. */
   async callOnDemand(id: string, call: PluginCall, onDemand: HostsOnDemand): Promise<CallResult> {
     this.wanted += 1;
     try {
@@ -659,32 +774,33 @@ class HostProcess {
     }
   }
 
+  /** Runs one call in a host that is kept up, once the next one is where this one is leaving or that one is coming. */
+  async callKept(id: string, call: PluginCall): Promise<CallResult> {
+    if (!this.up) {
+      await this.leaving;
+      await this.starting;
+    }
+    return this.call(id, call);
+  }
+
   /** Runs one call in the plugin's thread and answers its result, or the refusal. */
-  call(id: string, call: PluginCall): Promise<CallResult> {
-    if (this.child === undefined || !this.up) {
+  private call(id: string, call: PluginCall): Promise<CallResult> {
+    if (!this.up) {
       return Promise.resolve({ ok: false, error: UNAVAILABLE });
     }
     return new Promise<CallResult>((resolve) => {
       // The host ends the call at its bound; this is the fence behind it.
       const timer = setTimeout(() => {
         this.calls.delete(id);
-        resolve({
-          ok: false,
-          error: { code: "plugin.timeout", message: "the plugin's code ran past its time" },
-        });
+        resolve({ ok: false, error: TIMEOUT });
       }, call.timeoutMs + 5_000);
       this.calls.set(id, { call, startedAt: Date.now(), pending: { resolve, timer } });
-      if (!this.send({ t: "call", id, plugin: this.key, call })) {
+      if (!this.send({ t: "call", id, call })) {
         clearTimeout(timer);
         this.calls.delete(id);
         resolve({ ok: false, error: UNAVAILABLE });
       }
     });
-  }
-
-  /** Whether a call is still running in this host. */
-  running(id: string): boolean {
-    return this.calls.has(id);
   }
 
   /** Ends the host and what runs in it, for good. */
@@ -698,19 +814,15 @@ class HostProcess {
     // off here did not fail, and whoever made the call knows it by that.
     await this.endChild(this.side.options.onDemand === undefined ? UNAVAILABLE : WORK_ENDED);
     await this.ended;
-    const { lodger } = this;
-    if (lodger !== undefined) {
-      this.lodger = undefined;
-      this.side.options.onDemand?.room.leave(lodger);
-    }
+    this.giveUpPlace();
   }
 
   /** Ends the child process and what runs in it, and resolves once it is gone. */
   private async endChild(told: WireError = UNAVAILABLE): Promise<void> {
     const child = this.child;
     this.child = undefined;
-    this.ready = undefined;
     this.up = false;
+    this.wasWell();
     this.failEverything(told);
     if (child === undefined || child.exitCode !== null || child.signalCode !== null) {
       return;
@@ -876,7 +988,7 @@ export class PluginHost {
     this.counter += 1;
     const id = `c${this.counter}`;
     return this.options.onDemand === undefined
-      ? host.call(id, call)
+      ? host.callKept(id, call)
       : host.callOnDemand(id, call, this.options.onDemand);
   }
 

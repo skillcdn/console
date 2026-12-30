@@ -2,7 +2,8 @@
 // and worker roles spawn for each plugin under Node's permission model with an empty environment
 // (ADR-0238), which runs the plugin in a worker thread and carries messages between the thread and
 // the parent. It holds no database, no configuration and no secret; it decides nothing: a call on
-// `ctx` goes to the parent, which decides and answers. Compiled to dist/plugins/plugin-host.js;
+// `ctx` goes to the parent, which decides and answers. It has one thread in its life and ends with
+// it, whatever ended that: the parent starts it anew. Compiled to dist/plugins/plugin-host.js;
 // started by `host.ts` alone, which writes frames to its standard input and reads frames from
 // its fourth descriptor (frames.ts).
 import { Socket } from "node:net";
@@ -14,16 +15,22 @@ import type {
   FromHost,
   FromWorker,
   HostPlugin,
+  LoadReply,
   PluginCall,
+  ThreadEnd,
   ToHost,
   ToWorker,
 } from "./protocol.js";
-import { TIMEOUT, tooLarge, UNAVAILABLE } from "./protocol.js";
+import { tooLarge, UNAVAILABLE } from "./protocol.js";
 
 /** How long a server module gets to load and describe itself. */
 const LOAD_MS = 10_000;
 /** After a call's time is up and its signal fired, how long the thread gets before it is ended. */
 const ABORT_GRACE_MS = 500;
+/** How long what was written gets to reach the parent before the host is gone. */
+const LEAVE_MS = 500;
+/** How much is handed on of what a thread said as it crashed, or logged over what a frame holds, in characters. */
+const LINE_CHARS_AT_MOST = 2_000;
 
 /**
  * How long a thread may work on with no call running in it before it is ended: what a plugin
@@ -50,14 +57,16 @@ function heldBeside(): number {
   const { rss, heapTotal, external } = process.memoryUsage();
   return rss - heapTotal - external;
 }
-/** The same before there was a plugin's thread: once, or a thread would begin with what the last one left. */
-const HELD_BEFORE = heldBeside();
 
 /** The parent's end of what the host says: the descriptor the parent opened for it. */
 const out = new Socket({ fd: 3, readable: false, writable: true });
+/** Whether the host is on its way out: what it had to say is said. */
+let leaving = false;
 
 const send = (message: FromHost) => {
-  out.write(encodeFrame(message));
+  if (!leaving) {
+    out.write(encodeFrame(message));
+  }
 };
 
 /**
@@ -70,226 +79,216 @@ const sendWithin = (message: FromHost): boolean => {
   if (frame === undefined) {
     return false;
   }
-  out.write(frame);
+  if (!leaving) {
+    out.write(frame);
+  }
   return true;
 };
 
 interface Running {
-  readonly plugin: string;
   readonly timer: NodeJS.Timeout;
   grace?: NodeJS.Timeout;
 }
 
-/** One plugin's thread, with what runs in it. */
+/** The calls running in the thread, by id. */
+const running = new Map<string, Running>();
+/** The one thread the host has, once it was told what to load. */
+let thread: PluginThread | undefined;
+
+/** The plugin's thread. */
 class PluginThread {
-  readonly plugin: HostPlugin;
-  private readonly loadMs: number;
-  private worker: Worker | undefined;
-  private loading: Promise<boolean> | undefined;
+  private readonly worker: Worker;
+  private readonly memoryMb: number;
   private readonly strayMs: number;
-  /** The calls running in this thread, by id. */
-  private readonly calls = new Set<string>();
+  /** Whether the module said what it is, or did not load, which the parent ends the host for. */
+  private state: "loading" | "loaded" | "failed" = "loading";
   /** Whether a call was made since the thread was last looked at. */
   private called = false;
 
   constructor(plugin: HostPlugin, loadMs = LOAD_MS, strayMs = STRAY_MS) {
-    this.plugin = plugin;
-    this.loadMs = loadMs;
+    this.memoryMb = plugin.memoryMb;
     this.strayMs = strayMs;
+    const heldBefore = heldBeside();
+    this.worker = new Worker(new URL("./plugin-worker.js", import.meta.url), {
+      workerData: { key: plugin.key, server: plugin.server },
+      env: {},
+      resourceLimits: { maxOldGenerationSizeMb: plugin.memoryMb },
+      stdout: true,
+      stderr: true,
+    });
+    // What the plugin prints goes nowhere: it has ctx.log.
+    this.worker.stdout.resume();
+    this.worker.stderr.resume();
+    this.watch(heldBefore);
+    const timer = setTimeout(() => {
+      this.described({
+        ok: false,
+        error: `the server module did not load within ${loadMs} ms`,
+        problems: [],
+      });
+    }, loadMs);
+    this.worker.on("message", (message: FromWorker) => {
+      if (message.t === "loaded") {
+        clearTimeout(timer);
+        this.described(message.reply);
+      } else {
+        this.receive(message);
+      }
+    });
+    this.worker.on("error", (error) => {
+      clearTimeout(timer);
+      const outOfMemory = (error as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY";
+      this.over(
+        outOfMemory ? "memory" : "itself",
+        outOfMemory
+          ? "the thread grew past its memory"
+          : `the thread crashed: ${String(error?.message).slice(0, LINE_CHARS_AT_MOST)}`,
+      );
+    });
+    this.worker.on("exit", (code) => {
+      clearTimeout(timer);
+      this.over("itself", `the thread ended with ${code}`);
+    });
   }
 
-  /** Starts the thread and waits for the module to describe itself; answers whether it loaded. */
-  load(report: boolean): Promise<boolean> {
-    if (this.loading !== undefined) {
-      return this.loading;
+  /** What the module says of itself, once: the parent ends a host whose module does not load. */
+  private described(reply: LoadReply): void {
+    if (this.state !== "loading") {
+      return;
     }
-    this.loading = new Promise<boolean>((resolve) => {
-      const worker = new Worker(new URL("./plugin-worker.js", import.meta.url), {
-        workerData: { key: this.plugin.key, server: this.plugin.server },
-        env: {},
-        resourceLimits: { maxOldGenerationSizeMb: this.plugin.memoryMb },
-        stdout: true,
-        stderr: true,
+    this.state = reply.ok ? "loaded" : "failed";
+    if (!sendWithin({ t: "loaded", reply })) {
+      send({
+        t: "loaded",
+        reply: {
+          ok: false,
+          error: `what the server module says of itself is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
+          problems: [],
+        },
       });
-      // What the plugin prints goes nowhere: it has ctx.log.
-      worker.stdout.resume();
-      worker.stderr.resume();
-      this.worker = worker;
-      this.watch(worker);
-      let settled = false;
-      const settle = (ok: boolean) => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          resolve(ok);
-        }
-      };
-      const timer = setTimeout(() => {
-        if (report) {
-          send({
-            t: "loaded",
-            reply: {
-              ok: false,
-              error: `the server module did not load within ${this.loadMs} ms`,
-              problems: [],
+    }
+    if (!reply.ok) {
+      void this.worker.terminate();
+    }
+  }
+
+  private receive(message: Exclude<FromWorker, { t: "loaded" }>): void {
+    switch (message.t) {
+      case "result":
+        finish(message.id, message.result);
+        return;
+      case "ctx":
+        if (
+          !sendWithin({
+            t: "ctx",
+            id: message.id,
+            callId: message.callId,
+            member: message.member,
+            method: message.method,
+            args: message.args,
+          })
+        ) {
+          // Refused to the plugin, which can make it shorter, and the host stays up.
+          this.post({
+            t: "ctx-result",
+            id: message.id,
+            ok: false,
+            error: {
+              code: "plugin.too_many",
+              message: `the call on ctx.${message.member}.${message.method} is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
             },
           });
         }
-        this.end("the server module did not load in time");
-        settle(false);
-      }, this.loadMs);
-      worker.on("message", (message: FromWorker) => {
-        switch (message.t) {
-          case "loaded":
-            if (report) {
-              send({ t: "loaded", reply: message.reply });
-            }
-            if (!message.reply.ok) {
-              this.end("the server module did not load");
-            }
-            settle(message.reply.ok);
-            return;
-          case "result":
-            // A thread answers its own plugin's calls and no other's.
-            finish(message.id, message.result, this.plugin.key);
-            return;
-          case "ctx":
-            if (
-              !sendWithin({
-                t: "ctx",
-                id: message.id,
-                callId: message.callId,
-                member: message.member,
-                method: message.method,
-                args: message.args,
-              })
-            ) {
-              // Refused to the plugin, which can make it shorter, and the host stays up.
-              this.post({
-                t: "ctx-result",
-                id: message.id,
-                ok: false,
-                error: {
-                  code: "plugin.too_many",
-                  message: `the call on ctx.${message.member}.${message.method} is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
-                },
-              });
-            }
-            return;
-          case "log":
-            send({
-              t: "log",
-              level: message.level,
-              message: message.message,
-              fields: message.fields,
-            });
-            return;
-          default:
-            return;
+        return;
+      case "log":
+        if (
+          !sendWithin({
+            t: "log",
+            level: message.level,
+            message: message.message,
+            fields: message.fields,
+          })
+        ) {
+          // What the parent keeps of a line is far shorter than a frame.
+          send({
+            t: "log",
+            level: message.level,
+            message: String(message.message).slice(0, LINE_CHARS_AT_MOST),
+            fields: { fieldsLeftOut: true },
+          });
         }
-      });
-      worker.on("error", (error) => {
-        const code = (error as { code?: string }).code;
-        const reason =
-          code === "ERR_WORKER_OUT_OF_MEMORY"
-            ? "the thread grew past its memory"
-            : `the thread crashed: ${error.message}`;
-        if (!settled && report) {
-          send({ t: "loaded", reply: { ok: false, error: reason, problems: [] } });
-        }
-        this.ended(reason);
-        settle(false);
-      });
-      worker.on("exit", (code) => {
-        if (this.worker === worker) {
-          this.ended(`the thread ended with ${code}`);
-        }
-        settle(false);
-      });
-    });
-    return this.loading;
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** The thread is over, or is to be: before its module was described that is a load that failed. */
+  private over(why: ThreadEnd, reason: string): void {
+    if (this.state === "loaded") {
+      leave(why, reason);
+    } else {
+      this.described({ ok: false, error: reason, problems: [] });
+    }
   }
 
   /**
    * Ends the thread where it works on with no call running, and where it holds more than its
    * plugin may: bytes are outside the heap that has its bound of V8's, and as much the machine's.
    */
-  private watch(worker: Worker): void {
-    const { performance } = worker;
+  private watch(heldBefore: number): void {
+    const { performance } = this.worker;
     let last = performance.eventLoopUtilization();
     let strays = 0;
     const work = setInterval(() => {
       const now = performance.eventLoopUtilization();
       const { utilization } = performance.eventLoopUtilization(now, last);
       last = now;
-      const stray = this.calls.size === 0 && !this.called && utilization > STRAY_SHARE;
+      // The load of its module is work too, and has a time of its own.
+      const idle = this.state === "loaded" && running.size === 0 && !this.called;
+      const stray = idle && utilization > STRAY_SHARE;
       this.called = false;
       strays = stray ? strays + 1 : 0;
-      if (strays >= STRAY_LOOKS && this.worker === worker) {
-        this.end("the thread worked on with no call running");
+      if (strays >= STRAY_LOOKS) {
+        this.over("stray", "the thread worked on with no call running");
       }
     }, this.strayMs / STRAY_LOOKS);
-    const atMost = HELD_BEFORE + this.plugin.memoryMb * 1024 * 1024 + MEMORY_BESIDE_BYTES;
+    const atMost = heldBefore + this.memoryMb * 1024 * 1024 + MEMORY_BESIDE_BYTES;
+    let asked = false;
     const memory = setInterval(() => {
-      if (heldBeside() > atMost && this.worker === worker) {
-        this.end("the thread grew past its memory");
+      const past = heldBeside() - atMost;
+      if (past > (asked ? 0 : MEMORY_BESIDE_BYTES)) {
+        this.over("memory", "the thread grew past its memory");
+        return;
+      }
+      // Much of it may be what nobody holds any more and the engine has not looked for: it is
+      // told to, and what is there at the next look is the thread's.
+      asked = past > 0;
+      if (asked) {
+        this.post({ t: "collect" });
       }
     }, MEMORY_LOOK_MS);
-    worker.once("exit", () => {
+    this.worker.once("exit", () => {
       clearInterval(work);
       clearInterval(memory);
     });
   }
 
-  /** Whether the thread is there to take a call. */
-  get alive(): boolean {
-    return this.worker !== undefined;
-  }
-
   post(message: ToWorker): void {
-    this.worker?.postMessage(message);
+    this.worker.postMessage(message);
   }
 
-  track(id: string): void {
+  /** Hands the thread a call. */
+  call(id: string, call: PluginCall): void {
     this.called = true;
-    this.calls.add(id);
-  }
-
-  untrack(id: string): void {
-    this.calls.delete(id);
-  }
-
-  /** Ends the thread: what ran in it fails as unavailable, and the next call starts it afresh. */
-  end(reason: string): void {
-    const worker = this.worker;
-    this.worker = undefined;
-    this.loading = undefined;
-    void worker?.terminate();
-    this.ended(reason);
-  }
-
-  private ended(reason: string): void {
-    this.worker = undefined;
-    this.loading = undefined;
-    const failed = [...this.calls];
-    this.calls.clear();
-    for (const id of failed) {
-      finish(id, { ok: false, error: UNAVAILABLE });
-    }
-    send({ t: "thread", event: "ended", reason });
+    this.post({ t: "call", id, call });
   }
 }
 
-const threads = new Map<string, PluginThread>();
-const running = new Map<string, Running>();
-
-/**
- * Ends a call with its result. `from` is the plugin whose thread answered, where one did: a call
- * of another plugin is not its to answer, whatever id it names, and the answer is dropped.
- */
-function finish(id: string, result: CallResult, from?: string): void {
+/** Ends a call with its result; the answer to one that is over is dropped. */
+function finish(id: string, result: CallResult): void {
   const found = running.get(id);
-  if (found === undefined || (from !== undefined && found.plugin !== from)) {
+  if (found === undefined) {
     return;
   }
   running.delete(id);
@@ -297,7 +296,6 @@ function finish(id: string, result: CallResult, from?: string): void {
   if (found.grace !== undefined) {
     clearTimeout(found.grace);
   }
-  threads.get(found.plugin)?.untrack(id);
   const over = result.ok ? tooLarge(result.value, "the answer") : undefined;
   const answered = sendWithin({
     t: "result",
@@ -319,77 +317,64 @@ function finish(id: string, result: CallResult, from?: string): void {
   }
 }
 
-async function call(id: string, key: string, call: PluginCall): Promise<void> {
-  const thread = threads.get(key);
-  if (thread === undefined) {
-    send({ t: "result", id, result: { ok: false, error: UNAVAILABLE } });
-    return;
-  }
-  if (!thread.alive && !(await thread.load(false))) {
+function call(id: string, call: PluginCall): void {
+  const into = thread;
+  if (into === undefined) {
     send({ t: "result", id, result: { ok: false, error: UNAVAILABLE } });
     return;
   }
   const entry: Running = {
-    plugin: key,
     timer: setTimeout(() => {
       // The signal fires first; a plugin that does not stop is ended with its thread.
-      thread.post({ t: "abort", id });
+      into.post({ t: "abort", id });
       entry.grace = setTimeout(() => {
-        if (running.has(id)) {
-          finish(id, { ok: false, error: TIMEOUT });
-          thread.end("a call ran past its time");
-        }
+        leave("time", "a call ran past its time", id);
       }, ABORT_GRACE_MS);
     }, call.timeoutMs),
   };
   running.set(id, entry);
-  thread.track(id);
-  thread.post({ t: "call", id, call });
+  into.call(id, call);
 }
 
 function receive(message: ToHost): void {
   switch (message.t) {
-    case "load": {
-      threads.get(message.plugin.key)?.end("the plugin is loaded again");
-      const thread = new PluginThread(message.plugin, message.withinMs, message.strayMs);
-      threads.set(message.plugin.key, thread);
-      void thread.load(true);
-      return;
-    }
-    case "unload":
-      threads.get(message.plugin)?.end("the plugin is unloaded");
-      threads.delete(message.plugin);
+    case "load":
+      thread ??= new PluginThread(message.plugin, message.withinMs, message.strayMs);
       return;
     case "call":
-      void call(message.id, message.plugin, message.call);
+      call(message.id, message.call);
       return;
-    case "ctx-result": {
+    case "ctx-result":
       // The id of a call on ctx begins with the id of the call it was made in.
-      const callId = message.id.slice(0, message.id.lastIndexOf(":"));
-      const found = running.get(callId);
-      if (found === undefined) {
-        return;
+      if (running.has(message.id.slice(0, message.id.lastIndexOf(":")))) {
+        thread?.post({
+          t: "ctx-result",
+          id: message.id,
+          ok: message.ok,
+          value: message.value,
+          error: message.error,
+        });
       }
-      threads.get(found.plugin)?.post({
-        t: "ctx-result",
-        id: message.id,
-        ok: message.ok,
-        value: message.value,
-        error: message.error,
-      });
       return;
-    }
     default:
       return;
   }
 }
 
-/** Ends every thread and the host: the parent is gone, or spoke what is no frame. */
-function leave(code: number): never {
-  for (const thread of threads.values()) {
-    thread.end("the parent is gone");
+/**
+ * The thread is over, whatever ended it, and the host goes with it: what the thread held is given
+ * back to the machine by the end of the process and by nothing less, since the C library keeps
+ * much of what it was handed back, and the next thread would be held to account for that. The
+ * parent fails what ran, and starts the host anew.
+ */
+function leave(why: ThreadEnd, reason: string, late?: string): void {
+  if (leaving) {
+    return;
   }
-  process.exit(code);
+  send({ t: "ended", why, reason, late });
+  leaving = true;
+  out.end(() => process.exit(0));
+  setTimeout(() => process.exit(0), LEAVE_MS);
 }
 
 const reader = new FrameReader();
@@ -399,15 +384,15 @@ process.stdin.on("data", (chunk: Buffer) => {
     messages = reader.push(chunk);
   } catch {
     // What the parent writes is frames; anything else means the stream is not to be read on.
-    leave(1);
+    process.exit(1);
   }
   for (const message of messages) {
     receive(message as ToHost);
   }
 });
 // The parent closes the pipe to end the host, and the pipe closes when the parent is gone.
-process.stdin.on("end", () => leave(0));
-process.stdin.on("error", () => leave(0));
-out.on("error", () => leave(0));
+process.stdin.on("end", () => process.exit(0));
+process.stdin.on("error", () => process.exit(0));
+out.on("error", () => process.exit(0));
 
 send({ t: "ready" });

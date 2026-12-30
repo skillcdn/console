@@ -91,8 +91,8 @@ One that stays is served again with `admin workspace resume acme`, and its secre
 ### What a copy does not hold
 
 - **The operator's record** of what was done to the workspace, and the settings the operator keeps for the whole deployment, the provider's app among them.
-- **What was sealed**, without the file of its secret: the pack tokens, the agent accounts' secrets, the secrets offered to them and the sign-ins to the products they work with at the console are in the copy, and open under that secret alone.
-  A console started without it answers as before, and each value is entered again by whoever holds it.
+- **What was sealed**, without the file of its secret: the pack tokens, the plugins' secrets, the agent accounts' secrets, the secrets offered to them and the sign-ins to the products they work with at the console are in the copy, and open under that secret alone.
+  A console started without it answers as before, and each value is entered again by whoever holds it: a plugin's by an administrator, on the plugin's page, and until then what the plugin asks of a service with it is refused.
 - **What is written after it**, which is why the workspace is suspended first.
 - **Who was taken out or erased after it.** They are in the copy as they were, and are taken out and erased there again, as on a board that was restored ([upgrading.md](upgrading.md#whoever-was-erased-since)).
 

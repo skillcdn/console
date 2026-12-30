@@ -5,6 +5,20 @@
 // proves each is stopped and the console answers on.
 const command = (about, run) => ({ kind: "command", about, args: {}, roles: null, run });
 
+const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Buffers of `kb` KiB each that come to `mb` MiB, taken as a stream hands them on. */
+const take = async (kb, mb) => {
+  const kept = [];
+  while (kept.length * kb < mb * 1024) {
+    for (let taken = 0; taken < 8 * 1024; taken += kb) {
+      kept.push(Buffer.alloc(kb * 1024, 1));
+    }
+    await rest(1);
+  }
+  return kept;
+};
+
 export default {
   pluginApi: 1,
   collections: [],
@@ -154,15 +168,22 @@ export default {
       }
     }),
     bytes: command(
-      "Eats memory outside the heap, up to a bound of its own, and keeps it a while.",
-      async () => {
-        const kept = [];
-        while (kept.length < 30) {
-          kept.push(Buffer.alloc(16 * 1024 * 1024, 1));
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        await new Promise((resolve) => setTimeout(resolve, 5_000));
+      "Holds memory outside the heap in pieces of a length, and keeps it a while.",
+      async (_ctx, { kb, mb }) => {
+        const kept = await take(kb, mb);
+        await rest(5_000);
         return { text: `kept ${kept.length}` };
+      },
+    ),
+    reuse: command(
+      "Holds memory outside the heap for longer than it is looked at, lets go of it, and does so again.",
+      async (_ctx, { kb, mb, rounds }) => {
+        for (let round = 0; round < rounds; round += 1) {
+          const kept = await take(kb, mb);
+          await rest(1_200);
+          kept.length = 0;
+        }
+        return { text: "let go" };
       },
     ),
     linger: command("Answers, and works on for good.", async () => {
@@ -189,6 +210,10 @@ export default {
       error.name = "PluginError";
       error.code = "over_limit";
       throw error;
+    }),
+    longLine: command("Logs a line no frame holds.", async (ctx) => {
+      ctx.log.warn("y".repeat(12 * 1024 * 1024), { of: "one line" });
+      return { text: "logged" };
     }),
     log: command("Logs more than the bound.", async (ctx) => {
       for (let i = 0; i < 150; i += 1) {

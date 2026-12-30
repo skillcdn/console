@@ -79,6 +79,7 @@ describe("frames between the console and a plugin's host", () => {
       }),
     ).toMatchObject({ t: "ctx" });
     expect(fromHostOf({ t: "log", level: "info", message: "hi" })).toMatchObject({ t: "log" });
+    expect(fromHostOf({ t: "ended", why: "memory", reason: "x" })).toMatchObject({ t: "ended" });
     expect(
       fromHostOf({
         t: "result",
@@ -97,7 +98,9 @@ describe("frames between the console and a plugin's host", () => {
       { t: "log", level: "info", message: "hi", fields: [] },
       { t: "result", id: "c1", result: { ok: false } },
       { t: "loaded", reply: { ok: true } },
-      { t: "thread", event: "started", reason: "x" },
+      { t: "ended", why: "forged", reason: "x" },
+      { t: "ended", why: "memory" },
+      { t: "ended", why: "time", reason: "x", late: 7 },
     ]) {
       expect(fromHostOf(value), JSON.stringify(value)).toBeUndefined();
     }

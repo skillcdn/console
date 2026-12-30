@@ -88,8 +88,7 @@ export type ToHost =
       /** How long the thread may work on with no call running, in place of the host's own bound: a test's. */
       readonly strayMs?: number | undefined;
     }
-  | { readonly t: "unload"; readonly plugin: string }
-  | { readonly t: "call"; readonly id: string; readonly plugin: string; readonly call: PluginCall }
+  | { readonly t: "call"; readonly id: string; readonly call: PluginCall }
   | {
       readonly t: "ctx-result";
       readonly id: string;
@@ -101,6 +100,15 @@ export type ToHost =
 export type LoadReply =
   | { readonly ok: true; readonly description: PluginDescription }
   | { readonly ok: false; readonly error: string; readonly problems: readonly string[] };
+
+/**
+ * Why a plugin's thread is over, in the console's own words: it held more memory than it may, it
+ * ran past the time of a call, it worked on with no call running, or it stopped by itself. The
+ * host names one and the parent takes nothing else: what a thread says of its end is for the log.
+ */
+export const THREAD_ENDS = ["memory", "time", "stray", "itself"] as const;
+
+export type ThreadEnd = (typeof THREAD_ENDS)[number];
 
 /**
  * What the host sends the parent. Nothing in it names a plugin: a host holds one plugin, and the
@@ -126,12 +134,21 @@ export type FromHost =
       readonly message: string;
       readonly fields?: Readonly<Record<string, unknown>> | undefined;
     }
-  | { readonly t: "thread"; readonly event: "ended"; readonly reason: string };
+  /** The thread is over, and the host is leaving with it: nothing comes after this. */
+  | {
+      readonly t: "ended";
+      readonly why: ThreadEnd;
+      readonly reason: string;
+      /** The call that ran past its time, where that is why. */
+      readonly late?: string | undefined;
+    };
 
 /** From the host to a plugin's thread. */
 export type ToWorker =
   | { readonly t: "call"; readonly id: string; readonly call: PluginCall }
   | { readonly t: "abort"; readonly id: string }
+  /** Lets go of what nobody holds, before the host counts what the thread holds. */
+  | { readonly t: "collect" }
   | {
       readonly t: "ctx-result";
       readonly id: string;

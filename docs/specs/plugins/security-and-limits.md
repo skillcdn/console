@@ -20,7 +20,7 @@ Whatever its manifest asks and whatever was consented to, a plugin cannot:
 | change a person beyond which account at a messenger is theirs (`people:accounts`), a role, a membership, a project's settings or the workspace's | no such call |
 | read another plugin's records or secrets, or write outside its collections, its schema and its folder | the parent's checks on every call |
 | make a request a person could not make | the person's own policy on every read |
-| hold the console: run past its time, grow past its memory, send more than fits | the bounds; the thread ended alone |
+| hold the console: run past its time, grow past its memory, send more than fits | the bounds; the thread ended, with its own host and no other |
 | hide: run a command, change the board or fail without a trace | the events and the log |
 
 **The reach, by capability,** is the last column of the catalogue under [Capabilities](capabilities.md).

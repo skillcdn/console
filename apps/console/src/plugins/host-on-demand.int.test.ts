@@ -255,14 +255,4 @@ describe("the hosts of several workspaces", { timeout: 300_000 }, () => {
     await expect.poll(() => catalogue.described(missing) === first, { timeout: 5_000 }).toBe(false);
     expect(await catalogue.described(missing)).toMatchObject({ ok: false });
   });
-
-  it("tells a workspace of a failure once, and again only of another", async () => {
-    catalogue = await open(2);
-    expect(catalogue.firstTold("north", "evil", "it did not load")).toBe(true);
-    expect(catalogue.firstTold("north", "evil", "it did not load")).toBe(false);
-    expect(catalogue.firstTold("south", "evil", "it did not load")).toBe(true);
-    expect(catalogue.firstTold("north", "hello", "it did not load")).toBe(true);
-    expect(catalogue.firstTold("north", "evil", "its schema is not there")).toBe(true);
-    expect(catalogue.firstTold("north", "evil", "it did not load")).toBe(true);
-  });
 });
