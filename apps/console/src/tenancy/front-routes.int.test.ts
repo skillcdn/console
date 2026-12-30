@@ -28,6 +28,7 @@ import {
   setWorkspaceState,
 } from "../db/control/workspaces.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
+import { inParts, oneConnection } from "../testing/one-connection.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { type Answered, type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
 import { runWorkspaceAdmin } from "./admin.js";
@@ -276,6 +277,53 @@ async function operating() {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 }
+
+describe("a connection a proxy keeps for every host", () => {
+  it.each([
+    [
+      "of a length it said",
+      (body: Uint8Array) => [{ "content-length": body.length }, body] as const,
+    ],
+    [
+      "in parts of no length said",
+      (body: Uint8Array) => [{ "transfer-encoding": "chunked" }, inParts(body)] as const,
+    ],
+  ])("answers the next request behind one refused with a large body %s", async (_, way) => {
+    const { cookie } = await visiting("bob");
+    const [length, sent] = way(new Uint8Array(1_000_000));
+    const refusals: [string, string, Record<string, string>, number][] = [
+      [FRONT, FRONT_ROUTES.invitation, { origin: ORIGIN }, 401],
+      [FRONT, FRONT_ROUTES.invitation, { cookie, origin: "https://elsewhere.example" }, 403],
+      [FRONT, FRONT_ROUTES.invitation, { cookie, origin: ORIGIN }, 413],
+      [FRONT, OPERATOR_ROUTES.workspaces, { cookie, origin: ORIGIN }, 401],
+      [FRONT, "/nothing/here", {}, 404],
+      ["nobody.console.example.com", REST_ROUTES.projects, {}, 404],
+      ["acme.console.example.com", REST_ROUTES.projects, {}, 413],
+      [
+        "acme.console.example.com",
+        `${REST_ROUTES.projects}/none/runs/none/files`,
+        { authorization: "Bearer nobody's" },
+        401,
+      ],
+    ];
+    const at = await oneConnection(serving.port);
+    try {
+      for (const [host, path, headers, status] of refusals) {
+        at.ask("POST", path, { host, ...headers, ...length });
+        const [reply] = await Promise.all([at.reply(), at.send(sent)]);
+        expect([path, reply.status, reply.headers.connection]).toEqual([
+          path,
+          status,
+          "keep-alive",
+        ]);
+        at.ask("GET", "/healthz", { host: "acme.console.example.com" });
+        expect((await at.reply()).status).toBe(200);
+      }
+    } finally {
+      at.destroy();
+    }
+  });
+});
 
 describe("an invitation", () => {
   it("is made and taken back by an operator, who reads its link once", async () => {

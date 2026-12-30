@@ -1,7 +1,8 @@
 import type { Server } from "node:http";
 import type { Socket } from "node:net";
-import { serve } from "@hono/node-server";
+import { type HttpBindings, serve } from "@hono/node-server";
 import type { Logger } from "../logger.js";
+import { readyForNext } from "./unread-body.js";
 
 /** How often a server that closes looks for connections with nothing under way on them. */
 const LOOK_AGAIN_MS = 250;
@@ -31,7 +32,15 @@ export interface RunningServer {
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   const { logger } = options;
   const server = serve({
-    fetch: options.fetch,
+    fetch: async (request, env) => {
+      try {
+        return await options.fetch(request, env);
+      } finally {
+        // It speaks HTTP/1.1, whatever else the adapter could be made to.
+        const { incoming, outgoing } = env as HttpBindings;
+        await readyForNext(incoming, outgoing);
+      }
+    },
     hostname: options.host,
     port: options.port,
     serverOptions: {

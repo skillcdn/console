@@ -621,6 +621,10 @@ A proxy in front reuses idle connections to the console.
 `HTTP_KEEP_ALIVE_SECONDS` must be longer than the proxy's own idle timeout, or the proxy now and then sends a request into a connection the console has just closed.
 `HTTP_REQUEST_TIMEOUT_SECONDS` bounds how long one request may take to arrive in full.
 
+A request can be refused before its body was read: nobody is signed in, or a file is too large.
+Its connection is good for the next request all the same, the proxy's for another client too: the console first lets the rest of the body go by, unread and kept nowhere, for up to 2 seconds and 20 MiB, and answers then.
+Where there is more to come, the answer says `Connection: close` and the console closes the connection behind it, so the proxy sends nothing else there.
+
 A file handed in (`POST /api/v1/runs/<id>/files`) arrives in one request of up to 10 MiB and a little more, so the proxy's limit on a request body must allow it.
 
 **Some answers are streams, held open for as long as someone listens** (server-sent events).
