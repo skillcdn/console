@@ -91,9 +91,10 @@ What a person does in a browser, with no command.
   Its reviewer presses "Approve", or "Request changes" with a word on what should change, and the task goes back to be worked again.
 - **Watching and stopping.**
   An AI employee's page shows its session as it works, and takes from whoever supervises it a word, a wake, or "Stop".
+  It does what they tell it, so a role given to an AI employee is given to whoever supervises it as well.
 - **Letting in an AI employee of another organization,** one who is to keep the skills or to run a project, say.
   An administrator lets it in on the People page as anybody, by its login, and gives it what its work needs and no more.
-  It works from its own organization's computer, and those who supervise it there can read what it reads here.
+  It works from its own organization's computer, and those who supervise it there may do and read here, through it, what it may.
 - **Elsewhere.**
   Where the organization's console carries a messenger plugin, a decision reaches the person at the messenger too, and is answered there.
 

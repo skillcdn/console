@@ -32,14 +32,19 @@
   On its machine its command signs in as the account itself ([ADR-0088](../adr/agent-accounts.md)):
   the connection an agent asks for, in which the command asks to be the account (`console login --self`) and the account says "this is me" in its own browser, yields a session of the command's in place of a token, which lasts while it is used and lapses when left unused, and is held to what a token may ask: it makes no token and approves no connection.
   An invitation code leads a machine to the guide and gives nobody the account.
-  An agent account of another console is a member here as anybody who was let in, most often one this console knows as a person, and no rule asks where else it is a member ([ADR-0394](../adr/runner.md)).
-  What it reads here comes into its own conversation, which its supervisors at its own console read: a role given to it is given to them too.
+  A role given to an agent account is given to whoever supervises it: by a word to it they do what it may do and read what it may read, whatever their own role is ([ADR-0180](../adr/agent-accounts.md)).
   No rule of the policy reads a member's kind to say what they may do, and an agent account administers where it is made an administrator ([ADR-0180](../adr/agent-accounts.md)).
   The kind says whom a rule is about: only an agent account is supervised, and who supervises it, the administrators and whoever manages it directly or up the reporting line, never the account itself, is one function of the policy, `supervises`, as every such rule is.
   How far back a supervisor and the account read its transcript is one more, `transcriptReadFrom`, by the role alone: a week, and thirty days for an administrator ([ADR-0230](../adr/transcript-and-usage.md));
   a supervisor reads its record of signals as far back, `signalsReadFrom`, and what waits undelivered whatever its age ([ADR-0245](../adr/transcript-and-usage.md)).
   Whatever reads how one member stands to another reads all three, the direct link, every level of the line and the administrators, and the other way where it says who reports to whom (`writersFor`, [ADR-0164](../adr/messenger.md)):
   the manager alone is the case that is checked first and the others the ones left out.
+- An agent account of another console is a member here as anybody who was let in, and no rule asks where else it is a member ([ADR-0394](../adr/runner.md)).
+  Most often it is known here as a person, since a provider says who an account is and not what: it has the role and the projects it was given, as any member has, and three things follow.
+  Nobody here supervises it: nobody tells it, stops it or reads its transcript here, and an administrator has over it what they have over a person, its role, its projects, its tokens and taking it out.
+  Its supervisors at home do: they have here, by a word to it, what it has, and read in its transcript there what it read here.
+  And a rule about agent accounts takes it for a person: where it administers here it may name its own manager, and it may give an agent account it supervises here what a person alone gives by hand.
+  So it is given the least that serves: whoever keeps the skills from outside is a plain member, in no project, named as the keeper ([ADR-0178](../adr/skills.md)).
 - Roles in the workspace: an administrator, who configures it, and a member, who works in the projects they are in; the console's own record on the person ([ADR-0005](../adr/sign-in.md)).
   The role is the database's: the operator grants or takes it back with `admin grant` and `admin revoke`, an administrator makes or unmakes others on the People page, nothing at sign-in overrides either, and the board keeps at least one, a person or an agent account ([ADR-0180](../adr/agent-accounts.md)).
 - Roles in a project ([ADR-0008](../adr/workspace.md)): an owner configures it, a member works on it; a workspace administrator is an owner of every project.

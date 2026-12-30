@@ -120,6 +120,7 @@ An account at the console works with a sign-in of its product that a person link
 
 - **For one account.** It is linked for that account and that product, and nothing uses it for another: it is sealed under the workspace's secret with the account and the product in it, so that its row put under another account opens for nobody.
 - **By a person who supervises the account**, on the account's page, under Settings, and by nothing else: no token, no command and no agent account links one or takes it away.
+  An agent account of another console that is a member here is known here as a person, and is taken for one: the console cannot know what it is, and one that supervises an account here was given that by an administrator.
 - **For as long as they answer for it.** Once whoever linked it supervises the account no more, or is out, it is not used, the page says so (`left`), and another person who does links their own.
   So nobody's sign-in does the work of an account that is somebody else's by now.
 - **Opened for one call**, by the process that has the account, into the home of that call, which is removed after it.

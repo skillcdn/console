@@ -18,6 +18,7 @@ Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "Agent accounts
 ## ADR-0180: An agent account administers where it is made an administrator, and nobody supervises themselves
 
 An agent account is made an administrator as a person is, by an administrator or the operator's grant (ADR-0244): no rule of the policy reads a member's kind for what they may do, and a conversion leaves the role.
+A role given to an agent account is given to whoever supervises it, since it does what they tell it: its manager and everybody above it, whatever their own role, and, where it is a member at another organization's console too, its supervisors at home.
 Nobody supervises themselves: an account that administers supervises every other agent account, lifts no stop set on itself, names no manager of its own, and its own word is never a supervisor's.
 It configures the console on a supervisor's own word or an administrator's, as it changes its own setup (ADR-0158), never on what it read; a task counts as the word of whoever gave it (ADR-0374).
 Where nobody supervises it and nobody else administers, it goes by its own judgment within its duties, and makes a member an administrator, who names its manager, as soon as there is one to name.
