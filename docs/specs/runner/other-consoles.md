@@ -119,6 +119,7 @@ Of whoever it knows nobody for, the runner asks the others the account is a memb
   That one knows nobody for a writer says nothing against another that does: in a server several workspaces share, a member of any of them is a member.
   Where two know them, the line says each for itself.
 - **A member there wakes the account at once, within the bounds outsiders have** ([messenger-outsiders.md](messenger-outsiders.md), "The bounds"): so many an hour of one writer and a day of all, and past them gathered; and like whoever the account takes with `--now`, once they are done writing and no turn is under way.
+  They are guests of its own organization all the same.
   A member the account's own console knows has no bound, nor has a full member of the account's own workspace at Slack, whatever another console says of them.
 - **Whoever is no member of any** that is told of the workspace is outside there, as at home: gathered at Discord, and at Slack where Slack says a guest or another workspace's.
 - **One that is told of the workspace and does not answer** leaves the writer outside there until it does, and is asked again a minute later: `(console.example.com did not say who)`.
