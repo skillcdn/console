@@ -131,9 +131,10 @@ export async function makeEnvironment(
 ): Promise<EnvironmentRecord> {
   const { account, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
-    // Before any row is held, and none is made for a member who is out by now (ADR-0352).
+    // Before any row is held. One for an account that was let go is its manager to make, as
+    // whatever else is written to it is; for one that was erased, nobody makes any (ADR-0352).
     await stillIn(tx, input.by.id);
-    await stillIn(tx, account.id);
+    await notErased(tx, account.id);
     // Two made at once are counted one after the other: under a lock that stands beside the one
     // each of them holds of the account by now, or the two would wait for each other.
     await tx

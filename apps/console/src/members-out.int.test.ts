@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { agentPath, REST_ROUTES, restErrorSchema, restPersonSchema } from "@skillcdn/console/api";
 import { asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { sayRole } from "./db/queries/hosting.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { agentSignals, comments, events, people, tasks } from "./db/schema.js";
+import { agentSignals, comments, events, people, tasks, workspaces } from "./db/schema.js";
 import { MemberOutError } from "./errors.js";
 import { PluginBoard } from "./plugins/board.js";
 import { type As, apiOf, bearer, boardOf, fromPages } from "./testing/api.js";
@@ -20,7 +22,7 @@ const LONG = 120_000;
 const h = boardOf(process.env.TEST_DATABASE_URL, {
   providers: [createFixtureProvider("gh")],
   admins: ["alice", "carol", "dana", "eli"],
-  listed: ["alice", "bob", "carol", "dana", "eli", "acme-mira"],
+  listed: ["alice", "bob", "carol", "dana", "eli", "acme-mira", "outed"],
 });
 const { get, send, idOf, commandOf, makeAgent } = apiOf(h);
 const db = () => drizzleOf(h.database);
@@ -156,6 +158,86 @@ describe("whoever writes to an account that was erased meanwhile", () => {
       expect(
         await db().select().from(agentSignals).where(eq(agentSignals.personId, miraId)),
       ).toEqual([]);
+    },
+    LONG,
+  );
+});
+
+describe("whoever writes to an account that is let go", () => {
+  /**
+   * What a supervisor may ask of an account by its handle, each with what it is asked with: a
+   * route added later fails here until it has its row. `:id` and the like stand for nothing there.
+   */
+  const ASKED: Readonly<Record<string, unknown>> = {
+    "PATCH ": { title: "Writer" },
+    "PATCH /settings": { settings: { conversation: "daily" } },
+    "POST /invitation": undefined,
+    "DELETE /invitation": undefined,
+    "POST /signals": { kind: "tell", text: "Are you there?" },
+    "PUT /secrets/:name": { value: "nobody reads it" },
+    "POST /secret-offers": { name: "mail.password", value: "nobody reads it", note: "For it." },
+    "POST /secret-approvals": { name: "none", host: "one.example", within: "two.example" },
+    "DELETE /secret-approvals/:id": undefined,
+    "DELETE /secrets/:name": undefined,
+    "DELETE /sign-ins/:id": undefined,
+    "POST /environments": { name: "Reviews" },
+    "DELETE /environments/:id": undefined,
+    "POST /product-sign-ins": {
+      driver: "codex-cloud",
+      text: JSON.stringify({
+        tokens: { id_token: "one", access_token: "two", refresh_token: "3" },
+      }),
+    },
+    "POST /product-sign-ins/linking": { driver: "claude-cloud" },
+    "POST /product-sign-ins/linking/code": { code: "a-code" },
+    "DELETE /product-sign-ins/linking": undefined,
+    "DELETE /product-sign-ins/:driver": undefined,
+    "POST /sessions/:id/events/:n/seal": { reason: "Asked." },
+  };
+
+  it(
+    "is never told that they are out themselves, whichever way they write",
+    async () => {
+      const outedId = await makeAgent(alice, { login: "outed", handle: "outed", name: "Outed" });
+      await letGo(outedId);
+      const under = `${REST_ROUTES.agents}/:handle`;
+      const routes = h.app.routes
+        .filter(
+          ({ method, path }) =>
+            ["POST", "PUT", "PATCH", "DELETE"].includes(method) && path.startsWith(under),
+        )
+        .map(({ method, path }) => `${method} ${path.slice(under.length)}`);
+      expect([...new Set(routes)].sort()).toEqual(Object.keys(ASKED).sort());
+      // The role that runs accounts is there, without which no sign-in of a product is taken.
+      const now = new Date();
+      const [workspace] = await db().select({ id: workspaces.id }).from(workspaces).limit(1);
+      await sayRole(h.database, {
+        workspaceId: workspace?.id ?? "",
+        instance: randomUUID(),
+        version: "0.9.0",
+        now,
+        until: new Date(now.getTime() + 3_600_000),
+      });
+      const answers: Record<string, string> = {};
+      for (const [route, body] of Object.entries(ASKED)) {
+        const [method = "", rest = ""] = route.split(" ");
+        const path = agentPath("outed") + rest.replace(/:n\b/, "1").replace(/:\w+/g, "none");
+        const answer = await send(alice, method, path, body);
+        const text = await answer.text();
+        answers[route] = `${answer.status} ${/"code":"([^"]+)"/.exec(text)?.[1] ?? ""}`.trim();
+      }
+      // The caller is in, and signed in: nothing says otherwise.
+      expect(Object.entries(answers).filter(([, said]) => / auth\./.test(said))).toEqual([]);
+      // What others write to an account that is out is theirs to write, and is there when it is back.
+      expect(answers).toMatchObject({
+        "POST /signals": "201",
+        "PUT /secrets/:name": "200",
+        "POST /secret-offers": "201",
+        "POST /environments": "201",
+        "POST /product-sign-ins": "200",
+        "POST /product-sign-ins/linking": "200",
+      });
+      expect((await get(alice, REST_ROUTES.people)).status).toBe(200);
     },
     LONG,
   );
