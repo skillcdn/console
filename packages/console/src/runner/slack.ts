@@ -2648,8 +2648,37 @@ const GUEST_UNSAID = new WeakMap<object, string>();
 /**
  * Whether a member of the agent's own workspace is a guest there, as the messenger says it
  * (`users.info`, with the scope `users:read` of the member's token): a guest of one channel or
- * of several, or an account of another organization the workspace shares nothing with. Where
- * the messenger does not say, the account keeping no token, the token no such scope or the
+ * of several, or an account of another organization the workspace shares nothing with; or why
+ * the messenger does not say.
+ */
+async function guestAsked(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  member: string,
+  until: AbortSignal,
+): Promise<{ readonly guest: boolean } | { readonly why: string }> {
+  const answered = await askedOf(host, token, USER_URL, { user: member }, until);
+  if (!answered.ok) {
+    return { why: answered.why };
+  }
+  const parsed = userSchema.safeParse(answered.answer);
+  if (!parsed.success) {
+    return { why: "unreadable" };
+  }
+  const { ok, user, error } = parsed.data;
+  return !ok || user === undefined
+    ? { why: whyOf(error) }
+    : {
+        guest:
+          user.is_restricted === true ||
+          user.is_ultra_restricted === true ||
+          user.is_stranger === true,
+      };
+}
+
+/**
+ * Whether a member of the agent's own workspace is a guest there (`guestAsked`). Where the
+ * messenger does not say, the account keeping no token, the token no such scope or the
  * answer not read, the member is taken as a full member, and a line of the runner's says why,
  * once a reason: an account set up before the scope was in the app's manifest wakes for a
  * guest as it did.
@@ -2660,25 +2689,13 @@ async function guestOf(
   until: AbortSignal,
 ): Promise<boolean | undefined> {
   const token = await host.secret(SLACK_USER_TOKEN).catch(() => undefined);
-  let why = "no_token";
-  if (token !== undefined) {
-    const answered = await askedOf(host, token, USER_URL, { user: member }, until);
-    const parsed = answered.ok ? userSchema.safeParse(answered.answer) : undefined;
-    if (parsed?.success === true && parsed.data.ok && parsed.data.user !== undefined) {
-      GUEST_UNSAID.delete(host.kept);
-      const { user } = parsed.data;
-      return (
-        user.is_restricted === true ||
-        user.is_ultra_restricted === true ||
-        user.is_stranger === true
-      );
-    }
-    why = !answered.ok
-      ? answered.why
-      : parsed?.success === true
-        ? whyOf(parsed.data.error)
-        : "unreadable";
+  const asked =
+    token === undefined ? { why: "no_token" } : await guestAsked(host, token, member, until);
+  if ("guest" in asked) {
+    GUEST_UNSAID.delete(host.kept);
+    return asked.guest;
   }
+  const { why } = asked;
   if (GUEST_UNSAID.get(host.kept) !== why) {
     GUEST_UNSAID.set(host.kept, why);
     host.log(
@@ -2906,7 +2923,7 @@ async function readOf(
       : read.messages.filter((message) => before(after, message.ts));
   const latest = said.slice(-limit);
   const now = Math.floor(options.now / 1000);
-  const who = await whoOf(host, latest, options.signal);
+  const who = await whoReads(host, token, latest, options.signal);
   // The newest first, for as long as there is room: the oldest are what is left out.
   const shown: WakePart[][] = [];
   let length = 0;
@@ -3256,6 +3273,53 @@ async function sinceOf(
   };
 }
 
+/** Of how many writers the console knows nobody for one reading asks the messenger whether they are full members, the latest to write first. */
+const MAX_READ_ASKS = 5;
+
+/**
+ * Who wrote (`whoOf`), for what the account's own command shows. That command runs apart from the
+ * runner and reaches nothing the runner remembers of a writer, so the messenger is asked here
+ * whether one the console knows nobody for is a full member of the agent's own workspace
+ * (ADR-0373): a wake that said so is not told otherwise by the conversation it came from. Where
+ * the messenger does not say, the line is as the console has it.
+ */
+async function whoReads(
+  host: Pick<WakeHost, "fetch" | "writers">,
+  token: string,
+  messages: readonly Written[],
+  until: AbortSignal,
+): Promise<Who> {
+  const who = await whoOf(host, messages, until);
+  const nobody = messages.filter((message) => who(message) === NO_MEMBER);
+  if (nobody.length === 0) {
+    return who;
+  }
+  const asked = await callOf(host, token, WHOAMI_URL, {}, until);
+  const me = asked.ok ? whoamiSchema.safeParse(asked.answer) : undefined;
+  const own = me?.success === true && me.data.ok ? [me.data.team_id, me.data.enterprise_id] : [];
+  const homes = new Set(own.map(workspaceOf).filter((one) => one !== undefined));
+  /** The account that wrote, where it is one of the agent's own workspace. */
+  const beside = (message: Written): string | undefined => {
+    const account = accountOf(message);
+    return account !== undefined && homes.has(account.workspace) ? account.account : undefined;
+  };
+  const full = new Set<string>();
+  const writers = [...new Set(nobody.toReversed().map(beside))].filter((one) => one !== undefined);
+  await Promise.all(
+    writers.slice(0, MAX_READ_ASKS).map(async (writer) => {
+      const said = await guestAsked(host, token, writer, until);
+      if ("guest" in said && !said.guest) {
+        full.add(writer);
+      }
+    }),
+  );
+  return (message) => {
+    const said = who(message);
+    const writer = said === NO_MEMBER ? beside(message) : undefined;
+    return writer !== undefined && full.has(writer) ? OF_YOUR_WORKSPACE : said;
+  };
+}
+
 /** Where a place is, as a line of the source's says it. */
 const placeSaid = (place: { readonly channel: string; readonly thread: string | undefined }) =>
   place.thread === undefined
@@ -3268,14 +3332,15 @@ const placeSaid = (place: { readonly channel: string; readonly thread: string | 
  * wake carries them, and the command that reads the rest where there were more.
  */
 async function shownOf(
-  host: Pick<WakeHost, "writers">,
+  host: Pick<WakeHost, "fetch" | "writers">,
+  token: string,
   messages: readonly HeardMessage[],
   leads: (shown: number) => string,
   now: number,
   until: AbortSignal,
 ): Promise<WakePart[]> {
   const latest = messages.slice(-MAX_SINCE);
-  const who = await whoOf(host, latest, until);
+  const who = await whoReads(host, token, latest, until);
   const seconds = Math.floor(now / 1000);
   return [
     { says: leads(latest.length) },
@@ -3369,6 +3434,7 @@ async function sayOf(
         seen: since.latest,
         since: await shownOf(
           host,
+          token,
           since.others,
           (shown) =>
             `Not sent: since the message ${seen}, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)} at Slack${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with ${(options.line ?? asItIs)(readWith(channel, place.thread, seen))}` : ""}. A line that begins with > is what someone wrote`,
@@ -3420,6 +3486,7 @@ async function sayOf(
     message,
     crossed: await shownOf(
       host,
+      token,
       crossed.others,
       (shown) =>
         `While it was sent, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}: yours crossed ${count === 1 ? "it" : "them"}. A line that begins with > is what someone wrote`,
