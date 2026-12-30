@@ -248,6 +248,15 @@ export function consolesOf(credentials: Credentials): readonly string[] {
 }
 
 /**
+ * The console a command goes to where nothing names one: the default login's, or the only one
+ * signed in to; nothing where there are several and none is the default.
+ */
+export function defaultConsoleOf(credentials: Credentials): string | undefined {
+  const consoles = consolesOf(credentials);
+  return credentials.default ?? (consoles.length === 1 ? consoles[0] : undefined);
+}
+
+/**
  * With a login kept: in place of the one at the same console for the same account, else added.
  * The first login kept is the default console, and one kept as the default is. The connections
  * that wait are carried while their codes last at `now`.
@@ -423,7 +432,6 @@ export function resolveLogin(lookup: Lookup): Resolution {
     };
   }
   const credentials = lookup.credentials ?? EMPTY_CREDENTIALS;
-  const consoles = consolesOf(credentials);
   const [source, url]: [AddressSource, string | undefined] =
     lookup.flagUrl !== undefined
       ? ["flag", lookup.flagUrl]
@@ -431,7 +439,7 @@ export function resolveLogin(lookup: Lookup): Resolution {
         ? ["environment", envUrl]
         : lookup.directoryUrl !== undefined
           ? ["directory", lookup.directoryUrl]
-          : ["default", credentials.default ?? (consoles.length === 1 ? consoles[0] : undefined)];
+          : ["default", defaultConsoleOf(credentials)];
   if (url === undefined) {
     return { ok: false, reason: "nothing" };
   }

@@ -77,11 +77,12 @@ Some of these need more than their row:
 - `member add <member> [--role owner|member] [--project <key>[,<key>...]]`, `member role <member> <owner|member>`, `member remove <member>`: for an owner.
   In a project open to the workspace everyone is a member already: `add` lists an owner with `--role owner` and refuses a member (`member.open_project`), `role <member> owner` lists one and `role <member> member` takes the listing away, `remove` takes a listing away and the person stays a member.
 
-One row needs more than it holds:
+Two rows need more than they hold:
 
+- `project new <key> <name>`: last, the line that binds this directory to the project, `console use <key>` with the `--url` and the `--account` this command was given.
 - `project archive <key>`, `project restore <key>`: One that stands so already is answered the same.
   For an administrator, a person or an agent account, and no owner ([ADR-0193](../../adr/workspace.md)).
-  While a project is archived every command that writes in it is answered `project.archived`, with the line that restores it, the project's key in it as the refused address named it, or `console projects --archived` where that address named none, and `project <key>` says when it was archived.
+  While a project is archived every command that writes in it is answered `project.archived`, with the line that restores it, the project's key in it as the refused address named it, or `console projects --archived` where that address named none, both at the console that refused, and `project <key>` says when it was archived.
 
 ## Configuring, as the person
 

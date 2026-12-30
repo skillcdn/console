@@ -194,6 +194,18 @@ describe("the console command", () => {
     });
     expect(agent.out()).toContain(`Keep waiting with: console decision ${DECISION.id} --wait 100`);
     expect(agent.out()).not.toContain("The answer wakes you");
+    // Asked at a console and in a project it named, it waits on there and nowhere else.
+    const named = await fakeConsole(waits).cli(
+      `decision ${DECISION.id} --wait 5 --project web --url ${ORIGIN}`,
+      {
+        store: memoryStore(one(ORIGIN, "cns_t_secret")).store,
+        now: passing(),
+        exit: EXIT.waiting,
+      },
+    );
+    expect(named.out()).toContain(
+      `Keep waiting with: console decision ${DECISION.id} --wait 100 --project web --url ${ORIGIN}, as often`,
+    );
     // An account that waits for a decision another raised is not woken by its answer, and is
     // not told it will be.
     const other = await fakeConsole({

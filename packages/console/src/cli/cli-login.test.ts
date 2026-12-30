@@ -1000,6 +1000,167 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     expect(nobody.err()).toContain("as carol");
   });
 
+  it("says at a sign-in which console stays the default here, and names this one on the lines to be run next", async () => {
+    const signIn = { "GET /api/v1/me": { body: ME } };
+    const { fetch } = twoConsoles(signIn);
+    const typed = { readStdin: async () => "cns_t_new\n" };
+    const second = await cliAt(fetch, `login --url ${OTHER} --token-stdin`, {
+      ...typed,
+      store: memoryStore(one(ORIGIN, "cns_t_first")).store,
+    });
+    expect(second.out()).toBe(
+      `Signed in to Acme at ${OTHER} as alice (member). The token is kept in /home/alice/.config/skillcdn-console/credentials.json.\nThe default console here stays ${ORIGIN}: a command goes there unless it says --url ${OTHER}, or its directory is bound to this one.\nOnly a project's checkout is bound to it: console use <key> --url ${OTHER} (console projects --url ${OTHER} lists them).\n`,
+    );
+    // Made the default, or the only one there is, it needs no naming.
+    for (const [args, before] of [
+      [`login --url ${OTHER} --token-stdin --default`, one(ORIGIN, "cns_t_first")],
+      [`login --url ${OTHER} --token-stdin`, undefined],
+    ] as const) {
+      const first = await cliAt(fetch, args, { ...typed, store: memoryStore(before).store });
+      expect(first.out()).toContain(`at ${OTHER} as alice (member), the default console here.`);
+      expect(first.out()).toContain("bound to it: console use <key> (console projects lists them)");
+      expect(first.out()).not.toContain(" stays ");
+    }
+    // The default was signed out of and two are left: none is, and nothing is said to stay.
+    const none = await cliAt(fetch, `login --url ${OTHER} --token-stdin`, {
+      ...typed,
+      store: memoryStore({ ...one(ORIGIN, "cns_t_first"), default: undefined }).store,
+    });
+    expect(none.out()).toContain(
+      `\nNo console is the default here: a command says --url ${OTHER}, or its directory is bound to this one.\n`,
+    );
+    expect(none.out()).toContain(`console use <key> --url ${OTHER} (`);
+  });
+
+  it("names the console a command was told on the lines it prints to be run next", async () => {
+    const OPS = { ...PROJECT, key: "ops", name: "Operations", role: "owner" };
+    const waiting = { key: "wake", at: WHEN, text: "Look again.", createdAt: WHEN };
+    const signal = {
+      number: 7,
+      kind: "wake",
+      by: null,
+      agent: null,
+      plugin: null,
+      source: "board",
+      key: "#412",
+      text: "",
+      set: null,
+      attachments: [],
+      at: WHEN,
+    };
+    const agent = {
+      person: { ...PERSON, login: "acme-mira", kind: "agent", handle: "mira", name: "Mira" },
+      manager: null,
+      supervised: true,
+      state: null,
+      runner: null,
+      firstSignIn: "login",
+    };
+    const rows: readonly (readonly [string, Record<string, Answer>, readonly string[]])[] = [
+      [
+        "project new ops Operations",
+        { "POST /api/v1/projects": { status: 201, body: OPS } },
+        ["To work in it from this directory: console use ops"],
+      ],
+      [
+        "projects",
+        {
+          "GET /api/v1/projects": { body: { items: [] } },
+          "GET /api/v1/me": { body: { ...ME, person: { ...PERSON, role: "admin" } } },
+        },
+        ['Make one: console project new <key> "<name>"'],
+      ],
+      [
+        "project archive ops",
+        { "POST /api/v1/projects/ops/archive": { body: { ...OPS, archivedAt: WHEN } } },
+        ["To bring it back: console project restore ops"],
+      ],
+      [
+        "agent new mira --login acme-mira",
+        { "GET /api/v1/me": { body: ME }, "POST /api/v1/agents": { status: 201, body: agent } },
+        ["console member add acme-mira --project <key>", "console agent invite mira"],
+      ],
+      [
+        "agent signals me --limit 1",
+        {
+          "GET /api/v1/agents/me/signals?limit=1": {
+            body: { items: [signal], more: true, delivered: 7 },
+          },
+          "GET /api/v1/agents/me/wakes": { body: { items: [] } },
+        },
+        ["More before: console agent signals me --before 7"],
+      ],
+      [
+        "agent wake me --in 30",
+        {
+          "GET /api/v1/me": { body: ME },
+          "POST /api/v1/agents/me/wakes": { status: 201, body: { signal: null, kept: waiting } },
+        },
+        ["Take it away: console agent wake me --cancel"],
+      ],
+    ];
+    for (const [args, table, lines] of rows) {
+      for (const [flag, at] of [
+        ["", ORIGIN],
+        [` --url ${OTHER}`, OTHER],
+        [` --url ${OTHER} --account alice`, OTHER],
+      ] as const) {
+        const { fetch, first, second } = twoConsoles(table);
+        const ran = await cliAt(fetch, `${args}${flag}`, { store: memoryStore(both).store });
+        for (const line of lines) {
+          expect(ran.out()).toContain(`${line}${flag}`);
+          expect(ran.out().includes(`${line} --url`), args).toBe(flag !== "");
+        }
+        expect(at === ORIGIN ? second : first, args).toEqual([]);
+      }
+    }
+    // Named by the directory or by the environment, the console is named for the next one too.
+    const { fetch } = twoConsoles(rows[0]?.[1] ?? {});
+    for (const over of [
+      {
+        store: memoryStore(both).store,
+        directory: memoryDirectory({ project: "web", url: OTHER }).store,
+      },
+      { env: { CONSOLE_URL: OTHER, CONSOLE_TOKEN: "cns_t_env" } },
+    ]) {
+      const ran = await cliAt(fetch, "project new ops Operations", over);
+      expect(ran.out()).toMatch(/: console use ops\n$/);
+    }
+  });
+
+  it("names the console it asked where a project is not found there", async () => {
+    const gone = refusalOf(404, "project.not_found", "The project was not found.");
+    const { fetch } = twoConsoles({
+      "GET /api/v1/projects/trial": gone,
+      "GET /api/v1/me": { body: ME },
+    });
+    for (const [flag, at] of [
+      ["", ORIGIN],
+      [` --url ${OTHER}`, OTHER],
+    ] as const) {
+      const used = await cliAt(fetch, `use trial${flag}`, {
+        store: memoryStore(both).store,
+        exit: EXIT.failed,
+      });
+      expect(used.err()).toBe(
+        `project.not_found: The project was not found.\nNo project has this key at ${at}, or it is not yours to see. console projects --url ${at} lists the projects you may work in there.\n`,
+      );
+    }
+    // A directory's own key, asked of a console the command was told: what is run next asks there.
+    const bound = await cliAt(fetch, `whoami --url ${OTHER}`, {
+      store: memoryStore(both).store,
+      directory: memoryDirectory({ project: "trial", url: ORIGIN }).store,
+      exit: EXIT.failed,
+    });
+    expect(bound.err()).toContain(`project.not_found: ${OTHER} has no project trial, `);
+    expect(bound.err()).toContain(
+      `console member add alice --url ${OTHER} --project trial. Where the key is wrong, `,
+    );
+    expect(bound.err()).toContain(
+      `with console use <key> --url ${OTHER}; console projects --url ${OTHER} lists `,
+    );
+  });
+
   it("lists the logins without a token, signs out of one console, and keeps the rest", async () => {
     const { fetch, first, second } = twoConsoles({ "DELETE /api/v1/me/token": { status: 204 } });
     const memory = memoryStore(both);
@@ -1290,7 +1451,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
         exit: EXIT.failed,
       });
       expect(byFlag.err()).toBe(
-        "project.not_found: The project was not found.\nNo project has this key, or it is not yours to see. console projects lists the projects you may work in.\n",
+        `project.not_found: The project was not found.\nNo project has this key at ${ORIGIN}, or it is not yours to see. console projects --url ${ORIGIN} lists the projects you may work in there.\n`,
       );
     });
 

@@ -980,12 +980,12 @@ describe("configuring, as the person", () => {
       expect(later.out()).toContain(
         "Kept: to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.",
       );
-      expect(later.out()).toContain("Take it away: console agent wake me --cancel.");
+      expect(later.out()).toContain("Take it away: console agent wake me --cancel\nA second ");
       // At an hour of the workspace's clock, the next time it says so: 14:30 in Seoul is 05:30
       // of the same day, since it is 12:10 there; under a name of its own, with no words.
       const clock = await cli("agent wake me --at 14:30 --key deploy", at);
       expect(calls.at(-1)?.body).toEqual({ at: "2026-11-20T05:30:00.000Z", key: "deploy" });
-      expect(clock.out()).toContain("Take it away: console agent wake me --cancel --key deploy.");
+      expect(clock.out()).toContain("Take it away: console agent wake me --cancel --key deploy\n");
       // `me` is the account wherever it stands among the flags.
       await cli("agent wake --in 30 me", at);
       expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/me/wakes");
@@ -1002,7 +1002,7 @@ describe("configuring, as the person", () => {
         key: "morning",
       });
       expect(morning.out()).toContain(
-        "Take it away: console agent wake me --cancel --key morning.",
+        "Take it away: console agent wake me --cancel --key morning\n",
       );
     });
 

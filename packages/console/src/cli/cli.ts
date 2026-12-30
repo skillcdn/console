@@ -196,6 +196,7 @@ import {
   type CredentialStore,
   type Credentials,
   CredentialsError,
+  defaultConsoleOf,
   EMPTY_CREDENTIALS,
   fitsFile,
   keepsNothing,
@@ -708,24 +709,27 @@ type ProjectSource =
  * said as what is done and by whom, never as a command to whoever reads: an agent told to do
  * as it saw fit took "bind this directory anew" for its own step, bound the checkout to another
  * project and went on with no task. Which key is right is the repository's agreement's to say,
- * or the person's.
+ * or the person's. A console the command was told of by `--url` is named on each line, which
+ * would go to another one without it.
  */
 function unseenProjectWords(
   url: string,
   named: { readonly key: string; readonly source: ProjectSource },
   login: string | undefined,
+  values: Values,
 ): string {
+  const there = text(values, "url") === undefined ? "" : ` --url ${url}`;
   const right =
     "the right one, the key the repository's agreement names or the one the person says";
   const mend =
     named.source.kind === "directory"
-      ? `the directory is bound to ${right}, with console use <key>`
+      ? `the directory is bound to ${right}, with console use <key>${there}`
       : named.source.kind === "environment"
         ? `CONSOLE_PROJECT is set to ${right}, or unset`
         : `--project is given ${right}`;
   return [
     `project.not_found: ${url} has no project ${named.key}, or it is not yours to see. The key is named by ${sourceWords(named.source)}.`,
-    `Where the project is there and you are not in it, one of its owners lists you: console member add ${login ?? "<your login>"} --project ${named.key}. Where the key is wrong, ${mend}; console projects lists the projects you may work in at this console.`,
+    `Where the project is there and you are not in it, one of its owners lists you: console member add ${login ?? "<your login>"}${there} --project ${named.key}. Where the key is wrong, ${mend}; console projects${there} lists the projects you may work in at this console.`,
   ].join("\n");
 }
 
@@ -913,7 +917,7 @@ async function open(io: CliIo, values: Values): Promise<Session> {
       return named.source.kind === "flag"
         ? client.project(named.key)
         : namingUnseen(client.project(named.key), () =>
-            unseenProjectWords(url, named, resolved.account),
+            unseenProjectWords(url, named, resolved.account, values),
           );
     },
   };
@@ -1314,8 +1318,8 @@ async function waitForAnswer(
 }
 
 /** A decision raised about a task with no run (ADR-0255) is waited for the same way, and no run waits with it. */
-const stillWaiting = (decision: RestDecision): string =>
-  `Decision ${decision.id} still waits for a person${decision.run === null ? "." : "; the run waits with it."} Keep waiting with: console decision ${decision.id} --wait 100, as often as needed. Meanwhile, go on only with work that does not depend on the answer.`;
+const stillWaiting = (decision: RestDecision, values: Values): string =>
+  `Decision ${decision.id} still waits for a person${decision.run === null ? "." : "; the run waits with it."} Keep waiting with: ${lineToRun(`console decision ${decision.id} --wait 100`, values)}, as often as needed. Meanwhile, go on only with work that does not depend on the answer.`;
 
 /**
  * Waits for the answer and says what it is, or that it is still to come. On `--json`, a decision
@@ -1327,6 +1331,7 @@ async function settle(
   project: Waiter,
   decision: RestDecision,
   seconds: number,
+  values: Values,
   shown = false,
   /** What is said where the decision still waits, in place of how an attended agent waits on. */
   waiting?: string,
@@ -1341,7 +1346,7 @@ async function settle(
     }
   } else {
     io.stdout(
-      `${outcome.answer === null ? (waiting ?? stillWaiting(outcome)) : formatAnswer(outcome)}\n`,
+      `${outcome.answer === null ? (waiting ?? stillWaiting(outcome, values)) : formatAnswer(outcome)}\n`,
     );
   }
   return outcome.answer === null ? EXIT.waiting : EXIT.ok;
@@ -1445,12 +1450,21 @@ async function keep(
       .catch(() => undefined);
   }
   const kept = await io.store.save(keeping);
-  const standing = next.default === url ? ", the default console here" : "";
+  // A machine signed in to another console before goes on working at that one, and a command
+  // typed next without `--url` goes there: said here, and carried by the lines below.
+  const usual = defaultConsoleOf(next);
+  const standing = usual === url ? ", the default console here" : "";
+  const there = usual === url ? "" : ` --url ${url}`;
+  const elsewhere =
+    usual === url
+      ? ""
+      : usual === undefined
+        ? `No console is the default here: a command says${there}, or its directory is bound to this one.\n`
+        : `The default console here stays ${usual}: a command goes there unless it says${there}, or its directory is bound to this one.\n`;
   // Last, what holds where, never a next step: the line once said to bind this directory
   // next, and a folder that is no checkout of a project's repository, a desk or a home
   // directory, was bound to a project because it said so.
-  const binding =
-    "Only a project's checkout is bound to it: console use <key> (console projects lists them).";
+  const binding = `${elsewhere}Only a project's checkout is bound to it: console use <key>${there} (console projects${there} lists them).`;
   // Where it is kept: the file, for a person at a terminal. Where no terminal shows the words,
   // an agent reads them, and the path of the one file it must never open is not handed to it.
   const where =
@@ -1899,7 +1913,7 @@ const whoami: Command = async (args, io) => {
       ? "; no project named here"
       : projectName === undefined
         ? `; project ${named.key}, named by ${sourceWords(named.source)}, which this console does not have or does not show you`
-        : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (console project restore ${named.key})` : ""}`;
+        : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (${lineToRun(`console project restore ${named.key}`, whereOf(values))})` : ""}`;
   const command = parseVersion(io.version);
   const server = parseVersion(me.console.version);
   const verdict =
@@ -1954,7 +1968,7 @@ const whoami: Command = async (args, io) => {
   if (missing && named !== undefined) {
     // Who and where are said above, which is what mends it; the command still ends as refused,
     // so that a check of the binding never passes on a key alone.
-    throw failed(unseenProjectWords(session.url, named, person.login));
+    throw failed(unseenProjectWords(session.url, named, person.login, values));
   }
   return EXIT.ok;
 };
@@ -1978,7 +1992,7 @@ const projects: Command = async (args, io) => {
   const none =
     found.items.length === 0
       ? (await session.client.me()).person?.role === "admin"
-        ? 'No projects you may work in. Make one: console project new <key> "<name>"'
+        ? `No projects you may work in. Make one: ${lineToRun('console project new <key> "<name>"', whereOf(values))}`
         : "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it."
       : undefined;
   answer(io, session, found, () => none ?? found.items.map(formatProjectLine).join("\n"));
@@ -2281,6 +2295,9 @@ function lineToRun(command: string, values: Readonly<Record<string, unknown>>): 
     `${command}, with ${flagNamesOf(given)} as this command was given, quoted for your shell`
   );
 }
+
+/** The console and the account a command was told, for a line that names its own project or needs none. */
+const whereOf = (values: Values) => ({ url: values.url, account: values.account });
 
 /**
  * One read of a pack as the skillcdn command makes it (ADR-0124): `readPack` of @skillcdn/cli
@@ -4228,8 +4245,8 @@ const newTask: Command = async (args, io) => {
     }
     io.stderr(
       run === undefined
-        ? `Task #${made.number} is written and was not taken: it stands on the board as written. Take it with console take ${made.number}, and do not write it again. What the take ended on:\n`
-        : `Task #${made.number} is written and taken, run ${run.id}, and what a take prints of it was not read. Do not write it or take it again: console task ${made.number} shows the task, console rules the rules. What the reading ended on:\n`,
+        ? `Task #${made.number} is written and was not taken: it stands on the board as written. Take it with ${lineToRun(`console take ${made.number}`, values)}, and do not write it again. What the take ended on:\n`
+        : `Task #${made.number} is written and taken, run ${run.id}, and what a take prints of it was not read. Do not write it or take it again: ${lineToRun(`console task ${made.number}`, values)} shows the task, ${lineToRun("console rules", values)} the rules. What the reading ended on:\n`,
     );
     throw error;
   }
@@ -5251,7 +5268,7 @@ const ask: Command = async (args, io) => {
     }
     return EXIT.waiting;
   }
-  return settle(io, session, project, raised, seconds, true, wakes);
+  return settle(io, session, project, raised, seconds, values, true, wakes);
 };
 
 /**
@@ -5451,7 +5468,7 @@ const decision: Command = async (args, io) => {
     signedInAsItself(session) && found.raisedBy.login === session.account
       ? `Decision ${found.id} still waits for a person. The answer wakes you: go on with other work meanwhile${found.run === null ? "." : `, and with its run when it comes (--run ${found.run.id}). The run stays open while the decision waits.`}`
       : undefined;
-  return settle(io, session, waiter, found, seconds, false, wakes);
+  return settle(io, session, waiter, found, seconds, values, false, wakes);
 };
 
 const docs: Command = async (args, io) => {
@@ -5860,7 +5877,7 @@ async function sayEnded(
       // Said before the console's own words for what failed, which follow as on any command:
       // the run is over whatever became of the reading, and is not to be ended again.
       io.stderr(
-        `Run ${run.id} ${status}, and where that left task #${run.taskNumber} was not read. The run is over: do not end it again. console task ${run.taskNumber} shows the task. What the reading ended on:\n`,
+        `Run ${run.id} ${status}, and where that left task #${run.taskNumber} was not read. The run is over: do not end it again. ${lineToRun(`console task ${run.taskNumber}`, values)} shows the task. What the reading ended on:\n`,
       );
       throw error;
     }
@@ -6975,8 +6992,8 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
         : `${made.person.login} is an agent account from now on, with everything it did.`,
       // What setting it up takes: the console left it as its first message to the account,
       // made in no project (ADR-0181).
-      `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: console member add ${made.person.login} --project <key>`,
-      `Next, a machine: console agent invite ${handle} makes the invitation that leads one to it.`,
+      `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: ${lineToRun(`console member add ${made.person.login} --project <key>`, whereOf(values))}`,
+      `Next, a machine: ${lineToRun(`console agent invite ${handle}`, whereOf(values))} makes the invitation that leads one to it.`,
     ].join("\n"),
   );
   return EXIT.ok;
@@ -7414,7 +7431,7 @@ async function approvedSecret(
   );
   if (one === undefined) {
     throw failed(
-      `secret.approval_not_found: nothing approves ${pair}. What is approved: console agent secrets ${handle} --approved`,
+      `secret.approval_not_found: nothing approves ${pair}. What is approved: ${lineToRun(`console agent secrets ${handle} --approved`, whereOf(values))}`,
     );
   }
   await session.client.revokeAgentSecret(handle, one.id);
@@ -7475,7 +7492,7 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, offered, () =>
       [
         `Offered to @${handle}, which is told and takes it into its store or leaves it: ${formatSecretOffer(offered)}`,
-        `Nothing @${handle} keeps changed, and nobody is answered the value. How it stands: console agent secrets ${handle} --offered`,
+        `Nothing @${handle} keeps changed, and nobody is answered the value. How it stands: ${lineToRun(`console agent secrets ${handle} --offered`, whereOf(values))}`,
       ].join("\n"),
     );
     return EXIT.ok;
@@ -7730,7 +7747,7 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   answer(io, session, raised, () =>
     raised.kept === null
       ? `Raised, as signal #${raised.signal?.number ?? "?"} of your record: your runner takes it as it takes any wake.`
-      : `Kept: ${formatOwnWakeLine(raised.kept)}\nTake it away: console agent wake me --cancel${raised.kept.key === OWN_WAKE_KEY ? "" : ` --key ${raised.kept.key}`}. A second under the same name takes its place.`,
+      : `Kept: ${formatOwnWakeLine(raised.kept)}\nTake it away: ${lineToRun(`console agent wake me --cancel${raised.kept.key === OWN_WAKE_KEY ? "" : ` --key ${raised.kept.key}`}`, whereOf(values))}\nA second under the same name takes its place.`,
   );
   return EXIT.ok;
 };
@@ -7969,7 +7986,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
           ...found.items.map((signal) => formatSignalLine(signal, found.delivered)),
           ...(found.more
             ? [
-                `More before: console agent signals ${handle} --before ${found.items.at(-1)?.number}`,
+                `More before: ${lineToRun(`console agent signals ${handle} --before ${found.items.at(-1)?.number}`, whereOf(values))}`,
               ]
             : []),
         ].join("\n"),
@@ -8106,7 +8123,7 @@ const agentTurns = async (args: readonly string[], io: CliIo): Promise<number> =
     ...(limit === undefined ? {} : { limit: Number(limit) }),
   });
   answer(io, session, found, () =>
-    formatTurns(found, `console agent turns ${handle} --since ${day}`),
+    formatTurns(found, lineToRun(`console agent turns ${handle} --since ${day}`, whereOf(values))),
   );
   return EXIT.ok;
 };
@@ -8899,17 +8916,18 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   const found = await session.client.listen({ writers: [{ source: source.name, writer, how }] });
   const taken = "Your runner takes it with its next heartbeat, within half a minute.";
   const whom = `${source.name}:${writer}`;
+  const again = lineToRun(`console agent hear ${whom} --default`, whereOf(values));
   const heard = own("console agent hear", {
     writers: found.writers ?? [],
     revision: found.revision,
   });
   answer(io, session, heard, () =>
     how === "now"
-      ? `What ${whom} says to you wakes you at once, within what your settings let an outsider cause (gather.outsiders). ${taken}\nBy who they are again: console agent hear ${whom} --default`
+      ? `What ${whom} says to you wakes you at once, within what your settings let an outsider cause (gather.outsiders). ${taken}\nBy who they are again: ${again}`
       : how === "gathered"
-        ? `What ${whom} says to you is handed to you gathered, with what others wrote, and wakes you at once nowhere. ${taken}\nBy who they are again: console agent hear ${whom} --default`
+        ? `What ${whom} says to you is handed to you gathered, with what others wrote, and wakes you at once nowhere. ${taken}\nBy who they are again: ${again}`
         : how === "off"
-          ? `What ${whom} says to you is left: you are neither woken for it nor handed it, and it is counted. A supervisor of yours wakes you whatever you say of them. ${taken}\nHow many were left: console agent hear\nBy who they are again: console agent hear ${whom} --default`
+          ? `What ${whom} says to you is left: you are neither woken for it nor handed it, and it is counted. A supervisor of yours wakes you whatever you say of them. ${taken}\nHow many were left: ${lineToRun("console agent hear", whereOf(values))}\nBy who they are again: ${again}`
           : `Your word of ${whom} is taken back: who they are decides. ${taken}`,
   );
   return EXIT.ok;
@@ -8988,22 +9006,22 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, found, () =>
       place.thread === undefined
         ? off
-          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen ${key}\n${HEAR_LESS}`
-          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: ${lineToRun(`console agent listen ${key}`, whereOf(values))}\n${HEAR_LESS}`
+          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`
         : off
           ? `The thread ${key} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}\n${HEAR_LESS}`
-          : `You follow the thread ${key}: your bot joins it within three quarters of a minute, which Discord shows everyone there, and what is written there wakes you. Where that id is a message's and no thread hangs from it yet, the word stands for a thread begun from it later. ${later}\nLet it go: console agent listen ${key} --off`,
+          : `You follow the thread ${key}: your bot joins it within three quarters of a minute, which Discord shows everyone there, and what is written there wakes you. Where that id is a message's and no thread hangs from it yet, the word stands for a thread begun from it later. ${later}\nLet it go: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`,
     );
     return EXIT.ok;
   }
   answer(io, session, found, () =>
     place.thread === undefined
       ? off
-        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: console agent listen ${key}\n${HEAR_LESS}`
-        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: ${lineToRun(`console agent listen ${key}`, whereOf(values))}\n${HEAR_LESS}`
+        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`
       : off
         ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}\n${HEAR_LESS}`
-        : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
+        : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`,
   );
   return EXIT.ok;
 };
@@ -11387,7 +11405,7 @@ const newProject: Command = async (args, io) => {
     session,
     made,
     () =>
-      `Project made: ${made.name} (${made.key}), with you as its owner.\nTo work in it from this directory: console use ${made.key}`,
+      `Project made: ${made.name} (${made.key}), with you as its owner.\nTo work in it from this directory: ${lineToRun(`console use ${made.key}`, whereOf(values))}`,
   );
   return EXIT.ok;
 };
@@ -11570,7 +11588,7 @@ const archiveProject =
     const changed = archived ? await project.archive() : await project.restore();
     answer(io, session, changed, () =>
       archived
-        ? `Archived: ${changed.name} (${changed.key}). It is out of the listings and nothing is written in it; its record is read as before, by its key. To bring it back: console project restore ${changed.key}`
+        ? `Archived: ${changed.name} (${changed.key}). It is out of the listings and nothing is written in it; its record is read as before, by its key. To bring it back: ${lineToRun(`console project restore ${changed.key}`, whereOf(values))}`
         : `Restored: ${changed.name} (${changed.key}). It is in the listings and worked in again, as it was left.`,
     );
     return EXIT.ok;
@@ -11898,6 +11916,8 @@ interface ConsoleSeen {
   range?: string | undefined;
   /** The key of the project the address of the last refused request named, where it named one and it reads as a key. */
   refusedIn?: string | undefined;
+  /** The console the last refused request went to, by its origin. */
+  refusedAt?: string | undefined;
 }
 
 /** The key of the project an address of the REST API names, held to a key's shape: it goes into a line someone runs. */
@@ -12070,7 +12090,9 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "auth.not_admitted":
       return "Tell the person: they are back in when what let them in is named again, or when an administrator lists their login and they sign in again, and this token works again then. console logout forgets it here meanwhile.\n";
     case "project.not_found":
-      return "No project has this key, or it is not yours to see. console projects lists the projects you may work in.\n";
+      // Which console was asked is said, and named on the next line: a command typed without
+      // `--url` goes to the machine's default one, where a project made at another is not.
+      return `No project has this key at ${seen.refusedAt}, or it is not yours to see. console projects --url ${seen.refusedAt} lists the projects you may work in there.\n`;
     case "document.not_found":
       return "No page has this path, in this project. console docs lists the pages of a folder; console doc write <path> writes one.\n";
     case "document.conflict":
@@ -12079,10 +12101,10 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "The page is archived. console doc restore <path> brings it back first.\n";
     case "project.archived":
       // The line is one to run: with the key of the project the refused address named, and
-      // with the listing that names it where the address named none.
+      // with the listing that names it where the address named none, at the console that refused.
       return seen.refusedIn === undefined
-        ? "Its record is read as before. An administrator brings it back first, by its key, which this lists: console projects --archived\n"
-        : `Its record is read as before. An administrator brings it back first: console project restore ${seen.refusedIn}\n`;
+        ? `Its record is read as before. An administrator brings it back first, by its key, which this lists: console projects --archived --url ${seen.refusedAt}\n`
+        : `Its record is read as before. An administrator brings it back first: console project restore ${seen.refusedIn} --url ${seen.refusedAt}\n`;
     case "task.invalid_category":
       return "No category has that key. console categories lists them.\n";
     case "task.invalid_goal":
@@ -12194,6 +12216,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       seen.range = response.headers.get(CLIENT_RANGE_HEADER) ?? seen.range;
       if (!response.ok) {
         seen.refusedIn = projectNamedBy(input);
+        seen.refusedAt = new URL(input).origin;
       }
       // A console older than this command works with is refused here (ADR-0038); `serve`
       // carries the pages' own requests, which are not the command's to judge.

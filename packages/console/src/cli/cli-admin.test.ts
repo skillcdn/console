@@ -536,7 +536,7 @@ describe("configuring, as the person", () => {
     expect(refused.err()).toContain("project.archived: The project is archived.");
     // With the project's own key, read off the address that was refused: the line is one to run.
     expect(refused.err()).toContain(
-      "An administrator brings it back first: console project restore ops\n",
+      `An administrator brings it back first: console project restore ops --url ${ORIGIN}\n`,
     );
     expect(refused.err()).not.toContain("<key>");
     // Refused at an address that names no project, the line lists the archived by their keys.
@@ -545,7 +545,7 @@ describe("configuring, as the person", () => {
     });
     await elsewhere.refuses(
       'skill note --none "A job no skill fit."',
-      "An administrator brings it back first, by its key, which this lists: console projects --archived\n",
+      `An administrator brings it back first, by its key, which this lists: console projects --archived --url ${ORIGIN}\n`,
       { exit: EXIT.failed },
     );
     for (const args of [
