@@ -12,7 +12,8 @@ const A_PROVIDER = "a provider's answer to a question this very browser asked";
 /**
  * What reads the query of a request, or its whole address, other than by what its route declares
  * (`http/query.ts`), and why nothing of a workspace's is named by it there: what a route declares
- * is asked for by every name in it, and what is read past that by none.
+ * is asked for by every name in it, and what is read past that by none. Of a whole address it is
+ * said what is read of it, or whom it is handed to, and how often where it is more than once.
  */
 export const QUERIES_READ_BY_THEMSELVES: Readonly<Record<string, string>> = {
   "http/query.ts: c.req.query()": "the reading of what a route declares",
@@ -22,7 +23,9 @@ export const QUERIES_READ_BY_THEMSELVES: Readonly<Record<string, string>> = {
   "http/auth.ts: c.req.query(TICKET_ERROR_PARAM)": "why the front door has none",
   "http/auth.ts: { code, state, error } = c.req.query()": A_PROVIDER,
   "http/directory-rest.ts: { code, state, error } = c.req.query()": A_PROVIDER,
-  "http/plugins-rest.ts: c.req.url":
+  "http/plugins-rest.ts: url = new URL(c.req.url)":
+    "a plugin's endpoint's own, read by the line below",
+  "http/plugins-rest.ts: url.searchParams":
     "a plugin's endpoint is handed the whole of its query, by a host of its own workspace's",
   "tenancy/front-door.ts: c.req.query(FRONT_SIGN_IN_PARAM)": "which of its pages a sign-in is for",
   "tenancy/front-door.ts: c.req.query(INVITATION_PARAM)":
@@ -30,12 +33,19 @@ export const QUERIES_READ_BY_THEMSELVES: Readonly<Record<string, string>> = {
   "tenancy/front-door.ts: c.req.query(WORKSPACE_PARAM)":
     "the workspace a sign-in is to, which lets nobody in by being named: the workspace does",
   "tenancy/front-door.ts: c.req.query(CHALLENGE_PARAM)": "the hash of what the browser keeps",
-  "tenancy/front-door.ts: { code, error } = c.req.query()": A_PROVIDER,
-  'tenancy/front-door.ts: c.req.query("state")': A_PROVIDER,
-  "tenancy/front.ts: request.url": "the host where none is named, and the path",
-  "tenancy/runner.ts: request.url":
+  "tenancy/front-door.ts: { code, error } = c.req.query(), 3 times": A_PROVIDER,
+  'tenancy/front-door.ts: c.req.query("state"), 2 times': A_PROVIDER,
+  "tenancy/front.ts: new URL(request.url).host":
+    "the workspace's host, where no header says it: by it alone the workspace is found",
+  'tenancy/front.ts: new Request(new URL("/", request.url), { method: request.method })':
+    "asks for the one page of the refusals, whatever the address asked for",
+  "tenancy/front.ts: waitsByDesign(request.method, request.url)":
+    "how long it asks to wait (`wait`), and whether its path is one that may: a number, which names nothing",
+  "tenancy/front.ts: pathOf(request.url)":
+    "the path, by which the front door knows what is its own and asks the workspace the rest",
+  "tenancy/runner.ts: new URL(request.url).pathname":
     "the path of what an account at the console asks its own workspace, in this process",
-  "adapters/https-pictures.ts: request.url":
+  "adapters/https-pictures.ts: pictureUrlOf(request.url)":
     "the picture the console itself asks a server for, and no request to the console",
 };
 

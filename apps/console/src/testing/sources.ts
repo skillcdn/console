@@ -61,18 +61,20 @@ export function nodesOf(value: unknown): SourceNode[] {
   return found;
 }
 
+/** A source by its text, for a test of what a reading of one says. */
+export const sourceOf = (path: string, text: string): Source => ({
+  path,
+  text,
+  nodes: nodesOf(parseAst(text, { lang: "ts" }).body),
+  said: (node) => (node === undefined || node === null ? "" : text.slice(node.start, node.end)),
+  lineOf: (node) => text.slice(0, node.start).split("\n").length,
+});
+
 /** The sources of the app under a folder of `src/`, the tests and what serves them left out. */
 export function sourcesIn(folder: string): Source[] {
-  return filesIn(join(ROOT, folder)).map((file) => {
-    const text = readFileSync(file, "utf8");
-    return {
-      path: relative(ROOT, file).replaceAll("\\", "/"),
-      text,
-      nodes: nodesOf(parseAst(text, { lang: "ts" }).body),
-      said: (node) => (node === undefined || node === null ? "" : text.slice(node.start, node.end)),
-      lineOf: (node) => text.slice(0, node.start).split("\n").length,
-    };
-  });
+  return filesIn(join(ROOT, folder)).map((file) =>
+    sourceOf(relative(ROOT, file).replaceAll("\\", "/"), readFileSync(file, "utf8")),
+  );
 }
 
 /** The calls among some nodes whose callee is written as `named` says. */

@@ -1,6 +1,6 @@
 import { PERSON_HEADER } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
-import { callsOf, type Source, type SourceNode, sourcesIn } from "../testing/sources.js";
+import { callsOf, type Source, type SourceNode, sourceOf, sourcesIn } from "../testing/sources.js";
 import {
   BY_HEADER,
   CREDENTIALS,
@@ -44,21 +44,90 @@ const callOf = (source: Source, callee: SourceNode): SourceNode | undefined =>
 const within = (source: Source, node: SourceNode): string =>
   `${source.path}: ${source.said(node).replace(/\s+/g, " ")}`;
 
+const isIn = (one: SourceNode, other: SourceNode): boolean =>
+  one.start >= other.start && one.end <= other.end;
+/** What something is read by, member after member and call after call: `new URL(a).searchParams.get("b")` of the `new URL(a)`. */
+function readFrom(source: Source, node: SourceNode): SourceNode {
+  const outer = source.nodes.find(
+    (one: Member) =>
+      (one.type === "MemberExpression" && isAt(one.object, node)) ||
+      (one.type === "CallExpression" && isAt(one.callee, node)),
+  );
+  return outer === undefined ? node : readFrom(source, outer);
+}
+const handedTo = (source: Source, given: SourceNode): SourceNode | undefined =>
+  source.nodes.find(
+    (node) =>
+      (node.type === "CallExpression" || node.type === "NewExpression") &&
+      node.arguments?.some((one) => isAt(one, given)),
+  );
+
+/**
+ * What is read of a whole address, as it is written: what of the address that is made of it,
+ * whom it is handed to, or, where it is given a name, each thing that is read by that name in
+ * the function it stands in.
+ */
+function readOfAddress(source: Source, address: SourceNode): SourceNode[] {
+  const taker = handedTo(source, address);
+  if (taker?.type !== "NewExpression" || source.said(taker.callee) !== "URL") {
+    return [taker ?? readFrom(source, address)];
+  }
+  const read = readFrom(source, taker);
+  const named = source.nodes.find(
+    (node) => node.type === "VariableDeclarator" && isAt(node.init, read),
+  );
+  const name = named?.id;
+  if (named !== undefined && name?.type === "ObjectPattern") {
+    return [named];
+  }
+  if (read !== taker) {
+    return [read];
+  }
+  if (named === undefined || name?.type !== "Identifier") {
+    return [handedTo(source, taker) ?? taker];
+  }
+  // The smallest function around it is the last that begins before it and ends after it.
+  const around = source.nodes.filter((node) => /Function/.test(node.type) && isIn(named, node));
+  const scope = around.at(-1);
+  const uses = source.nodes.filter(
+    (node) =>
+      node.type === "Identifier" &&
+      source.said(node) === source.said(name) &&
+      !isAt(node, name) &&
+      (scope === undefined || isIn(node, scope)),
+  );
+  const reads = uses.flatMap((use) => {
+    const outer = readFrom(source, use);
+    return outer !== use ? [outer] : (handedTo(source, use) ?? []);
+  });
+  return [named, ...reads];
+}
+
 /** What reads a query or a whole address, and the names it is taken apart into. */
-function queriesRead(): string[] {
-  return sources.flatMap((source) =>
-    readOf(source, new Set(["query", "queries", "url"])).map((member) => {
-      const read = callOf(source, member) ?? member;
+function queriesRead(from: readonly Source[] = sources): string[] {
+  return from.flatMap((source) => {
+    const read = readOf(source, new Set(["query", "queries", "url"])).flatMap((member: Member) => {
+      if (member.type === "MemberExpression" && source.said(member.property) === "url") {
+        return readOfAddress(source, member);
+      }
+      const call = callOf(source, member) ?? member;
       const apart = source.nodes.find(
         (node) =>
           node.type === "VariableDeclarator" &&
           node.id?.type === "ObjectPattern" &&
-          isAt(node.init, read),
+          isAt(node.init, call),
       );
-      return within(source, apart ?? read);
-    }),
-  );
+      return [apart ?? call];
+    });
+    return read.map((node) => within(source, node));
+  });
 }
+/** The same words in a second place of a source are a second reading, and are said to be. */
+const counted = (all: readonly string[]): string[] =>
+  sorted(all).map((one) => {
+    const times = all.filter((other) => other === one).length;
+    return times === 1 ? one : `${one}, ${times} times`;
+  });
 
 /** What reads headers: the names of those read by one, and what reads them otherwise. */
 function headersRead(): { readonly names: Set<string>; readonly otherwise: Set<string> } {
@@ -93,9 +162,43 @@ const sorted = (all: Iterable<string>): string[] => [...new Set(all)].sort();
 describe("a way in", () => {
   it("by a query is what its route declares, or is named with why it names nothing of a workspace's", () => {
     expect(
-      sorted(queriesRead()),
+      counted(queriesRead()),
       "declare what the route reads of its query (`takes`, http/query.ts), or name the reading in QUERIES_READ_BY_THEMSELVES (testing/ways-in.ts) with why nothing of a workspace's is named by it",
     ).toEqual(sorted(Object.keys(QUERIES_READ_BY_THEMSELVES)));
+  });
+
+  it("by a whole address is what is read of it or whom it is handed to, each place by itself", () => {
+    const read = (body: string): string[] =>
+      counted(queriesRead([sourceOf("a.ts", `const f = (request: Request) => { ${body} };`)]));
+    expect(read("return pathOf(request.url);")).toEqual(["a.ts: pathOf(request.url)"]);
+    expect(read("return known(new URL(request.url).host);")).toEqual([
+      "a.ts: new URL(request.url).host",
+    ]);
+    expect(
+      read('pathOf(request.url); const task = new URL(request.url).searchParams.get("task");'),
+    ).toEqual(['a.ts: new URL(request.url).searchParams.get("task")', "a.ts: pathOf(request.url)"]);
+    expect(read("pathOf(request.url); return () => pathOf(request.url);")).toEqual([
+      "a.ts: pathOf(request.url), 2 times",
+    ]);
+    expect(read('return ask(new URL("/", request.url));')).toEqual([
+      'a.ts: ask(new URL("/", request.url))',
+    ]);
+    // By a name it is given: what is read by the name.
+    expect(
+      read(
+        'const url = new URL(request.url); g(url); url.pathname; return url.searchParams.has("a");',
+      ),
+    ).toEqual([
+      "a.ts: g(url)",
+      "a.ts: url = new URL(request.url)",
+      "a.ts: url.pathname",
+      'a.ts: url.searchParams.has("a")',
+    ]);
+    expect(read("const { searchParams } = new URL(request.url);")).toEqual([
+      "a.ts: { searchParams } = new URL(request.url)",
+    ]);
+    expect(read("const { url } = request;")).toEqual(["a.ts: { url } = request"]);
+    expect(read("return request.url.slice(1);")).toEqual(["a.ts: request.url.slice(1)"]);
   });
 
   it("by a header is named with what the header stands for", () => {
