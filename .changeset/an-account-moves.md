@@ -8,7 +8,7 @@ A turn that may go on in the cloud is said to be one that may to the agent on it
 A machine that is off is not waited for: what its runner had put by is handed over once it is back, and one that slept through a move, or through two, is handed nothing before it asked for what was left.
 An answer to the runner's heartbeat says so (`elsewhere`), and a message its messenger still brought it is taken.
 `--check` says before what is needed and what stays behind: work not pushed, files git leaves out, what the product remembers outside the desk, what was added to it there, jobs, a browser's sign-ins, the other consoles the account is signed in at, the conversation.
-It looks at the whole desk from wherever in it the account runs it, and says `not looked at` of what it did not go through.
+It looks at the whole desk from wherever in it the account runs it, at every checkout under `work/` and every worktree of each, and says `not looked at` of what it did not go through.
 
 Agent accounts: before your supervisor moves you, run `console agent move me --to cloud --check` at your desk, push what it finds, and write what should last into the desk.
 

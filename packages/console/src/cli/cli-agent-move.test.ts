@@ -370,7 +370,14 @@ describe("the account itself, at its desk", () => {
       run: async (command: string, args: readonly string[]) => {
         const words = [command, ...args].join(" ");
         asked.push(words);
-        const said = Object.entries(git).find(([like]) => words.includes(like));
+        // Each folder asked is a checkout of its own, with no worktree beside it.
+        const at = (args[3] ?? "").replace(/\/\.?$/, "");
+        const said =
+          Object.entries(git).find(([like]) => words.includes(like)) ??
+          Object.entries({
+            "--show-toplevel": at,
+            "worktree list": `worktree ${at}\nHEAD ${"a".repeat(40)}\n`,
+          }).find(([like]) => words.includes(like));
         return said?.[1] === REFUSED
           ? { code: 128, out: "", err: "fatal: no" }
           : { code: 0, out: said?.[1] ?? "", err: "" };
@@ -392,7 +399,7 @@ describe("the account itself, at its desk", () => {
     const { io, asked } = machineWith(
       {
         [`-C ${DESK}/work/acme-web/ log`]: "abc1234\ndef5678\n",
-        "--ignored --exclude-standard --directory": "node_modules/\nwork/\nnotes.local\n",
+        [`-C ${DESK}/. ls-files`]: "node_modules/\nwork/\nnotes.local\n",
         [`-C ${DESK}/. status`]: " M AGENTS.md\n",
         [`-C ${DESK}/. stash`]: "aaa1111\n",
       },
@@ -410,9 +417,7 @@ describe("the account itself, at its desk", () => {
     expect(out()).toContain(
       "(1 file not committed, 1 stash; work/acme-web/: 2 commits not pushed)",
     );
-    expect(out()).toContain(
-      "found: files git leaves out (node_modules/, notes.local, work/plan.md)",
-    );
+    expect(out()).toContain("found: files git leaves out (work/plan.md, notes.local)");
     expect(out()).toContain("(~/.claude/projects/-Users-mira-desk/memory)");
     expect(out()).toContain("found: jobs its runner runs by itself (nightly)");
     // Nothing looks into the browser, and nobody is sent to a desk they are at.
@@ -502,7 +507,7 @@ describe("the account itself, at its desk", () => {
     );
     const beside = { ...refused, [`-C ${DESK}/. stash`]: "aaa1111\n" };
     expect(await look(machineWith(beside, [], files).io)).toContain(
-      "(1 stash; and not all of work/ was looked at)",
+      "(1 stash; and not all of it was looked at)",
     );
   });
 
@@ -510,7 +515,7 @@ describe("the account itself, at its desk", () => {
     const files = { [`${DESK}/work/new/.git/HEAD`]: "" };
     const at = `-C ${DESK}/work/new/`;
     const { io, asked } = machineWith(
-      { [`${at} rev-parse`]: REFUSED, [`${at} status`]: "?? a.ts\n" },
+      { [`${at} rev-parse --quiet`]: REFUSED, [`${at} status`]: "?? a.ts\n" },
       [],
       files,
     );

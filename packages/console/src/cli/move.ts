@@ -46,6 +46,8 @@ const RUNNERS_OWN = /^work\/(?:runner[-.]|inbox\/|downloads\/|update-|logs?\/)/;
 const MOST_FOLDERS = 5000;
 /** What a program puts there by the thousand, and no checkout of anybody's is in. */
 const NOBODYS = new Set(["node_modules", ".git"]);
+/** What git leaves out of a checkout and a package manager puts back: nothing is lost with it. */
+const PUT_BACK = /(?:^|\/)node_modules\/$/;
 
 type Looks = Pick<SetupMachine, "run" | "read" | "exists" | "holds" | "list" | "path" | "home">;
 interface Desk {
@@ -112,17 +114,60 @@ async function workOf({ machine: desk, root }: Desk): Promise<{
   return { checkouts, others, whole };
 }
 
+/** A folder a repository's files are in, as git lists its worktrees: the checkout itself is one. */
+interface Tree {
+  /** The folder, whole, as git spells it. */
+  readonly at: string;
+  /** The commit it stands at; nothing where it has none yet. */
+  head?: string;
+  /** Whether it is a repository with no files beside it. */
+  bare?: boolean;
+  /** Whether git was told that its folder may be away for a while, on a drive say. */
+  locked?: boolean;
+}
+
+/** Each folder that one of these paths lies in, a folder written with its slash. */
+function foldersAround(paths: readonly string[]): ReadonlySet<string> {
+  const around = new Set<string>();
+  for (const path of paths) {
+    let end = path.lastIndexOf("/", path.length - 2);
+    while (end > 0 && !around.has(path.slice(0, end + 1))) {
+      around.add(path.slice(0, end + 1));
+      end = path.lastIndexOf("/", end - 1);
+    }
+  }
+  return around;
+}
+
+/** The worktrees `git worktree list --porcelain` names, each by a few lines. */
+function treesIn(lines: readonly string[]): readonly Tree[] {
+  const trees: Tree[] = [];
+  for (const line of lines) {
+    const word = line.split(" ", 1)[0] ?? "";
+    const said = line.slice(word.length + 1);
+    const tree = trees.at(-1);
+    if (word === "worktree") {
+      trees.push({ at: said });
+    } else if (tree !== undefined && word === "HEAD" && !/^0+$/.test(said)) {
+      tree.head = said;
+    } else if (tree !== undefined && (word === "bare" || word === "locked")) {
+      tree[word] = true;
+    }
+  }
+  return trees;
+}
+
 /** What a desk holds that is not at the repository's host. */
 async function deskLooks(
   { machine: desk, root }: Desk,
   settings: AgentSettings,
 ): Promise<ReadonlyMap<LeftBehind, Omit<Left, "what">>> {
   const at = new Map<LeftBehind, Omit<Left, "what">>();
-  /** What git answers of a checkout, the desk or one in it. */
-  const git = async (checkout: string, ...args: readonly string[]): Promise<Lines | undefined> => {
+  /** What git answers in a folder: the desk's, that of a checkout in it, or a worktree's. */
+  const git = async (folder: string, ...args: readonly string[]): Promise<Lines | undefined> => {
     const ran = await desk
       // No program of a checkout's own configuration is run for a look at it.
-      .run("git", ["-c", "core.fsmonitor=false", "-C", desk.path(root, checkout), ...args], {
+      .run("git", ["-c", "core.fsmonitor=false", "-C", folder, ...args], {
         env: { GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
       })
       .catch(() => undefined);
@@ -138,71 +183,145 @@ async function deskLooks(
       whole,
     };
   };
-  /** What one checkout holds that is at no remote of its, in a few words; nothing where git answers nothing of it. */
-  const notPushed = async (checkout: string): Promise<string | undefined> => {
-    const changed = await git(checkout, "status", "--porcelain");
-    // What is checked out counts beside the branches, but in one that has no commit yet.
-    const begun = await git(checkout, "rev-parse", "--quiet", "--verify", "HEAD");
-    const unpushed = await git(
-      checkout,
-      "log",
-      "--branches",
-      ...(begun === undefined ? [] : ["HEAD"]),
-      "--not",
-      "--remotes",
-      "--format=%h",
-    );
-    const stashes = await git(checkout, "stash", "list", "--format=%h");
-    return changed === undefined || unpushed === undefined
+  const none: Lines = { lines: [], whole: true };
+  /** What was found that is at no remote, in a few words; nothing where git did not answer of it. */
+  const inWords = (
+    changed: Lines | undefined,
+    unpushed: Lines | undefined,
+    stashes: Lines = none,
+  ): string | undefined =>
+    changed === undefined || unpushed === undefined
       ? undefined
       : [
           counted(changed, "file not committed", "files not committed"),
           counted(unpushed, "commit not pushed", "commits not pushed"),
-          counted(stashes ?? { lines: [], whole: true }, "stash", "stashes"),
+          counted(stashes, "stash", "stashes"),
         ]
           .filter((one): one is string => one !== undefined)
           .join(", ");
+  /** What a checkout holds that is at no remote of its, with every branch and stash of its repository. */
+  const notPushed = async (folder: string): Promise<string | undefined> => {
+    // What is checked out counts beside the branches, but in one that has no commit yet.
+    const begun = await git(folder, "rev-parse", "--quiet", "--verify", "HEAD");
+    return inWords(
+      await git(folder, "status", "--porcelain"),
+      await git(
+        folder,
+        "log",
+        "--branches",
+        ...(begun === undefined ? [] : ["HEAD"]),
+        "--not",
+        "--remotes",
+        "--format=%h",
+      ),
+      await git(folder, "stash", "list", "--format=%h"),
+    );
   };
+  /**
+   * What another worktree of a repository holds that the repository was not asked for: its files,
+   * and the commits it stands at that are on no branch. One whose folder is gone holds no file,
+   * unless git was told to wait for it.
+   */
+  const apart = async (folder: string, tree: Tree, here: boolean): Promise<string | undefined> =>
+    inWords(
+      here ? await git(tree.at, "status", "--porcelain") : tree.locked === true ? undefined : none,
+      tree.head === undefined
+        ? none
+        : await git(folder, "log", tree.head, "--not", "--branches", "--remotes", "--format=%h"),
+    );
   /** What was found, or that nothing was where all of it was looked at: a look cut short is never said to have found nothing. */
   const look = (found: string, whole: boolean): Omit<Left, "what"> =>
     found !== "" ? { looked: "found", found } : { looked: whole ? "none" : "not_looked_at" };
-  // The projects the account works on are checkouts of their own, which git says nothing of
-  // here: each is looked for and asked.
+
+  // The projects the account works on are checkouts of their own, which git says nothing of at
+  // the desk; and a checkout, the desk among them, says nothing of a worktree of its in a folder
+  // it leaves out, where a product puts its own. Each is looked for and asked, once.
   const under = await workOf({ machine: desk, root });
-  const own = await notPushed(".");
-  if (own !== undefined) {
-    const found = own === "" ? [] : [own];
-    let whole = under.whole;
-    for (const checkout of under.checkouts) {
-      const there = await notPushed(checkout);
-      if (there === undefined) {
-        whole = false;
-      } else if (there !== "") {
-        found.push(`${checkout}: ${there}`);
-      }
+  const [top] = (await git(desk.path(root, "."), "rev-parse", "--show-toplevel"))?.lines ?? [];
+  let whole = under.whole;
+  const found: string[] = [];
+  const asked = new Set<string>();
+  /** The folders whose files were asked for, each by the name it is said by: none for the desk itself. */
+  const looked: { readonly folder: string; readonly name: string }[] = [];
+  const nameOf = (folder: string): string =>
+    folder.startsWith(`${top}/`) ? `${folder.slice(`${top}/`.length)}/` : `${folder}/`;
+  const say = (name: string, held: string | undefined): void => {
+    if (held === undefined) {
+      whole = false;
+    } else if (held !== "") {
+      found.push(name === "" ? held : `${name}: ${held}`);
     }
+  };
+  for (const checkout of top === undefined ? [] : [".", ...under.checkouts]) {
+    const folder = desk.path(root, checkout);
+    const [own, within] =
+      (await git(folder, "rev-parse", "--show-toplevel", "--show-prefix"))?.lines ?? [];
+    const listed = await git(folder, "worktree", "list", "--porcelain");
+    // A folder git reads as one inside another checkout is no checkout it can say anything of.
+    if (own === undefined || listed === undefined || (within !== undefined && checkout !== ".")) {
+      whole = false;
+      continue;
+    }
+    if (asked.has(own)) {
+      continue;
+    }
+    asked.add(own);
+    const name = checkout === "." ? "" : checkout;
+    looked.push({ folder, name });
+    say(name, await notPushed(folder));
+    whole &&= listed.whole;
+    for (const tree of treesIn(listed.lines)) {
+      if (tree.bare === true || asked.has(tree.at)) {
+        continue;
+      }
+      asked.add(tree.at);
+      const here = await desk.exists(tree.at);
+      if (here) {
+        looked.push({ folder: tree.at, name: nameOf(tree.at) });
+      }
+      say(nameOf(tree.at), await apart(folder, tree, here));
+    }
+  }
+  if (top !== undefined) {
     if (!whole && found.length > 0) {
-      found.push("and not all of work/ was looked at");
+      found.push("and not all of it was looked at");
     }
     at.set("work", look(found.join("; "), whole));
   }
-  const ignored = await git(
-    ".",
-    "ls-files",
-    "--others",
-    "--ignored",
-    "--exclude-standard",
-    "--directory",
-  );
-  if (ignored !== undefined) {
-    // A folder git leaves out whole is one line, `work/` among them: that one is said by what is in it.
-    const files = [
-      ...ignored.lines.filter((name) => name !== "work/"),
-      ...(ignored.lines.includes("work/")
-        ? under.others.filter((name) => !RUNNERS_OWN.test(name))
-        : []),
-    ];
-    at.set("ignored", look(named(files), ignored.whole));
+  const files: string[] = [];
+  for (const { folder, name } of looked) {
+    const ignored = await git(
+      folder,
+      "ls-files",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--directory",
+    );
+    whole &&= ignored?.whole === true;
+    const lines = ignored?.lines ?? [];
+    const around = foldersAround(lines);
+    for (const file of lines) {
+      // A folder that holds nothing but what is left out is a line beside what it holds.
+      if (around.has(file)) {
+        continue;
+      }
+      // A folder git leaves out whole is one line, the desk's `work/` among them: that one is
+      // said by what is in it.
+      if (name === "" && file === "work/") {
+        files.push(...under.others.filter((other) => !RUNNERS_OWN.test(other)));
+      } else if (!PUT_BACK.test(file)) {
+        files.push(`${name}${file}`);
+      }
+    }
+  }
+  if (looked.length > 0) {
+    // A file alone says more than a folder a build may have made: those first.
+    const folders = files.filter((file) => file.endsWith("/"));
+    at.set(
+      "ignored",
+      look(named([...files.filter((file) => !file.endsWith("/")), ...folders]), whole),
+    );
   }
   // Where the two products keep what they remember by themselves, outside every desk.
   const memories = [
