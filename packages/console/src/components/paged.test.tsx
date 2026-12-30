@@ -5,7 +5,9 @@ import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   PAGE_SIZE,
   RECORD_PAGE_SIZE,
+  type Run,
   restOf,
+  runReadAgain,
   SHORT_PAGE_SIZE,
   ShowMore,
   useMoreWords,
@@ -90,5 +92,44 @@ describe("the way to more", () => {
       more: false,
       total: 4,
     });
+  });
+});
+
+type Page = { readonly items: readonly { readonly id: string }[]; readonly next: string | null };
+/** The items numbered down from one to another, the newest first. */
+const down = (from: number, to: number) =>
+  Array.from({ length: from - to + 1 }, (_, n) => ({ id: String(from - n) }));
+const page = (from: number, to: number): Page => ({
+  items: down(from, to),
+  next: to === 1 ? null : String(to),
+});
+const ids = (run: Run<{ readonly id: string }, Page>) => run.items.map(({ id }) => Number(id));
+
+describe("a run of a list whose first page is read again", () => {
+  const first = page(100, 91);
+  const older = page(90, 81);
+  const held = { items: [...first.items, ...older.items], last: older };
+
+  it("is the first page while no other was read", () => {
+    expect(runReadAgain(undefined, first)).toEqual({ items: first.items, last: first });
+  });
+
+  it("keeps what new items push off the first page, and goes on from where it ended", () => {
+    // Three acts later: 93 to 91 are on neither the first page nor one that a press read.
+    const run = runReadAgain(held, page(103, 94));
+    expect(ids(run)).toEqual(ids({ items: down(103, 81), last: older }));
+    expect(run.last).toBe(older);
+  });
+
+  it("holds an item once, as it was read last", () => {
+    const again = { items: [{ id: "101" }, { id: "100", state: "over" }], next: "100" };
+    const run = runReadAgain(held, again);
+    expect(run.items.slice(0, 3)).toEqual([...again.items, { id: "99" }]);
+    expect(new Set(ids(run)).size).toBe(run.items.length);
+  });
+
+  it("begins again where so much is new that what lies between was never read", () => {
+    const far = page(150, 141);
+    expect(runReadAgain(held, far)).toEqual({ items: far.items, last: far });
   });
 });

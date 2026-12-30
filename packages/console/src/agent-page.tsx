@@ -66,7 +66,7 @@ import {
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentPictureSave } from "./components/agents.js";
 import { useChanging } from "./components/changed.js";
-import { RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
+import { RECORD_PAGE_SIZE, restOf, useRun } from "./components/paged.js";
 import { ProductSignInPanel } from "./components/product-sign-in.js";
 import {
   AgentHandOver,
@@ -741,9 +741,6 @@ function AgentSessions(props: {
 }) {
   const words = useWords().agents.page;
   const { client, handle, session } = props;
-  const [older, setOlder] = useState<readonly RestAgentSession[]>([]);
-  // The last page of those before the first that was read: it says what is left (ADR-0275).
-  const [last, setLast] = useState<RestAgentSessions | undefined>(undefined);
   /** Whether the last read of the sessions before those shown failed. */
   const [unread, setUnread] = useState(false);
   const read = useCallback(
@@ -757,6 +754,8 @@ function AgentSessions(props: {
     [client, handle, session],
   );
   const found = useRead(keeperOf(client), read, { on: agentName(handle) });
+  // The last page that was read says what is left (ADR-0275).
+  const { run, more } = useRun<RestAgentSession, RestAgentSessions>(found.value?.list);
   if (found.value === undefined) {
     return found.failed === undefined ? (
       <div className="sc-loading">
@@ -789,9 +788,8 @@ function AgentSessions(props: {
       </>
     );
   }
-  const first = found.value.list?.items ?? [];
-  const all = [...first, ...older];
-  const lastPage = last ?? found.value.list;
+  const all = run?.items ?? [];
+  const lastPage = run?.last;
   // A page before a moment counts what is from there on: what is left is past its own rows.
   const rest =
     lastPage === undefined
@@ -802,10 +800,7 @@ function AgentSessions(props: {
     setUnread(false);
     void client
       .agentSessions(handle, { before, limit: RECORD_PAGE_SIZE })
-      .then((page) => {
-        setOlder((current) => [...current, ...page.items]);
-        setLast(page);
-      })
+      .then(more)
       // A read that failed is said and ends nothing: the sessions before are there to ask for again.
       .catch(() => setUnread(true));
   };

@@ -36,7 +36,7 @@ import {
   TakingIn,
 } from "./components/operator.js";
 import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
-import { Pager, ShowMore } from "./components/paged.js";
+import { Pager, ShowMore, useRun } from "./components/paged.js";
 import { type Brand, Ground, type NavItem, Shell } from "./components/shell.js";
 import { SignInPane, SignInWays } from "./components/sign-in.js";
 import { Button, Callout, EmptyState, LinkButton, Spinner } from "./components/ui.js";
@@ -53,6 +53,7 @@ import {
   type OperatorAct,
   type OperatorFigures,
   type OperatorMadeInvitation,
+  type OperatorRecord,
   type OperatorWorkspace,
 } from "./front-door.js";
 import { useFrontWords } from "./i18n/front.js";
@@ -593,10 +594,7 @@ function RecordPage(props: OperatorPageProps & { readonly search: string }) {
   );
   const first = useRead(keeper, read);
   const { busy, error, act } = useAction();
-  const [more, setMore] = useState<{
-    readonly items: readonly OperatorAct[];
-    readonly next: string | null;
-  }>();
+  const { run, more } = useRun<OperatorAct, OperatorRecord>(first.value);
   return (
     <>
       <div className="sc-page-head">
@@ -607,27 +605,20 @@ function RecordPage(props: OperatorPageProps & { readonly search: string }) {
         {workspace !== undefined && ` ${words.of(workspace)}`}
       </p>
       <Answered read={first}>
-        {({ items, next }) => {
-          const left = more === undefined ? next : more.next;
+        {(newest) => {
+          const { items, last } = run ?? { items: newest.items, last: newest };
           return (
             <div className="sc-operator-panes">
               <OperatorRecordRows
-                acts={[...items, ...(more?.items ?? [])]}
+                acts={items}
                 hrefOf={workspace === undefined ? FRONT_PAGES.operatorWorkspace : undefined}
               />
               {error !== undefined && <Callout tone="danger">{error}</Callout>}
               <ShowMore
-                rest={left === null ? 0 : undefined}
+                rest={last.next === null ? 0 : undefined}
                 busy={busy}
                 onMore={() =>
-                  void act(
-                    () => client.record({ workspace, before: left ?? undefined }),
-                    (page) =>
-                      setMore((last) => ({
-                        items: [...(last?.items ?? []), ...page.items],
-                        next: page.next,
-                      })),
-                  )
+                  void act(() => client.record({ workspace, before: last.next ?? undefined }), more)
                 }
               />
             </div>

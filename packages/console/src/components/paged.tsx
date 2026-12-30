@@ -100,6 +100,63 @@ export function ShowMore(props: {
   );
 }
 
+/** A page of a list the server gives the newest first, with what it says of the rest beside its items. */
+interface PageOf<T> {
+  readonly items: readonly T[];
+}
+
+/** What is shown of such a list: its newest items without a hole, and the page that says what is left past them. */
+export interface Run<T, P extends PageOf<T>> {
+  readonly items: readonly T[];
+  readonly last: P;
+}
+
+/**
+ * The run once the list's first page was read again. New items push others off that page, which
+ * stand between it and the pages a press read: they are kept from the run as it was. Where the
+ * new page touches nothing of the run, what lies between was never read, and the run begins
+ * again at the new page: a list with a hole that nothing says is there would be read as whole.
+ */
+export function runReadAgain<T extends { readonly id: string }, P extends PageOf<T>>(
+  held: Run<T, P> | undefined,
+  first: P,
+): Run<T, P> {
+  const read = new Set(first.items.map(({ id }) => id));
+  if (held === undefined || !held.items.some(({ id }) => read.has(id))) {
+    return { items: first.items, last: first };
+  }
+  return {
+    items: [...first.items, ...held.items.filter(({ id }) => !read.has(id))],
+    last: held.last,
+  };
+}
+
+/** A run kept over the reads of its first page, and the way to put the next page to it. */
+export function useRun<T extends { readonly id: string }, P extends PageOf<T>>(
+  first: P | undefined,
+): { readonly run: Run<T, P> | undefined; readonly more: (page: P) => void } {
+  const [held, setHeld] = useState<{
+    readonly first: P | undefined;
+    readonly run: Run<T, P> | undefined;
+  }>({ first: undefined, run: undefined });
+  let { run } = held;
+  if (first !== undefined && first !== held.first) {
+    run = runReadAgain(run, first);
+    setHeld({ first, run });
+  }
+  const behind = run?.last;
+  return {
+    run,
+    more: (page) =>
+      setHeld((now) =>
+        // Asked for behind a run that began again since: it is not what comes next.
+        now.run === undefined || now.run.last !== behind
+          ? now
+          : { ...now, run: { items: [...now.run.items, ...page.items], last: page } },
+      ),
+  };
+}
+
 /**
  * The page `page` of a list, counted from one and `pageSize` long, and which it is of how many:
  * a page past the end, or no page at all, is the last or the first, and an empty list has one.
