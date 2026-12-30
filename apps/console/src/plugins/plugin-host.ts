@@ -15,7 +15,6 @@ import {
   FrameReader,
   frameWithin,
   LOG_MESSAGE_CHARS_AT_MOST,
-  lineKept,
 } from "./frames.js";
 import type {
   CallResult,
@@ -235,11 +234,7 @@ class PluginThread {
         this.lines += 1;
         // One more than are kept, by which the parent says that the rest of them is not.
         if (this.lines <= LOG_LINES_A_MINUTE + 1) {
-          send({
-            t: "log",
-            level: message.level,
-            ...lineKept(String(message.message), message.fields),
-          });
+          send(message);
         }
         return;
       }
