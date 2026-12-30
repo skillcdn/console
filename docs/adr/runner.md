@@ -87,6 +87,7 @@ Spec: [runner/updates.md](../specs/runner/updates.md), "The product is kept curr
 ## ADR-0261: A runner knows when its product's sign-in ends and says so ahead, and the account renews it
 
 The runner knows the end of its product's sign-in from the day of the secret the product signs in with, where the account's settings hand it one, and else from the product's own word where its driver can ask; a product that renews its sign-in by itself is never asked.
+The question runs beside the runner's loop, which waits for no answer of it: at the console it stands in line with everybody's calls.
 It tells the account ahead, at leads that are constants of the runner, each once for a period of a sign-in, in a word of its own that wakes an agent at rest (ADR-0204).
 The account renews the sign-in, and the runner makes none.
 The heartbeat says the end, and whom the account reports to is notified once it is within `SIGN_IN_TOLD_DAYS`.

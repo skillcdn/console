@@ -6,7 +6,7 @@ import {
 } from "../vocabulary.js";
 import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
-import { endOf, wait, waitFrom } from "./process.js";
+import { beganOf, endOf, wait, waitFrom, waitTo } from "./process.js";
 import {
   askingAgain,
   browserNotStarted,
@@ -55,6 +55,11 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
  * its one queue, which a product that hangs would stall.
  */
 const PROBE_TIMEOUT_MS = 30_000;
+/**
+ * How long the question of the sign-in's end waits for its process to begin, where that is not at
+ * once: at the console it stands among the calls of everybody's agents.
+ */
+const PLACE_TIMEOUT_MS = 600_000;
 /** How much of a tool's input a tool call shows when the tool is not one whose input reads as a line. */
 const MAX_INPUT_LENGTH = 4000;
 
@@ -1208,16 +1213,25 @@ export function signInEndOf(text: string): { readonly endsAt: string } | undefin
 
 /**
  * Asks the product when its sign-in ends, with what a session is started with (ADR-0261):
- * nothing where it does not say, is not signed in or did not answer in time. Never rejects.
+ * nothing where it does not say, is not signed in or did not answer in time, and `unasked` where
+ * its process never began. Never rejects.
  */
 export function claudeSignInEnds(
   host: DriverHost,
   command: string,
-): (env: Readonly<Record<string, string>>) => Promise<{ readonly endsAt: string } | undefined> {
-  return async (env) => {
+): NonNullable<NonNullable<Driver["signIn"]>["ends"]> {
+  return async (env, letGo) => {
     try {
       const child = host.spawn(command, ["auth", "status", "--json"], { cwd: host.cwd, env });
       child.end();
+      const began = beganOf(child);
+      const nobodyWaits = new Promise<"timeout">((resolve) => {
+        const over = (): void => resolve("timeout");
+        letGo?.addEventListener("abort", over, { once: true });
+        if (letGo?.aborted === true) {
+          over();
+        }
+      });
       const read = (async (): Promise<{ text: string | undefined }> => {
         let text = "";
         for await (const line of child.lines) {
@@ -1236,12 +1250,16 @@ export function claudeSignInEnds(
       const said = await Promise.race([
         read,
         waitFrom(child, host.timing?.probeMs ?? PROBE_TIMEOUT_MS),
+        waitTo(child, host.timing?.placeMs ?? PLACE_TIMEOUT_MS),
+        nobodyWaits,
       ]);
       if (said === "timeout") {
         child.kill("SIGKILL");
-        return undefined;
       }
-      return said.text === undefined ? undefined : signInEndOf(said.text);
+      if (!began()) {
+        return "unasked";
+      }
+      return said === "timeout" || said.text === undefined ? undefined : signInEndOf(said.text);
     } catch {
       return undefined;
     }

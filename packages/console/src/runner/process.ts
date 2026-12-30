@@ -100,6 +100,15 @@ export const waitFrom = async (
   return waits(ms);
 };
 
+/**
+ * So much time gone by in which a child's process did not begin, for whoever would not wait for
+ * its place any longer. Never over for one that began in it, or that never will, whose end says so.
+ */
+export const waitTo = async (child: Pick<Child, "started">, ms: number): Promise<"timeout"> =>
+  child.started !== undefined && (await Promise.race([child.started, wait(ms)])) === "timeout"
+    ? "timeout"
+    : new Promise<never>(() => undefined);
+
 /** Whether a child's process ever began, for all that is known as it is asked: one ended before it did never will. */
 export const beganOf = (child: Pick<Child, "started">): (() => boolean) => {
   let began = child.started === undefined;

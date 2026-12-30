@@ -102,9 +102,10 @@ function watched(
       : {
           signIn: {
             ...signIn,
-            async ends(env) {
-              const said = await ends(env);
-              const at = Date.parse(said?.endsAt ?? "");
+            async ends(env, letGo) {
+              const said = await ends(env, letGo);
+              const at =
+                said === undefined || said === "unasked" ? Number.NaN : Date.parse(said.endsAt);
               if (Number.isFinite(at)) {
                 await kept(signIns.ends(account, new Date(at)));
               }

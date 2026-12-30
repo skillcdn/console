@@ -892,6 +892,11 @@ type Message =
   | { readonly t: "flush" }
   /** A wake source raised something, or what it raised was not taken: how the agent stands to it is looked at again. */
   | { readonly t: "shown" }
+  /** What the product answered of its sign-in's end, asked beside the loop (ADR-0261). */
+  | {
+      readonly t: "signed";
+      readonly said: { readonly endsAt: string } | "unasked" | undefined;
+    }
   | { readonly t: "heartbeat" }
   /** The runner's own install of a newer command ended (ADR-0220): well, or not and why. */
   | {
@@ -1279,6 +1284,8 @@ export function createRunner(options: RunnerOptions): Runner {
   let signIn: SignInEnd | undefined;
   let signInKept: SignInKept = {};
   let signInLooked: number | undefined;
+  /** The question of it that is out, and whether what it was asked with may have changed since. */
+  let signInAsked: { readonly letGo: AbortController; anew: boolean } | undefined;
   /** The version the state is kept as (ADR-0187): up to it the agent was told what an update asks of an account. */
   let ranAs: string | undefined;
   /**
@@ -1746,8 +1753,8 @@ export function createRunner(options: RunnerOptions): Runner {
   /**
    * Looks at the product's sign-in (ADR-0261): the day of the secret the product is handed as
    * its sign-in, where the settings map one, and else what the product says of itself, asked
-   * with what a session is handed of the store. A product that renews its sign-in by itself is
-   * not asked, and an end that does not read is not known: nothing is said of it.
+   * beside the loop. A product that renews its sign-in by itself is not asked, and an end that
+   * does not read is not known: nothing is said of it.
    */
   const lookAtSignIn = async (): Promise<void> => {
     signInLooked = options.now();
@@ -1757,26 +1764,71 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     const name = signInSecret();
-    let read: SignInEnd | undefined;
-    if (name !== undefined) {
-      const day = secretDays.get(name)?.expiresOn ?? null;
-      const endsAt = day === null ? undefined : endOfDay(day);
-      read = endsAt === undefined ? undefined : { endsAt, by: "secret", secret: name };
-    } else if (watched.ends !== undefined) {
-      const env: Record<string, string> = {};
-      // A product that works elsewhere is handed no secret (ADR-0381), when it is asked too.
-      for (const [variable, secret] of away ? [] : Object.entries(config.secrets.env)) {
-        const value = secretValues.get(secret);
-        if (value !== undefined) {
-          env[variable] = value;
-        }
-      }
-      const said = await watched.ends(env).catch(() => undefined);
-      read =
-        said === undefined || !Number.isFinite(Date.parse(said.endsAt))
-          ? undefined
-          : { endsAt: new Date(Date.parse(said.endsAt)).toISOString(), by: "product" };
+    if (name === undefined && watched.ends !== undefined) {
+      askSignIn(watched.ends);
+      return;
     }
+    const day = name === undefined ? null : (secretDays.get(name)?.expiresOn ?? null);
+    const endsAt = day === null ? undefined : endOfDay(day);
+    await takeSignIn(
+      name === undefined || endsAt === undefined
+        ? undefined
+        : { endsAt, by: "secret", secret: name },
+    );
+  };
+
+  /**
+   * Asks the product of its sign-in's end, with what a session is handed of the store. Beside
+   * the loop, which takes the answer when it comes (`signed`): at the console the question may
+   * wait for its place for as long as another account's turn lasts, and no heartbeat, signal or
+   * stop waits with it.
+   */
+  const askSignIn = (ends: NonNullable<NonNullable<Driver["signIn"]>["ends"]>): void => {
+    if (signInAsked !== undefined) {
+      signInAsked.anew = true;
+      return;
+    }
+    const env: Record<string, string> = {};
+    // A product that works elsewhere is handed no secret (ADR-0381), when it is asked too.
+    for (const [variable, secret] of away ? [] : Object.entries(config.secrets.env)) {
+      const value = secretValues.get(secret);
+      if (value !== undefined) {
+        env[variable] = value;
+      }
+    }
+    const letGo = new AbortController();
+    signInAsked = { letGo, anew: false };
+    void ends(env, letGo.signal)
+      .catch(() => undefined)
+      .then((said) => push({ t: "signed", said }));
+  };
+
+  /** Takes what the product answered: asked again where that is of before, and at the next heartbeat where it never was. */
+  const onSigned = async (
+    said: { readonly endsAt: string } | "unasked" | undefined,
+  ): Promise<void> => {
+    const anew = signInAsked?.anew === true;
+    signInAsked = undefined;
+    if (anew) {
+      await lookAtSignIn();
+      return;
+    }
+    if (said === "unasked") {
+      signInLooked = undefined;
+      return;
+    }
+    const before = signIn?.endsAt;
+    const at = said === undefined ? Number.NaN : Date.parse(said.endsAt);
+    await takeSignIn(
+      Number.isFinite(at) ? { endsAt: new Date(at).toISOString(), by: "product" } : undefined,
+    );
+    if (signIn?.endsAt !== before) {
+      // Said at once, and an agent at rest woken where a word of it is owed.
+      push({ t: "heartbeat" });
+    }
+  };
+
+  const takeSignIn = async (read: SignInEnd | undefined): Promise<void> => {
     signIn = read;
     if (read === undefined) {
       return;
@@ -1785,7 +1837,7 @@ export function createRunner(options: RunnerOptions): Runner {
     const period = periodOf(signInKept, read, options.now());
     if (before === undefined || !sameEnd(before, period.end)) {
       log(
-        `the product's sign-in ends ${read.endsAt}, ${name === undefined ? "as the product says" : `by the day the secret ${name} carries`}`,
+        `the product's sign-in ends ${read.endsAt}, ${read.secret === undefined ? "as the product says" : `by the day the secret ${read.secret} carries`}`,
       );
     }
     if (period.end !== signInKept.end || period.said !== signInKept.said) {
@@ -6331,6 +6383,8 @@ export function createRunner(options: RunnerOptions): Runner {
               // Looked at below, as after anything else.
             } else if (message.t === "installed") {
               await onInstalled(message.version, message.ended);
+            } else if (message.t === "signed") {
+              await onSigned(message.said);
             } else {
               // A timer counts no time the machine sleeps in, and rings late by as much: what
               // was to be handed over at a moment is looked for by the clock at every heartbeat.
@@ -6439,6 +6493,8 @@ export function createRunner(options: RunnerOptions): Runner {
         for (const timer of timers) {
           clearTimeout(timer);
         }
+        // A question that waits for its place gives it up: nobody is there for the answer.
+        signInAsked?.letGo.abort();
         // What the wake sources showed of the agent is taken back while its session ends
         // (ADR-0170): a runner that is gone shows nothing.
         const shown = showLast();
@@ -6508,6 +6564,7 @@ export function createRunner(options: RunnerOptions): Runner {
       void jobs?.stop().catch(() => undefined);
       void session?.driver.stop().catch(() => undefined);
       letPushGo.abort();
+      signInAsked?.letGo.abort();
       abort.abort();
       sayLeft(await ending.giveUp(sourcing), step);
       await keepKept();

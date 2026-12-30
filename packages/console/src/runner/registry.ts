@@ -111,6 +111,8 @@ export interface DriverHost {
     | {
         readonly setMs?: number | undefined;
         readonly probeMs?: number | undefined;
+        /** How long a question to the product waits for its process to begin, where that is not at once. */
+        readonly placeMs?: number | undefined;
         readonly inputMs?: number | undefined;
         /** How long a message is held before it is tried again, try by try, the last for every try after. */
         readonly holdMs?: readonly number[] | undefined;

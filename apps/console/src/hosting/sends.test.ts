@@ -443,7 +443,7 @@ describe("a message whose call waits for its place", () => {
     const ended = endOf(turn);
     await expect.poll(() => at.calls.length).toBe(1);
     const make = of.driver === "claude-cloud" ? createClaudeCloudDriver : createCodexCloudDriver;
-    const session = make({
+    const driver = make({
       spawn: at.sends.spawnFor(of, at.signIns.keeper),
       cwd: "/",
       scratch: at.sends.scratch,
@@ -452,7 +452,14 @@ describe("a message whose call waits for its place", () => {
         environment: "reviews",
       },
       timing: { reportMs: [600_000, 600_000], ...timing },
-    }).start({ cwd: "/", env: {}, model: null, effort: null, resume: undefined });
+    });
+    const session = driver.start({
+      cwd: "/",
+      env: {},
+      model: null,
+      effort: null,
+      resume: undefined,
+    });
     const events: { readonly type: string }[] = [];
     void (async () => {
       for await (const event of session.events) {
@@ -462,6 +469,7 @@ describe("a message whose call waits for its place", () => {
     await session.send({ text: "Go on.", images: [], priority: "next" });
     return {
       ...at,
+      driver,
       session,
       said: () => events.map(({ type }) => type),
       frees: async () => {
@@ -487,6 +495,23 @@ describe("a message whose call waits for its place", () => {
     await expect.poll(at.said).toContain("taken");
     expect(at.said()).not.toContain("outcome_unknown");
     expect(at.calls).toHaveLength(2);
+    await at.session.stop();
+    await at.sends.close();
+  });
+
+  it("has nothing of its account's before it but what is still wanted: a question of the sign-in's end that is let go of leaves the line", async () => {
+    const at = await behindATurn(WAITS, {});
+    const letGo = new AbortController();
+    const asked = at.driver.signIn?.ends?.({}, letGo.signal);
+    await longer();
+    letGo.abort();
+    expect(await asked).toBe("unasked");
+    await at.frees();
+    await expect.poll(at.said).toContain("taken");
+    // The account's next call comes behind the message, and the question was none.
+    const next = at.sends.spawnFor(WAITS, at.signIns.keeper);
+    await endOf(next("/products/claude", ["auth", "status", "--json"], { cwd: "/", env: {} }));
+    expect(at.calls).toHaveLength(3);
     await at.session.stop();
     await at.sends.close();
   });

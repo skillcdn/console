@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as after } from "node:timers/promises";
 import { describe, expect, it, type TestContext } from "vitest";
-import { beganOf, createRun, createSpawn, waitFrom } from "./process.js";
+import { beganOf, createRun, createSpawn, waitFrom, waitTo } from "./process.js";
 
 // A command run to its end on this machine, as a job of the runner's is (ADR-0295): processes
 // of this runtime, small ones, each ended within the second.
@@ -278,6 +278,18 @@ describe.concurrent("when a process began", () => {
     begins.resolve(true);
     await expect.poll(() => over).toBe(1);
     expect(await Promise.race([none, after(20, "never")])).toBe("never");
+  });
+
+  it("is waited for so long and no longer, where whoever waits says how long", async ({
+    expect,
+  }) => {
+    const never = new Promise<boolean>(() => undefined);
+    expect(await waitTo({ started: never }, 10)).toBe("timeout");
+    // Nothing is over for one that began in the time, that never will, or that began at once.
+    const others = [{ started: Promise.resolve(true) }, { started: Promise.resolve(false) }, {}];
+    expect(
+      await Promise.race([...others.map((child) => waitTo(child, 10)), after(80, "never")]),
+    ).toBe("never");
   });
 
   it("is known as it is asked: not yet, by now, or not at all", async ({ expect }) => {

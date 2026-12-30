@@ -531,8 +531,8 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     expect(asked[0]).toEqual({});
     expect(log).toContain(`the product's sign-in ends ${end}, as the product says`);
     expect(log).toContain(`the agent was woken that its product's sign-in ends ${end}`);
-    // The console is told from the first heartbeat on.
-    expect(console.beats[0]?.signIn).toEqual({ endsAt: end, by: "product" });
+    await until("the heartbeat", () => console.beats.at(-1)?.signIn?.endsAt === end);
+    expect(console.beats.at(-1)?.signIn).toEqual({ endsAt: end, by: "product" });
     // Kept once the product took it: a message never taken leaves the word owed.
     expect(saved.some((state) => state.signIn?.said !== undefined)).toBe(false);
     session.emit(...STARTED, { type: "taken" });
@@ -551,6 +551,60 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     console.signal({ text: "Begin." });
     await until("the second message", () => session.sent.length === 2);
     expect(says(session.sent[1]?.text)).toBe(false);
+  });
+
+  it("waits with nothing for the product's answer: its heartbeats, the signals and its end go on, a question that was never asked is asked again, and one of a store that changed since once more", async ({
+    setup,
+  }) => {
+    type Said = { readonly endsAt: string } | "unasked" | undefined;
+    const asked: {
+      readonly env: Readonly<Record<string, string>>;
+      readonly letGo: AbortSignal | undefined;
+      readonly answers: (said: Said) => void;
+    }[] = [];
+    const { console, begun, runner, done } = setup({
+      config: { secrets: { env: { GIT_TOKEN: "git.token" }, files: {} } },
+      before: (at) => at.secrets.set("git.token", "an-invented-value"),
+      state: NOTHING_KEPT,
+      driver: {
+        signIn: {
+          ends: (env, letGo) =>
+            new Promise<Said>((resolve) => {
+              letGo?.addEventListener("abort", () => resolve("unasked"), { once: true });
+              asked.push({ env, letGo, answers: resolve });
+            }),
+        },
+      },
+    });
+    await until("its heartbeats", () => console.beats.length >= 3);
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await console.turnOver();
+    expect(console.beats.at(-1)?.signIn).toBeNull();
+    expect(asked.map(({ env }) => env)).toEqual([{ GIT_TOKEN: "an-invented-value" }]);
+    asked[0]?.answers("unasked");
+    await until("the second question", () => asked.length === 2);
+    // The store changes while the second waits: what that one hears is of before.
+    console.secrets.set("git.token", "another-invented-value");
+    console.secretSaid.set("git.token", { setAt: "2026-11-11T09:00:00.000Z", expiresOn: null });
+    const before = console.beats.length;
+    await until("the store to be read", () => console.beats.length >= before + 3);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answers({ endsAt: new Date(Date.now() + 20 * DAY).toISOString() });
+    await until("the third question", () => asked.length === 3);
+    expect(asked[2]?.env).toEqual({ GIT_TOKEN: "another-invented-value" });
+    expect(console.beats.at(-1)?.signIn).toBeNull();
+    const end = new Date(Date.now() + 30 * DAY).toISOString();
+    asked[2]?.answers({ endsAt: end });
+    await until("the heartbeat", () => console.beats.at(-1)?.signIn?.endsAt === end);
+    // Answered, it is asked again in hours.
+    await sleep(150);
+    expect(asked).toHaveLength(3);
+    console.secretSaid.set("git.token", { setAt: "2026-11-11T10:00:00.000Z", expiresOn: null });
+    await until("the fourth question", () => asked.length === 4);
+    runner.stop();
+    await done;
+    expect(asked.map(({ letGo }) => letGo?.aborted)).toEqual([false, false, false, true]);
   });
 
   it("says nothing beyond the first lead, each lead once as it comes, and nothing of an end that moves on or was renewed, which begins anew", async ({

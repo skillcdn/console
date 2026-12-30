@@ -2132,6 +2132,37 @@ describe("the claude driver", () => {
     expect(await ends).toEqual({ endsAt: "2026-12-27T09:28:00.000Z" });
   });
 
+  it("says that it never asked where the product's process did not begin: its place was long in coming, nobody waited for the answer any more, or it never would", async () => {
+    const asking = (started: Promise<boolean>, placeMs?: number) => {
+      const fake = fakeChild();
+      const letGo = new AbortController();
+      const driver = createClaudeDriver({
+        spawn: () => ({ ...fake.child, started }),
+        cwd: "/d",
+        timing: { probeMs: 20_000, placeMs },
+      });
+      return { fake, letGo, said: driver.signIn?.ends?.({}, letGo.signal) };
+    };
+    const never = new Promise<boolean>(() => undefined);
+    const long = asking(never, 50);
+    expect(await long.said).toBe("unasked");
+    expect(long.fake.killed).toEqual(["SIGKILL"]);
+    const left = asking(never);
+    left.letGo.abort();
+    expect(await left.said).toBe("unasked");
+    expect(left.fake.killed).toEqual(["SIGKILL"]);
+    const none = asking(Promise.resolve(false));
+    none.fake.exits(null);
+    expect(await none.said).toBe("unasked");
+    // One whose process runs was asked, and is ended with the wait for it.
+    const runs = asking(Promise.resolve(true), 50);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(runs.fake.killed).toEqual([]);
+    runs.letGo.abort();
+    expect(await runs.said).toBeUndefined();
+    expect(runs.fake.killed).toEqual(["SIGKILL"]);
+  });
+
   it("takes what the product says of its sign-in as data: a moment written as one, and nothing for anything else", () => {
     for (const text of [
       "",

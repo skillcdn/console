@@ -33,7 +33,7 @@ import {
 import type { HostedHost } from "./account.js";
 import { createHostedAccounts, type HostedAccounts } from "./accounts.js";
 import { inProcessFetch } from "./fetch.js";
-import { createPlaces, createRoom } from "./places.js";
+import { createPlaces, createRoom, type Places } from "./places.js";
 import type { ProductFound } from "./products.js";
 import { createSends, type SendAccount } from "./sends.js";
 
@@ -114,12 +114,14 @@ const threadsOf = (handle: string): string[][] => {
 };
 
 /** A process of the role: its accounts, over a volume of its own. */
-async function process_(over: Partial<HostedHost> & { found?: ProductFound } = {}) {
+async function process_(
+  over: Partial<HostedHost> & { found?: ProductFound; places?: Places } = {},
+) {
   volumes += 1;
   const logger = pino({ level: "info" }, { write: (line: string) => void lines.push(line) });
   const sends = createSends({
     dir: join(root, `volume-${volumes}`),
-    places: createPlaces({ atOnce: 8, aWorkspace: 4 }),
+    places: over.places ?? createPlaces({ atOnce: 8, aWorkspace: 4 }),
     spawn: handed.spawn,
     logger,
     lookEveryMs: 20,
@@ -192,6 +194,7 @@ beforeAll(async () => {
     ["noor", "Noor"],
     ["otto", "Otto"],
     ["pia", "Pia"],
+    ["rosa", "Rosa"],
   ] as const) {
     // One of them has a sign-in at the git host as well, to look at its own sessions with.
     const login = handle === "mira" ? "carol" : `${handle}-agent`;
@@ -305,6 +308,37 @@ describe("an account whose settings say that it runs at the console", () => {
     expect(words.split("The release may go.")).toHaveLength(2);
     // The secret of its session stands in no line of the log, and no word of a sign-in.
     expect(lines.join("\n")).not.toMatch(/cns_a_|invented-/);
+  });
+
+  it("is heard from, and let go of at once, while every call of it waits for its place", async () => {
+    // Every place is another account's, in a turn that lasts.
+    const waiting: AbortSignal[] = [];
+    const places: Places = {
+      take: ({ signal }) =>
+        new Promise((resolve) => {
+          waiting.push(signal);
+          signal.addEventListener("abort", () => resolve(undefined), { once: true });
+        }),
+    };
+    signIns.link(accountOf("rosa", "claude-cloud"));
+    signIns.link(accountOf("rosa"));
+    await set("rosa", {
+      runs: "hosted",
+      driver: "claude-cloud",
+      cloud: { session: "cse_01ABCDEFGHJKLMNPQRSTUVW2" },
+    });
+    const one = await process_({ places });
+    await one.accounts.look(ALL);
+    await expect.poll(async () => (await agentOf("rosa")).state?.state, within).toBe("running");
+    // It asked its product until when the sign-in is good, and waits with nothing for that.
+    await expect.poll(() => waiting.length, within).toBeGreaterThan(0);
+    const heard = (await agentOf("rosa")).state?.heardAt;
+    await expect.poll(async () => (await agentOf("rosa")).state?.heardAt, within).not.toBe(heard);
+    await one.accounts.close(false);
+    // Nothing of it stands in the line any more, before the calls themselves are ended.
+    await expect
+      .poll(() => one.host.sends.busy(accountOf("rosa", "claude-cloud")), within)
+      .toBe(false);
   });
 
   it("is let go of in a quiet workspace, and begun again as something waits for it", async () => {

@@ -8,6 +8,8 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   The end is the day of the secret the product is handed as its sign-in, that day's start in UTC, where the account's settings map the variable the product reads a token from to a secret the account's store holds; else what the product says of itself, where its driver can ask (`claude`); else nothing is known, and nothing is said.
   A product that renews its sign-in by itself (`codex`) is not asked.
   The runner looks when it starts, every six hours, when the account's store changed, and once the turn that carried its word is over; an end that does not read is not known until a look reads one.
+  The product is asked beside the runner's other work, so the end is said with a heartbeat once it is known and never waited for: at the console the question waits for its place among everybody's calls ([ADR-0380](../../adr/runner-service.md)).
+  One that found none within ten minutes gives the wait up and is asked again at the next heartbeat, and one that waits as the runner ends is let go of.
   The word is the runner's own, under its header, 7, 3 and 1 days before an end the product reports and 14, 7, 3 and 1 days before a secret's day, each lead once for a period of a sign-in:
   `Your product's sign-in ends: Claude Code is signed in until <moment>, in 2 days, by the product's own word. Renew it before then, with the longest-lived sign-in the product offers: <what the driver names>. Do what of it you can yourself, and ask whom you report to only for the step a person must take.`,
   then how the new sign-in is kept so that the runner sees it and how often this is said, 1,200 characters at the most.

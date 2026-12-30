@@ -481,12 +481,15 @@ export interface Driver {
         readonly longest?: string | undefined;
         /**
          * Asks the product when its sign-in ends, with what a session is started with: nothing
-         * where it does not say, is not signed in or did not answer in time. Never rejects, and
-         * nothing the product printed is kept beyond the moment.
+         * where it does not say, is not signed in or did not answer in time, and `unasked`
+         * where its process never began, whether it waited for its place too long or `letGo`
+         * said that nobody waits for the answer any more. Never rejects, and nothing the product
+         * printed is kept beyond the moment.
          */
         ends?(
           env: Readonly<Record<string, string>>,
-        ): Promise<{ readonly endsAt: string } | undefined>;
+          letGo?: AbortSignal,
+        ): Promise<{ readonly endsAt: string } | "unasked" | undefined>;
       }
     | undefined;
   probe(): Promise<Probe>;
