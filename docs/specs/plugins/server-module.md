@@ -59,7 +59,7 @@ export default definePlugin({
 | `jobs` | `{ [name]: { about, every, at?, run } }` | `every` an ISO 8601 duration of five minutes or more; `at` a time of day (`HH:MM`) in the workspace's time zone, for a daily or longer `every`; one run of a job at a time |
 | `upgrades` | `[{ to, about, run }]` | run in order by the `migrate` role from the installed `dataVersion` to the manifest's, each with `ctx` as a job has it ([Lifecycle](host-and-lifecycle.md#lifecycle)) |
 | `api` | `{ [name]: { about, input, run } }` | what other plugins may call with `plugins:<key>`; `input` a zod schema; `run(ctx, input)` with the caller passed through |
-| `onEnable`, `onDisable` | `(ctx) => Promise<void>` | optional; run when an administrator enables or disables |
+| `onEnable`, `onDisable` | `(ctx) => Promise<void>` | optional; run when an administrator enables or disables; once `onDisable` is over, however it went, the plugin's host is ended |
 
 One part needs more than its row:
 

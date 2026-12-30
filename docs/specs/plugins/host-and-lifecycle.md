@@ -19,6 +19,12 @@ Disabling and purging go by the state kept for every process: such a plugin is d
 A process that starts with the new version writes that the plugin waits: disabled then, none of its code is run.
 `enabledAt` of what the console answers of a plugin says so: when it was enabled by that state, `null` where there is nothing to disable; the settings offer to disable by it, and to purge where it is `null`.
 
+A plugin that is off has no host.
+Once `onDisable` ran, failed or reached its bound, the process that disables it ends its host, with whatever still ran in it, before it answers, and so does a purge.
+Every other process that has a host of it ends that within ten seconds, by the state that is kept, and one that was read and never enabled too; what is cut off so counts as no failure.
+Enabled again it begins in a new host, with nothing in its module's memory, in a process that had not ended the one before yet as well.
+A package that leaves the directory is noticed as a process starts, and its host ended with the process before.
+
 Upgrades: the `migrate` role, before the `api` and `worker` roles start on a new image, runs each enabled plugin's SQL migrations and `upgrades` from the installed versions to the manifest's, in a host of its own, under the console's migration lock.
 An upgrade runs as the plugin itself, with every role of its own, and reaches through `ctx` what a job reaches: its records, its SQL, the board within its capabilities, its events and its outbound requests; its secrets only where the role is given the sign-in configuration the `api` role has, which a deployment need not give it.
 Each step that went through moves the install one data version on and leaves `plugin.upgraded`; a step that fails stops that plugin there with `plugin.failed` and its reason, and the other plugins go on.

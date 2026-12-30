@@ -224,6 +224,10 @@ class HostProcess {
   /** Whether the child has its module loaded, and neither ended nor said that it is leaving. */
   private up = false;
   private stopping = false;
+  /** Whether the host was ended until it is called again, and by nothing it did. */
+  private resting = false;
+  /** When its plugin was turned on, as the last call that said a later time had it; none where it was not called yet. */
+  since: number | undefined;
   private readonly calls = new Map<string, RunningCall & { pending: Pending<CallResult> }>();
   private loading: Pending<LoadReply> | undefined;
   private plugin: HostPlugin;
@@ -476,7 +480,7 @@ class HostProcess {
         return;
       }
       void this.start().then((reply) => {
-        if (this.stopping) {
+        if (this.stopping || this.resting) {
           return;
         }
         if (reply.ok) {
@@ -695,6 +699,7 @@ class HostProcess {
     if (this.stopping) {
       return { ok: false, error: "the plugin's host was told to end", problems: [] };
     }
+    this.resting = false;
     let reply: LoadReply;
     try {
       await this.spawn();
@@ -764,7 +769,7 @@ class HostProcess {
     if (reply.ok) {
       return undefined;
     }
-    if (this.stopping) {
+    if (this.stopping || this.resting) {
       return WORK_ENDED;
     }
     this.side.options.logger.error(
@@ -776,8 +781,55 @@ class HostProcess {
     return UNAVAILABLE;
   }
 
+  /**
+   * Runs one call in the host, which is started for it where it is not up. `since` says when the
+   * plugin was turned on: a host that was called before that holds what is over, and is ended first.
+   */
+  async run(id: string, call: PluginCall, since: number | undefined): Promise<CallResult> {
+    const before = this.since;
+    if (since !== undefined && (before === undefined || since > before)) {
+      this.since = since;
+      if (before !== undefined) {
+        await this.rest();
+      }
+    }
+    const { onDemand } = this.side.options;
+    return onDemand === undefined ? this.callKept(id, call) : this.callOnDemand(id, call, onDemand);
+  }
+
+  /** Whether the host is up or on its way to be: one that is read for the first time is not to be ended yet, and is not said. */
+  get there(): boolean {
+    return (
+      (this.child !== undefined || this.restartTimer !== undefined) &&
+      (this.since !== undefined || this.starting === undefined)
+    );
+  }
+
+  /** Ends the host and what runs in it until it is called again, and resolves once its process is gone. */
+  async rest(): Promise<void> {
+    clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
+    this.resting = true;
+    // Whatever kept it from being started was of what is over.
+    this.notBefore = 0;
+    this.failures = 0;
+    const gone = (async () => {
+      await this.endChild(WORK_ENDED);
+      // One that was on its way up is told so by its end.
+      await this.starting;
+    })();
+    // Who calls it meanwhile waits for that, and brings up the next one.
+    this.leaving = gone;
+    await gone;
+    this.giveUpPlace();
+  }
+
   /** Runs one call in the host as `callKept` does, the host started for it where it is not up. */
-  async callOnDemand(id: string, call: PluginCall, onDemand: HostsOnDemand): Promise<CallResult> {
+  private async callOnDemand(
+    id: string,
+    call: PluginCall,
+    onDemand: HostsOnDemand,
+  ): Promise<CallResult> {
     this.wanted += 1;
     try {
       this.bringing ??= this.bringUp(onDemand).finally(() => {
@@ -804,9 +856,12 @@ class HostProcess {
   }
 
   /** Runs one call in a host that is kept up, once the next one is where this one is leaving or that one is coming. */
-  async callKept(id: string, call: PluginCall): Promise<CallResult> {
+  private async callKept(id: string, call: PluginCall): Promise<CallResult> {
     if (!this.up) {
       await this.leaving;
+      if (this.resting) {
+        this.startAgain(0);
+      }
       await this.starting;
     }
     return this.call(id, call);
@@ -815,7 +870,7 @@ class HostProcess {
   /** Runs one call in the plugin's thread and answers its result, or the refusal. */
   private call(id: string, call: PluginCall): Promise<CallResult> {
     if (!this.up) {
-      return Promise.resolve({ ok: false, error: UNAVAILABLE });
+      return Promise.resolve({ ok: false, error: this.resting ? WORK_ENDED : UNAVAILABLE });
     }
     return new Promise<CallResult>((resolve) => {
       // The host ends the call at its bound; this is the fence behind it.
@@ -1012,8 +1067,26 @@ export class PluginHost {
     this.leaving.add(gone);
   }
 
-  /** Runs one call in the plugin's thread and answers its result, or the refusal. */
-  call(plugin: string, call: PluginCall): Promise<CallResult> {
+  /** The plugins whose hosts are up, or are to be, each with when it was turned on as its calls had it. */
+  there(): ReadonlyMap<string, number | undefined> {
+    return new Map(
+      [...this.hosts].flatMap(([key, host]) => (host.there ? [[key, host.since] as const] : [])),
+    );
+  }
+
+  /**
+   * Ends a plugin's host with what runs in it, which is cut off as by the end of the process's
+   * work and has failed at nothing; the next call into the plugin starts a new one.
+   */
+  async rest(key: string): Promise<void> {
+    await this.hosts.get(key)?.rest();
+  }
+
+  /**
+   * Runs one call in the plugin's thread and answers its result, or the refusal. `since` says
+   * when the plugin was turned on, by which a host that was up before that is ended first.
+   */
+  call(plugin: string, call: PluginCall, since?: number): Promise<CallResult> {
     const host = this.hosts.get(plugin);
     if (host === undefined) {
       return Promise.resolve({
@@ -1023,10 +1096,7 @@ export class PluginHost {
     }
     // One count across the hosts, so that no two calls anywhere have one id.
     this.counter += 1;
-    const id = `c${this.counter}`;
-    return this.options.onDemand === undefined
-      ? host.callKept(id, call)
-      : host.callOnDemand(id, call, this.options.onDemand);
+    return host.run(`c${this.counter}`, call, since);
   }
 
   /** Ends every host and everything in them, and resolves once no process of theirs is left. */

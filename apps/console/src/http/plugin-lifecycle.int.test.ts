@@ -10,7 +10,7 @@ import {
   restWritersSchema,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Plugins } from "../plugins/registry.js";
 import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
@@ -98,6 +98,25 @@ const HOOKS: Written = {
     },`,
 };
 
+/** Counts in its module's memory, works on by itself from its first count on, and ends as it is told to. */
+const COUNTS: Written = {
+  manifest: {
+    settings: [{ key: "end", type: "text", name: { en: "How it ends" } }],
+  },
+  server: `
+    commands: { count: { kind: "command", about: "Counts.", args: {}, roles: null,
+      run: async () => {
+        globalThis.counted = (globalThis.counted ?? 0) + 1;
+        globalThis.ticks ??= setInterval(() => {}, 5);
+        return { text: String(globalThis.counted), data: { pid: process.pid } };
+      } },
+      stay: { kind: "command", about: "Stays.", args: {}, roles: null, run: () => new Promise(() => {}) } },
+    onDisable: async (ctx) => {
+      if (ctx.plugin.settings.end === "fails") throw new Error("it fails");
+      if (ctx.plugin.settings.end === "hangs") await new Promise(() => {});
+    },`,
+};
+
 /** Works by itself too, by a hook and a job, says whose an account at a messenger is, and keeps a line as it is disabled. */
 const GROWS: Written = {
   manifest: { capabilities: ["events:console", "jobs", "people:accounts"] },
@@ -120,6 +139,9 @@ const GROWS: Written = {
     },`,
 };
 
+/** What a call gets on a machine that has much else to do. */
+const LONG = { command: 30_000, query: 30_000, endpoint: 30_000, hook: 30_000, job: 30_000 };
+
 const h = pluginsOn(
   process.env,
   {},
@@ -132,8 +154,11 @@ const h = pluginsOn(
         broken: { module: "throw new Error('it does not load');" },
         hooks: HOOKS,
         grows: GROWS,
+        counts: COUNTS,
       });
     },
+    // Short, for the plugin that hangs as it is turned off.
+    plugins: () => ({ timeouts: { ...LONG, lifecycle: 5_000 } }),
   },
 );
 const { get, send, readAs, makeAgent, commandOf } = apiOf(h);
@@ -189,6 +214,98 @@ describe("a plugin that requires another", () => {
     expect((await disabling("base")).status).toBe(200);
     expect(await refused(await invoke(member, "base", ["say"]))).toEqual([409, "plugin.disabled"]);
   });
+});
+
+describe("a plugin that is turned off", () => {
+  /** What it counted to, and the process it counts in. */
+  const counted = async (by: Pick<ReturnType<typeof apiOf>, "send"> = { send }) => {
+    const answer = await by.send(member, "POST", pluginPath("counts", "invoke"), {
+      argv: ["count"],
+    });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    const { text, data } = (await answer.json()) as { text: string; data: { pid: number } };
+    return { count: Number(text), pid: data.pid };
+  };
+  const isUp = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+
+  it.each(["well", "fails", "hangs"])(
+    "leaves no host once its end was run, which goes %s, and begins with nothing as it is turned on again",
+    async (end) => {
+      await enable(admin, "counts", { consent: [], settings: { end } });
+      const { count, pid } = await counted();
+      expect(count).toBe(1);
+      expect(await counted()).toEqual({ count: 2, pid });
+      expect((await disabling("counts")).status).toBe(200);
+      expect(isUp(pid)).toBe(false);
+      await enable(admin, "counts", { consent: [] });
+      const again = await counted();
+      expect(again.count).toBe(1);
+      expect(again.pid).not.toBe(pid);
+      expect((await disabling("counts")).status).toBe(200);
+      expect(isUp(again.pid)).toBe(false);
+    },
+    90_000,
+  );
+
+  it("has no host in another process either, a moment later, nor one that remembers where it is on again before that", async () => {
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    sources.push(root);
+    const { plugins } = await startPlugins({
+      database: h.database,
+      workspace: h.workspace,
+      root: await install(root, { counts: COUNTS }),
+      env: process.env,
+      clock: { now: () => new Date() },
+      logger: pino({ level: "silent" }),
+      with: { offLookMs: 2_000, timeouts: LONG },
+    });
+    const other = createHarness(h.testDatabase, {
+      providers: [createFixtureProvider("gh")],
+      admins: ["alice"],
+      plugins,
+    });
+    try {
+      const there = apiOf(other);
+      await enable(admin, "counts", { consent: [] });
+      const first = await counted(there);
+      expect(await counted(there)).toEqual({ count: 2, pid: first.pid });
+      // Off and on here, faster than the other looks: it is asked by whoever it was turned on for last.
+      expect((await disabling("counts")).status).toBe(200);
+      await enable(admin, "counts", { consent: [] });
+      const second = await counted(there);
+      expect(second.count).toBe(1);
+      expect(isUp(first.pid)).toBe(false);
+      // Off, and nobody calls it there again: what was at work in it is cut off with it.
+      const from = performance.now();
+      const atWork = there.send(member, "POST", pluginPath("counts", "invoke"), { argv: ["stay"] });
+      expect((await disabling("counts")).status).toBe(200);
+      expect((await atWork).status).toBe(503);
+      expect(performance.now() - from).toBeLessThan(LONG.command);
+      await vi.waitFor(() => expect(isUp(second.pid)).toBe(false), {
+        timeout: 10_000,
+        interval: 50,
+      });
+    } finally {
+      await plugins.stop();
+      await other.close();
+    }
+  }, 120_000);
+
+  it("is purged with no host left of it", async () => {
+    await enable(admin, "counts", { consent: [] });
+    const { pid } = await counted();
+    expect((await disabling("counts")).status).toBe(200);
+    expect(
+      (await send(admin, "POST", pluginPath("counts", "purge"), { confirm: "counts" })).status,
+    ).toBe(204);
+    expect(isUp(pid)).toBe(false);
+  }, 60_000);
 });
 
 describe("what a plugin does as it is enabled and disabled", () => {

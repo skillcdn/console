@@ -26,6 +26,7 @@ import {
 import { discoverPlugins } from "./discovery.js";
 import { encodeFrame, FRAME_BYTES_AT_MOST } from "./frames.js";
 import { type ContextCall, HOST_GONE, HOST_STARTED, PluginHost, restartWait } from "./host.js";
+import { WORK_ENDED } from "./host-room.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
 import { THREAD_ENDED_EXIT, THREAD_ENDS } from "./protocol.js";
@@ -299,6 +300,23 @@ describe("the plugin host", () => {
     const result = await evil("slow", 500);
     expect(result).toEqual({ ok: true, value: { text: "aborted" } });
   });
+
+  it("ends a host with what runs in it until its plugin is called again, and has failed at nothing by that", async () => {
+    await evilAgain();
+    const before = { started: started().length, ended: threadsEnded.length };
+    const atWork = evil("slow", 20_000);
+    expect(host.there().has("evil")).toBe(true);
+    await host.rest("evil");
+    expect(await atWork).toEqual({ ok: false, error: WORK_ENDED });
+    expect(host.there().has("evil")).toBe(false);
+    // Nothing starts it again but a call, and a pause it had before is not this one's.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(started()).toHaveLength(before.started);
+    expect(await Promise.all([evil("ok"), evil("ok")])).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(started()).toHaveLength(before.started + 1);
+    expect(host.there().has("evil")).toBe(true);
+    expect(threadsEnded.slice(before.ended)).toEqual([]);
+  }, 60_000);
 
   it("ends a thread that grows past its memory, and starts it afresh", async () => {
     const result = await evil("memory", 20_000);

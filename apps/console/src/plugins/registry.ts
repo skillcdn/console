@@ -212,6 +212,8 @@ import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
 
 /** How often a process tries again the plugins whose migrations another run's lock kept from it. */
 const SCHEMA_RETRY_MS = 30_000;
+/** How often a process looks for hosts of plugins that are off, whoever turned them off. */
+const OFF_LOOK_MS = 10_000;
 
 /** A plugin as the registry knows it at runtime: the package read, and the module loaded or not. */
 interface Entry {
@@ -373,6 +375,8 @@ export interface PluginsOptions {
   readonly webhooksPerMinute?: number | undefined;
   /** How often the plugins whose migrations wait for another run's lock are tried again; half a minute unless a test says otherwise. */
   readonly schemaRetryMs?: number | undefined;
+  /** How often a process looks for hosts of plugins that are off; `OFF_LOOK_MS` unless a test says otherwise. */
+  readonly offLookMs?: number | undefined;
   /** How long a module that did not load is not asked for again; a minute unless a test says otherwise. */
   readonly failedForMs?: number | undefined;
   /**
@@ -711,6 +715,8 @@ export class Plugins {
   private stopped = false;
   /** The next try of the plugins whose migrations wait for a lock, and the one under way. */
   private schemaRetry: NodeJS.Timeout | undefined;
+  /** Looks for hosts of plugins that are off. */
+  private offLook: NodeJS.Timeout | undefined;
   private retrying: Promise<void> = Promise.resolve();
   /** Whether this deployment gives a plugin a schema of its own: the SQL service, and a database user that may make roles. */
   private sqlAvailable = false;
@@ -810,6 +816,14 @@ export class Plugins {
     }
     if (this.options.suspended === true) {
       return;
+    }
+    if (host !== undefined) {
+      this.offLook = setInterval(() => {
+        this.restOff(host).catch((error: unknown) => {
+          logger.warn({ err: error }, "the hosts of plugins that are off could not be looked for");
+        });
+      }, this.options.offLookMs ?? OFF_LOOK_MS);
+      this.offLook.unref();
     }
     // The installs: a new version that asks more than was consented to waits; a plugin that
     // failed while enabled is said so on the board.
@@ -1056,6 +1070,32 @@ export class Plugins {
     }
   }
 
+  /**
+   * Ends the hosts of plugins that are not on: a plugin turned off by another process, whose
+   * hooks and jobs or commands had a host in this one, and one that was read and never turned on.
+   */
+  private async restOff(host: PluginHost): Promise<void> {
+    const there = host.there();
+    if (this.stopped || there.size === 0) {
+      return;
+    }
+    const workspace = await this.options.workspace();
+    const installs = await this.installsOf(workspace.id);
+    const on = new Set(installs.filter(({ state }) => state === "enabled").map(({ key }) => key));
+    // One that was called since for a later time it was turned on is not what was looked at.
+    const now = host.there();
+    await Promise.all(
+      [...there]
+        .filter(([key, since]) => !on.has(key) && now.has(key) && now.get(key) === since)
+        .map(([key]) => host.rest(key)),
+    );
+  }
+
+  /** Calls into a plugin as it is turned on: a host that was up before that is not the one that answers. */
+  private callInto(install: PluginInstallRecord, call: PluginCall): Promise<CallResult> {
+    return this.host().call(install.key, call, install.enabledAt?.getTime());
+  }
+
   /** Ends the hosts and the plugins' sessions; resolves once they are gone, for whoever asks. */
   stop(): Promise<void> {
     this.stopped = true;
@@ -1065,6 +1105,7 @@ export class Plugins {
 
   private async end(): Promise<void> {
     clearTimeout(this.schemaRetry);
+    clearInterval(this.offLook);
     // The hosts before the sessions: what runs in them is cut off by its own process and known by
     // that, where a statement refused under it would read as the plugin's own failure.
     const hosts = this.options.host?.stop();
@@ -2188,7 +2229,7 @@ export class Plugins {
       });
     }
     if (entry.description.onEnable) {
-      const result = await this.host().call(key, {
+      const result = await this.callInto(install, {
         kind: "enable",
         payload: null,
         info: await this.infoOf(entry, install),
@@ -2247,7 +2288,7 @@ export class Plugins {
       this.options.host !== undefined &&
       install.state === "enabled"
     ) {
-      const result = await this.options.host.call(key, {
+      const result = await this.callInto(install, {
         kind: "disable",
         payload: null,
         info: await this.infoOf(entry, install),
@@ -2269,6 +2310,8 @@ export class Plugins {
       now: this.options.clock.now(),
     });
     this.told.by.over(this.told.as(key));
+    // Whatever became of `onDisable`: nothing of a plugin that is off is left in memory or goes on.
+    await this.options.host?.rest(key);
     this.options.logger.info({ person: by.person.id, plugin: key }, "plugin disabled");
     const detail = await this.get(key, by.person);
     if (detail === undefined) {
@@ -2675,7 +2718,7 @@ export class Plugins {
           : (this.options.timeouts?.query ?? PLUGIN_QUERY_MS),
     };
     const startedAt = performance.now();
-    const result = await this.host().call(key, call);
+    const result = await this.callInto(install, call);
     const durationMs = performance.now() - startedAt;
     const outcome = this.outcomeOf(result);
     this.options.logger.info(
@@ -2965,7 +3008,7 @@ export class Plugins {
       timeoutMs: this.options.timeouts?.endpoint ?? PLUGIN_ENDPOINT_MS,
     };
     const startedAt = performance.now();
-    const result = await this.host().call(key, call);
+    const result = await this.callInto(install, call);
     this.options.logger.info(
       {
         plugin: key,
@@ -3815,6 +3858,7 @@ export class Plugins {
     if (install?.state === "enabled") {
       throw new PluginRefusal("plugin.conflict", "the plugin is enabled; disable it first");
     }
+    await this.options.host?.rest(key);
     const removed = await this.options.records?.purge(workspace.id, key);
     await purgePluginStreams(this.options.database, workspace.id, key);
     if (this.options.sql !== undefined && this.sqlAvailable) {
@@ -4056,7 +4100,7 @@ export class Plugins {
         project: caller.project,
       };
     }
-    const result = await this.host().call(other, {
+    const result = await this.callInto(install, {
       kind: "api",
       name,
       payload: args[2],
@@ -4173,7 +4217,7 @@ export class Plugins {
     }
     try {
       const startedAt = performance.now();
-      const result = await this.host().call(key, {
+      const result = await this.callInto(install, {
         kind,
         name,
         payload,
