@@ -11,6 +11,7 @@ import {
   type ControlServer,
   closeControlDatabase,
   type DatabaseRights,
+  ENDS_PREPARED,
   type Given,
   isPluginRoleOf,
   isWorkspaceNameTaken,
@@ -450,7 +451,7 @@ export const doorAmiss = (door: AtADoor, who: string, rows: readonly Named[]): A
     by: endedBy === "superuser" ? "a superuser" : "the control database's role",
     mend:
       pids.length === 0
-        ? "rollback prepared '<gid>', connected to the database it was prepared in: select gid, owner, database from pg_prepared_xacts says both"
+        ? ENDS_PREPARED
         : endedBy === "administrator" && role !== undefined
           ? atOnce(
               `grant ${quoted(role)} to current_user with inherit true, set false`,

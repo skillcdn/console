@@ -717,8 +717,8 @@ async function ownDatabase(
 const SESSIONS_END_MS = 5_000;
 
 /**
- * Ends every session of a role that signs in no more, in whatever database of the server it
- * stands: one that is left holds what it had, the lock on another workspace's database among it.
+ * Ends every session of a role, in whatever database of the server it stands: one that is left
+ * holds what it had, the lock on another workspace's database among it.
  * The control database's role lends itself what the role holds, which it takes to end them and
  * which the shutting takes back. One that was signing in is looked for again, and one that does
  * not end in time is left to the drop of the role, which then says so.
@@ -739,6 +739,69 @@ async function endSessionsOf(control: ControlDatabase, name: string): Promise<vo
 }
 
 /**
+ * What ends a transaction prepared to be ended later. No session has it, and its name is a word
+ * of whoever prepared it, which is asked for and not said.
+ */
+export const ENDS_PREPARED =
+  "rollback prepared '<gid>', connected to the database it was prepared in: select gid, owner, database from pg_prepared_xacts says both";
+
+/** Who keeps a role from being shut: its own sessions, a transaction it prepared, or somebody else. */
+export const holdingRole = (
+  sessions: readonly { readonly pid: number; readonly database: string | null }[],
+  prepared: boolean,
+): string =>
+  sessions.length > 0
+    ? `its own sessions come back as often as they are ended, by process and database: ${sessions
+        .map(
+          ({ pid, database }) =>
+            `${pid} in ${database === null ? "no database" : `"${plainly(database)}"`}`,
+        )
+        .join(", ")}`
+    : prepared
+      ? `a transaction it prepared to be ended later holds it; mend it, as a superuser, with: ${ENDS_PREPARED}`
+      : "somebody at the server holds it by a change of it that has not ended";
+
+/** How often the sessions of a role are ended that keep it from being shut, before it is said who comes back. */
+const SHUT_ROUNDS = 3;
+
+/**
+ * Has a role sign in no more, and ends what sessions it has. Every role may change its own
+ * password, and one that does in a transaction it leaves open keeps everybody else from changing
+ * the role: its sessions end first, and once more for whoever signed in before the role was shut.
+ * Where one came back and holds it again the shutting waits in vain, and both are done anew. In
+ * the end it is said who holds it, which nothing else says: it is held at no database's door.
+ */
+async function signInNoMore(control: ControlDatabase, name: string): Promise<void> {
+  const db = controlDrizzleOf(control);
+  const role = roleNamed(name);
+  for (let round = 1; ; round += 1) {
+    await endSessionsOf(control, name);
+    try {
+      await db.execute(sql`alter role ${role} with nologin connection limit 0 password null`);
+      break;
+    } catch (error) {
+      const { rows } = await db.execute<{ pid: number; database: string | null }>(
+        sql`select a.pid, a.datname::text as database from pg_stat_activity a join pg_roles r on r.oid = a.usesysid where r.rolname = ${name} order by 1`,
+      );
+      const waited = refusedWith(refusalFrom("", error), "55P03");
+      if (waited && rows.length > 0 && round < SHUT_ROUNDS) {
+        continue;
+      }
+      // What it lent itself to end them does not stay lent.
+      await db.execute(sql`revoke ${role} from current_user`).catch(() => {});
+      const { rows: prepared } = await db.execute(
+        sql`select 1 from pg_prepared_xacts where owner = ${name} limit 1`,
+      );
+      throw refusalFrom(
+        `the workspace's role could not be shut${waited ? ` (${holdingRole(rows, prepared.length > 0)})` : ""}`,
+        error,
+      );
+    }
+  }
+  await endSessionsOf(control, name);
+}
+
+/**
  * Shuts a workspace's role for good: it signs in no more, has no password, and no session
  * anywhere at the server, holds nothing on a database but its own, which goes, and nobody the
  * control database's role lent it to acts as it, that one itself among them. Nothing of the
@@ -748,8 +811,7 @@ async function shutWorkspaceRole(control: ControlDatabase, name: string): Promis
   const db = controlDrizzleOf(control);
   const role = roleNamed(name);
   await made("the workspace's role could not be shut", async () => {
-    await db.execute(sql`alter role ${role} with nologin connection limit 0 password null`);
-    await endSessionsOf(control, name);
+    await signInNoMore(control, name);
     const { rows: members } = await db.execute<{ member: string }>(
       sql`select distinct r.rolname::text as member from pg_auth_members m join pg_roles r on r.oid = m.member where m.roleid = (select oid from pg_roles where rolname = ${name}) and m.grantor = (select oid from pg_roles where rolname = current_user)`,
     );

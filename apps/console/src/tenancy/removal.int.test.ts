@@ -154,6 +154,16 @@ async function signingInAt(address: string): Promise<Socket> {
   return socket;
 }
 
+/** A session of whoever got a workspace's password, in no database of its. */
+async function signedInAs(row: WorkspaceRow): Promise<Client> {
+  const address = new URL(workspaceConfigOf(deployment.config, row)?.database.url ?? "");
+  address.pathname = "/postgres";
+  const session = new Client({ connectionString: address.href });
+  session.on("error", () => {});
+  await session.connect();
+  return session;
+}
+
 /** The lines of the operator's record are the one thing that names a workspace once it is gone. */
 const beyondTheRecord = (places: readonly string[]): string[] =>
   places.filter((place) => !place.startsWith("public.operator_audit: "));
@@ -706,6 +716,109 @@ describe("taking a workspace away", () => {
       await holder.end();
     }
   });
+
+  it("ends its role's sessions before it shuts the role, which one of them may hold", async () => {
+    const holds = await deployment.make("holds");
+    const session = await signedInAs(holds);
+    try {
+      await session.query("begin");
+      await session.query(`alter role current_user password '${randomBytes(16).toString("hex")}'`);
+      const { said, refused } = await remove("holds");
+      expect(refused, said).toBe(false);
+      expect(beyondTheRecord(await found(holds))).toEqual([]);
+    } finally {
+      await session.end().catch(() => {});
+    }
+  }, 180_000);
+
+  it("ends them again where one came back while the role was not to be shut yet, and says who holds it where it stays so", async () => {
+    const row = await deployment.make("returns");
+    const { admin } = deployment;
+    const { rows } = await admin.query<{ id: number }>(
+      "select oid::int as id from pg_roles where rolname = $1",
+      [row.databaseName],
+    );
+    const sessions = async () =>
+      (
+        await admin.query<{ pid: number }>(
+          "select pid from pg_stat_activity where usesysid = $1 order by 1",
+          [rows[0]?.id],
+        )
+      ).rows.map(({ pid }) => pid);
+    // Whoever has its password, and signs in again half a second after each end.
+    let open: Client | undefined;
+    let over = true;
+    const returns = async () => {
+      over = false;
+      while (!over) {
+        open = await signedInAs(row).catch(() => undefined);
+        // Ended with the server's word for it, which is an error of the session's.
+        await (open === undefined ? undefined : once(open, "end").catch(() => {}));
+        await sleep(500);
+      }
+    };
+    let returning: Promise<void> | undefined;
+    // Somebody else keeps the role from being changed for a while.
+    const other = new Client({ connectionString: deployment.adminUrlOf("postgres") });
+    other.on("error", () => {});
+    await other.connect();
+    const hold = async () => {
+      await other.query("begin");
+      await other.query(`alter role ${row.databaseName} connection limit 7`);
+    };
+    try {
+      await hold();
+      const alone = await remove("returns");
+      expect(alone.refused).toBe(true);
+      expect(alone.said).toContain(
+        "it stopped at its sessions: the workspace's role could not be shut (somebody at the server holds it by a change of it that has not ended): the database answered 55P03, ",
+      );
+      returning = returns();
+      await expect.poll(sessions, { timeout: 20_000 }).toHaveLength(1);
+      const kept = await remove("returns");
+      expect(kept.refused).toBe(true);
+      expect(kept.said).toMatch(
+        /^returns is being deleted, and served to nobody: it stopped at its sessions: the workspace's role could not be shut \(its own sessions come back as often as they are ended, by process and database: \d+ in "postgres"\): the database answered 55P03, /,
+      );
+      // What the control database's role lent itself to end them is given back all the same.
+      const { rows: lent } = await admin.query(
+        "select 1 from pg_auth_members where roleid = $1 and (inherit_option or set_option)",
+        [rows[0]?.id],
+      );
+      expect(lent).toEqual([]);
+      // Let go once the first shutting has waited in vain, and the session is back at the second.
+      const waited = new Set<string>();
+      const letGo = (async () => {
+        await expect
+          .poll(
+            async () => {
+              const { rows } = await admin.query<{ since: string }>(
+                "select query_start::text as since from pg_stat_activity where query like $1 and wait_event_type = 'Lock'",
+                [`alter role "${row.databaseName}" with nologin%`],
+              );
+              for (const { since } of rows) {
+                waited.add(since);
+              }
+              return waited.size;
+            },
+            { timeout: 60_000, interval: 50 },
+          )
+          .toBe(2);
+        await expect.poll(sessions, { timeout: 4_000, interval: 50 }).toHaveLength(1);
+        await other.query("rollback");
+      })();
+      const { said, refused } = await remove("returns");
+      expect(refused, said).toBe(false);
+      await letGo;
+      expect(await sessions()).toEqual([]);
+      expect(beyondTheRecord(await found(row))).toEqual([]);
+    } finally {
+      over = true;
+      await open?.end().catch(() => {});
+      await other.end().catch(() => {});
+      await returning;
+    }
+  }, 180_000);
 
   it("takes a database away though a worker of the server's own is in it", async () => {
     const { databaseName } = await rowOf("cleaned");

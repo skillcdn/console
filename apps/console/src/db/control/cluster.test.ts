@@ -1,6 +1,6 @@
 import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { ClusterRefusal, refusalFrom } from "./cluster.js";
+import { ClusterRefusal, holdingRole, refusalFrom } from "./cluster.js";
 
 // What a statement that makes or closes something at the server is refused with (ADR-0364): the
 // server's own code and words, and nothing of the statement, one of which carries what the
@@ -72,5 +72,28 @@ describe("what the server refused a statement with", () => {
   it("is a refusal already said, as it was said", () => {
     const said = new ClusterRefusal("the workspace's role could not be made", "42501", "no");
     expect(refusalFrom("another thing", said)).toBe(said);
+  });
+});
+
+describe("who keeps a role from being shut", () => {
+  it("is its own sessions, a transaction it prepared and left, or somebody else", () => {
+    expect(
+      holdingRole(
+        [
+          { pid: 41, database: "postgres" },
+          { pid: 42, database: "a\nb" },
+          { pid: 43, database: null },
+        ],
+        true,
+      ),
+    ).toBe(
+      'its own sessions come back as often as they are ended, by process and database: 41 in "postgres", 42 in "a b", 43 in no database',
+    );
+    expect(holdingRole([], true)).toBe(
+      "a transaction it prepared to be ended later holds it; mend it, as a superuser, with: rollback prepared '<gid>', connected to the database it was prepared in: select gid, owner, database from pg_prepared_xacts says both",
+    );
+    expect(holdingRole([], false)).toBe(
+      "somebody at the server holds it by a change of it that has not ended",
+    );
   });
 });

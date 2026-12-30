@@ -843,7 +843,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   While it waits, nobody new connects to that database, be it another workspace's or the control database, and no right the server knows takes that away; at `template0`, which every workspace's database is copied from, it keeps each deployment at that server from making one.
   Only the console's own processes sign in as a workspace's user, and they do nothing of the kind: it takes a user whose password got out.
   `admin workspace check` looks for whoever stands there before it signs in to any workspace, by the lock and whatever the user is called, signs in to none whose database is held, and names each with the statements that end its sessions and who runs them.
-  The control database's user runs them for every user it made: a workspace's, at its own database's door too, and one that stayed of a workspace that is gone; `ALTER ROLE "<user>" NOLOGIN;` before them keeps a workspace's from coming back, and its workspace from being served, until `LOGIN` is given again.
+  The control database's user runs them for every user it made: a workspace's, at its own database's door too, and one that stayed of a workspace that is gone.
+  `ALTER ROLE "<user>" NOLOGIN;` after them, and then the same statements once more, keeps a workspace's from coming back, and its workspace from being served, until `LOGIN` is given again: before them it may wait for one of those very sessions, which holds its user while a change of its own password is open.
   Anyone else is named as somebody at the server, with the statement a superuser runs, or the control database's user where it is a member of `pg_signal_backend`, as a managed server's first user may be.
   Where you have neither, whoever that user belongs to ends its sessions: another deployment's own check says what its control database's user runs.
   `migrate`, `admin workspace new`, `adopt` and `delete` say the same of whoever they waited for in vain at a door.
@@ -961,8 +962,10 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   One that stopped halfway is served to nobody, and the same words again finish it.
 - **`admin workspace delete <slug> --confirm <slug>`** takes a workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
   It is of the workspace called so as the words are run: one that took the short name while they waited for another making or deletion is left alone, and the words say so.
-  It is served to nobody from the first step on; then its roles are shut for good, their sessions end, in whatever database of the server they stand, and its database, its roles, its files in the bucket and its row go, in that order.
+  It is served to nobody from the first step on; then the sessions of its roles end, in whatever database of the server they stand, the roles are shut for good, and its database, its roles, its files in the bucket and its row go, in that order.
   With a bucket it takes about two minutes: none is begun once the database is gone, and one that was begun before is looked for again once the bucket must have taken it.
+  A role whose sessions come back while something keeps it from being shut has them ended three times.
+  Then the words name the sessions that are there, or, with none, the transaction it prepared to be ended later and the statement that ends one, or say that somebody else's change of it has not ended.
   What it cannot take away it says, and ends with `1`: mend what it names and run the same words again, as after a run that was stopped, until it says the workspace deleted.
   A role is the one thing that may stay: PostgreSQL drops none that something still names, and any user of the server, another workspace's among them, may name any other in a grant on a table of its own.
   It then stands with no password, no right on any database and nobody acting as it, and no other workspace is given its name.
