@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { REMOVED_WRITER_DAYS } from "@skillcdn/console/api";
 import type { OutsiderRemoved } from "../schema.js";
 
 // Who stands removed (ADR-0354): a writer outside the workspace whose words an administrator
@@ -9,7 +10,7 @@ import type { OutsiderRemoved } from "../schema.js";
 // queries do not read.
 
 /** How long a removed writer is kept out of the counts a runner says: past the turn of the day they wrote on, by two days' margin. */
-export const REMOVED_FOR_MS = 48 * 60 * 60 * 1000;
+export const REMOVED_FOR_MS = REMOVED_WRITER_DAYS * 24 * 60 * 60 * 1000;
 
 /** How many stand removed with one runner's row; the oldest go first. */
 export const REMOVED_AT_MOST = 100;

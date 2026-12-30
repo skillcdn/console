@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lineToRun } from "../cli/to-run.js";
-import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { MAX_OUTSIDERS_KEPT, MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { wakeTextOf } from "./message.js";
@@ -52,8 +52,7 @@ const WAITED_LOOK_MS = 60_000;
 /** For how long what the console said of a writer is gone by, and for how long that it said nothing. */
 const STANDS_FOR_MS = 10 * 60_000;
 const UNKNOWN_FOR_MS = 60_000;
-/** How many writers, and how many places a writer wrote in, are kept by name: the latest. */
-export const OUTSIDERS_WRITERS_MOST = 150;
+/** How many places a writer wrote in are kept by name, the latest, as of the writers (`MAX_OUTSIDERS_KEPT`). */
 export const OUTSIDERS_PLACES_MOST = 150;
 /** How much of a message a hand-over carries, how many of a place, and how many writers the page is told wrote most. */
 const BEGINNING = 300;
@@ -667,7 +666,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       `${WRITER}${writer}`,
       `${one.day} ${one.messages} ${one.wakes} ${hourSaid(hourWithin(one.hour, minute()))} ${one.left} ${one.last}`,
     );
-    hold(WRITER, OUTSIDERS_WRITERS_MOST);
+    hold(WRITER, MAX_OUTSIDERS_KEPT);
   };
   const placeAs = (writer: string, place: string): string => `${PLACE}${writer}/${place}`;
   const keepPlace = (name: string, one: PlaceKept): void => {

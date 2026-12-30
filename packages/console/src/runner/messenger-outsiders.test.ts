@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../client.js";
-import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { MAX_OUTSIDERS_KEPT, MAX_SIGNAL_LENGTH } from "../limits.js";
 import { restRunnerWakeSchema } from "../schemas.js";
 import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { wakeTextOf } from "./message.js";
@@ -17,7 +17,6 @@ import {
   OUTSIDERS_PLACES_MOST,
   OUTSIDERS_SETTLE_MOST_MS,
   OUTSIDERS_SETTLE_MS,
-  OUTSIDERS_WRITERS_MOST,
   type OutsiderShape,
   type Outsiders,
   type OutsiderTaken,
@@ -1632,14 +1631,14 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
 
   it("keeps by name the latest writers, places and places of the account's own, so many of each, and remembers how so many writers stand", () => {
     const t = desk();
-    const all = OUTSIDERS_WRITERS_MOST + 10;
+    const all = MAX_OUTSIDERS_KEPT + 10;
     for (let one = 1; one <= all; one += 1) {
       t.take(`W${one}`, `P${one}`, "outsider");
       t.outside.own(`P${one}`, t.now());
     }
     const names = (kind: string): string[] =>
       [...t.kept.keys()].filter((name) => name.startsWith(kind));
-    expect(names("out:w:")).toHaveLength(OUTSIDERS_WRITERS_MOST);
+    expect(names("out:w:")).toHaveLength(MAX_OUTSIDERS_KEPT);
     expect(names("out:p:")).toHaveLength(OUTSIDERS_PLACES_MOST);
     expect(names("out:o:")).toHaveLength(OUTSIDERS_PLACES_MOST);
     // The oldest went and the latest stand; what waited under a place let go is counted on,

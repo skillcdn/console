@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
-import { MAX_SAID_BEFORE, TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
+import {
+  INVITATION_KEPT_DAYS,
+  MAX_OUTSIDERS_KEPT,
+  MAX_SAID_BEFORE,
+  REMOVED_WRITER_DAYS,
+  TRANSCRIPT_CONSOLE_DAYS,
+  TRANSCRIPT_READ_DAYS,
+} from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
+import { LINK_FAILED_HOURS, LINK_MINUTES } from "../product-sign-in.js";
 import { count, drawn, drawnIn, textOf } from "../testing/drawing.js";
 import { WhatIsKept } from "./what-is-kept.js";
 
@@ -31,7 +39,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
   });
 
   it("reads its figures from where the code keeps them, never from the words", () => {
-    const text = textOf(drawn(<WhatIsKept />));
+    const text = textOf(drawn(<WhatIsKept operated />));
     expect(text).toContain(
       `The account and whoever supervises it read the last ${TRANSCRIPT_READ_DAYS} days of it, and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
     );
@@ -43,13 +51,73 @@ describe("the page of what the console keeps (ADR-0347)", () => {
       `whoever supervises it reads the last ${TRANSCRIPT_READ_DAYS} days of its transcript and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
     );
     expect(text).toContain(`With a message go up to ${MAX_SAID_BEFORE} written before it`);
-    // No figure is written into a sentence of either language: each takes it as it is given.
-    for (const pack of [ENGLISH, KOREAN]) {
-      const { agent, outside, time } = pack.messages.kept;
-      expect(agent.transcript.says(3, 11)).toMatch(/3.*11/);
-      expect(outside.readers.says(3, 11)).toMatch(/3.*11/);
-      expect(outside.kept.says(23)).toContain("23");
-      expect(time.notifications.says(17)).toContain("17");
+    // And of what goes by itself, each with the figure that its removal goes by.
+    expect(text).toContain(`you are signing in, ${LINK_MINUTES} minutes at the most`);
+    expect(text).toContain(`what went wrong, for ${LINK_FAILED_HOURS} hours after`);
+    expect(text).toContain(`until ${MAX_OUTSIDERS_KEPT} others have written to it after you`);
+    expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
+    expect(text).toContain(`until ${INVITATION_KEPT_DAYS} days after the invitation`);
+  });
+
+  it("writes no figure into a sentence of either language: each takes it as it is given", () => {
+    const GIVEN = [701, 702] as const;
+    /** Every sentence under a part of the words, by its path, with figures no sentence has of its own. */
+    const sentencesOf = (part: unknown, at = "kept"): readonly (readonly [string, string])[] => {
+      if (typeof part === "string") {
+        return [[at, part]];
+      }
+      if (typeof part === "function") {
+        const said = String(part(...GIVEN));
+        for (const figure of GIVEN.slice(0, part.length)) {
+          expect(said, at).toContain(String(figure));
+        }
+        return [[at, said.replace(/70[12]/g, "")]];
+      }
+      return typeof part === "object" && part !== null
+        ? Object.entries(part).flatMap(([name, value]) => sentencesOf(value, `${at}.${name}`))
+        : [];
+    };
+    // A figure in digits, or a measure in words: "fifteen minutes", "a month after", "이틀 동안".
+    const NUMBER = "one|two|three|four|five|six|seven|eight|nine|ten|\\w+teen|\\w+ty|hundred|half";
+    const MEASURED: readonly (readonly [typeof ENGLISH, RegExp, readonly string[]])[] = [
+      [
+        ENGLISH,
+        new RegExp(
+          `\\d|\\b(?:(?:${NUMBER}|an?|few) (?:second|minute|hour|day|week|month|year)|(?:${NUMBER}) (?:message|character|other|writer|people))`,
+          "i",
+        ),
+        // What is counted by the day, and no time that something is kept for.
+        ["a day's count", "wrote most in a day"],
+      ],
+      [
+        KOREAN,
+        /\d|(?:^|[^가-힣])(?:(?:한|두|세|네|다섯|여섯|열|열두|스무|서른) ?(?:시간|주|달|개월|명|개)|[일이삼사오육칠팔구십백]+ ?(?:초|분|일|주|개월|년|명|개))(?:[^가-힣]|동안|뒤|까지|이내|간|이|을|를)|하루|이틀|사흘|나흘|닷새|열흘|보름/,
+        ["메시지의 하루 집계", "하루 동안 메시지를 가장 많이 보낸"],
+      ],
+    ];
+    for (const [pack, measured, byTheDay] of MEASURED) {
+      const sentences = sentencesOf(pack.messages.kept);
+      expect(sentences.length).toBeGreaterThan(50);
+      const whole = sentences.map(([, said]) => said).join("\n");
+      for (const phrase of byTheDay) {
+        expect(whole).toContain(phrase);
+      }
+      const written = sentences.filter(([, said]) =>
+        measured.test(byTheDay.reduce((left, phrase) => left.replace(phrase, ""), said)),
+      );
+      expect(written).toEqual([]);
+    }
+    // What the words were before, held to the same rule.
+    const [english, korean] = MEASURED.map(([, measured]) => measured);
+    for (const said of [
+      "fifteen minutes at the most",
+      "For two days after",
+      "until a month after",
+    ]) {
+      expect(english?.test(said), said).toBe(true);
+    }
+    for (const said of ["길어야 15분 보관", "지운 뒤 이틀 동안은", "초대가 끝나고 한 달 뒤까지"]) {
+      expect(korean?.test(said), said).toBe(true);
     }
   });
 
@@ -59,7 +127,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
       const html = drawnIn(pack, <WhatIsKept operated />);
       expect(count(html, '<section class="sc-panel"')).toBe(7);
       const text = textOf(html);
-      for (const row of operated.rows) {
+      for (const row of [...operated.rows, operated.yours]) {
         expect(text).toContain(row.name);
       }
       expect(textOf(drawnIn(pack, <WhatIsKept operated={false} />))).not.toContain(operated.title);
@@ -88,7 +156,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     for (const pack of [ENGLISH, KOREAN]) {
       const { person, agent, outside, readers, time, removal } = pack.messages.kept;
       const names = [
-        ...person.rows.map((row) => row.name),
+        ...[...person.rows, person.connects, person.log].map((row) => row.name),
         ...[
           agent.account,
           agent.standing,

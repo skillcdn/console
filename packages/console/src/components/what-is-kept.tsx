@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
-import { MAX_SAID_BEFORE, TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
+import {
+  INVITATION_KEPT_DAYS,
+  MAX_OUTSIDERS_KEPT,
+  MAX_SAID_BEFORE,
+  REMOVED_WRITER_DAYS,
+  TRANSCRIPT_CONSOLE_DAYS,
+  TRANSCRIPT_READ_DAYS,
+} from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
+import { LINK_FAILED_HOURS, LINK_MINUTES } from "../product-sign-in.js";
 import { outsideHref } from "../workspace-lines.js";
 
 // What the console keeps (ADR-0347): of a person, of an agent account and of whoever writes
@@ -52,7 +60,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
   const words = useWords().kept;
   const contact = props.contact ?? null;
   const policy = outsideHref(props.policyLink);
-  const { agent, outside, time } = words;
+  const { person, agent, outside, operated, time } = words;
   return (
     <>
       {props.signIn !== undefined && (
@@ -64,7 +72,17 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         <h1 className="sc-page-title">{words.title}</h1>
       </div>
       <p className="sc-lead">{words.lead}</p>
-      <Kept title={words.person.title} rows={words.person.rows} />
+      <Kept
+        title={person.title}
+        rows={[
+          ...person.rows,
+          {
+            name: person.connects.name,
+            says: person.connects.says(LINK_MINUTES, LINK_FAILED_HOURS),
+          },
+          person.log,
+        ]}
+      />
       <Kept
         title={agent.title}
         rows={[
@@ -90,12 +108,20 @@ export function WhatIsKept(props: WhatIsKeptProps) {
             name: outside.readers.name,
             says: outside.readers.says(TRANSCRIPT_READ_DAYS, TRANSCRIPT_CONSOLE_DAYS),
           },
-          outside.time,
-          outside.removal,
+          { name: outside.time.name, says: outside.time.says(MAX_OUTSIDERS_KEPT) },
+          { name: outside.removal.name, says: outside.removal.says(REMOVED_WRITER_DAYS) },
         ]}
       />
       <Kept title={words.readers.title} rows={words.readers.rows} />
-      {props.operated === true && <Kept title={words.operated.title} rows={words.operated.rows} />}
+      {props.operated === true && (
+        <Kept
+          title={operated.title}
+          rows={[
+            ...operated.rows,
+            { name: operated.yours.name, says: operated.yours.says(INVITATION_KEPT_DAYS) },
+          ]}
+        />
+      )}
       <Kept
         title={time.title}
         rows={[

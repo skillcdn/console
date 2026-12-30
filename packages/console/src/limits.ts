@@ -181,6 +181,18 @@ export const MAX_AGENT_WRITERS = 200;
  * most (ADR-0163), whoever wrote them: what the page of what the console keeps says too.
  */
 export const MAX_SAID_BEFORE = 10;
+/**
+ * How many who wrote to an agent account from outside its runner keeps by name, the latest
+ * (ADR-0354): what the page of what the console keeps says too, of an account that runs there.
+ */
+export const MAX_OUTSIDERS_KEPT = 150;
+/**
+ * How long a mark stands for a writer whose words were removed, so that no count a runner says
+ * brings them back (ADR-0354), in days: past the turn of the day they wrote on, everywhere.
+ */
+export const REMOVED_WRITER_DAYS = 2;
+/** How long after its end an invitation to make a workspace is kept, with the account that used it (ADR-0368), in days. */
+export const INVITATION_KEPT_DAYS = 30;
 export const MAX_RUNNER_OUTSIDE_NAMED = 3;
 /** How many signals one page of an account's record carries when none is asked for, and the most it may. */
 /** How many files a supervisor sends with one tell, pictures among them, together within `MAX_FILE_BYTES`. */

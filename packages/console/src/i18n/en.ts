@@ -1197,15 +1197,16 @@ export const en = {
           name: "At a messenger",
           says: "Where a plugin links you to your account at a messenger: which messenger, and the ids the messenger gives your workspace and your account there.",
         },
-        {
-          name: "What you connect",
-          says: "Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set. Where you link a product's sign-in for an agent account at the console: that sign-in, kept encrypted, that it was you and when, and for as long as you are signing in, fifteen minutes at the most, the product's link and code. Where you sign an agent account in at an environment: what you called it, that it was you and when, never the sign-in itself.",
-        },
-        {
-          name: "The log",
-          says: "Every request leaves a line in the console's log, whether or not anyone is signed in: the network address it came from, what the browser calls itself and the page asked for. A sign-in that was refused leaves the login it came with, and some of what a member does the id of their account.",
-        },
       ],
+      connects: {
+        name: "What you connect",
+        says: (minutes: number, hours: number) =>
+          `Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set. Where you link a product's sign-in for an agent account at the console: that sign-in, kept encrypted, that it was you and when, and for as long as you are signing in, ${minutes} minutes at the most, the product's link and code. Where that came to nothing: that you began it, when, at which product and what went wrong, for ${hours} hours after. Where you sign an agent account in at an environment: what you called it, that it was you and when, never the sign-in itself.`,
+      },
+      log: {
+        name: "The log",
+        says: "Every request leaves a line in the console's log, whether or not anyone is signed in: the network address it came from, what the browser calls itself and the page asked for. A sign-in that was refused leaves the login it came with, and some of what a member does the id of their account.",
+      },
     },
     agent: {
       title: "Of an agent account",
@@ -1215,7 +1216,7 @@ export const en = {
       },
       standing: {
         name: "How it stands",
-        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs and what that offers to choose from, the model, the effort and the hours chosen for it, when its product's sign-in ends, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads. Of one that runs at the console, how far its runner is in its work, which the runner alone reads.",
+        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs and what that offers to choose from, the model, the effort and the hours chosen for it, when its product's sign-in ends, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads. Of one that runs at the console, how far its runner is in its work, and of those who wrote to it from outside lately, by the id the messenger gives them, how much and in which conversations, which the runner alone reads.",
       },
       machine: {
         name: "Its machine",
@@ -1262,11 +1263,13 @@ export const en = {
       },
       time: {
         name: "For how long",
-        says: "Until an administrator removes it, or the agent account is erased. Time alone removes none of it. What stands in the account's transcript also goes when whoever runs this console removes old transcripts. Where you were among those who wrote most in a day, the number of your messages is kept with the id of your account, as it was last counted. Where the agent chose to take your messages at once, gathered or not at all, that choice is kept with the same id.",
+        says: (writers: number) =>
+          `Until an administrator removes it, or the agent account is erased. Time alone removes none of it. What stands in the account's transcript also goes when whoever runs this console removes old transcripts. Where you were among those who wrote most in a day, the number of your messages is kept with the id of your account, as it was last counted. Where the agent chose to take your messages at once, gathered or not at all, that choice is kept with the same id. Where the agent account runs at this console, how many messages you sent it, when and in which conversations is kept with that id too, however few they were, until ${writers} others have written to it after you.`,
       },
       removal: {
         name: "Having it removed",
-        says: "Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For two days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. Not reached: old transcripts that whoever runs this console moved out of its database, and what the agent's own machine, the messenger and the model's provider hold. For the first two ask the same contact, and for the others the messenger and the provider themselves.",
+        says: (days: number) =>
+          `Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For ${days} days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. Not reached: old transcripts that whoever runs this console moved out of its database, and what the agent's own machine, the messenger and the model's provider hold. For the first two ask the same contact, and for the others the messenger and the provider themselves.`,
       },
     },
     /** Shown in a workspace of a deployment that holds several, and nowhere else (ADR-0367, ADR-0368). */
@@ -1281,11 +1284,12 @@ export const en = {
           name: "What its operator reaches",
           says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also name an administrator of the workspace, suspend it or delete it, and each is kept in a record of what operators do.",
         },
-        {
-          name: "Which workspaces are yours",
-          says: "So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace. If you made the workspace by an invitation, that your account did is kept until a month after the invitation's end.",
-        },
       ],
+      yours: {
+        name: "Which workspaces are yours",
+        says: (days: number) =>
+          `So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace. If you made the workspace by an invitation, that your account did is kept until ${days} days after the invitation's end.`,
+      },
     },
     readers: {
       title: "Who reads what",

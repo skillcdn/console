@@ -9,6 +9,9 @@ import { restPersonSchema } from "./schemas.js";
 /** How long a sign-in that was begun waits for its person, in minutes: as long as the codes the products give. */
 export const LINK_MINUTES = 15;
 
+/** How long one that came to nothing is kept after its end, with who began it and why, in hours: what the account's page says of it. */
+export const LINK_FAILED_HOURS = 24;
+
 /** The most a sign-in's file holds, in characters. */
 export const MAX_SIGN_IN_TEXT = 64 * 1024;
 

@@ -1,3 +1,4 @@
+import { INVITATION_KEPT_DAYS } from "@skillcdn/console/api";
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
 import { SERVING_CONNECT_MS } from "../db/client.js";
@@ -60,7 +61,7 @@ const PLUGIN_PASS_WITHIN_MS = 10 * 60_000;
 /** How often it looks for a workspace that fell quiet, and for one whose jobs could not be started. */
 const LOOK_EVERY_MS = 30_000;
 /** How long after its end an invitation is kept, with the account that used it, for the record an operator reads (ADR-0368). */
-export const INVITATION_KEPT_MS = 30 * 24 * 60 * 60_000;
+export const INVITATION_KEPT_MS = INVITATION_KEPT_DAYS * 24 * 60 * 60_000;
 /** How long a workspace whose jobs could not be started is left before they are tried again. */
 const TRY_AGAIN_AFTER_MS = 60_000;
 

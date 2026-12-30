@@ -54,7 +54,7 @@ const PLUGINS = row(kept.readers.title, "Plugins");
 
 /** Every row of the page a table may stand under: what is kept, and what a plugin keeps. */
 const ROWS: readonly string[] = [
-  ...kept.person.rows.map((one) => person(one.name)),
+  ...[...kept.person.rows, kept.person.connects, kept.person.log].map((one) => person(one.name)),
   ...[
     kept.agent.account,
     kept.agent.standing,

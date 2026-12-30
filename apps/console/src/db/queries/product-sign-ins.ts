@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { HostedDriver, LinkProblem, SignInForm, SignInStanding } from "@skillcdn/console/api";
-import { HOSTED_DRIVERS, LINK_MINUTES } from "@skillcdn/console/api";
+import { HOSTED_DRIVERS, LINK_FAILED_HOURS, LINK_MINUTES } from "@skillcdn/console/api";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { answersFor } from "../../auth/policy.js";
@@ -509,17 +509,14 @@ export async function linksUnderWay(database: Database): Promise<LinkWork[]> {
   );
 }
 
-/** One that came to nothing is said on the page for this long. */
-const FAILED_FOR_MS = 86_400_000;
-
-/** Lets go of what was begun and came to nothing over a day ago: nobody waits for it, and it names who began it. */
+/** Lets go of what was begun and came to nothing, once the page has said it for as long as it does: nobody waits for it, and it names who began it. */
 export async function forgetLinks(database: Database, now: Date): Promise<void> {
   await drizzleOf(database)
     .delete(agentProductLinks)
     .where(
       and(
         eq(agentProductLinks.state, "failed"),
-        lt(agentProductLinks.endsAt, new Date(now.getTime() - FAILED_FOR_MS)),
+        lt(agentProductLinks.endsAt, new Date(now.getTime() - LINK_FAILED_HOURS * 3_600_000)),
       ),
     );
 }
