@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type FrontNewWorkspace,
   type FrontWorkspaces,
+  INVITATION_NOTE_AT_MOST,
   type OperatorInvitation,
   type OperatorInvitations,
   type OperatorMadeInvitation,
@@ -10,10 +11,11 @@ import {
   WORKSPACE_INVITATION_DAYS_AT_MOST,
 } from "../front-door.js";
 import { useFrontWords } from "../i18n/front.js";
+import { useLanguage } from "../i18n/index.js";
 import { MAX_LOGIN_LENGTH } from "../limits.js";
 import { Field, wrongSoFar } from "./field.js";
 import { FormEnd, isShortName, Pane, slugOf } from "./operator.js";
-import { Badge, Button, Callout, CopyButton, Time } from "./ui.js";
+import { Badge, Button, Callout, CopyButton, formatInstant, Time } from "./ui.js";
 
 // What the front door shows whoever is signed in to nothing there (ADR-0368): the workspaces of
 // their account, and the form of the one an invitation makes; and, for an operator, the making
@@ -119,7 +121,7 @@ export function InvitedForm(props: {
   );
 }
 
-/** What an operator says of an invitation: the limits its workspace gets, whom it is for, and how long it is open. */
+/** What an operator says of an invitation: the limits its workspace gets, whom it is for, how long it is open, and what they know it by. */
 export function InviteForm(props: {
   readonly sets: OperatorInvitations["sets"];
   readonly busy: boolean;
@@ -133,6 +135,7 @@ export function InviteForm(props: {
   const { limits } = front.one;
   const [set, setSet] = useState("default");
   const [login, setLogin] = useState("");
+  const [note, setNote] = useState("");
   const [days, setDays] = useState(String(WORKSPACE_INVITATION_DAYS));
   const asked = /^\d{1,3}$/.test(days.trim()) ? Number(days) : 0;
   const good = asked >= 1 && asked <= WORKSPACE_INVITATION_DAYS_AT_MOST;
@@ -143,6 +146,7 @@ export function InviteForm(props: {
         set,
         days: asked,
         ...(login.trim() === "" ? {} : { login: login.trim() }),
+        ...(note.trim() === "" ? {} : { note: note.trim() }),
       });
     }
   };
@@ -190,6 +194,18 @@ export function InviteForm(props: {
             />
           )}
         </Field>
+        <Field label={words.note} problem={undefined} hint={words.noteHint}>
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              value={note}
+              maxLength={INVITATION_NOTE_AT_MOST}
+              autoComplete="off"
+              onChange={(event) => setNote(event.target.value)}
+            />
+          )}
+        </Field>
         <Field
           label={words.days}
           problem={
@@ -222,7 +238,11 @@ const TONE_OF = {
   revoked: "neutral",
 } as const satisfies Record<OperatorInvitation["standing"], string>;
 
-/** The invitations of a deployment, the newest first: whom each is for, how it stands, and the workspace it made. */
+/**
+ * The invitations of a deployment, the newest first: what each is known by, whom it is for, when
+ * it was made, how it stands, and the workspace it made. Several made on one day for whoever has
+ * the link differ by nothing else, and one of them is taken back: its button says which.
+ */
 export function InvitationRows(props: {
   readonly items: readonly OperatorInvitation[];
   readonly hrefOf: (slug: string) => string;
@@ -231,6 +251,9 @@ export function InvitationRows(props: {
 }) {
   const front = useFrontWords();
   const words = front.invite;
+  const { tag } = useLanguage();
+  const forWhom = ({ login }: OperatorInvitation): string =>
+    login === null ? words.anyone : words.only(login);
   if (props.items.length === 0) {
     return <p className="sc-muted">{words.none}</p>;
   }
@@ -239,7 +262,7 @@ export function InvitationRows(props: {
       {props.items.map((one) => (
         <li key={one.id} className="sc-task-row">
           <span className="sc-task-row-title">
-            {one.login === null ? words.anyone : words.only(one.login)}
+            {one.note === null ? forWhom(one) : `${one.note} · ${forWhom(one)}`}
             {one.workspace !== null && (
               <>
                 {" · "}
@@ -248,7 +271,7 @@ export function InvitationRows(props: {
             )}
           </span>
           <span className="sc-task-row-project">
-            {words.until} <Time iso={one.expiresAt} />
+            {words.madeAt} <Time iso={one.createdAt} /> · {words.until} <Time iso={one.expiresAt} />
           </span>
           <span className="sc-task-row-meta">
             {!(one.known && one.set === "default") && (
@@ -258,7 +281,15 @@ export function InvitationRows(props: {
             )}
             <Badge tone={TONE_OF[one.standing]}>{words.standing[one.standing]}</Badge>
             {one.standing === "open" && (
-              <Button size="sm" disabled={props.busy} onClick={() => props.onTakeBack(one.id)}>
+              <Button
+                size="sm"
+                disabled={props.busy}
+                aria-label={words.takeBackOf(
+                  one.note ?? forWhom(one),
+                  formatInstant(one.createdAt, tag),
+                )}
+                onClick={() => props.onTakeBack(one.id)}
+              >
                 {words.takeBack}
               </Button>
             )}

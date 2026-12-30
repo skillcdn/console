@@ -36,13 +36,17 @@ const opens = (now: Date) =>
     gt(workspaceInvitations.expiresAt, now),
   );
 
-/** Makes an invitation, written in the record with the set and the end, and never for whom. */
+/**
+ * Makes an invitation, written in the record with the set and the end, and never for whom nor with
+ * what was noted on it: the record is kept for good, and a note goes with its invitation.
+ */
 export async function makeInvitation(
   control: ControlDatabase,
   input: {
     readonly codeHash: string;
     readonly limitSet: string | null;
     readonly meantFor: { readonly provider: ProviderKey; readonly login: string } | undefined;
+    readonly note?: string | undefined;
     readonly expiresAt: Date;
     readonly now: Date;
   },
@@ -55,6 +59,7 @@ export async function makeInvitation(
         limitSet: input.limitSet,
         forProvider: input.meantFor?.provider,
         forLogin: input.meantFor?.login,
+        note: input.note,
         createdAt: input.now,
         expiresAt: input.expiresAt,
       })

@@ -866,7 +866,7 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
 | `operators` | A login that operates the deployment ([ADR-0367](../../docs/adr/workspaces.md)): where it is one (`provider`), the account that first signed in with it, null until then, and when it was granted and taken back. | unique `(provider, lower(login))` and `(provider, account_id)`, each while it stands |
 | `operator_sessions` | An operator signed in at the front door: the hash of what their browser holds, and its end. | unique `token_hash` |
 | `workspace_identities` | That an account signs in to a workspace ([ADR-0368](../../docs/adr/workspaces.md)): the provider, and its own id for the account; no login and no name. Goes with the workspace. | `(provider, account_id, workspace_id)` |
-| `workspace_invitations` | An invitation to make a workspace ([ADR-0368](../../docs/adr/workspaces.md)): the hash of its code, its set of limits, the one login it is for where it is for one, its end, when it was taken back, and the workspace it made with the account that made it. | unique `code_hash` |
+| `workspace_invitations` | An invitation to make a workspace ([ADR-0368](../../docs/adr/workspaces.md)): the hash of its code, its set of limits, the one login it is for where it is for one, what the operator who made it noted, its end, when it was taken back, and the workspace it made with the account that made it. | unique `code_hash` |
 | `meta` | A fact of the deployment by its key: the board's schema a rollout is bringing every workspace to (`schema_target`). | `key` |
 
 - `workspaces`: `database_name` is the workspace's database and the role that signs in to it, one name for both, the control database's role owning the database, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
@@ -883,5 +883,6 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
 - `workspace_identities`: a list to find a workspace by, and no membership.
   A sign-in adds its row, and the worker brings a workspace's rows to what its own `people` say, at the start of its jobs and every five minutes while they run.
 - `workspace_invitations`: `workspace_id` references nothing, so that an invitation stays used where its workspace is taken away; it is written with that workspace's row, and with it who used it.
+  `note` is what tells one open link from another on the operator's page, and is in no record.
   The worker removes a row a month after its end.
 - `operators`: a grant taken back stays as a row with its `revoked_at`, so that the record goes on naming who did what; its sessions are deleted with it.

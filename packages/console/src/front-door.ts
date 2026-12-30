@@ -231,6 +231,9 @@ export type OperatorFigures = z.infer<typeof operatorFiguresSchema>;
 export const INVITATION_STANDINGS = ["open", "begun", "used", "over", "revoked"] as const;
 export type InvitationStanding = (typeof INVITATION_STANDINGS)[number];
 
+/** The most characters of what an operator notes on an invitation, to know it by. */
+export const INVITATION_NOTE_AT_MOST = 100;
+
 /** An invitation as an operator reads one: never its code, and never who used it. */
 export const operatorInvitationSchema = z.object({
   id: z.uuid(),
@@ -239,6 +242,8 @@ export const operatorInvitationSchema = z.object({
   known: z.boolean(),
   /** The one login it is for; null for whoever has the link. */
   login: z.nullable(z.string()),
+  /** What whoever made it noted, to know it by; null where they noted nothing. */
+  note: z.nullable(z.string()),
   createdAt: instant,
   expiresAt: instant,
   standing: z.enum(INVITATION_STANDINGS),
@@ -309,6 +314,7 @@ export const WORKSPACE_INVITATION_DAYS = 7;
 export const operatorNewInvitationSchema = z.object({
   set: typed,
   login: z.optional(login),
+  note: z.optional(z.string().check(z.maxLength(TYPED_AT_MOST))),
   days: z.int().check(z.minimum(1), z.maximum(WORKSPACE_INVITATION_DAYS_AT_MOST)),
 });
 export type OperatorNewInvitation = z.infer<typeof operatorNewInvitationSchema>;

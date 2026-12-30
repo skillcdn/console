@@ -1,4 +1,5 @@
 import { takenText } from "@skillcdn/console/api";
+import { INVITATION_NOTE_AT_MOST } from "@skillcdn/console/front-door/api";
 import * as z from "zod";
 import { type Problem, problemOf } from "../http/problem.js";
 
@@ -76,8 +77,19 @@ export const nameSchema = z
   .max(100, "is longer than 100 characters")
   .superRefine(takenText("line"));
 
-/** Why a name is not taken, as a page's request is refused with it: in words, and the character where it is one that does not show. */
-export function nameProblem(refused: z.ZodError): Problem {
+/** What an operator notes on an invitation: a line, or nothing. */
+export const noteSchema = z
+  .string()
+  .trim()
+  .max(INVITATION_NOTE_AT_MOST, `is longer than ${INVITATION_NOTE_AT_MOST} characters`)
+  .superRefine((note, context) => {
+    if (note !== "") {
+      takenText("line")(note, context);
+    }
+  });
+
+/** Why a line is not taken, as a page's request is refused with it: in words, and the character where it is one that does not show. */
+export function nameProblem(refused: z.ZodError, what = "name"): Problem {
   const { message, character } = problemOf(refused.issues);
-  return { message: `The name ${message}.`, character };
+  return { message: `The ${what} ${message}.`, character };
 }

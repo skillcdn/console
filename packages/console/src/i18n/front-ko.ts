@@ -301,6 +301,9 @@ export const frontKo: FrontWords = {
     new: "새 초대",
     login: "이 계정만 쓰기",
     loginHint: "깃 호스트의 로그인 또는 Google 주소입니다. 비워 두면 링크를 받은 누구나 씁니다.",
+    note: "메모(선택)",
+    noteHint:
+      "어느 팀이나 채널에 보내는 링크인지 적어 두면 나중에 구별하기 쉽습니다. 운영자만 봅니다.",
     days: "열어 둘 날수",
     daysWrong: (atMost) => `1부터 ${atMost}까지의 정수를 적으세요.`,
     submit: "링크 만들기",
@@ -312,8 +315,10 @@ export const frontKo: FrontWords = {
     none: "아직 없습니다.",
     anyone: "링크를 받은 누구나",
     only: (login) => `${login} 계정만`,
+    madeAt: "만든 때",
     until: "만료",
     takeBack: "초대 취소",
+    takeBackOf: (which, madeAt) => `초대 취소: ${which}, 만든 때 ${madeAt}`,
     standing: {
       open: "열림",
       begun: "만드는 중",

@@ -285,6 +285,10 @@ describe("an invitation", () => {
       [{ set: "large", days: 7, login: "not a login" }, "workspace.login_invalid"],
       [{ set: "large", days: 0 }, "request.invalid"],
       [{ set: "large", days: 91 }, "request.invalid"],
+      [{ set: "large", days: 7, note: "n".repeat(101) }, "request.invalid"],
+      // A note is a line of text, in which nothing hides.
+      [{ set: "large", days: 7, note: `north${String.fromCodePoint(0x202e)}` }, "request.invalid"],
+      [{ set: "large", days: 7, note: "north\nsouth" }, "request.invalid"],
     ] as const) {
       const refused = await ask("POST", OPERATOR_ROUTES.invitations, body);
       expect(refused.status).toBe(400);
@@ -294,6 +298,7 @@ describe("an invitation", () => {
       set: "large",
       days: 7,
       login: "Bob",
+      note: " The harbor team ",
     });
     expect(answered.status, answered.text).toBe(201);
     const made = operatorMadeInvitationSchema.parse(answered.json());
@@ -303,25 +308,34 @@ describe("an invitation", () => {
     expect(made.invitation).toMatchObject({
       set: "large",
       login: "Bob",
+      note: "The harbor team",
       standing: "open",
       workspace: null,
     });
 
-    // Kept as its hash: nothing read afterwards has the code in it, nor the record whom it is for.
+    // Kept as its hash: nothing read afterwards has the code in it, nor the record whom it is
+    // for or what was noted on it, which goes with the invitation and the record never does.
     const listed = await ask("GET", OPERATOR_ROUTES.invitations);
     const { possible, items } = operatorInvitationsSchema.parse(listed.json());
     expect(possible).toBe(true);
-    // The newest first.
-    expect(items[0]).toMatchObject({ id: made.invitation.id, standing: "open" });
+    // The newest first, and what was noted on it with it.
+    expect(items[0]).toMatchObject({
+      id: made.invitation.id,
+      note: "The harbor team",
+      standing: "open",
+    });
     expect(listed.text).not.toContain(code);
     expect(listed.text).not.toContain(hashToken(code));
     const [act] = await readOperatorActs(deployment.control, { limit: 1 });
     expect(act).toMatchObject({ act: "invitation new", operator: "Alice", outcome: "done" });
-    expect(JSON.stringify(act)).not.toMatch(/bob|cns_w_/i);
+    expect(JSON.stringify(act)).not.toMatch(/bob|cns_w_|harbor/i);
 
     // It is for one login, and answers whoever else has the link as no invitation at all.
     const bob = await visiting("bob");
-    expect((await bob.look(code)).status).toBe(200);
+    const theirs = await bob.look(code);
+    expect(theirs.status).toBe(200);
+    // What was noted on it is for operators, and no word of it for whoever holds the link.
+    expect(theirs.text).not.toContain("harbor");
     const strangers = await (await visiting("alice")).look(code);
     const madeUp = await (await visiting("alice")).look(newToken("cns_w_"));
     expect(strangers.status).toBe(404);

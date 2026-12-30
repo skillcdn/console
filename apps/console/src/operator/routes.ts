@@ -52,7 +52,7 @@ import { type RefusalCode, statusOf } from "../refusals.js";
 import { wordsToFinish } from "../tenancy/half-made.js";
 import { frontDoorHostOf, workspaceHostOf, workspaceOriginOf } from "../tenancy/host.js";
 import { changeWorkspaceLimits, type LimitsRefusal, untilTyped } from "../tenancy/limits.js";
-import { nameProblem, nameSchema, slugSchema } from "../tenancy/names.js";
+import { nameProblem, nameSchema, noteSchema, slugSchema } from "../tenancy/names.js";
 import { changeStanding } from "../tenancy/standing.js";
 import type { OperatorPorts, WorkspaceFigures } from "./ports.js";
 import type { OperatorSessions, SignedInOperator } from "./sessions.js";
@@ -209,6 +209,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       set,
       known: sets.some(({ name }) => name === set),
       login: row.forLogin,
+      note: row.note,
       createdAt: row.createdAt.toISOString(),
       expiresAt: row.expiresAt.toISOString(),
       standing:
@@ -614,12 +615,17 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
         "An invitation is for a login at the git host, or an address at Google.",
       );
     }
+    const note = noteSchema.safeParse(body.data.note ?? "");
+    if (!note.success) {
+      return invalid(c, nameProblem(note.error, "note"));
+    }
     const now = clock.now();
     const code = newToken(INVITATION_PREFIX);
     const row = await makeInvitation(theirs(c), {
       codeHash: hashToken(code),
       limitSet: set === DEFAULT_LIMIT_SET ? null : set,
       meantFor: login === undefined ? undefined : { provider: hostOfLogin(login), login },
+      note: note.data === "" ? undefined : note.data,
       expiresAt: new Date(now.getTime() + days * DAY_MS),
       now,
     });

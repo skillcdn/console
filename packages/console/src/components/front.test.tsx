@@ -3,7 +3,7 @@ import type { OperatorAct, OperatorInvitation } from "../front-door.js";
 import { matchFrontPage } from "../front-pages.js";
 import { frontEn } from "../i18n/front-en.js";
 import { frontKo } from "../i18n/front-ko.js";
-import { KOREAN } from "../i18n/index.js";
+import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { InvitationRows, InvitedForm, InviteForm, OnlyThis, WorkspaceLinks } from "./front.js";
 import { MakingSteps, OperatorRecordRows } from "./operator.js";
@@ -17,6 +17,7 @@ const invitation: OperatorInvitation = {
   set: "default",
   known: true,
   login: null,
+  note: null,
   createdAt: NOW,
   expiresAt: "2031-05-08T08:00:00.000Z",
   standing: "open",
@@ -109,13 +110,39 @@ describe("an operator's invitations", () => {
       />
     );
     const html = drawn(rows);
-    expect(html.match(new RegExp(frontEn.invite.takeBack, "g"))).toHaveLength(1);
+    expect(html.match(new RegExp(`>${frontEn.invite.takeBack}<`, "g"))).toHaveLength(1);
     expect(html).toContain(frontEn.invite.only("bob"));
     expect(html).toContain('href="/operator/w/north"');
     expect(html).toContain(frontEn.one.limits.unknownSet("vast"));
     const korean = drawnIn(KOREAN, rows);
     expect(korean).toContain(frontKo.invite.only("bob"));
     expect(korean).toContain(frontKo.invite.standing.revoked);
+  });
+
+  it("are told from one another by what was noted and when they were made, on the button that takes one back too", () => {
+    const items: OperatorInvitation[] = [
+      { ...invitation, id: "1", note: "<i>Harbor</i> team" },
+      { ...invitation, id: "2", createdAt: "2031-05-01T09:30:00.000Z" },
+      { ...invitation, id: "3", login: "bob", createdAt: "2031-05-01T10:30:00.000Z" },
+    ];
+    for (const [pack, words] of [
+      [ENGLISH, frontEn],
+      [KOREAN, frontKo],
+    ] as const) {
+      const html = drawnIn(
+        pack,
+        <InvitationRows items={items} hrefOf={(slug) => slug} busy={false} onTakeBack={nothing} />,
+      );
+      const names = [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map(([, name]) => name);
+      expect(new Set(names).size).toBe(3);
+      for (const name of names) {
+        // Whoever says what they read on the button reaches it by its name.
+        expect(name?.startsWith(words.invite.takeBack)).toBe(true);
+      }
+      // As text, whatever was noted.
+      expect(html).toContain(`&lt;i&gt;Harbor&lt;/i&gt; team · ${words.invite.anyone}`);
+      expect(html.match(new RegExp(`${words.invite.madeAt} <time`, "g"))).toHaveLength(3);
+    }
   });
 
   it("show the link of the one just made, once and to be copied", () => {

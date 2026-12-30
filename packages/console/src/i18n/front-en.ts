@@ -309,6 +309,9 @@ export const frontEn = {
     login: "Only for this account",
     loginHint:
       "A login at the git host, or an address at Google. Left empty, whoever has the link can use it.",
+    note: "Note",
+    noteHint:
+      "The team or the channel the link goes to, to tell it from the others later. Only operators see it.",
     days: "Days it is open",
     daysWrong: (atMost: number) => `A whole number from 1 to ${atMost}.`,
     submit: "Make the link",
@@ -320,8 +323,11 @@ export const frontEn = {
     none: "None yet.",
     anyone: "For whoever has the link",
     only: (login: string) => `For ${login}`,
+    madeAt: "Made",
     until: "Open until",
     takeBack: "Take it back",
+    /** What the button of one row is called, which begins as it reads: by its note or whom it is for, and when it was made. */
+    takeBackOf: (which: string, madeAt: string) => `Take it back: ${which}, made ${madeAt}`,
     standing: {
       open: "Open",
       begun: "Being used",

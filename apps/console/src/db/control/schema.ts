@@ -146,6 +146,8 @@ export const workspaceInvitations = pgTable(
     /** The one login it is for, and the provider that login is at; null each for whoever has the link. */
     forProvider: text(),
     forLogin: text(),
+    /** What the operator who made it wrote to know it by, for operators alone; null for nothing. Gone with the row. */
+    note: text(),
     createdAt: instant().notNull(),
     expiresAt: instant().notNull(),
     revokedAt: instant(),

@@ -3,7 +3,7 @@
 ---
 
 A deployment that holds several workspaces gains two pages at its own address: `/workspaces`, where somebody signs in and finds the workspaces their account is in, and `/new`, where whoever follows an operator's invitation makes a workspace and watches it being made.
-An operator makes and takes back invitations beside their other pages.
+An operator makes and takes back invitations beside their other pages, each with a note of their own to know it by.
 The address of a workspace that is not there, or cannot be reached now, shows a page in the reader's language instead of an answer for programs.
 A console installed by itself is the same as before.
 

@@ -36,6 +36,13 @@
       "when": 1798503815088,
       "tag": "0004_visitors",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798605046182,
+      "tag": "0005_invitation_notes",
+      "breakpoints": true
     }
   ]
 }
