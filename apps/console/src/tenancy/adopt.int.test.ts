@@ -204,7 +204,7 @@ const strangersIn = (deployment: Deployment, database: string) =>
     `select distinct what from (
        select 'owner of ' || c.relname || ': ' || pg_get_userbyid(c.relowner) as what from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid >= 16384 and n.nspname !~ '^pg_' and pg_get_userbyid(c.relowner) <> current_database()
        union all select 'owner of ' || n.nspname || ': ' || pg_get_userbyid(n.nspowner) from pg_namespace n where (n.oid >= 16384 or n.nspname = 'public') and n.nspname !~ '^pg_' and pg_get_userbyid(n.nspowner) <> current_database()
-       union all select 'owner of ' || p.proname || ': ' || pg_get_userbyid(p.proowner) from pg_proc p where p.oid >= 16384 and pg_get_userbyid(p.proowner) <> current_database()
+       union all select 'owner of ' || p.proname || ': ' || pg_get_userbyid(p.proowner) from pg_proc p where p.oid >= 16384 and pg_get_userbyid(p.proowner) <> current_database() and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.refclassid = 'pg_type'::regclass and d.deptype = 'i')
        union all select 'owner of ' || t.typname || ': ' || pg_get_userbyid(t.typowner) from pg_type t join pg_namespace n on n.oid = t.typnamespace where t.oid >= 16384 and n.nspname !~ '^pg_' and pg_get_userbyid(t.typowner) <> current_database()
        union all select 'owner of large object: ' || pg_get_userbyid(l.lomowner) from pg_largeobject_metadata l where pg_get_userbyid(l.lomowner) <> current_database()
        union all select 'granted on ' || c.relname || ': ' || a.grantee::regrole::text from pg_class c, aclexplode(c.relacl) a where c.oid >= 16384 and a.grantee::regrole::text <> current_database()
@@ -719,6 +719,7 @@ describe("what a console's database holds as it is taken in", () => {
       "create view plugin_notes.latest as select max(id) from plugin_notes.pages",
       "create type plugin_notes.kind as enum ('a', 'b')",
       "create domain plugin_notes.short as text check (length(value) < 9)",
+      "create type plugin_notes.span as range (subtype = int4)",
       "create sequence plugin_notes.free",
       "create function plugin_notes.twice(n int) returns int language sql as 'select n * 2'",
       "select lo_create(0)",
@@ -1382,6 +1383,7 @@ describe("an adoption that is refused", () => {
       {},
       `${lost.size - 1} of the ${lost.size} files looked for are not in`,
     );
+    expect((await sendSigned(at, "DELETE", there)).status).toBe(204);
     await refuses(
       inBucket,
       single,

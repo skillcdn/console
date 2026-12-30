@@ -91,7 +91,8 @@ export interface FormerSession {
 /**
  * Everything in the database that has an owner, made in it and not with the server: its kind as a
  * statement names one, its name in full as a statement writes it, and what it was granted. A
- * sequence that is a column's goes with its table, and cannot be handed over by itself.
+ * sequence that is a column's goes with its table, and cannot be handed over by itself. The
+ * functions that make a range are the server's own whoever made the range, and go with it.
  */
 const OBJECTS = `
   select 1 as step, 'schema' as kind, pg_catalog.format('%I', n.nspname) as name, n.nspowner as owner, n.nspacl as acl, true as alone
@@ -109,6 +110,9 @@ const OBJECTS = `
   select 3, 'routine', p.oid::pg_catalog.regprocedure::pg_catalog.text, p.proowner, p.proacl, true
     from pg_catalog.pg_proc p
    where p.oid >= 16384
+     and not exists (select 1 from pg_catalog.pg_depend d
+                      where d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass and d.objid = p.oid
+                        and d.refclassid = 'pg_catalog.pg_type'::pg_catalog.regclass and d.deptype = 'i')
   union all
   select 4, case t.typtype when 'd' then 'domain' else 'type' end,
          pg_catalog.format('%I.%I', n.nspname, t.typname), t.typowner, t.typacl, true
@@ -172,6 +176,8 @@ const FOREIGN = `
   union all select 'operator class', o.opcname::pg_catalog.text from pg_catalog.pg_opclass o where o.oid >= 16384
   union all select 'operator family', o.opfname::pg_catalog.text from pg_catalog.pg_opfamily o where o.oid >= 16384
   union all select 'cast', pg_catalog.format('%s to %s', c.castsource::pg_catalog.regtype, c.casttarget::pg_catalog.regtype) from pg_catalog.pg_cast c where c.oid >= 16384
+             -- A range brings one of its own, to the type of several.
+             and not exists (select 1 from pg_catalog.pg_depend d where d.classid = 'pg_catalog.pg_cast'::pg_catalog.regclass and d.objid = c.oid and d.deptype = 'i')
   union all select 'transform', t.trftype::pg_catalog.regtype::pg_catalog.text from pg_catalog.pg_transform t where t.oid >= 16384
   union all select 'access method', a.amname::pg_catalog.text from pg_catalog.pg_am a where a.oid >= 16384
   union all select 'collation', c.collname::pg_catalog.text from pg_catalog.pg_collation c where c.oid >= 16384
