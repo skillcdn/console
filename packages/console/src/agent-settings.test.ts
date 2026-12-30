@@ -241,6 +241,26 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(
       restAgentSettingsSchema.parse({ settings: FULL, revision: 1, moved: true, updatedAt: null }),
     ).toEqual({ settings: FULL, revision: 1, moved: true, updatedAt: null, notRead: [] });
+    // Of what is shown too, whatever type a later release gave a word there: a word costs itself.
+    const working = { text: "Working" };
+    for (const [status, read, notRead] of [
+      [{ after: 9999, working }, { working }, ["status.after"]],
+      [{ after: "1m", working }, { working }, ["status.after"]],
+      [{ emoji: { name: "x" }, working }, { working }, ["status.emoji"]],
+      [{ working: { ...working, emoji: [1] } }, { working }, ["status.working.emoji"]],
+      [
+        { limited: { text: 7, back: 5 }, working },
+        { working },
+        ["status.limited.text", "status.limited.back"],
+      ],
+      [false, false, []],
+      ["hidden", undefined, ["status"]],
+    ] as const) {
+      expect(readAgentSettings({ driver: "codex", status }), JSON.stringify(status)).toEqual({
+        settings: { driver: "codex", ...(read === undefined ? {} : { status: read }) },
+        notRead,
+      });
+    }
     // What is no document reads as none, whatever it is; and no word of an object's own is a key.
     for (const document of [null, undefined, "driver", 7, ["driver"]]) {
       expect(readAgentSettings(document)).toEqual({ settings: {}, notRead: [] });

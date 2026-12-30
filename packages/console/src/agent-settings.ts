@@ -325,28 +325,25 @@ const answeredLook = z.object({
   ...statusLook.shape,
   text: z.optional(keptText(MAX_STATUS_TEXT)),
 });
+/** What is shown, as it is read of an answer: an object under `status` is read by this alone, so that a word of another type is left out by its own path and not with all beside it. */
+const answeredStatus = z.object({
+  after: z.optional(statusAfter),
+  thinking: z.optional(answeredLook),
+  working: z.optional(answeredLook),
+  limited: z.optional(
+    z.object({
+      ...statusLimited.shape,
+      text: z.optional(keptText(MAX_STATUS_LIMITED_TEXT)),
+      back: z.optional(keptBack),
+    }),
+  ),
+});
 const answeredSettings = z.object({
   driver: z.optional(SETTING_WORDS.driver),
   wake: z.optional(SETTING_WORDS.wake),
   conversation: z.optional(SETTING_WORDS.conversation),
   secrets: z.optional(z.object({ env: z.optional(secretsEnv), files: z.optional(secretsFiles) })),
-  status: z.optional(
-    z.union([
-      z.literal(false),
-      z.object({
-        after: z.optional(statusAfter),
-        thinking: z.optional(answeredLook),
-        working: z.optional(answeredLook),
-        limited: z.optional(
-          z.object({
-            ...statusLimited.shape,
-            text: z.optional(keptText(MAX_STATUS_LIMITED_TEXT)),
-            back: z.optional(keptBack),
-          }),
-        ),
-      }),
-    ]),
-  ),
+  status: z.optional(z.union([z.literal(false), answeredStatus])),
   gather: z.optional(
     z.object({
       every: z.optional(gatherEvery),
@@ -405,7 +402,8 @@ function readOf(schema: z.core.$ZodType, value: unknown): unknown {
 const readKeys = (document: Readonly<Record<string, unknown>>): Record<string, unknown> =>
   Object.fromEntries(
     Object.entries(answeredSettings.shape).flatMap(([key, schema]) => {
-      const read = Object.hasOwn(document, key) ? readOf(schema, document[key]) : undefined;
+      const said = Object.hasOwn(document, key) ? document[key] : undefined;
+      const read = readOf(key === "status" && isObject(said) ? answeredStatus : schema, said);
       return read === undefined ? [] : [[key, read]];
     }),
   );
