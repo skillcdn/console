@@ -21,6 +21,7 @@ import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
 import { sayListens } from "./db/queries/agent-listens.js";
+import { keepReport } from "./db/queries/agent-reports.js";
 import { recordHeartbeat, sendSignal } from "./db/queries/agent-runners.js";
 import { setSecret } from "./db/queries/agent-secrets.js";
 import {
@@ -40,6 +41,7 @@ import {
   putAwayMonths,
 } from "./db/queries/transcript.js";
 import {
+  agentReports,
   agentRunners,
   agentSignals,
   agentWriters,
@@ -962,6 +964,14 @@ describe("a request under way while its member is erased", () => {
             now,
           }),
         () => endSession(h.database, { account: stale, sessionId: wren.id, how: "stopped", now }),
+        () =>
+          keepReport(h.database, {
+            account: stale.id,
+            key: "turn-of-then",
+            text: "{}",
+            perHour: 10,
+            now,
+          }),
       ];
       // Let go: every write its runner or its session makes is refused as its next request is.
       const runnerOf = () =>
@@ -986,6 +996,9 @@ describe("a request under way while its member is erased", () => {
         await db().select().from(agentRunners).where(eq(agentRunners.personId, wren.id)),
       ).toEqual([]);
       expect(await sessionsOf(wren.id)).toEqual([]);
+      expect(
+        await db().select().from(agentReports).where(eq(agentReports.personId, wren.id)),
+      ).toEqual([]);
       const later = await db()
         .select({ kind: events.kind })
         .from(events)

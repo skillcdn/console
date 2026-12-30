@@ -52,8 +52,8 @@ describe("what a runner says of who wrote most, without whoever was removed", ()
 
   it("stands for two days, and no longer", () => {
     const removed = [standing("slack", "U0GUEST99")];
-    const almost = new Date(NOW.getTime() + REMOVED_FOR_MS - 1);
-    const after = new Date(NOW.getTime() + REMOVED_FOR_MS);
+    const almost = new Date("2026-11-22T07:59:59.999Z");
+    const after = new Date("2026-11-22T08:00:00.000Z");
     expect(withoutRemoved(said, removed, almost)[0]?.outside?.most).toHaveLength(1);
     expect(withoutRemoved(said, removed, after)).toEqual(said);
   });
