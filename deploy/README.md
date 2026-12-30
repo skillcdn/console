@@ -534,6 +534,7 @@ The files runs hand in and people attach to documents go to a bucket with the S3
 Any store that speaks the API serves: a cloud's object storage, or a self-hosted one.
 Make the bucket, private, with no versioning, lifecycle rules or public access needed; make a pair of keys that may read and write objects in it and nothing else, or, on a platform that hands the container credentials of its own, give the container a role that may;
 a deployment with agent accounts lets them delete objects under `<S3_KEY_PREFIX>transcript/` as well, and nowhere else, since sealing an event takes its long text and its pictures out of the store, and a store that refuses leaves the event unsealed, answered `503 file.store_unavailable`;
+one with several workspaces lets them delete under the whole of `S3_KEY_PREFIX` ([Setting one up](workspaces.md#setting-one-up));
 and set `S3_ENDPOINT` (the store's origin), `S3_BUCKET`, and either `S3_ACCESS_KEY_ID` with `S3_SECRET_ACCESS_KEY` or `S3_CREDENTIALS=platform`.
 `S3_REGION` where the store has regions and the bucket is not in `us-east-1`; `S3_KEY_PREFIX` when the bucket is shared with something else; `S3_PATH_STYLE=false` where the store wants the bucket in the host name.
 The console signs every request itself, with no SDK: with keys, they come from the environment as the database's password does and are rotated the same way;

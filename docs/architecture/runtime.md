@@ -17,7 +17,7 @@ The container command selects the role:
 | `verify` | Checks the months of the transcript against the chains their sessions keep ([ADR-0090](../adr/transcript-and-usage.md)), says what does not hold, then exits. Reads, and changes nothing. | By hand, by whoever keeps the database: after a month that was put away is back. |
 | `admin` | Keeps who administers the workspace, the database's record ([ADR-0244](../adr/workspace.md)): `admin grant <login>` makes a member an administrator, or lets a login in to be made one at its first sign-in, `admin revoke <login>` takes that back and never from the last administrator, `admin list` says who administers and whose grant waits. Writes to the database alone, then exits. | By hand, by whoever operates the image: for the first administrator, and where none is left. |
 
-One role needs more than its row:
+Two roles need more than their row:
 
 - `worker`: the clean-up of what time has ended (sessions, tokens, connection requests, uploads), the erasures under way ([ADR-0352](../adr/workspace.md)), which no other job waits for, the runs not heard from ended ([ADR-0041](../adr/runs-and-reviews.md)) and the tasks long closed put away ([ADR-0029](../adr/board.md)),
   and the reading of the organization at the git host where one is named ([ADR-0022](../adr/workspace.md)) and the Workspace's directory at Google where it is connected ([ADR-0242](../adr/workspace.md)),
@@ -28,6 +28,7 @@ One role needs more than its row:
   the transcript's partitions made ahead of their month ([ADR-0086](../adr/transcript-and-usage.md)),
   and a month's detached and kept once every session of it ended, or, left open, was last heard from, thirty days ago,
   by `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` ([ADR-0230](../adr/transcript-and-usage.md), [ADR-0231](../adr/transcript-and-usage.md)).
+- `admin`: where a deployment holds several workspaces, `admin workspace` and `admin operator` look after them ([workspaces.md](workspaces.md#making-one-and-taking-one-away), [their words](../../deploy/workspaces.md#the-words-of-admin-workspace)).
 
 The `api` and the `worker` each hold one worker thread of previews ([ADR-0287](../adr/documents-and-files.md)):
 started when a picture's preview is first asked for, with an empty environment, it decodes a PNG or a JPEG with decoders written in JavaScript and draws one preview at a time, its picture weighed by its header first, within fifteen seconds before it is ended and another started, and ends after a minute with nothing to draw;

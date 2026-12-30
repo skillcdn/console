@@ -28,7 +28,8 @@ What has to go is announced a line of versions ahead, unless a security fault or
 
 - **Agent accounts in their product's cloud.**
   An account with no machine, whose product works at its provider's and whose runner is the console's own, is built and was tried against stand-ins of both products ([at the console](specs/runner/at-the-console.md)).
-  It ends once an account of an organization was set up on the page and worked a day at each provider's; until then the drivers `codex-cloud` and `claude-cloud` stand outside [what a release keeps](specs/stability.md#what-is-not-covered).
+  It ends once an account of an organization was set up on the page and worked a day at each provider's.
+  How the drivers `codex-cloud` and `claude-cloud` work stands outside what a release keeps in 0.9; their names are kept ([an agent account's machine](specs/stability.md#an-agent-accounts-machine)).
 - **Agent accounts on real machines.**
   Agent accounts work on a Mac against a live console, under Claude Code and under Codex, woken through Slack and with nobody logged in at the machine.
   Sign-ins at services were finished there with a password and with a code typed from the account's store.

@@ -38,7 +38,7 @@ Whole, with the architecture and the decisions, it is the repository's pack at t
 | `@skillcdn/console/plugin`, `/plugin/web`, `/plugin/web/react`, `/plugin/testing`, `/plugin/build`, and the `console-plugin` bin | The contract of a plugin. `@skillcdn/console/plugin`: the manifest's schema, `definePlugin` and its definers, the types of `ctx`; `@skillcdn/console/plugin/web`: the frame's side of the bridge, and `/plugin/web/react` the same as a hook, `usePlugin()`; `/plugin/testing`: a `ctx` for a plugin's tests; `/plugin/build`: whose code its bundles hold |
 | `@skillcdn/console/console.css` | The stylesheet of the pages: the tokens, a small reset and one class per block, which a console of your own imports once and a plugin's frame is handed. |
 
-The table names where to start, and not every export: a constant, a helper or a prop is described where it is declared, in its doc comment, which the package carries with its types and its sources.
+The table names where to start, and not every export: a constant, a helper or a prop is in the types the package carries with its sources, with a doc comment where its name does not say it.
 
 ### The API layer
 
@@ -63,7 +63,7 @@ const { items } = await client.project("web").tasks({ state: "ready" });
   With `token`, a token a person made on their Agents page, it acts as that person within their roles, configuring included; only the tokens themselves and the approval of a connection need a browser's session ([ADR-0021](https://github.com/skillcdn/console/blob/main/docs/adr/sign-in.md)).
   A listing is paged by `limit` and `offset`, and its answer carries `more`.
   `onWrite(hear)` is told of every request that may have changed something, which is what the pages keep themselves current by.
-  Every call is in one of three interfaces, each with what it does in its doc comment, `ConsoleClient`, `ProjectClient` (`client.project(key)`) and `PluginClient` (`client.plugin(key)`):
+  Every call is in one of three interfaces, with a doc comment where its name does not say what it does, `ConsoleClient`, `ProjectClient` (`client.project(key)`) and `PluginClient` (`client.plugin(key)`):
 
   | You want | Begin with |
   |---|---|
@@ -83,7 +83,7 @@ const { items } = await client.project("web").tasks({ state: "ready" });
 npm install -g @skillcdn/console                 # where the agent runs
 console login --url https://console.example      # shows an address and a code; a person approves, and the token arrives here
 console project new web "The web app" --url https://console.example  # a project of your own, as on the pages; member, category and person role do the rest
-console use web --url https://console.example    # the project this directory works in; .skillcdn-console.json, committed; prints the sentence for AGENTS.md
+console use web --url https://console.example    # the project this directory works in; .skillcdn-console.json, committed in a private repository only; prints the sentence for AGENTS.md
 console take 7                                   # a run begins on task #7 of the project, for the person the token is
 console report "Found the cause: the parser trusts its input."
 console hand-in ./report.md --label "the report"  # a file the console keeps, or an https link
@@ -119,7 +119,7 @@ console serve dist                                # a console of your own, built
 ### The runner of an agent account
 
 `@skillcdn/console/runner` is what `console runner` is made of ([docs/specs/runner.md](https://github.com/skillcdn/console/blob/main/docs/specs/runner.md)), for a console of one's own that drives another product and for a test that runs a runner against a console.
-`createRunner(options)` takes a `ConsoleClient` on the account's command, a `Driver`, its `runner.json` and what it needs of the machine; each option says in its doc comment what it is for.
+`createRunner(options)` takes a `ConsoleClient` on the account's command, a `Driver`, its `runner.json` and what it needs of the machine; each option is in `RunnerOptions`, with a doc comment where its name does not say what it is for.
 
 | To | Begin with |
 |---|---|
@@ -174,7 +174,7 @@ createConsole({
 ```
 
 - **The components** take their data as props and nothing from the network.
-  What a prop is for is said in its type (`BoardProps`, `TaskViewProps` and so on), and what is not given is not offered: the cards of a `Board` without `onMove` stay where they are, and a `TaskView` without `onVerdict` has no verdict to give.
+  What a prop takes is in its type (`BoardProps`, `TaskViewProps` and so on), with what it is for where its name does not say it, and what is not given is not offered: the cards of a `Board` without `onMove` stay where they are, and a `TaskView` without `onVerdict` has no verdict to give.
 
   | For | There is |
   |---|---|

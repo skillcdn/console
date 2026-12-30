@@ -3,6 +3,8 @@
 For whoever serves more than one organization from one installation: how several workspaces are set up beside each other, what keeps them apart, and the words and the pages they are looked after with.
 A workspace is a console of its own, with its own people, board and files, at an address and in a database of its own ([ADR-0363](../docs/adr/workspaces.md), [ADR-0364](../docs/adr/workspaces.md)).
 A deployment that names `DATABASE_URL` is one console, and nothing here concerns it; [README.md](README.md) is the contract of either.
+The smallest install is one too: its [`compose.yaml`](compose.yaml) names `DATABASE_URL` itself, and a process that is given both is refused at its start.
+Several workspaces run where you start the roles yourself ([What a platform must provide](README.md#what-a-platform-must-provide)).
 
 ## Setting one up
 
@@ -22,11 +24,12 @@ A deployment that names `DATABASE_URL` is one console, and nothing here concerns
    `WORKSPACE_HOST_PATTERN` makes each workspace's address of its short name, as `{label}.console.example.com`, and lets you invite somebody to make their own.
    `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`) and `GOOGLE_WORKSPACE_DOMAIN` stop the process at boot, and so do `DATABASE_POOL_MAX` and `WORKSPACE_NAME`, which are of one console.
    Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them.
+   With a bucket, each workspace's files lie in a folder of their own under `S3_KEY_PREFIX`: the keys may list, read, write and delete under the whole of it, since a workspace that is deleted takes its files along ([The bucket](README.md#the-bucket)).
 3. **The names and the way in.**
    A name in DNS and in the certificate for the front door and for each workspace, a wildcard where the pattern makes them, at the scheme and the port of `PUBLIC_URL`; and a proxy that passes the client's `Host` on unchanged ([Behind a reverse proxy](README.md#behind-a-reverse-proxy)).
 4. **The roles**: `migrate` once, then `api` and `worker`, and `runner` where agent accounts are to run at the console ([Agent accounts at the console](README.md#agent-accounts-at-the-console)).
 5. **An operator and the first workspace.**
-   `admin operator grant <login>` lets a login into [the operator's pages](#the-operators-pages), at `PUBLIC_URL/operator`, where a workspace is made and somebody is invited to make one; `admin workspace new acme <login> --name "Acme"` makes one from the image, with `<login>` as its first administrator.
+   `admin operator grant <login>` lets a login into [the operator's pages](#the-operators-pages), at `PUBLIC_URL/operator`, where a workspace is made and somebody is invited to make one; `admin workspace new acme <login> --name "Acme"` makes one from the image ([how](#the-words-of-admin-workspace)), with `<login>` as its first administrator.
 6. **`admin workspace check`** reads back from the server what keeps each workspace apart, and ends with `0` where all of it holds.
    Run it after every change of the server, and by a schedule of your own.
 
@@ -68,7 +71,7 @@ What keeps the workspaces apart asks for 16 or later, and an older server is ref
 The control database's user may make databases and roles, and needs no more.
 A superuser, or a user that may become one through a role it is a member of, is refused, by `migrate` before it writes anything and by `admin workspace new`, and named by `admin workspace check`: what every process of the console signs in with would be the whole server's.
 What else it holds, as a managed server's first user does (replication, no row security, a role the server predefines), is refused nowhere, and said by the check as something to know.
-Where the server's first user is a superuser, as the compose file's is, it makes that user once ([Setting one up](#setting-one-up)).
+Where the server's first user is a superuser, as that of PostgreSQL's own image is, it makes that user once ([Setting one up](#setting-one-up)).
 It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
 
 ### What one server does not keep apart
@@ -184,6 +187,7 @@ A workspace whose database is kept at another server has no `storage:sql`.
 
 Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
 What [the operator's pages](#the-operators-pages) do from a browser is the same work, and both write what was done to one record.
+They are words of the image's role `admin` ([The image](README.md#the-image)): `docker run --rm --env-file .env skillcdn-console admin workspace check`.
 
 ### Making one
 

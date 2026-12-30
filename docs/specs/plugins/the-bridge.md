@@ -39,7 +39,7 @@ The page performs every `call` with the person's session under `/api/v1/plugins/
 A page thus holds exactly the authority of its plugin's server module, as the person using it.
 
 `@skillcdn/console/plugin/web` is the frame's side:
-`connect()` says `ready`, waits for `init`, and resolves to `{ context, call, command, query, records, files, people, navigate, open, download, setTitle, onEvent, onTheme, onPath, close }`, applies the tokens to `:root` and the language to the document,
+`connect()` says `ready`, waits for `init`, and resolves to `{ context, call, command, query, records, files, people, navigate, open, download, setTitle, onEvent, onTheme, onPath, onSize, close }`, applies the tokens to `:root` and the language to the document,
 and watches the body's height, said as the body is drawn and rounded up to a whole pixel, so that the frame of a page is never shorter than the page; it depends on nothing, and a refusal arrives as a `PluginBridgeError` with the console's code.
 `open(url)` opens a web or a mail address, absolute, of one line and `MAX_BRIDGE_URL_LENGTH` characters at most (`plugin.forbidden` otherwise), in a new tab from the frame itself, with no opener and no referrer, for a link a person pressed:
 the browser holds the frame to a press in it, as it holds any page that opens a window, so that no window opens on the frame's own time or for a press elsewhere on the page, and the call is refused with no recent press where the browser can say so ([ADR-0078](../../adr/plugin-frames.md)).

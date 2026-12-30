@@ -123,9 +123,10 @@ The second line: the skill [`deploying-a-console`](skills/deploying-a-console/SK
 Any other platform runs the same image from [deploy/README.md](deploy/README.md), which is the contract for whoever operates it.
 
 **Run it on one machine, or in a closed network.**
-On a host with Docker, from `deploy/` of a checkout at a release:
+On a host with Docker, from `deploy/` of a checkout at a release, whose version `npm view @skillcdn/console version` prints:
 
 ```sh
+git clone --depth 1 --branch "@skillcdn/console@<version>" https://github.com/skillcdn/console.git && cd console/deploy
 ./install.sh                 # the console, at http://127.0.0.1:11199
 ./install.sh --github-app    # signing in, with one press at GitHub; or register a provider yourself and say --url
 ./install.sh --update        # later: the newest release of its line, with every setting kept
