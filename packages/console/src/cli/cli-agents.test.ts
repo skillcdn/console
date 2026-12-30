@@ -1987,8 +1987,10 @@ describe("an agent account's settings (ADR-0385)", () => {
     // The same again is said so, by the count the console answers.
     const same = await cli("agent settings --set driver=codex");
     expect(same.out()).toContain("Nothing changed: they were so already.");
-    // The last word under a key taken away leaves the key at its default.
+    // The last word under a key taken away empties the key, and the key itself is put back whole.
     await cli("agent settings --default secrets.env.GH_TOKEN");
+    expect(calls.at(-1)?.body).toEqual({ settings: { secrets: {} }, revision: 3 });
+    await cli("agent settings --default secrets");
     expect(calls.at(-1)?.body).toEqual({ settings: { secrets: null }, revision: 3 });
   });
 

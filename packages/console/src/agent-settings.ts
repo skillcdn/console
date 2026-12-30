@@ -617,8 +617,9 @@ export function settingAt(settings: AgentSettings, path: string): unknown {
 
 /**
  * The whole of a setting's key with `value` put at `path` under it, or taken away there with
- * `undefined`: what a change of one word sends, since a key is changed whole. Nothing for a
- * path that names no setting.
+ * `undefined`: what a change of one word sends, since a key is changed whole. The last word under
+ * a key taken away leaves it emptied (`{}`), and not at its default (`null`), which takes what a
+ * later release wrote there too. Nothing for a path that names no setting.
  */
 export function settingWith(
   settings: AgentSettings,
@@ -651,5 +652,5 @@ export function settingWith(
     return held;
   };
   const whole = put(settings[key], rest);
-  return { key, whole: isEmpty(whole) ? null : whole };
+  return { key, whole: isEmpty(whole) ? {} : whole };
 }

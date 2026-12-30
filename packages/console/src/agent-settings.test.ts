@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type * as z from "zod/mini";
 import {
   AGENT_SETTING_KEYS,
   type AgentSettings,
@@ -33,6 +34,29 @@ const FULL: AgentSettings = {
   status: { after: 10, thinking: { emoji: ":hourglass:", text: "Thinking" } },
   secrets: { env: { GH_TOKEN: "github.token" }, files: { "keys/deploy.json": "deploy.key" } },
 };
+
+/** A schema by what it holds: an object of words, names somebody gives, or one of several. */
+type Shape = { readonly def: Record<string, unknown> & { readonly type: string } };
+/**
+ * Every group the settings have, by its path, with the words it takes, or none for one whose
+ * names are somebody's own. Read from the schema: one that is added is one that is tried.
+ */
+function groupsOf(schema: unknown, path = ""): (readonly [path: string, words?: string[]])[] {
+  const { def } = (schema as { _zod: Shape })._zod;
+  const inner = (def.innerType === undefined ? def.options : [def.innerType]) as
+    | readonly z.core.$ZodType[]
+    | undefined;
+  if (def.type === "object") {
+    const shape = def.shape as Readonly<Record<string, unknown>>;
+    return [
+      ...(path === "" ? [] : [[path, Object.keys(shape)] as const]),
+      ...Object.entries(shape).flatMap(([name, under]) =>
+        groupsOf(under, path === "" ? name : `${path}.${name}`),
+      ),
+    ];
+  }
+  return def.type === "record" ? [[path]] : (inner ?? []).flatMap((one) => groupsOf(one, path));
+}
 
 describe("an agent account's settings (ADR-0385)", () => {
   it("take every key, each left out being the default, and say every key once", () => {
@@ -352,6 +376,87 @@ describe("an agent account's settings (ADR-0385)", () => {
     ).toEqual({ secrets: { env: { TOKEN: "c.d" }, vault: "x" } });
   });
 
+  it("clear any word there is, and any group, and leave what a later release wrote beside it", () => {
+    const look = { emoji: ":hourglass:", text: "At it" };
+    const every: AgentSettings = {
+      ...FULL,
+      status: {
+        after: 10,
+        thinking: { ...look },
+        working: { ...look },
+        limited: { ...look, back: "back {time}" },
+      },
+    };
+    const groups = groupsOf(agentSettingsSchema);
+    expect(groups.map(([path]) => path).sort()).toEqual([
+      "cloud",
+      "gather",
+      "gather.outsiders",
+      "secrets",
+      "secrets.env",
+      "secrets.files",
+      "status",
+      "status.limited",
+      "status.thinking",
+      "status.working",
+    ]);
+    // Every word every group takes is said here, and in every group one that nobody knows here.
+    const kept = structuredClone(every);
+    for (const [path, words] of groups) {
+      const said = settingAt(every, path) as object;
+      expect(Object.keys(said).sort(), path).toEqual([...(words ?? Object.keys(said))].sort());
+      Object.assign(settingAt(kept, path) as object, { later: 1 });
+    }
+    const later = groups.map(([path]) => `${path}.later`).sort();
+    const read = readAgentSettings(kept);
+    expect(read.settings).toEqual(every);
+    expect([...read.notRead].sort()).toEqual(later);
+
+    const isGroup = (path: string) => groups.some(([one]) => one === path);
+    const words = groups.flatMap(([path]) =>
+      Object.keys(settingAt(every, path) as object)
+        .map((name) => `${path}.${name}`)
+        .filter((one) => !isGroup(one)),
+    );
+    expect(words).toHaveLength(17);
+    /** What is to stand once a word, or all that is read of a group, is taken from `document`. */
+    const cleared = (document: AgentSettings, path: string): AgentSettings => {
+      const next = structuredClone(document);
+      for (const one of words.filter((word) => word === path || word.startsWith(`${path}.`))) {
+        const group = groups.map(([at]) => at).filter((at) => one.startsWith(`${at}.`));
+        const under = group.sort((a, b) => b.length - a.length)[0] ?? "";
+        Reflect.deleteProperty(settingAt(next, under) as object, one.slice(under.length + 1));
+      }
+      return next;
+    };
+    /** The same as whoever changes settings says it: the key whole, made of what was read of it. */
+    const changed = (document: AgentSettings, path: string): AgentSettings => {
+      const from = readAgentSettings(document).settings;
+      const said = path.includes(".")
+        ? settingWith(from, path, undefined)
+        : { key: path, whole: {} };
+      const { settings } = restAgentSettingsInputSchema.parse({
+        settings: { [said?.key ?? ""]: said?.whole },
+      });
+      return changedSettings(document, settings).settings;
+    };
+    for (const path of [...words, ...groups.map(([one]) => one)]) {
+      expect(changed(kept, path), path).toEqual(cleared(kept, path));
+    }
+    // One after another, from either end, until the later release's are all there is.
+    for (const order of [words, [...words].reverse()]) {
+      let stands = kept;
+      for (const path of order) {
+        const next = cleared(stands, path);
+        stands = changed(stands, path);
+        expect(stands, path).toEqual(next);
+      }
+      const { settings, notRead } = readAgentSettings(stands);
+      expect(Object.keys(settings).sort()).toEqual(["conversation", "driver", "runs", "wake"]);
+      expect([...notRead].sort()).toEqual(later);
+    }
+  });
+
   it("say whose word each key is: the account's as its supervisors may, but for what is one's alone", () => {
     expect(OWN_SETTING_KEYS).toEqual(["secrets"]);
     expect(SUPERVISED_SETTING_KEYS).toEqual(["gather", "runs"]);
@@ -474,11 +579,14 @@ describe("an agent account's settings (ADR-0385)", () => {
         files: { "keys/deploy.json": "deploy.key", "notes.v2.txt": "notes.key" },
       },
     });
-    // The last word under a key taken away is the key put back.
-    expect(settingWith({ gather: { every: 30 } }, "gather.every", undefined)).toEqual({
-      key: "gather",
-      whole: null,
-    });
+    // The last word under a key taken away is the key emptied, and not put back to its default.
+    for (const [gather, path] of [
+      [{ every: 30 }, "gather.every"],
+      [{ outsiders: { hour: 5 } }, "gather.outsiders.hour"],
+      [{ outsiders: { hour: 5 } }, "gather.outsiders"],
+    ] as const) {
+      expect(settingWith({ gather }, path, undefined)).toEqual({ key: "gather", whole: {} });
+    }
     expect(settingWith({ status: false }, "status.after", 20)).toEqual({
       key: "status",
       whole: { after: 20 },
