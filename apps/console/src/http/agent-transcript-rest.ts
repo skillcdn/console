@@ -59,6 +59,7 @@ import {
   wholeTextOf,
 } from "../db/queries/transcript.js";
 import { readAccountTurns } from "../db/queries/transcript-turns.js";
+import { BoundError } from "../db/queries/usage.js";
 import type { Logger } from "../logger.js";
 import { keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
@@ -66,6 +67,7 @@ import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
+import type { FileRoom } from "../room-for-bytes.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import type { Access } from "./auth.js";
@@ -84,6 +86,8 @@ export interface AgentTranscriptRestDependencies {
   readonly database: Database;
   readonly access: Access;
   readonly blobs: BlobStore;
+  /** Whether there is room for a picture, asked before it is kept (ADR-0365). */
+  readonly room: FileRoom;
   /** The previews of the pictures of sessions (ADR-0287). */
   readonly previews: Previews;
   /** The streams of this process: whoever waits for something new of a session, and how many streams a person holds. */
@@ -211,7 +215,7 @@ export function registerAgentTranscriptRest(
   app: Hono<AppEnv>,
   dependencies: AgentTranscriptRestDependencies,
 ): void {
-  const { database, access, blobs, previews, feed, quotas, clock, logger } = dependencies;
+  const { database, access, blobs, room, previews, feed, quotas, clock, logger } = dependencies;
   const wakes = feed.agents;
   const { running, reading } = createAgentGuards(database, access);
   const OWN = `${REST_ROUTES.agents}/me/sessions`;
@@ -228,6 +232,9 @@ export function registerAgentTranscriptRest(
     c.json(errorBody("transcript.session_not_found", WORDS["transcript.session_not_found"]), 404);
   /** What went wrong, as the API says it; anything that is neither the transcript's own nor the store's is thrown on. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
+    if (error instanceof BoundError) {
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
+    }
     if (error instanceof TranscriptError) {
       const code = error.code as keyof typeof WORDS;
       const next = error.expected === undefined ? "" : ` The next is ${error.expected}.`;
@@ -432,18 +439,20 @@ export function registerAgentTranscriptRest(
         return invalid(c, "file: the bytes are not a picture of the kind it is said to be.");
       }
       try {
-        const kept = await addTranscriptFile(database, blobs, {
-          account: caller.person,
-          sessionId: id,
-          name: parsed.data.name,
-          contentType: type,
-          // Kept without what is written beside its image, as a picture handed in to the board
-          // is: the agent was handed its pixels, never what a camera wrote beside them
-          // (ADR-0278). One that cannot be read to its end is refused, and its event goes
-          // without it.
-          picture: () => keptBytesOf(bytes),
-          now: clock.now(),
-        });
+        const kept = await room.ofWorkspace(caller.person.workspaceId, bytes.byteLength, () =>
+          addTranscriptFile(database, blobs, {
+            account: caller.person,
+            sessionId: id,
+            name: parsed.data.name,
+            contentType: type,
+            // Kept without what is written beside its image, as a picture handed in to the board
+            // is: the agent was handed its pixels, never what a camera wrote beside them
+            // (ADR-0278). One that cannot be read to its end is refused, and its event goes
+            // without it.
+            picture: () => keptBytesOf(bytes),
+            now: clock.now(),
+          }),
+        );
         return c.json(restFile(kept), 201);
       } catch (error) {
         if (error instanceof UnreadablePictureError) {

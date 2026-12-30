@@ -40,6 +40,7 @@ import {
 import { keepHandedIn, keptBytesOf } from "../picture-bytes.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
+import { type FileRoom, roomsBy } from "../room-for-bytes.js";
 
 /** Which plugin's which collection a call is about. */
 export interface RecordScope {
@@ -190,17 +191,33 @@ export class RecordStore {
   private readonly blobs: BlobStore;
   private readonly clock: Clock;
   private readonly fileBytesAtMost: number | undefined;
+  private readonly room: Pick<FileRoom, "ofWorkspace"> | undefined;
+  /** The room for each plugin's own files. */
+  private readonly roomOf = roomsBy(
+    (of: { readonly workspaceId: string; readonly plugin: string }) =>
+      `${of.workspaceId}:${of.plugin}`,
+    (of) => ({
+      atMost: () => this.fileBytesAtMost ?? Number.POSITIVE_INFINITY,
+      count: () => this.fileBytes(of.workspaceId, of.plugin),
+    }),
+  );
 
   constructor(options: {
     readonly database: Database;
     readonly blobs: BlobStore;
     readonly clock: Clock;
     readonly fileBytesAtMost: number | undefined;
+    /**
+     * The room for the workspace's files (ADR-0365): the one everything of this process that
+     * keeps a file asks. Left out where the workspace has no bound.
+     */
+    readonly room?: Pick<FileRoom, "ofWorkspace"> | undefined;
   }) {
     this.database = options.database;
     this.blobs = options.blobs;
     this.clock = options.clock;
     this.fileBytesAtMost = options.fileBytesAtMost;
+    this.room = options.room;
   }
 
   /** The condition every read of a collection starts from. */
@@ -872,7 +889,10 @@ export class RecordStore {
     return Number(attached?.bytes ?? 0) + Number(pending?.bytes ?? 0);
   }
 
-  /** Keeps the bytes a person uploaded for a command, and answers the handle it attaches with. */
+  /**
+   * Keeps the bytes a person uploaded for a command, and answers the handle it attaches with:
+   * within what one plugin's files may hold together, then within the workspace's.
+   */
   async upload(
     workspaceId: string,
     plugin: string,
@@ -881,15 +901,27 @@ export class RecordStore {
     name: string,
     contentType: string,
   ): Promise<PluginFileHandle> {
-    if (
-      this.fileBytesAtMost !== undefined &&
-      (await this.fileBytes(workspaceId, plugin)) + bytes.byteLength > this.fileBytesAtMost
-    ) {
-      throw new PluginRefusal(
-        "plugin.too_many",
-        `the plugin's files hold ${this.fileBytesAtMost} bytes at most together`,
-      );
-    }
+    const { room } = this;
+    const keep = () => this.keepUpload(workspaceId, plugin, personId, bytes, name, contentType);
+    return this.roomOf({ workspaceId, plugin }).keeping(
+      bytes.byteLength,
+      () =>
+        new PluginRefusal(
+          "plugin.too_many",
+          `the plugin's files hold ${this.fileBytesAtMost} bytes at most together`,
+        ),
+      () => (room === undefined ? keep() : room.ofWorkspace(workspaceId, bytes.byteLength, keep)),
+    );
+  }
+
+  private async keepUpload(
+    workspaceId: string,
+    plugin: string,
+    personId: string,
+    bytes: Uint8Array,
+    name: string,
+    contentType: string,
+  ): Promise<PluginFileHandle> {
     await refuseOut(this.database, personId);
     const now = this.clock.now();
     // A picture without what is written beside its image, whichever plugin it is for (ADR-0263).

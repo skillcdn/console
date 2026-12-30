@@ -714,7 +714,9 @@ It is optional: unset, nothing is bounded that was not before.
   The console knows one, `default`: it holds for a console over its one database, and for a workspace that names no set.
   No other name means anything to the console but the numbers under it, and a set is whole: what `default` says is not laid under another set.
 - **The bounds** a set may say are whole numbers from 0, and a bound left out is none:
-  `people`, the people who are in; `agentAccounts`, the agent accounts that are in; `storedBytes`, the bytes the files of every project hold together, each file counted as `PROJECT_FILE_BYTES_AT_MOST` counts it; `plugins`, the plugins that are on.
+  `people`, the people who are in; `agentAccounts`, the agent accounts that are in; `storedBytes`, the bytes of the files the workspace keeps; `plugins`, the plugins that are on.
+  A file is counted by its size, and the same bytes in two files twice: handed in by a run, put in a comment or on a decision, attached to a page, sent to an agent account with a message, a picture of a session's transcript, on a plugin's record or uploaded for one.
+  Not counted are words, a transcript's among them, a project's mark and a member's picture; and a plugin's files are held to `PLUGIN_FILE_BYTES_AT_MOST` beside it.
   A set may also narrow a bound the package publishes, by its name among the console's quotas (`projectsPerWorkspace`, `tasksPerProject` and the others), and `fileBytesPerProject`, which then stands in place of `PROJECT_FILE_BYTES_AT_MOST`.
   It never widens one: a number above the package's own stops the process at boot, as does a name that is no bound, with the set and the rule and never a value.
 - **At a bound** only the request that would add one more is refused, `409` with a code that says which ([the refusals](../docs/specs/rest/refusals.md)): a new member's sign-in, taking someone back in, a new agent account, a file, a plugin turned on.
@@ -725,7 +727,8 @@ It is optional: unset, nothing is bounded that was not before.
   The `worker` counts every five minutes, so the word comes within that; the package's own bound on projects is counted the same on every console.
   An administrator reads what the workspace holds against what it may on its Settings page, with `console workspace usage` and at `GET /api/v1/workspace/usage`.
 - **What is counted** is counted in the workspace's own database by the request that would add.
-  The bytes are counted once a minute in each `api` process and added to between two counts: several processes may pass the bound by what the others kept within that minute.
+  The bytes are counted for each file handed in, together with what the process is writing at that moment, so that one process never passes the bound, however much is sent at once.
+  Several may pass it by what the others are writing at that very moment, a file or a form of 10 MB at most for each request they are answering, and by nothing they wrote before.
   A plugin is counted before it is turned on and under no lock: two administrators turning one on at the same moment may pass the bound by one.
 
 ## How much of a process a workspace may take

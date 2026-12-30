@@ -1,7 +1,9 @@
 import {
+  agentPath,
   projectPath,
   REST_ROUTES,
   restAgentSchema,
+  restAgentSessionSchema,
   restNotificationsSchema,
   restPersonSchema,
   restRunSchema,
@@ -19,6 +21,7 @@ import { type Quotas, quotasOf } from "./quotas.js";
 import { apiOf, bearer, boardOf, errorOf, formOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type HarnessOptions } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 // What a workspace holds as a whole against what its deployment lets it (ADR-0365): the usage an
 // administrator reads, the one request more that is refused at a bound and nothing else, and the
@@ -308,19 +311,130 @@ describe("the bytes a workspace's files hold together at most", () => {
           })
         ).status,
       ).toBe(201);
-      // What is removed makes room at once, though the count is kept a minute: it is taken again
-      // before a refusal.
+      // What is removed makes room at once.
       await drizzleOf(bounded.database)
         .delete(artifacts)
         .where(and(eq(artifacts.runId, one.run.id), eq(artifacts.kind, "file")));
       expect((await file(`${one.at}/runs/${one.run.id}/files`, 8)).status).toBe(201);
-      // And what is kept between two counts is added to the count: the next file is refused
-      // within the minute, by the count the process holds.
+      // And what was kept a moment ago takes it.
       const within = await file(`${one.at}/runs/${one.run.id}/files`, 1);
       expect(within.status).toBe(409);
       expect(await errorOf(within)).toBe("workspace.too_many_bytes");
       now = new Date(now.getTime() + 61_000);
       expect((await usageOf(bounded, await bounded.signIn("alice"))).storedBytes?.used).toBe(12);
+    } finally {
+      await bounded.close();
+    }
+  });
+
+  /** A console with room for so many bytes more than its files hold, and a task with a run and a page in a project of its own. */
+  const roomFor = async (bytes: number, key: string) => {
+    const held = (await workspaceUsageOf(h.database, workspaceId)).storedBytes;
+    const bounded = heldTo({ storedBytes: held + bytes });
+    const on = apiOf(bounded);
+    await bounded.project(alice, { key, name: key, visibility: "workspace" });
+    const at = projectPath(key);
+    const task = await on.sendAs(restTaskSchema, alice, "POST", `${at}/tasks`, { title: "Draw" });
+    const run = await on.sendAs(restRunSchema, alice, "POST", `${at}/runs`, { taskId: task.id });
+    const page = await on.send(alice, "PUT", `${at}/docs/notes`, {
+      title: "Notes",
+      body: "Words.",
+    });
+    expect(page.status).toBe(201);
+    const hand = (path: string, parts: Record<string, unknown> = {}, size = 400) =>
+      on.send(
+        alice,
+        "POST",
+        path,
+        formOf(parts, [{ name: "notes.txt", type: "text/plain", bytes: "x".repeat(size) }]),
+      );
+    return {
+      bounded,
+      on,
+      held,
+      ways: {
+        run: () => hand(`${at}/runs/${run.id}/files`),
+        comment: () => hand(`${at}/tasks/${task.id}/comments`, { body: "Here." }),
+        decision: () =>
+          hand(`${at}/decisions`, {
+            decision: { question: "Which?", options: [{ label: "This" }, { label: "That" }] },
+          }),
+        page: () => hand(`${at}/docs/notes/files`),
+        signal: () =>
+          hand(`${REST_ROUTES.agents}/mira/signals`, { signal: { kind: "tell", text: "Look." } }),
+      },
+    };
+  };
+  const heldNow = async () => (await workspaceUsageOf(h.database, workspaceId)).storedBytes;
+
+  it("keeps as many as there is room for of those sent at once, whichever way each comes in", async () => {
+    const { bounded, held, ways } = await roomFor(1000, "at-once");
+    try {
+      const senders = Object.values(ways);
+      const answered = await Promise.all(
+        Array.from({ length: 30 }, (_, n) => (senders[n % senders.length] ?? ways.run)()),
+      );
+      expect(answered.filter((one) => one.status === 201)).toHaveLength(2);
+      const refused = answered.filter((one) => one.status !== 201);
+      for (const one of refused) {
+        expect([one.status, await errorOf(one)]).toEqual([409, "workspace.too_many_bytes"]);
+      }
+      expect(await heldNow()).toBe(held + 800);
+    } finally {
+      await bounded.close();
+    }
+  });
+
+  it("counts a file whichever way it came in, and has room for none more by any", async () => {
+    const { bounded, on, held, ways } = await roomFor(2000, "every-way");
+    try {
+      let so = held;
+      for (const [way, hand] of Object.entries(ways)) {
+        expect((await hand()).status, way).toBe(201);
+        so += 400;
+        expect(await heldNow(), way).toBe(so);
+      }
+      for (const [way, hand] of Object.entries(ways)) {
+        const over = await hand();
+        expect([over.status, await errorOf(over)], way).toEqual([409, "workspace.too_many_bytes"]);
+      }
+      // A picture of an agent account's session too, which its runner hands in.
+      const secret = bearer(await commandOf(await h.signIn("carol")));
+      const session = await on.sendAs(
+        restAgentSessionSchema,
+        secret,
+        "POST",
+        agentPath("me", "sessions"),
+        {
+          product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+          model: null,
+          effort: null,
+          resumed: false,
+          machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+        },
+      );
+      const picture = tinyPng();
+      const show = (through: Pick<typeof h, "request" | "signIn">) =>
+        apiOf(through).send(
+          secret,
+          "POST",
+          agentPath("me", "sessions", session.id, "files"),
+          formOf({}, [{ name: "screen.png", type: "image/png", bytes: picture }]),
+        );
+      const over = await show(bounded);
+      expect([over.status, await errorOf(over)]).toEqual([409, "workspace.too_many_bytes"]);
+      expect(await heldNow()).toBe(so);
+      expect((await show(h)).status).toBe(201);
+      expect(await heldNow()).toBe(so + picture.byteLength);
+      // Words are no file: a comment and a tell with none are taken where the files are full.
+      expect(
+        (
+          await on.send(alice, "POST", `${REST_ROUTES.agents}/mira/signals`, {
+            kind: "tell",
+            text: "No file.",
+          })
+        ).status,
+      ).toBe(201);
     } finally {
       await bounded.close();
     }

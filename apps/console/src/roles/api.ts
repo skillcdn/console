@@ -63,6 +63,7 @@ import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
 import { type QuotasSaid, quotasOf } from "../quotas.js";
+import { createFileRoom, type FileRoom } from "../room-for-bytes.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
 import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
@@ -126,6 +127,11 @@ export interface ApiPorts {
   readonly web?: WebRoot | undefined;
   /** Where the bytes of files handed in are kept. Left out, in the database. */
   readonly blobs?: BlobStore | undefined;
+  /**
+   * The room for files (ADR-0365), one for everything of the process that keeps any: the
+   * plugins are given the same. Left out, one of the api's own.
+   */
+  readonly room?: FileRoom | undefined;
   /** Where a picture from elsewhere is fetched (ADR-0048). Left out, over HTTPS from the public address it names. */
   readonly pictures?: PictureSource | undefined;
   /** The deployment's side of the packs, where the addresses of a git host are read. Left out, read over HTTPS from the configured deployment. */
@@ -434,6 +440,7 @@ export function createApi(
       refusedMs: PICTURE_REFUSED_MS,
     }),
     blobs: ports.blobs ?? createPgBlobStore(database),
+    room: ports.room ?? createFileRoom({ database, quotas }),
     previews: ports.previews ?? new Previews({ worker: PREVIEW_WORKER, logger }),
     skills,
     packConnector:
@@ -679,11 +686,14 @@ async function wireApiUnit(
     // One console's database is dropped by nothing the console runs.
     signInElsewhere ? () => database.ping() : undefined,
   );
+  const quotas = quotasOf(config.quotas, config.limits.own, systemClock);
+  const room = createFileRoom({ database, quotas });
   const plugins =
     config.plugins.dir === undefined
       ? undefined
       : await pluginsOf(config, database, blobs, logger, {
           previews,
+          room,
           shared: shared.plugins,
           over: shared.over,
         });
@@ -699,6 +709,7 @@ async function wireApiUnit(
     isShuttingDown: () => shuttingDown,
     web: shared.web,
     blobs,
+    room,
     plugins,
     previews,
     signInElsewhere,
@@ -1029,7 +1040,7 @@ export async function pluginsOf(
   database: Database,
   blobs: BlobStore,
   logger: Logger,
-  options: Pick<BuildPluginsOptions, "previews" | "shared"> & {
+  options: Pick<BuildPluginsOptions, "previews" | "room" | "shared"> & {
     /** Said by every role that is told to stop, or that it has no such end. */
     readonly over: Stop["over"] | undefined;
   },
@@ -1074,6 +1085,8 @@ export interface BuildPluginsOptions {
   readonly renames?: boolean | undefined;
   /** The previews of pictures, for a plugin that reads a file's; none is drawn where left out, as in `migrate`. */
   readonly previews?: Previews | undefined;
+  /** The room for the workspace's files, which a file uploaded for a plugin asks for as every other does (ADR-0365); none is asked where left out, as in the roles nobody uploads to. */
+  readonly room?: FileRoom | undefined;
   /** How long the plugins' migrations wait for the migrations' lock, where the role has longer than one that serves. */
   readonly lockWaitMs?: number | undefined;
   /** How long a session of a plugin's role waits to be let in, where the role has longer than one that serves. */
@@ -1149,6 +1162,7 @@ export async function buildPlugins(
       blobs,
       clock: systemClock,
       fileBytesAtMost: config.plugins.fileBytesAtMost,
+      room: options.room,
     }),
     // How many plugins the workspace has on at most (ADR-0365), read as one is turned on.
     pluginsAtMost: () => quotasOf(config.quotas, config.limits.own, systemClock).plugins,

@@ -1,7 +1,8 @@
 import type { WorkspaceBound } from "@skillcdn/console/api";
-import { and, count, eq, inArray, isNull, sum } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql, sum } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
+  agentSignalFiles,
   artifacts,
   commentFiles,
   comments,
@@ -11,8 +12,11 @@ import {
   documents,
   people,
   pluginInstalls,
+  pluginRecordFiles,
+  pluginUploads,
   projects,
   runs,
+  transcriptFiles,
   workspaces,
 } from "../schema.js";
 import { recordEvent } from "./events.js";
@@ -141,44 +145,75 @@ export async function roomForPlugin(
   }
 }
 
-/** A sum as the database answers it, a string of digits or nothing, as a number. */
-const bytesOf = (value: string | null | undefined): number =>
-  value === null || value === undefined ? 0 : Number(value);
+/**
+ * What the files of a workspace hold, by the table that names them: every way a file comes in
+ * and is kept. A test holds a table that keeps a file to standing here.
+ */
+export const FILES_HELD = {
+  // Handed in by a run, put in a comment or on a decision, attached to a page.
+  artifacts: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(artifacts.fileSize) })
+      .from(artifacts)
+      .innerJoin(runs, eq(runs.id, artifacts.runId))
+      .where(and(eq(runs.workspaceId, workspaceId), eq(artifacts.kind, "file"))),
+  comment_files: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(commentFiles.fileSize) })
+      .from(commentFiles)
+      .innerJoin(comments, eq(comments.id, commentFiles.commentId))
+      .where(eq(comments.workspaceId, workspaceId)),
+  decision_files: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(decisionFiles.fileSize) })
+      .from(decisionFiles)
+      .innerJoin(decisions, eq(decisions.id, decisionFiles.decisionId))
+      .where(eq(decisions.workspaceId, workspaceId)),
+  document_files: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(documentFiles.fileSize) })
+      .from(documentFiles)
+      .innerJoin(documents, eq(documents.id, documentFiles.documentId))
+      .where(eq(documents.workspaceId, workspaceId)),
+  // Sent to an agent account with a message, and handed in for the transcript of its session.
+  agent_signal_files: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(agentSignalFiles.size) })
+      .from(agentSignalFiles)
+      .innerJoin(people, eq(people.id, agentSignalFiles.personId))
+      .where(eq(people.workspaceId, workspaceId)),
+  transcript_files: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(transcriptFiles.size) })
+      .from(transcriptFiles)
+      .innerJoin(people, eq(people.id, transcriptFiles.personId))
+      .where(eq(people.workspaceId, workspaceId)),
+  // On a plugin's records, and uploaded for one within the last hour.
+  plugin_record_files: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(pluginRecordFiles.fileSize) })
+      .from(pluginRecordFiles)
+      .where(eq(pluginRecordFiles.workspaceId, workspaceId)),
+  plugin_uploads: (db: Handle, workspaceId: string) =>
+    db
+      .select({ bytes: sum(pluginUploads.fileSize) })
+      .from(pluginUploads)
+      .where(eq(pluginUploads.workspaceId, workspaceId)),
+};
 
 /**
- * How many bytes the files of every project of the workspace hold together, each file counted by
- * its own size as a project's bound counts it (`fileBytesOf`): handed in by a run, put in a
- * comment or on a decision, attached to a page. What a plugin keeps is bounded by the plugin's
- * own setting, and a picture sent to an agent account with a message is no project's file.
+ * How many bytes the files of the workspace hold together, each file counted by its own size, as
+ * a project's bound counts it (`fileBytesOf`), the same bytes in two files twice. One statement,
+ * so that a file that goes from one table to another while it is counted is counted once.
  */
 export async function storedBytesOf(database: Database, workspaceId: string): Promise<number> {
   const db = drizzleOf(database);
-  const [handedIn] = await db
-    .select({ bytes: sum(artifacts.fileSize) })
-    .from(artifacts)
-    .innerJoin(runs, eq(runs.id, artifacts.runId))
-    .where(and(eq(runs.workspaceId, workspaceId), eq(artifacts.kind, "file")));
-  const [inComments] = await db
-    .select({ bytes: sum(commentFiles.fileSize) })
-    .from(commentFiles)
-    .innerJoin(comments, eq(comments.id, commentFiles.commentId))
-    .where(eq(comments.workspaceId, workspaceId));
-  const [onDecisions] = await db
-    .select({ bytes: sum(decisionFiles.fileSize) })
-    .from(decisionFiles)
-    .innerJoin(decisions, eq(decisions.id, decisionFiles.decisionId))
-    .where(eq(decisions.workspaceId, workspaceId));
-  const [onPages] = await db
-    .select({ bytes: sum(documentFiles.fileSize) })
-    .from(documentFiles)
-    .innerJoin(documents, eq(documents.id, documentFiles.documentId))
-    .where(eq(documents.workspaceId, workspaceId));
-  return (
-    bytesOf(handedIn?.bytes) +
-    bytesOf(inComments?.bytes) +
-    bytesOf(onDecisions?.bytes) +
-    bytesOf(onPages?.bytes)
-  );
+  // A sum is nothing where there is no row.
+  const sums = Object.values(FILES_HELD).map((of) => sql`coalesce((${of(db, workspaceId)}), 0)`);
+  const {
+    rows: [held],
+  } = await db.execute<{ bytes: string }>(sql`select ${sql.join(sums, sql` + `)} as bytes`);
+  return Number(held?.bytes ?? 0);
 }
 
 /** What the workspace holds, by the names of its bounds. */

@@ -12,6 +12,7 @@ import type { Clock } from "../ports/clock.js";
 import type { PackConnector } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
+import type { FileRoom } from "../room-for-bytes.js";
 import type { Skills } from "../skills.js";
 import { registerAgentHostingRest } from "./agent-hosting-rest.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
@@ -61,6 +62,8 @@ export interface AppDependencies {
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
   readonly blobs: BlobStore;
+  /** Whether there is room for them (ADR-0365): asked by everything of the process that keeps any. */
+  readonly room: FileRoom;
   /** The previews of the pictures among them, drawn in a thread of their own (ADR-0287). */
   readonly previews: Previews;
   /** The organization's skills, read by address. */
@@ -190,6 +193,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     erasingMs: dependencies.erasingMs,
     pictures: dependencies.pictures,
     blobs,
+    room: dependencies.room,
     previews: dependencies.previews,
     skills,
     plugins: dependencies.plugins,
@@ -211,6 +215,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     access,
     secrets: auth?.secrets,
     blobs,
+    room: dependencies.room,
     previews: dependencies.previews,
     feed,
     quotas: dependencies.quotas,
@@ -226,6 +231,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     database,
     access,
     blobs,
+    room: dependencies.room,
     previews: dependencies.previews,
     feed,
     quotas: dependencies.quotas,

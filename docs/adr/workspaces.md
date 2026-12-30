@@ -73,11 +73,12 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 ## ADR-0365: What a workspace may hold is a named set of numbers the deployment writes
 
 `WORKSPACE_LIMIT_SETS` names sets of bounds: the people, the agent accounts, the bytes of the files and the plugins turned on that a workspace holds as a whole, beside the package's own bounds, which a set narrows and never widens.
-The code knows one name, `default`, for a workspace that names no set and for a console over its one database; any other name is the operator's and means its numbers alone.
+The code knows one name, `default`, for a workspace that names no set and for a console over its one database; any other is the operator's and means its numbers alone.
 A workspace is held to the package's bounds, then its set's, then what its own row says beyond them, until a moment or without end; a row naming a set the setting holds no more is served by `default`, and the operator's check says so.
-At a bound only the request that would add one more is refused, counted in the workspace's database by that request; at four fifths its administrators are told, once a crossing.
+At a bound only the request that would add one more is refused; at four fifths its administrators are told, once a crossing.
+Every file it keeps is counted, in one place, with what is on its way: a process passes the bound by nothing, several by what the others write at that moment.
 Why: numbers under a name the code never reads keep what a set is sold as out of the code; refusing only the one more keeps a narrowed bound from being an outage.
-Rejected: a table of plans the code names; a counter beside the rows, which drifts from them; refusing a workspace whose set is gone, where one typing mistake puts an organization out; taking someone out to fit a narrowed bound.
+Rejected: a table of plans the code names; a counter beside the rows, which drifts; refusing a workspace whose set is gone, an outage by one typing mistake; taking someone out to fit a narrowed bound.
 Spec: [deploy/README.md](../../deploy/README.md), "What a workspace may hold"; [workspace.md](../specs/rest/workspace.md).
 
 ## ADR-0366: What a workspace may take of a process is counted in points, in flight and in time, where its set says so
@@ -86,7 +87,7 @@ Where a set names `protect`, each `api` process counts a workspace's requests, a
 A read costs 1, a write 5 and a heavy route 20; the heavy ones are named in one file, which a test holds against every route there is.
 Whoever presents no credential the console knows, and everybody before sign-in, is counted by address and never against the workspace: a stranger takes nothing from its members.
 One too many is refused before its route runs, `429 request.limited` with the seconds to wait, which a runner keeps to; the refusals of a minute are one line of the log.
-The bounds on a body, on one kind of thing an hour, on connections waiting and on streams stay as they were, on every console: they say how much of one thing there may be. The points say how much of everything together, and only where a deployment asks.
+The bounds on one kind of thing, a body or a stream, stay on every console.
 Why: a database of its own keeps a workspace out of another's rows, not out of its process's time; a count in memory costs no query.
 Rejected: a counter the processes share, a service more to run; a bound on requests alone, by which an upload is a read; counting strangers against the workspace.
 Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a workspace may take"; [rest.md](../specs/rest.md), "Conventions".

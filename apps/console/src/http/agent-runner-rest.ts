@@ -83,6 +83,7 @@ import {
 import type { Actor } from "../db/queries/events.js";
 import { writersFor } from "../db/queries/messenger-accounts.js";
 import type { PersonRecord } from "../db/queries/people.js";
+import { BoundError } from "../db/queries/usage.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import {
@@ -97,6 +98,7 @@ import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
 import { statusOf } from "../refusals.js";
+import type { FileRoom } from "../room-for-bytes.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
@@ -124,6 +126,8 @@ export interface AgentRunnerRestDependencies {
   readonly secrets: Secrets | undefined;
   /** Where the files sent with a tell are kept, among the board's files. */
   readonly blobs: BlobStore;
+  /** Whether there is room for them, asked before any is kept (ADR-0365). */
+  readonly room: FileRoom;
   /** The previews of the pictures among them (ADR-0287). */
   readonly previews: Previews;
   /** The streams of this process: whoever waits for something new of an agent account, and how many streams a person holds. */
@@ -238,7 +242,7 @@ export function registerAgentRunnerRest(
   app: Hono<AppEnv>,
   dependencies: AgentRunnerRestDependencies,
 ): void {
-  const { database, access, secrets, blobs, previews, feed, quotas, clock, logger, plugins } =
+  const { database, access, secrets, blobs, room, previews, feed, quotas, clock, logger, plugins } =
     dependencies;
   const wakes = feed.agents;
   const OWN = `${REST_ROUTES.agents}/me`;
@@ -878,9 +882,9 @@ export function registerAgentRunnerRest(
   });
 
   /**
-   * The files of a form, kept among the board's files: a few, of any kind, within the bound on
-   * a file together. A picture is one by its bytes; what is called one and is none is kept as
-   * bytes of no kind. What they were kept as, or the refusal.
+   * The files of a form: a few, of any kind, within the bound on a file together. A picture is
+   * one by its bytes; what is called one and is none is bytes of no kind. What is to be kept of
+   * each, or the refusal; nothing is kept yet.
    */
   const filesOf = async (
     c: Context<AppEnv>,
@@ -888,9 +892,8 @@ export function registerAgentRunnerRest(
   ): Promise<
     | {
         readonly name: string;
-        readonly size: number;
         readonly contentType: string;
-        readonly sha256: string;
+        readonly bytes: KeptBytes;
       }[]
     | Response
   > => {
@@ -936,17 +939,7 @@ export function registerAgentRunnerRest(
       }
       read.push({ name, contentType: keptTypeOf(bytes, declared), bytes });
     }
-    const kept = [];
-    for (const file of read) {
-      const stored = await keepHandedIn(blobs, file.bytes, clock.now());
-      kept.push({
-        name: file.name,
-        size: stored.size,
-        contentType: file.contentType,
-        sha256: stored.sha256,
-      });
-    }
-    return kept;
+    return read;
   };
 
   // A supervisor sends a signal: a tell, an interruption, a stop, a start, the model and the
@@ -1017,19 +1010,45 @@ export function registerAgentRunnerRest(
       if (files instanceof Response) {
         return files;
       }
-      const signal = await sendSignal(database, {
-        account: found.agent,
-        kind: input.kind,
-        by: actorOf(found.caller),
-        source: "person",
-        key: undefined,
-        text: (input.text ?? "").trim(),
-        names: [],
-        set: input.kind === "set" ? input.set : undefined,
-        waits: input.waits,
-        files,
-        now: clock.now(),
-      });
+      const send = async () => {
+        const kept = [];
+        for (const file of files) {
+          const stored = await keepHandedIn(blobs, file.bytes, clock.now());
+          kept.push({
+            name: file.name,
+            size: stored.size,
+            contentType: file.contentType,
+            sha256: stored.sha256,
+          });
+        }
+        return sendSignal(database, {
+          account: found.agent,
+          kind: input.kind,
+          by: actorOf(found.caller),
+          source: "person",
+          key: undefined,
+          text: (input.text ?? "").trim(),
+          names: [],
+          set: input.kind === "set" ? input.set : undefined,
+          waits: input.waits,
+          files: kept,
+          now: clock.now(),
+        });
+      };
+      let signal: Awaited<ReturnType<typeof send>>;
+      try {
+        // Within what the workspace's files may hold (ADR-0365), the files of one signal as one.
+        signal = await room.ofWorkspace(
+          found.agent.workspaceId,
+          files.reduce((total, file) => total + file.bytes.byteLength, 0),
+          send,
+        );
+      } catch (error) {
+        if (error instanceof BoundError) {
+          return c.json(errorBody(error.code, error.message), statusOf(error.code));
+        }
+        throw error;
+      }
       // In this process at once; in the others through the database's own channel.
       wakes.nudge(found.agent.id);
       logger.info(

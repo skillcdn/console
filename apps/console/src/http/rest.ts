@@ -212,7 +212,6 @@ import {
   listLatestEvents,
   type Scope,
 } from "../db/queries/events.js";
-import { fileBytesOf } from "../db/queries/files.js";
 import { createGoal, GoalError, getGoal, listGoals, updateGoal } from "../db/queries/goals.js";
 import {
   changeChosenNotifications,
@@ -271,6 +270,7 @@ import {
   addArtifact,
   addReport,
   endRun,
+  type FileRecord,
   findArtifact,
   getRun,
   listRuns,
@@ -309,7 +309,7 @@ import {
 } from "../db/queries/teams.js";
 import { TokenError } from "../db/queries/tokens.js";
 import { openSessionOf } from "../db/queries/transcript.js";
-import { BoundError, storedBytesOf, workspaceUsageOf } from "../db/queries/usage.js";
+import { BoundError, workspaceUsageOf } from "../db/queries/usage.js";
 import { giveVerdict } from "../db/queries/verdicts.js";
 import {
   membersSyncedAt,
@@ -321,7 +321,12 @@ import {
 } from "../db/queries/workspaces.js";
 import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
-import { keepHandedIn, keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
+import {
+  type KeptBytes,
+  keepHandedIn,
+  keptBytesOf,
+  UnreadablePictureError,
+} from "../picture-bytes.js";
 import type { Plugins } from "../plugins/registry.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -330,6 +335,7 @@ import { type PackConnector, PackError } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
 import { boundOf, nearBound, type Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
+import type { FileRoom } from "../room-for-bytes.js";
 import type { Skills } from "../skills.js";
 import { errorBody } from "./app.js";
 import {
@@ -437,6 +443,8 @@ export interface RestDependencies {
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
   readonly blobs: BlobStore;
+  /** Whether there is room for them, asked before any is kept (ADR-0365). */
+  readonly room: FileRoom;
   /** The previews of the pictures among them (ADR-0287). */
   readonly previews: Previews;
   /** The skills of a project, read by address. */
@@ -677,6 +685,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     feed,
     version,
     quotas,
+    room,
     erasingMs,
     pictures,
     blobs,
@@ -945,51 +954,6 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     onError: iconTooLarge,
   });
 
-  /**
-   * Whether the project's files, with these bytes added, would hold more together than the
-   * deployment allows one project (`fileBytesPerProject`): asked before any byte is kept, so
-   * that a file over the bound costs nothing; nothing is asked where no bound is set.
-   */
-  const overFileBytes = async (scope: Scope, bytes: number): Promise<boolean> =>
-    Number.isFinite(quotas.fileBytesPerProject) &&
-    (await fileBytesOf(database, scope)) + bytes > quotas.fileBytesPerProject;
-
-  /**
-   * How many bytes every project's files hold together (ADR-0365), counted at most once a
-   * minute where a bound on them is set: what is kept between two counts is added by hand, so
-   * that a run of files meets the bound within the minute and not after it.
-   */
-  const stored = { bytes: 0, at: Number.NEGATIVE_INFINITY };
-  const STORED_FRESH_MS = 60_000;
-  /** The refusal of some bytes more where a bound of the project's or the workspace's files would be passed; nothing where there is room. */
-  const overBytes = async (
-    c: Context<AppEnv>,
-    scope: Scope,
-    bytes: number,
-  ): Promise<Response | undefined> => {
-    if (await overFileBytes(scope, bytes)) {
-      return failure(c, new ProjectError("project.too_many_bytes"));
-    }
-    if (!Number.isFinite(quotas.storedBytes)) {
-      return undefined;
-    }
-    const now = clock.now().getTime();
-    if (now - stored.at >= STORED_FRESH_MS) {
-      stored.bytes = await storedBytesOf(database, scope.workspaceId);
-      stored.at = now;
-    }
-    if (stored.bytes + bytes > quotas.storedBytes) {
-      // Counted again before the refusal: what was removed since the last count makes room.
-      stored.bytes = await storedBytesOf(database, scope.workspaceId);
-      stored.at = now;
-      if (stored.bytes + bytes > quotas.storedBytes) {
-        return failure(c, new BoundError("workspace.too_many_bytes"));
-      }
-    }
-    stored.bytes += bytes;
-    return undefined;
-  };
-
   /** What a task, a decision, a run, a person or a project that could not be worked on answers with. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof ProjectArchivedError) {
@@ -1184,27 +1148,55 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return { input: parsed.data, files };
   };
 
-  /**
-   * The files of a form kept in the blob store, each as a row names it. Every one is read before
-   * any is kept: a picture that cannot be read to its end refuses them all (ADR-0263).
-   */
-  const keepFiles = async (sent: readonly FilePart[]) => {
-    const read = [];
-    for (const file of sent) {
-      read.push({ file, bytes: keptBytesOf(new Uint8Array(await file.part.arrayBuffer())) });
-    }
-    const files = [];
-    for (const { file, bytes } of read) {
-      const kept = await keepHandedIn(blobs, bytes, clock.now());
-      files.push({
-        name: file.name,
-        size: kept.size,
-        contentType: file.contentType,
-        sha256: kept.sha256,
-      });
-    }
-    return files;
+  /** What is kept of a file's bytes; a picture that cannot be read to its end is refused. */
+  const bytesOf = async (sent: FilePart): Promise<KeptBytes> =>
+    keptBytesOf(new Uint8Array(await sent.part.arrayBuffer()));
+  /** Those bytes put in the blob store, as a row names them. */
+  const stored = async (sent: FilePart, bytes: KeptBytes): Promise<FileRecord> => {
+    const kept = await keepHandedIn(blobs, bytes, clock.now());
+    return {
+      name: sent.name,
+      size: kept.size,
+      contentType: sent.contentType,
+      sha256: kept.sha256,
+    };
   };
+
+  /**
+   * The files of a form kept in the blob store, each as a row names it, for `write` to write the
+   * rows; within the project's and the workspace's bounds on bytes, the files of one form as one.
+   * Every one is read before any is kept: a picture that cannot be read to its end refuses them
+   * all (ADR-0263).
+   */
+  const keepFiles = <T>(
+    scope: Scope,
+    sent: readonly FilePart[],
+    write: (files: FileRecord[]) => Promise<T>,
+  ): Promise<T> =>
+    room.ofProject(
+      scope,
+      sent.reduce((total, file) => total + file.part.size, 0),
+      async () => {
+        const read = [];
+        for (const file of sent) {
+          read.push({ file, bytes: await bytesOf(file) });
+        }
+        const files = [];
+        for (const { file, bytes } of read) {
+          files.push(await stored(file, bytes));
+        }
+        return write(files);
+      },
+    );
+  /** The same for one file by itself. */
+  const keepFile = <T>(
+    scope: Scope,
+    sent: FilePart,
+    write: (file: FileRecord) => Promise<T>,
+  ): Promise<T> =>
+    room.ofProject(scope, sent.part.size, async () =>
+      write(await stored(sent, await bytesOf(sent))),
+    );
 
   /**
    * The bytes of a file the console keeps, for whoever may see the project, or whoever a decision
@@ -3635,28 +3627,19 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       body = input.body;
       sent = [];
     }
-    if (sent.length > 0) {
-      const overBound = await overBytes(
-        c,
-        found.scope,
-        sent.reduce((total, file) => total + file.part.size, 0),
-      );
-      if (overBound !== undefined) {
-        return overBound;
-      }
-    }
     try {
-      const files = await keepFiles(sent);
-      const written = await writeComment(database, {
-        scope: found.scope,
-        actor: found.actor,
-        taskId: task.id,
-        body,
-        files,
-        limit: MAX_COMMENTS_PER_TASK,
-        fileLimit: MAX_FILES_PER_COMMENT,
-        now: clock.now(),
-      });
+      const written = await keepFiles(found.scope, sent, (files) =>
+        writeComment(database, {
+          scope: found.scope,
+          actor: found.actor,
+          taskId: task.id,
+          body,
+          files,
+          limit: MAX_COMMENTS_PER_TASK,
+          fileLimit: MAX_FILES_PER_COMMENT,
+          now: clock.now(),
+        }),
+      );
       return c.json(restComment(written), 201);
     } catch (error) {
       return failure(c, error);
@@ -3715,36 +3698,27 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       input = parsed;
       sent = [];
     }
-    if (sent.length > 0) {
-      const overBound = await overBytes(
-        c,
-        found.scope,
-        sent.reduce((total, file) => total + file.part.size, 0),
-      );
-      if (overBound !== undefined) {
-        return overBound;
-      }
-    }
     const fromRun = input.runId !== undefined && input.runId !== null;
     try {
-      const files = await keepFiles(sent);
-      const decision = await raiseDecision(database, {
-        scope: found.scope,
-        limit: quotas.decisionsPerProject,
-        actor: found.actor,
-        decision: {
-          question: input.question,
-          body: input.body,
-          options: input.options,
-          // Raised from a run, the decision is about the run's task and nothing else.
-          taskId: fromRun ? undefined : input.taskId,
-          runId: fromRun ? (input.runId ?? undefined) : undefined,
-          deciderId: input.deciderId,
-          deciderIds: input.deciderIds,
-          files,
-        },
-        now: clock.now(),
-      });
+      const decision = await keepFiles(found.scope, sent, (files) =>
+        raiseDecision(database, {
+          scope: found.scope,
+          limit: quotas.decisionsPerProject,
+          actor: found.actor,
+          decision: {
+            question: input.question,
+            body: input.body,
+            options: input.options,
+            // Raised from a run, the decision is about the run's task and nothing else.
+            taskId: fromRun ? undefined : input.taskId,
+            runId: fromRun ? (input.runId ?? undefined) : undefined,
+            deciderId: input.deciderId,
+            deciderIds: input.deciderIds,
+            files,
+          },
+          now: clock.now(),
+        }),
+      );
       logger.info(
         {
           person: found.person.id,
@@ -4059,33 +4033,18 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (!OPEN_RUN_STATUSES.includes(run.status)) {
       return failure(c, new RunError("run.over"));
     }
-    const overBound = await overBytes(c, found.scope, sent.part.size);
-    if (overBound !== undefined) {
-      return overBound;
-    }
     try {
-      const kept = await keepHandedIn(
-        blobs,
-        keptBytesOf(new Uint8Array(await sent.part.arrayBuffer())),
-        clock.now(),
+      const written = await keepFile(found.scope, sent, (file) =>
+        addArtifact(database, {
+          scope: found.scope,
+          actor: found.actor,
+          runId: id,
+          handedIn: { kind: "file", file },
+          label: sent.label,
+          limit: MAX_ARTIFACTS_PER_RUN,
+          now: clock.now(),
+        }),
       );
-      const written = await addArtifact(database, {
-        scope: found.scope,
-        actor: found.actor,
-        runId: id,
-        handedIn: {
-          kind: "file",
-          file: {
-            name: sent.name,
-            size: kept.size,
-            contentType: sent.contentType,
-            sha256: kept.sha256,
-          },
-        },
-        label: sent.label,
-        limit: MAX_ARTIFACTS_PER_RUN,
-        now: clock.now(),
-      });
       return c.json(restRun(written), 201);
     } catch (error) {
       return failure(c, error);
@@ -5256,30 +5215,18 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (document.files.length >= MAX_FILES_PER_DOCUMENT) {
       return failure(c, new DocumentError("document.too_many_files"));
     }
-    const overBound = await overBytes(c, found.scope, sent.part.size);
-    if (overBound !== undefined) {
-      return overBound;
-    }
     try {
-      const kept = await keepHandedIn(
-        blobs,
-        keptBytesOf(new Uint8Array(await sent.part.arrayBuffer())),
-        clock.now(),
+      const written = await keepFile(found.scope, sent, (file) =>
+        attachFile(database, {
+          scope: found.scope,
+          actor: found.actor,
+          path,
+          file,
+          label: sent.label,
+          limit: MAX_FILES_PER_DOCUMENT,
+          now: clock.now(),
+        }),
       );
-      const written = await attachFile(database, {
-        scope: found.scope,
-        actor: found.actor,
-        path,
-        file: {
-          name: sent.name,
-          size: kept.size,
-          contentType: sent.contentType,
-          sha256: kept.sha256,
-        },
-        label: sent.label,
-        limit: MAX_FILES_PER_DOCUMENT,
-        now: clock.now(),
-      });
       return c.json(restDocument(written), 201);
     } catch (error) {
       return failure(c, error);

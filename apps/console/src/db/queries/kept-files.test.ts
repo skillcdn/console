@@ -107,10 +107,9 @@ describe("the list of the places that name bytes", () => {
       Record<string, readonly (readonly (typeof FILES_NAMED)[number]["what"][])[]>
     > = {
       "http/rest.ts": [
-        ["a comment's file", "a decision's file"],
+        // Every file of a project, where the bytes it may hold are counted (`room-for-bytes.ts`).
+        ["a comment's file", "a decision's file", "a file a run handed in", "a page's file"],
         ["a project's mark"],
-        ["a file a run handed in"],
-        ["a page's file"],
       ],
       "http/agent-runner-rest.ts": [["a file sent to an agent account"]],
       "plugins/records.ts": [["a plugin's upload", "a plugin's file"]],

@@ -9,10 +9,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
 import { drizzleOf } from "../db/client.js";
 import { findPerson, type PersonRecord } from "../db/queries/people.js";
+import { storedBytesOf } from "../db/queries/usage.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { pluginRecords, pluginRecordVersions } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { keptBytesOf } from "../picture-bytes.js";
+import { createFileRoom } from "../room-for-bytes.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { createHarness, type Harness } from "../testing/harness.js";
 import { PLANTED, readAsText, webpFromACamera } from "../testing/picture-bytes.js";
@@ -434,6 +436,46 @@ describe("the record store", () => {
     });
     await store.removeFile(own, record.id, file.id);
     expect(await store.listFiles(own, record.id)).toEqual([]);
+  });
+
+  it("keeps as many of the files uploaded at once as the plugin has room for, and the workspace (ADR-0365)", async () => {
+    const { database } = testDatabase;
+    const upload = (to: RecordStore, plugin: string) =>
+      to
+        .upload(
+          workspaceId,
+          plugin,
+          alice.id,
+          new Uint8Array(400).fill(120),
+          "a.bin",
+          "application/octet-stream",
+        )
+        .then(
+          () => "kept",
+          (error: { readonly code?: string }) => error.code,
+        );
+    const ten = (each: (n: number) => Promise<unknown>) =>
+      Promise.all(Array.from({ length: 10 }, (_, n) => each(n)));
+    const two = (refusal: string) => ["kept", "kept", ...Array.from({ length: 8 }, () => refusal)];
+    // A plugin's own thousand bytes have room for two.
+    expect((await ten(() => upload(store, "at-once"))).toSorted()).toEqual(two("plugin.too_many"));
+    expect(await store.fileBytes(workspaceId, "at-once")).toBe(800);
+    // And a thousand more of the workspace's, whichever plugins they are for.
+    const held = await storedBytesOf(database, workspaceId);
+    const bounded = new RecordStore({
+      database,
+      blobs: createPgBlobStore(database),
+      clock: { now: () => new Date() },
+      fileBytesAtMost: undefined,
+      room: createFileRoom({
+        database,
+        quotas: { storedBytes: held + 1000, fileBytesPerProject: Number.POSITIVE_INFINITY },
+      }),
+    });
+    expect((await ten((n) => upload(bounded, `plugin-${n}`))).toSorted()).toEqual(
+      two("workspace.too_many_bytes"),
+    );
+    expect(await storedBytesOf(database, workspaceId)).toBe(held + 800);
   });
 
   it("keeps an uploaded picture without what its camera wrote beside the image, and none that cannot be read to its end (ADR-0263)", async () => {
