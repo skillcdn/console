@@ -436,9 +436,11 @@ export function notingCredential(access: Access): Access {
 export type PresentedSession = (cookieHeader: string | undefined) => string | undefined;
 
 /**
- * Has the request say how many milliseconds went by waiting for the sender to send its body: a
- * file on a slow line is minutes on its way, in which nothing here works for it. The body is
- * read as it is asked for, and no sooner, so that only that wait is counted.
+ * Has the request say, once it is answered, how many milliseconds went by waiting for the sender
+ * to send its body: a file on a slow line is minutes on its way, in which nothing here works for
+ * it. The body is read as it is asked for, and no sooner, so that only that wait is counted. What
+ * no route read of it by then is let go by: left where it stands it would hold the connection,
+ * which the server then cuts with the client's next request on it.
  */
 function waitingForBody(c: Context<AppEnv>, now: () => number): () => number {
   const { method } = c.req;
@@ -447,6 +449,7 @@ function waitingForBody(c: Context<AppEnv>, now: () => number): () => number {
   }
   const reader = c.req.raw.body.getReader();
   let waited = 0;
+  let over = false;
   const body = new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
@@ -455,6 +458,7 @@ function waitingForBody(c: Context<AppEnv>, now: () => number): () => number {
           waited += Math.max(0, now() - from);
         });
         if (part.done) {
+          over = true;
           controller.close();
         } else {
           controller.enqueue(part.value);
@@ -465,7 +469,16 @@ function waitingForBody(c: Context<AppEnv>, now: () => number): () => number {
     { highWaterMark: 0 },
   );
   c.req.raw = new Request(c.req.raw, { body, duplex: "half" } as RequestInit);
-  return () => waited;
+  const letGoBy = async (): Promise<void> => {
+    while (!over) {
+      over = (await reader.read()).done;
+    }
+  };
+  return () => {
+    // It ends with the connection at the latest, which the server gives half a second for this.
+    letGoBy().catch(() => undefined);
+    return waited;
+  };
 }
 
 /**
@@ -506,11 +519,11 @@ export function protecting(protection: Protection, session: PresentedSession | u
         429,
       );
     }
-    const waited = waitingForBody(c, protection.now);
+    const answeredAfter = waitingForBody(c, protection.now);
     try {
       await next();
     } finally {
-      held.done(c.get("credential"), waited());
+      held.done(c.get("credential"), answeredAfter());
     }
   });
 }
