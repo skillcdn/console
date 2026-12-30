@@ -198,6 +198,8 @@ Then go on with that database: the console stays stopped from its backup on, or 
    Files that lie in another bucket are copied into the deployment's before this step, by the store's own means: every object under the console's prefix, to the same rest of its key under a prefix of their own that begins with the deployment's, which `--files` then says.
    `--missing <n>` is for files that were lost before, and for no others: they stay lost.
 4. **Say the same words again** where it stopped at a step: it goes on from there, and the workspace is served to nobody until all of it holds.
+   The secret is held to everything sealed each time while the console is as it was: where it ran on meanwhile and its secret was turned, `adopt.env` has the one it has now, and `--unopened <n>` says what was lost before.
+   Once the console is handed over it is taken with that one, and a run that is given another is refused.
    While nothing of the console was touched yet, `admin workspace delete acme --confirm acme` gives the adoption up, and the console runs on as it did; the words say so for as long as that is true.
 5. **Send the host to the deployment**, see that it is all there, a person's work, a file, an agent account's secret, and remove `adopt.env` and what is left of the single console: its containers, and the roles the words name at the end.
 

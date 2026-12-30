@@ -7,7 +7,7 @@ import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBucketStore } from "../adapters/bucket.js";
-import { createSecrets } from "../auth/secrets.js";
+import { createRotation, createSecrets } from "../auth/secrets.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
@@ -20,6 +20,7 @@ import {
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
 import { FILES_NAMED, type FileNamed } from "../db/queries/kept-files.js";
+import { resealAll } from "../db/queries/reseal.js";
 import { ensureMonths } from "../db/queries/transcript.js";
 import {
   bucketEnvironment,
@@ -498,6 +499,13 @@ describe("a single console that is taken in where it is", () => {
   }, 240_000);
 });
 
+/** Ends a run once a step of it is over, as a machine that stops does. */
+const stopAt = (stop: AdoptionStep) => async (step: AdoptionStep) => {
+  if (step === stop) {
+    throw new Error("the process was killed");
+  }
+};
+
 describe("an adoption that stops at a step", () => {
   it.each(stepsOf.map((step) => [step] as const))(
     "goes on after its %s by the same words, and is served to nobody until it is whole",
@@ -550,11 +558,6 @@ describe("an adoption that stops at a step", () => {
   );
 
   it("is finished under the name it was begun with, which a second name for the same database is told, whatever the first left of it", async () => {
-    const stopAt = (stop: AdoptionStep) => async (step: AdoptionStep) => {
-      if (step === stop) {
-        throw new Error("the process was killed");
-      }
-    };
     for (const stop of ["role", "objects", "owner", "rights"] as const) {
       const single = await copyOf(`twice_${stop}`);
       const [one, two] = [`one-${stop}`, `two-${stop}`];
@@ -692,6 +695,108 @@ describe("an adoption that stops at a step", () => {
     expect(await readOf(inRows, "held-up", work)).toEqual(allOf(work));
   }, 120_000);
 
+  /** Whether the one value the console keeps sealed opens under the workspace's own secret. */
+  const opensUnderItsOwn = async (slug: string): Promise<boolean> => {
+    const row = await rowNamed(inRows, slug);
+    const [kept] = await inDatabase<{ sealed: string }>(
+      inRows,
+      row.databaseName,
+      "select sealed from agent_secrets where name <> 'lost'",
+    );
+    const own = openWorkspaceKeys(inRows.config, row)?.secret ?? "";
+    return createSecrets(own).open("agent-secret", kept?.sealed ?? "") !== undefined;
+  };
+
+  it("takes the secret the console has by now for as long as it is its former owner's, and no other once it was handed over", async () => {
+    const single = await copyOf("turned");
+    await adopt(inRows, single, { slug: "turned" }, stopAt("role"));
+    // Untouched, so that it is started again and runs on; its secret is turned there meanwhile.
+    const turned = { ...single, secret: secretOf() };
+    const own = createDatabase({ connectionString: single.url, maxConnections: 1 });
+    await resealAll(own, createRotation(turned.secret, single.secret));
+    await own.close();
+    const asked = { slug: "turned" };
+    await refuses(
+      inRows,
+      single,
+      asked,
+      "ADOPT_AUTH_SECRET opens 0 of the 1 value the console keeps sealed. Check that it is the AUTH_SECRET the console ran with",
+    );
+    await refuses(
+      inRows,
+      { url: single.url },
+      asked,
+      "the secret turned was begun with opens 0 of the 1 value the console keeps sealed. Where the console was given another since, say that one with ADOPT_AUTH_SECRET; ",
+    );
+    const { secretPreviousSealed: before } = await rowNamed(inRows, "turned");
+    for (const stop of ["objects", "owner", "name"] as const) {
+      // What the row keeps is what was held to the values: the later runs are handed none.
+      const handedOver = stop === "objects" ? turned : { url: turned.url };
+      expect((await adopt(inRows, handedOver, asked, stopAt(stop))).said).toContain(
+        `it stopped at its ${stop}: the process was killed`,
+      );
+      await refuses(
+        inRows,
+        single,
+        asked,
+        "ADOPT_AUTH_SECRET is another than the one turned was handed over with, which can be changed no more: it would have to be the AUTH_SECRET that run was given, in the same form. Say that one, or leave the line out",
+      );
+    }
+    expect((await rowNamed(inRows, "turned")).secretPreviousSealed).not.toBe(before);
+    const taken = await adopted(inRows, turned, asked);
+    expect(taken.said).not.toContain("no secret");
+    expect(await opensUnderItsOwn("turned")).toBe(true);
+    await heldApart(inRows, "turned");
+    expect(await readOf(inRows, "turned", work)).toEqual(allOf(work));
+  }, 180_000);
+
+  it("takes the right secret in place of a wrong one a run before was given, with what was said to be lost under that", async () => {
+    const single = await copyOf("mistaken");
+    const asked = { slug: "mistaken" };
+    const stopped = await adopt(
+      inRows,
+      { ...single, secret: secretOf() },
+      { ...asked, unopened: 1 },
+      stopAt("role"),
+    );
+    expect(stopped.said).toContain("it stopped at its role: the process was killed");
+    await refuses(
+      inRows,
+      single,
+      { ...asked, unopened: 1 },
+      "ADOPT_AUTH_SECRET opens every one of the 1 value the console keeps sealed: run the words again without --unopened",
+    );
+    const taken = await adopted(inRows, single, asked);
+    expect(taken.said).toContain(
+      "what it keeps sealed opens under a secret of its own, and the one it came with is kept no more",
+    );
+    expect(await opensUnderItsOwn("mistaken")).toBe(true);
+  }, 120_000);
+
+  it("says how many sealed values open under no secret, by the values themselves, whichever run sealed them again", async () => {
+    const single = await copyOf("unsaid");
+    await adopt(inRows, single, { slug: "unsaid" }, async (step) => {
+      if (step === "people") {
+        const { databaseName } = await rowNamed(inRows, "unsaid");
+        await inDatabase(
+          inRows,
+          databaseName,
+          "insert into agent_secrets (person_id, name, sealed, set_at) select person_id, 'lost', 'v1.lost', now() from agent_secrets",
+        );
+      }
+      await stopAt("seal")(step);
+    });
+    expect((await rowNamed(inRows, "unsaid")).secretPreviousSealed).toBeNull();
+    const taken = await adopted(inRows, {}, { slug: "unsaid" });
+    expect(taken.said).toContain(
+      "what it keeps sealed opens under a secret of its own, all but 1 value, and the one it came with is kept no more",
+    );
+    expect(taken.said).toContain(
+      "1 sealed value opens under no secret there is, 1 more than was said as it was begun: whoever set it sets it again",
+    );
+    expect(await opensUnderItsOwn("unsaid")).toBe(true);
+  }, 120_000);
+
   it("goes no further once its lock is lost, since another run may be at it, nor where a value changed as it was sealed again", async () => {
     const single = await copyOf("overtaken");
     const asked = { slug: "overtaken" };
@@ -737,11 +842,6 @@ describe("an adoption that stops at a step", () => {
   }, 120_000);
 
   it("is given up while nothing of the console was touched, which then runs on as it did, and not while it is between two hands", async () => {
-    const stopAt = (stop: AdoptionStep) => async (step: AdoptionStep) => {
-      if (step === stop) {
-        throw new Error("the process was killed");
-      }
-    };
     const untouched = await copyOf("given_up");
     const before = await rowsOf(untouched.url);
     const stopped = await adopt(inRows, untouched, { slug: "given-up" }, stopAt("role"));

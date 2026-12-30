@@ -177,17 +177,27 @@ export async function insertWorkspaceRow(
 /**
  * Calls a workspace that is still being made by another name and host, as a run that makes it
  * again asks: nothing was served under the ones before. One that was made keeps its own.
+ * `secretPreviousSealed` is what a console that is taken in was told to have since, sealed as
+ * the row keeps it; the one it has stays where none is given.
  */
 export async function reviseUnmadeWorkspace(
   control: ControlDatabase,
   id: string,
-  revised: { readonly name: string; readonly host: string },
+  revised: {
+    readonly name: string;
+    readonly host: string;
+    readonly secretPreviousSealed?: string | undefined;
+  },
 ): Promise<"revised" | "host_taken" | "made"> {
   try {
     return await controlDrizzleOf(control).transaction(async (tx) => {
       const changed = await tx
         .update(controlWorkspaces)
-        .set({ name: revised.name, host: revised.host })
+        .set({
+          name: revised.name,
+          host: revised.host,
+          secretPreviousSealed: revised.secretPreviousSealed,
+        })
         .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "making")))
         .returning({ id: controlWorkspaces.id });
       if (changed.length === 0) {

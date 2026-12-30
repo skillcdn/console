@@ -65,6 +65,7 @@ import { halfMade } from "./half-made.js";
 import {
   drawWorkspaceKeys,
   openDatabasePassword,
+  openWorkspaceKeys,
   type Random,
   workspaceDatabaseUrl,
 } from "./keys.js";
@@ -304,6 +305,20 @@ async function takeIn(
   }
 
   const stands = row === undefined ? "former" : await standingOf(control, server, row);
+  // The secret the run before was given, for as long as anything is sealed under it.
+  const kept = row === undefined ? undefined : openWorkspaceKeys(config, row)?.previousSecret;
+  const another = carried !== undefined && carried !== kept ? carried : undefined;
+  if (
+    another !== undefined &&
+    kept !== undefined &&
+    (stands === "handed" || stands === "taken" || stands === "named")
+  ) {
+    return refused(
+      `ADOPT_AUTH_SECRET is another than the one ${slug} was handed over with, which can be changed no more: it would have to be the AUTH_SECRET that run was given, in the same form. Say that one, or leave the line out: the control database keeps it until everything is sealed again`,
+    );
+  }
+  const sealing = (secret: string): string =>
+    createSecrets(config.auth.secret, config.auth.previousSecret).seal("workspace-secret", secret);
   let session: FormerSession | undefined;
   let found: Found | undefined;
   try {
@@ -327,7 +342,14 @@ async function takeIn(
           ca: config.database.ca,
           tag: `console-adopt-${randomBytes(8).toString("hex")}`,
         });
-        found = await look(options, asked, { server, session, address, row, stands });
+        found = await look(options, asked, {
+          server,
+          session,
+          address,
+          row,
+          stands,
+          secret: carried ?? kept,
+        });
       } catch (error) {
         // Nothing was written yet: whatever could not be read refuses it.
         return await refused(
@@ -360,10 +382,7 @@ async function takeIn(
           from: found.former.name,
           // Never the workspace's own: a secret another console was given, or the deployment
           // itself has, opens what is there until it is sealed again, and is then kept no more.
-          secretPreviousSealed: createSecrets(config.auth.secret, config.auth.previousSecret).seal(
-            "workspace-secret",
-            carried,
-          ),
+          secretPreviousSealed: sealing(carried),
         },
         now,
       });
@@ -375,10 +394,17 @@ async function takeIn(
         );
       }
       row = await findWorkspaceRow(control, { id });
-    } else if (row.host !== host || (asked.name !== undefined && row.name !== asked.name)) {
+    } else if (
+      row.host !== host ||
+      (asked.name !== undefined && row.name !== asked.name) ||
+      (stands === "former" && another !== undefined)
+    ) {
       const revised = await reviseUnmadeWorkspace(control, row.id, {
         name: asked.name ?? row.name,
         host,
+        // The one that was held to every value just now, in place of the one a run before was given.
+        secretPreviousSealed:
+          stands === "former" && another !== undefined ? sealing(another) : undefined,
       });
       if (revised !== "revised") {
         return await refused(
@@ -400,6 +426,7 @@ async function takeIn(
       session,
       found,
       resumed,
+      unopened: asked.unopened ?? 0,
       lock,
       after,
       actOf,
@@ -511,6 +538,8 @@ async function look(
     readonly address: string;
     readonly row: WorkspaceRow | undefined;
     readonly stands: Standing;
+    /** What its values are sealed under: as it was handed over now, or as the run before was given it. */
+    readonly secret: string | undefined;
   },
 ): Promise<Found> {
   const { control } = options;
@@ -614,7 +643,7 @@ async function look(
   if (handed) {
     return { former, name: undefined, blobPrefix: undefined, notes: [] };
   }
-  return { former, ...(await lookAtBoard(options, asked, at.address, row, rows)) };
+  return { former, ...(await lookAtBoard(options, asked, at, rows)) };
 }
 
 /**
@@ -636,8 +665,7 @@ function readingAddress(address: string): string {
 async function lookAtBoard(
   { config, logger }: AdoptionOptions,
   asked: AdoptedWorkspace,
-  address: string,
-  row: WorkspaceRow | undefined,
+  { address, row, secret }: Pick<Parameters<typeof look>[2], "address" | "row" | "secret">,
   rows: readonly WorkspaceRow[],
 ): Promise<Omit<Found, "former">> {
   const notes: string[] = [];
@@ -662,8 +690,11 @@ async function lookAtBoard(
         "the board's name is not one a workspace is called by: say one with --name",
       );
     }
-    if (row === undefined) {
-      await holdSecret(database, config.control.adopt.secret ?? "", asked.unopened, notes);
+    // Each time, for as long as the console is its former owner's: it may have run on since, and
+    // turned its secret. One the control database cannot open is said as the taking over begins.
+    if (secret !== undefined) {
+      const given = config.control.adopt.secret !== undefined;
+      await holdSecret(database, secret, asked.unopened, given ? undefined : row?.slug);
     }
 
     const named = await filesElsewhere(database);
@@ -756,36 +787,55 @@ function holdFiles(
 /** A prefix in the bucket as it is said: none is said so. */
 const shown = (prefix: string): string => (prefix === "" ? "no prefix" : prefix);
 
+/** How many values a database keeps sealed, and how many of them a secret does not open. None is opened for anything but that, and none is written. */
+async function countSealed(
+  database: Database,
+  secret: string,
+): Promise<{ readonly values: number; readonly unopened: number }> {
+  const counts = await resealAll(database, createProbe(secret));
+  return {
+    values: counts.reduce((total, count) => total + count.values, 0),
+    unopened: counts.reduce((total, count) => total + count.unopened, 0),
+  };
+}
+
 /**
- * Refuses where the secret handed over does not open what the console keeps sealed: values that
- * open under neither secret after an adoption are lost to it. None is opened for anything but
- * the answer whether it opens, and none is written.
+ * Refuses where the secret does not open what the console keeps sealed: values that open under
+ * neither secret after an adoption are lost to it. It is the one handed over now, or, where
+ * none was, the one the adoption of `begun` was given by a run before.
  */
 async function holdSecret(
   database: Database,
   secret: string,
   known: number | undefined,
-  notes: string[],
+  begun: string | undefined,
 ): Promise<void> {
-  const counts = await resealAll(database, createProbe(secret));
-  const values = counts.reduce((total, count) => total + count.values, 0);
-  const unopened = counts.reduce((total, count) => total + count.unopened, 0);
+  const { values, unopened } = await countSealed(database, secret);
   if (unopened === (known ?? 0)) {
-    if (unopened > 0) {
-      notes.push(
-        unopened === 1
-          ? "1 sealed value that opened under no secret before is as it was: whoever set it sets it again"
-          : `${unopened} sealed values that opened under no secret before are as they were: whoever set them sets them again`,
-      );
-    }
     return;
   }
+  const which = begun === undefined ? "ADOPT_AUTH_SECRET" : `the secret ${begun} was begun with`;
+  const mend =
+    begun === undefined
+      ? "Check that it is the AUTH_SECRET the console ran with, in the same form"
+      : "Where the console was given another since, say that one with ADOPT_AUTH_SECRET";
   throw new Stopped(
     unopened === 0
-      ? `ADOPT_AUTH_SECRET opens every one of the ${counted(values, "value")} the console keeps sealed: run the words again without --unopened`
-      : `ADOPT_AUTH_SECRET opens ${values - unopened} of the ${counted(values, "value")} the console keeps sealed. Check that it is the AUTH_SECRET the console ran with, in the same form; where the console also had an AUTH_SECRET_PREVIOUS, run migrate reseal there first. Where the rest were lost before, say so with --unopened ${unopened}, and they stay as they are`,
+      ? `${which} opens every one of the ${counted(values, "value")} the console keeps sealed: run the words again without --unopened`
+      : `${which} opens ${values - unopened} of the ${counted(values, "value")} the console keeps sealed. ${mend}; where the console also had an AUTH_SECRET_PREVIOUS, run migrate reseal there first. Where the rest were lost before, say so with --unopened ${unopened}, and they stay as they are`,
   );
 }
+
+/** What is said at the end of the sealed values that open under no secret there is, of which `known` were said to be lost. */
+const lostLine = (unopened: number, known: number): string => {
+  const set = unopened === 1 ? "whoever set it sets it again" : "whoever set them sets them again";
+  if (unopened <= known) {
+    return unopened === 1
+      ? `1 sealed value that opened under no secret before is as it was: ${set}`
+      : `${unopened} sealed values that opened under no secret before are as they were: ${set}`;
+  }
+  return `${counted(unopened, "sealed value opens", "sealed values open")} under no secret there is, ${unopened - known} more than was said as it was begun: ${set}`;
+};
 
 /** Every step from the row on, each brought to what it must be, whoever ran it last. */
 async function takeOver(
@@ -797,6 +847,8 @@ async function takeOver(
     readonly session: FormerSession | undefined;
     readonly found: Found | undefined;
     readonly resumed: boolean;
+    /** How many sealed values were said to be lost before. */
+    readonly unopened: number;
     readonly lock: MakingLock;
     readonly after: (step: AdoptionStep) => Promise<void>;
     readonly actOf: (
@@ -893,13 +945,15 @@ async function takeOver(
         "its connection to the control database was lost, and another run may be taking it in",
       );
     }
-    const database = createDatabase({
-      connectionString: url,
-      ca: config.database.ca,
-      maxConnections: 1,
-      connectTimeoutMs: CONNECT_MS,
-      applicationName: `${APP_NAME}-admin`,
-    });
+    const asItself = () =>
+      createDatabase({
+        connectionString: url,
+        ca: config.database.ca,
+        maxConnections: 1,
+        connectTimeoutMs: CONNECT_MS,
+        applicationName: `${APP_NAME}-admin`,
+      });
+    const database = asItself();
     let listed: number;
     let named: Awaited<ReturnType<typeof stillNamed>>;
     try {
@@ -922,13 +976,13 @@ async function takeOver(
     await after("people");
 
     step = "seal";
+    const unit = workspaceConfigOf(config, row);
+    if (unit?.auth === undefined) {
+      throw new Stopped(
+        "what the control database keeps of its secrets does not open under the deployment's secret",
+      );
+    }
     if (row.secretPreviousSealed !== null) {
-      const unit = workspaceConfigOf(config, row);
-      if (unit === undefined) {
-        throw new Stopped(
-          "what the control database keeps of its secrets does not open under the deployment's secret",
-        );
-      }
       const { left } = await runReseal(unit, logger.child({ slug }));
       if (left > 0) {
         throw new Stopped(
@@ -938,6 +992,13 @@ async function takeOver(
       if (!(await forgetWorkspaceSecretBefore(control, row.id, row.secretPreviousSealed))) {
         throw new Stopped("another run changed it meanwhile");
       }
+    }
+    // Asked of the values themselves, by a run that finds them sealed again too: what opens under
+    // the workspace's own secret is all that is not lost.
+    const sealed = asItself();
+    const { unopened } = await countSealed(sealed, unit.auth.secret).finally(() => sealed.close());
+    if (unopened > 0) {
+      notes.push(lostLine(unopened, at.unopened));
     }
     await after("seal");
 
@@ -986,7 +1047,9 @@ async function takeOver(
           listed === 0
             ? ""
             : `, and ${counted(listed, "person", "people")} the organization or a domain had let in ${listed === 1 ? "is" : "are"} listed`
-        }; what it keeps sealed opens under a secret of its own, and the one it came with is kept no more`,
+        }; what it keeps sealed opens under a secret of its own${
+          unopened === 0 ? "" : `, all but ${counted(unopened, "value")}`
+        }, and the one it came with is kept no more`,
         ...(notes.length === 0 ? [] : ["to know:", ...notes.map((note) => `  ${note}`)]),
       ].join("\n"),
       refused: false,
