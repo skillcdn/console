@@ -46,6 +46,7 @@ const serviceOf = (
   options: {
     readonly lockWaitMs?: number;
     readonly statementMs?: number;
+    readonly migrationMs?: number;
     readonly connectionString?: string;
   } = {},
 ) =>
@@ -453,6 +454,114 @@ describe("a plugin's schema", () => {
     } finally {
       await hurried.stop();
     }
+  });
+
+  // The console's memory is every workspace's where a deployment holds several, and a result is
+  // measured once it is there: what a statement answers without an end is cut off as it comes.
+  describe("cuts off an answer as it comes", () => {
+    /** Each answers for as long as it is listened to: past the time a statement has. */
+    const WITHOUT_END: readonly [string, string, string][] = [
+      ["of rows", "rows", "select generate_series(1, 1000000000) as n"],
+      [
+        "of rows with nothing in them",
+        "rows",
+        "select from (select generate_series(1, 1000000000)) as n",
+      ],
+      [
+        "of notices",
+        "bytes",
+        "do $$ begin loop raise notice '%', repeat('x', 10000); end loop; end $$",
+      ],
+    ];
+    let patient: PluginSqlService;
+    beforeAll(() => {
+      patient = serviceOf({ statementMs: 10_000, migrationMs: 10_000 });
+    });
+    afterAll(() => patient.stop());
+    const refused = { code: "plugin.too_many", message: expect.stringMatching(/^a result holds /) };
+
+    it.each(WITHOUT_END)("%s", async (_, what, statement) => {
+      await expect(patient.query(tally, statement, [])).rejects.toMatchObject({
+        code: "plugin.too_many",
+        message: expect.stringMatching(new RegExp(`^a result holds \\d+ ${what} at most$`)),
+      });
+      expect((await patient.query(tally, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
+    });
+
+    it("of each statement by itself, however much those before it answered", async () => {
+      const tx = await service.begin(tally);
+      for (let asked = 0; asked < 4; asked += 1) {
+        const long = "select n, repeat('x', 300) as x from generate_series(1, 9000) n";
+        expect((await service.query(tally, long, [], tx)).rowCount).toBe(9_000);
+      }
+      await service.commit(tally, tx);
+    });
+
+    it("of one value, before all of it is in memory", async () => {
+      const before = process.memoryUsage().arrayBuffers;
+      let most = 0;
+      const looks = setInterval(() => {
+        most = Math.max(most, process.memoryUsage().arrayBuffers - before);
+      }, 1);
+      try {
+        await expect(
+          patient.query(tally, "select repeat('x', 120000000) as x", []),
+        ).rejects.toMatchObject(refused);
+      } finally {
+        clearInterval(looks);
+      }
+      expect(most).toBeLessThan(64 * 1024 * 1024);
+    });
+
+    it("in a transaction, which is over with it", async () => {
+      const tx = await patient.begin(tally);
+      await patient.query(tally, "insert into things (name) values ('never kept')", [], tx);
+      await expect(
+        patient.query(tally, "select generate_series(1, 1000000000) as n", [], tx),
+      ).rejects.toMatchObject(refused);
+      await expect(patient.query(tally, "select 1", [], tx)).rejects.toMatchObject({
+        code: "plugin.not_found",
+      });
+      await expect(patient.commit(tally, tx)).rejects.toMatchObject({ code: "plugin.not_found" });
+      // A commit sent behind the statement is refused as well, and nothing of it is committed.
+      const second = await patient.begin(tally);
+      const [cut, committed] = await Promise.allSettled([
+        patient.query(tally, "select generate_series(1, 1000000000) as n", [], second),
+        patient.commit(tally, second),
+      ]);
+      expect(cut).toMatchObject({ status: "rejected", reason: refused });
+      expect(committed).toMatchObject({ status: "rejected", reason: { name: "PluginRefusal" } });
+      const kept = await patient.query(tally, "select from things where name = 'never kept'", []);
+      expect(kept.rowCount).toBe(0);
+    });
+
+    it("of an error, whose words are said to a bound", async () => {
+      const failed = await patient
+        .query(tally, "do $$ begin raise exception '%', repeat('x', 5000000); end $$", [])
+        .then(
+          () => undefined,
+          (error: { readonly code: string; readonly message: string }) => error,
+        );
+      expect(failed?.code).toBe("plugin.invalid_args");
+      expect(failed?.message).toMatch(/^the database refused the statement: x+…$/);
+      expect(failed?.message.length).toBeLessThan(2_100);
+    });
+
+    it("of a migration, which fails by it", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "console-plugin-migrations-"));
+      try {
+        await writeFile(
+          join(dir, "0003-flood.sql"),
+          "select generate_series(1, 1000000000) as n;\n",
+        );
+        await expect(patient.applyMigrations(tally, dir)).rejects.toMatchObject({
+          code: "plugin.failed",
+          message: expect.stringMatching(/^the migration 0003-flood\.sql failed: a result holds /),
+        });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
   });
 
   it("says the database did not answer where a connection died without a word, and asks the next on another", () =>

@@ -42,6 +42,7 @@ Where the process's own session that waits for the lock or holds it is ended at 
 A process that stops ends the migration it applies, or its wait for the lock, and leaves the rest for the next start; one still at it when its grace is over has every session of a plugin's ended at the database, and the lock let go.
 A problem of provisioning leaves the plugin's problems once provisioning goes through, at such a try or as an administrator enables the plugin again; any other than that lock waits for the next start or for that administrator.
 `ctx.sql.query` and `transaction` run on a pool of the plugin's role in the parent, and a result is bounded to 10,000 rows and 4 MiB.
+What the database sends for one statement, its rows, its notices and the words of its error, is counted as it comes: past twice that its connection is ended, the statement is refused `plugin.too_many`, and the transaction it stood in, or the migration, is over with it.
 
 Between the processes of a deployment the role is one.
 Each process provisions the plugins it finds enabled at its start, and the `api` when an administrator enables one: provisioning brings the schema and the role to what they must be, whoever ran it last, and where the database refuses a statement because another process changed the same role, schema or grant at that moment, the one refused goes round again.

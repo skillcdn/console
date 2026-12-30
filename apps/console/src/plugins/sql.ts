@@ -14,6 +14,7 @@
 // where the console's role may not, provisioning is refused with what the owner runs.
 import { createHash, createHmac, pbkdf2Sync, randomBytes, randomInt } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
+import type { Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -54,6 +55,16 @@ export { roleRefusal, sqlNameOf } from "./sql-roles.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
 const RESULT_BYTES_AT_MOST = 4 * 1024 * 1024;
+/**
+ * What the database may send for one statement of a plugin's before its connection is ended: twice
+ * what its result may hold, in rows and in bytes. A result is measured once it is whole, in the
+ * memory of a process every workspace shares, and a statement makes one as long as it likes, of
+ * rows, of one value, of notices or of an error's words. So what comes is counted as it comes.
+ */
+const ANSWER_ROWS_AT_MOST = 2 * MAX_PLUGIN_SQL_ROWS;
+const ANSWER_BYTES_AT_MOST = 2 * RESULT_BYTES_AT_MOST;
+/** What is said of the words of an error the database answered, in characters: a statement writes them as long as it likes. */
+const ERROR_CHARS_AT_MOST = 2_000;
 /** How long an open transaction waits for its plugin before it is ended. */
 const TRANSACTION_TTL_MS = 60_000;
 /** How long purge waits for a session of the role to be gone, once it told the server to end it. */
@@ -124,6 +135,49 @@ export interface PluginSqlOptions {
    * is let go of.
    */
   readonly over?: AbortSignal | undefined;
+}
+
+/** The refusal of a statement whose answer was cut off, and its connection with it. */
+class AnswerWithoutEnd extends PluginRefusal {}
+
+/** What an error of the database says, cut to what is worth reading. */
+function wordsOf(error: unknown): string {
+  const words = error instanceof Error ? error.message : String(error);
+  return words.length > ERROR_CHARS_AT_MOST ? `${words.slice(0, ERROR_CHARS_AT_MOST)}…` : words;
+}
+
+/**
+ * Counts what comes on a connection of a plugin's role since the last statement was answered, and
+ * ends the connection past {@link ANSWER_BYTES_AT_MOST} or {@link ANSWER_ROWS_AT_MOST}: whatever
+ * waits on it is refused with that, and the server ends the statement as it finds nobody there.
+ */
+function boundAnswers(client: PoolClient): void {
+  // The driver's own connection, which its types do not name.
+  const { connection } = client as unknown as {
+    readonly connection: NodeJS.EventEmitter & { readonly stream: Socket };
+  };
+  const { stream } = connection;
+  let bytes = 0;
+  let rows = 0;
+  const end = (what: string): void => {
+    stream.destroy(new AnswerWithoutEnd("plugin.too_many", `a result holds ${what} at most`));
+  };
+  stream.on("data", (chunk: Buffer) => {
+    bytes += chunk.length;
+    if (bytes > ANSWER_BYTES_AT_MOST) {
+      end(`${RESULT_BYTES_AT_MOST} bytes`);
+    }
+  });
+  connection.on("dataRow", () => {
+    rows += 1;
+    if (rows > ANSWER_ROWS_AT_MOST) {
+      end(`${MAX_PLUGIN_SQL_ROWS} rows`);
+    }
+  });
+  connection.on("readyForQuery", () => {
+    bytes = 0;
+    rows = 0;
+  });
 }
 
 export interface SqlResult {
@@ -665,6 +719,7 @@ export class PluginSqlService {
     // holds has nobody listening, and an event nobody hears ends the process.
     pool.on("connect", (client) => {
       client.on("error", () => {});
+      boundAnswers(client);
     });
     // Its sessions are ended by the console's own user, which holds what the role holds.
     const { close } = poolEnd(pool, { connectionString, ca, applicationName, over, role });
@@ -694,7 +749,7 @@ export class PluginSqlService {
   /** What the database said of a statement, as the plugin may read it; its own schema is its own business. */
   private refusal(error: unknown): PluginRefusal {
     const code = (error as { code?: unknown }).code;
-    const message = error instanceof Error ? error.message : String(error);
+    const message = wordsOf(error);
     if (code === "57014") {
       return new PluginRefusal("plugin.timeout", "the statement ran past its time");
     }
@@ -767,6 +822,12 @@ export class PluginSqlService {
       try {
         return this.bounded(await this.one(open.client, text, params, open.until));
       } catch (error) {
+        // It ended with its connection, which is not one to hand to the next statement; a commit
+        // that waits behind this one finds that by itself.
+        if (error instanceof AnswerWithoutEnd && !open.closing && this.transactions.delete(tx)) {
+          clearTimeout(open.timer);
+          open.client.release(error);
+        }
         throw this.cutShort(open) ?? (error instanceof PluginRefusal ? error : this.refusal(error));
       } finally {
         open.running -= 1;
@@ -1159,10 +1220,7 @@ export class PluginSqlService {
           refuseIfOver(name);
           throw late
             ? new PluginRefusal("plugin.timeout", `the migration ${name} ran past its time`)
-            : new PluginRefusal(
-                "plugin.failed",
-                `the migration ${name} failed: ${error instanceof Error ? error.message : String(error)}`,
-              );
+            : new PluginRefusal("plugin.failed", `the migration ${name} failed: ${wordsOf(error)}`);
         } finally {
           clearTimeout(timer);
           this.migrating.delete(client);
