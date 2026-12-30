@@ -8,7 +8,6 @@ import {
   mkdir,
   mkdtemp,
   readdir,
-  readFile,
   readlink,
   rename,
   rm,
@@ -53,6 +52,7 @@ import {
   type WakeSocket,
 } from "../runner/types.js";
 import { type OtherRunner, takeDesk } from "./one-runner.js";
+import { readFileAt } from "./terminal.js";
 
 // What `console runner` needs of the machine it runs on (ADR-0085): the desk it was started in,
 // processes to start, a few files of its own there, and the word to stop. The command takes it
@@ -388,7 +388,7 @@ export function createRunnerHost(
     }),
     async readText(path) {
       try {
-        return await readFile(under(path), "utf8");
+        return await readFileAt(under(path));
       } catch (error) {
         if (
           typeof error === "object" &&
@@ -404,7 +404,7 @@ export function createRunnerHost(
     async readNearest(path) {
       const away = relative(cwd, under(path));
       for (let folder = resolve(cwd); ; folder = dirname(folder)) {
-        const text = await readFile(join(folder, away), "utf8").catch(() => undefined);
+        const text = await readFileAt(join(folder, away)).catch(() => undefined);
         if (text !== undefined || dirname(folder) === folder) {
           return text;
         }

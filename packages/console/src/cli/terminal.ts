@@ -2,25 +2,25 @@ import { chmod, open, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import process from "node:process";
 import type { Readable } from "node:stream";
+import { textOfFile } from "../file-text.js";
 import { linesOf } from "../runner/lines.js";
 import { secretKeys } from "./keys.js";
 
 // The terminal's side of the command: what is read from it. The command's own tests hand it
 // readers of their own.
 
-/** All of standard input, once it ends. */
+/** All of standard input, once it ends, as the text of a file is read (`textOfFile`): a shell writes the same mark before what it pipes. */
 export function readStdin(): Promise<string> {
   return readWhole(process.stdin);
 }
 
 function readWhole(stream: Readable): Promise<string> {
   return new Promise((resolve, reject) => {
-    let content = "";
-    stream.setEncoding("utf8");
-    stream.on("data", (chunk: string) => {
-      content += chunk;
+    const chunks: Uint8Array[] = [];
+    stream.on("data", (chunk: Uint8Array) => {
+      chunks.push(chunk);
     });
-    stream.on("end", () => resolve(content));
+    stream.on("end", () => resolve(textOfFile(Buffer.concat(chunks))));
     stream.on("error", reject);
   });
 }
@@ -37,9 +37,9 @@ export function readStdinSoFar(waitMs = 200): Promise<string> {
     return Promise.resolve("");
   }
   return new Promise((resolve) => {
-    let content = "";
-    const take = (chunk: string): void => {
-      content += chunk;
+    const chunks: Uint8Array[] = [];
+    const take = (chunk: Uint8Array): void => {
+      chunks.push(chunk);
     };
     const done = (): void => {
       clearTimeout(timer);
@@ -49,10 +49,9 @@ export function readStdinSoFar(waitMs = 200): Promise<string> {
       // Left as it is, a pipe nobody closes would keep the command from ending.
       stdin.pause();
       stdin.unref?.();
-      resolve(content);
+      resolve(textOfFile(Buffer.concat(chunks)));
     };
     const timer = setTimeout(done, waitMs);
-    stdin.setEncoding("utf8");
     stdin.on("data", take);
     stdin.on("end", done);
     stdin.on("error", done);
@@ -141,8 +140,8 @@ export function readSecret(
 }
 
 /** A file named on the command line, as text. */
-export function readFileAt(path: string): Promise<string> {
-  return readFile(path, "utf8");
+export async function readFileAt(path: string): Promise<string> {
+  return textOfFile(await readFile(path));
 }
 
 /** A file named on the command line, as bytes: what is handed in. */

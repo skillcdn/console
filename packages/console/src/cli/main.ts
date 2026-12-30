@@ -143,7 +143,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
       files: {
         read: async (path) => {
           try {
-            return await readFile(at(path), "utf8");
+            return await readFileAt(at(path));
           } catch {
             return undefined;
           }

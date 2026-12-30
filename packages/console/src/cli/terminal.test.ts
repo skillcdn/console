@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readSecret, writeBytesAt } from "./terminal.js";
+import { readFileAt, readSecret, writeBytesAt } from "./terminal.js";
 
 // How the command writes a file at a path a person named: whole, or after what is there, and
 // for the account alone where it holds what is shown once; and how it reads a secret that is
@@ -89,6 +89,35 @@ describe("writing a file at a path", () => {
   });
 });
 
+/** "- one\n- two é" as Windows PowerShell 5.1 writes it: with `-Encoding utf8`, without it, and the other way round. */
+const WITH_A_MARK: readonly (readonly [string, Uint8Array])[] = [
+  ["UTF-8", Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("- one\n- two é")])],
+  ["UTF-16", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("- one\n- two é", "utf16le")])],
+  [
+    "UTF-16, the high byte first",
+    Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from("- one\n- two é", "utf16le").swap16()]),
+  ],
+];
+
+describe("a file a person wrote", () => {
+  it.each(WITH_A_MARK)(
+    "is read by the mark it begins with, and without it: %s",
+    async (name, of) => {
+      const at = join(dir, `${name}.md`);
+      await writeFile(at, of);
+      expect(await readFileAt(at)).toBe("- one\n- two é");
+    },
+  );
+
+  it("is UTF-8 where it begins with no mark, and keeps one within it", async () => {
+    const at = join(dir, "plain.md");
+    await writeFile(at, "é\uFEFF");
+    expect(await readFileAt(at)).toBe("é\uFEFF");
+    await writeFile(at, "");
+    expect(await readFileAt(at)).toBe("");
+  });
+});
+
 describe("a secret typed at the terminal", () => {
   /** A terminal that keeps, in order, what is done to it: a key it echoed would stand there. */
   const terminalOf = (isTTY: boolean) => {
@@ -133,5 +162,14 @@ describe("a secret typed at the terminal", () => {
     terminal.stdin.end("two\n");
     expect(await read).toBe("one\ntwo\n");
     expect(terminal.done).toEqual([]);
+  });
+
+  it.each(WITH_A_MARK)("is read from a pipe as a file is, without its mark: %s", async (_, of) => {
+    const terminal = terminalOf(false);
+    const read = readSecret("Token: ", terminal);
+    // Cut within the mark, as a pipe may.
+    terminal.stdin.write(of.subarray(0, 1));
+    terminal.stdin.end(of.subarray(1));
+    expect(await read).toBe("- one\n- two é");
   });
 });

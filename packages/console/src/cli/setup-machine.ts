@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { access, chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, isAbsolute, type PlatformPath, posix, resolve, win32 } from "node:path";
 import process from "node:process";
+import { readFileAt } from "./terminal.js";
 
 // What `console agent setup` needs of the machine it makes an agent's (ADR-0088): where the OS
 // account's files are, files to write, a few programs to run, and the browser. The command takes
@@ -310,7 +311,7 @@ export function createSetupMachine(
     },
     async read(path) {
       try {
-        return await readFile(path, "utf8");
+        return await readFileAt(path);
       } catch {
         return undefined;
       }

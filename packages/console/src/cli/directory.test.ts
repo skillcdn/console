@@ -87,6 +87,9 @@ describe("what a directory says of its project", () => {
       account: "bob",
       directory: nested,
     });
+    // One written again with Windows PowerShell begins with a mark no editor shows.
+    await writeFile(path, `\uFEFF${JSON.stringify({ project: "web" })}`);
+    expect(await store.load()).toEqual({ project: "web", directory: nested });
     // A file that is not the settings, or is far too large, is as good as none.
     await writeFile(path, "not json");
     expect(await store.load()).toBeUndefined();

@@ -347,6 +347,10 @@ describe("createSetupMachine", () => {
     await machine.write(path, "the second", 0o600);
     expect(await machine.exists(path)).toBe(true);
     expect(await machine.read(path)).toBe("the second");
+    // A person's own settings, saved with a mark no editor shows.
+    await machine.write(path, "\uFEFF{}", 0o600);
+    expect(await machine.read(path)).toBe("{}");
+    await machine.write(path, "the second", 0o600);
     expect(await machine.holds(join(dir, "desks"))).toBe(true);
     // Windows has no such mode.
     if (process.platform !== "win32") {

@@ -1,6 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as z from "zod/mini";
+import { readFileAt } from "./terminal.js";
 
 // What a working directory says about the project it belongs to: `.skillcdn-console.json` in
 // it or in a directory above it, as `.nvmrc` and its kind are found. Written by `console use`,
@@ -86,7 +87,7 @@ export function createDirectoryStore(cwd: string): DirectoryStore {
       for (;;) {
         let content: string | undefined;
         try {
-          content = await readFile(join(directory, DIRECTORY_FILE), "utf8");
+          content = await readFileAt(join(directory, DIRECTORY_FILE));
         } catch {
           content = undefined;
         }

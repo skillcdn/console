@@ -26,6 +26,7 @@ import {
 } from "../plugin/semver.js";
 import { namesWithhold, WITHHOLD_SINCE } from "../plugin/withhold.js";
 import { isLanguageMap } from "./plugin-init.js";
+import { readFileAt } from "./terminal.js";
 
 export interface CheckReport {
   readonly ok: boolean;
@@ -117,7 +118,7 @@ async function readWhole(
     if (found.size > MAX_CHECKED_FILE_BYTES) {
       return { bytes: found.size };
     }
-    return { text: await readFile(path, "utf8") };
+    return { text: await readFileAt(path) };
   } catch {
     return null;
   }

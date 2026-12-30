@@ -1,3 +1,4 @@
+import { textOfFile } from "./file-text.js";
 import { MAX_AGENT_SECRET_BYTES } from "./limits.js";
 
 // A file as the value of an agent account's secret (ADR-0087, ADR-0184): the command takes one
@@ -26,19 +27,11 @@ export function secretOfText(text: string): string {
 const isControl = (code: number): boolean =>
   (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f;
 
-/** The text the bytes are, by the mark they begin with: UTF-8 unless they say otherwise. Nothing where they are no text. */
+/** The text the bytes are, by the mark they begin with. Nothing where they are no text. */
 function textOf(bytes: Uint8Array): string | undefined {
-  const [first, second] = bytes;
-  const encoding =
-    first === 0xff && second === 0xfe
-      ? "utf-16le"
-      : first === 0xfe && second === 0xff
-        ? "utf-16be"
-        : "utf-8";
   let text: string;
   try {
-    // The decoder takes the mark off, and refuses bytes that are no text in the encoding.
-    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    text = textOfFile(bytes, { fatal: true });
   } catch {
     return undefined;
   }

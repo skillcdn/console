@@ -40,6 +40,7 @@ A table a group, each row a command: what it asks the console, and what it says.
 Everywhere: `--json` prints the console's own answer as JSON, in the shapes of `@skillcdn/console/api`, or an answer the command puts together of several, kept alike ([what a release keeps](stability.md)).
 `--url <origin>` names the console this one command talks to, which must be one signed in to here; `--account <login>` the account there, where several are; `--project <key>` the project.
 A Markdown body given as `-` is read from standard input.
+A file a person or an agent wrote, and what is piped in, is read in the encoding the mark it begins with names (UTF-8, UTF-16), UTF-8 where it begins with none, and the mark is left out: Windows PowerShell 5.1 begins every file with one, and no editor shows it.
 A day is given as `2026-10-24`, `today`, `tomorrow` or `+7` (days from today by this machine's clock);
 `--due overdue` keeps the open tasks past their day, `--due week` those due by the last day of this week, the week beginning as the workspace says (`console workspace`) or, left to the device, as this machine's language and region have it ([ADR-0039](../adr/board.md)).
 Every argument is bounded and checked by the console, as the REST API's schemas say; the command sends it as it was given.

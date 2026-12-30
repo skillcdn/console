@@ -204,6 +204,10 @@ describe("the runner's host", () => {
       await writeFile(join(desk, "work/note.md"), "before", { mode: 0o644 });
       await host.writePrivate("work/note.md", "after");
       expect(await host.readText("work/note.md")).toBe("after");
+      // A person's runner.json, saved with the mark Windows PowerShell begins a file with.
+      await writeFile(join(desk, "runner.json"), "\uFEFF{}");
+      expect(await host.readText("runner.json")).toBe("{}");
+      expect(await host.readNearest?.("runner.json")).toBe("{}");
       if (process.platform !== "win32") {
         expect((await stat(join(desk, "work/note.md"))).mode & 0o777).toBe(0o600);
       }
