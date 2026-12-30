@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { MAX_OPEN_TURNS, MAX_RANGES } from "./runner/ranges.js";
 import { hasForbiddenCodePoint } from "./text.js";
 
 // An agent account that runs at the console (ADR-0380, docs/specs/runner/at-the-console.md): its
@@ -85,10 +86,19 @@ export const MAX_SOURCE_KEPT_LENGTH = 200;
 
 /** A signal's number, or a moment in milliseconds since the epoch, as a runner writes one down. */
 const count = z.int().check(z.positive(), z.lt(1e14));
-/** How many signals a runner lists one by one, and how many ranges of them. */
-const MAX_LEFT_SIGNALS = 50;
-const signals = z.array(count).check(z.maxLength(MAX_LEFT_SIGNALS));
-const ranges = z.array(z.tuple([count, count])).check(z.maxLength(MAX_LEFT_SIGNALS));
+/** Signals as a runner lists them: as ranges, or one by one, as one before 0.9 did. As many as it reads of its own file. */
+const range = z.tuple([count, count]);
+const signals = z.array(z.union([count, range])).check(z.maxLength(MAX_RANGES));
+const ranges = z.array(range).check(z.maxLength(MAX_RANGES));
+/** A turn that is not known to be over (ADR-0384), by the numbers of what it was told. */
+const openTurn = z.object({
+  signals: ranges,
+  says: z.object({ said: ranges, named: ranges }),
+  doubt: z.optional(z.object({ ranges, more: z.int().check(z.nonnegative()) })),
+  tells: z.optional(z.literal(true)),
+  cut: z.optional(z.literal(true)),
+  elsewhere: z.optional(z.literal(true)),
+});
 const word = (most: number) =>
   z.string().check(
     z.minLength(1),
@@ -101,6 +111,7 @@ const answered = (most: number) => z.string().check(z.minLength(1), z.maxLength(
 const work = {
   since: count,
   turn: z.boolean(),
+  away: z.optional(z.literal(true)),
   signals,
   summed: z.optional(signals),
   session: z.optional(z.string().check(z.regex(/^[0-9a-f-]{1,64}$/i))),
@@ -111,64 +122,50 @@ const work = {
  * other at the console: how far the account is in its signals, which it has not read, and the
  * conversation at the product. Numbers, moments and ids, and never a word of a message: of what
  * the agent was doing nothing is taken, and neither is what is of the place left, its product's
- * version, its sign-in, its processes and a usage limit of the sign-in there.
+ * version, its sign-in, its processes and a usage limit of the sign-in there. This is how a runner
+ * sends it.
  */
-const leftState = (text: typeof word | typeof answered) =>
-  z.object({
-    delivered: z.int().check(z.nonnegative()),
-    conversation: z.optional(text(200)),
-    driver: z.optional(z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/))),
-    named: z.optional(z.nullable(text(100))),
-    fresh: z.optional(z.literal(true)),
-    begunWith: z.optional(z.nullable(text(200))),
-    began: z.optional(count),
-    chat: z.optional(count),
-    kept: z.optional(signals),
-    told: z.optional(
-      z.object({
-        unanswered: z.optional(ranges),
-        before: z.optional(ranges),
-        done: z.optional(ranges),
-      }),
-    ),
-    unsure: z.optional(ranges),
-    unsureMore: z.optional(count),
-    newer: z.optional(text(64)),
-    version: z.optional(text(64)),
-    atWork: z.optional(z.object({ ...work, seen: count, ended: z.optional(text(20)) })),
-    cut: z.optional(
-      z.object({ ...work, at: count, by: text(20), times: count, until: z.optional(count) }),
-    ),
-  });
-/** What is left, as a runner sends it. */
-export const runnerLeftStateInputSchema = leftState(word);
+export const runnerLeftStateInputSchema = z.object({
+  delivered: z.int().check(z.nonnegative()),
+  conversation: z.optional(word(200)),
+  driver: z.optional(z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/))),
+  named: z.optional(z.nullable(word(100))),
+  fresh: z.optional(z.literal(true)),
+  begunWith: z.optional(z.nullable(word(200))),
+  began: z.optional(count),
+  chat: z.optional(count),
+  outside: z.optional(count),
+  kept: z.optional(signals),
+  told: z.optional(
+    z.object({
+      unanswered: z.optional(ranges),
+      before: z.optional(ranges),
+      done: z.optional(ranges),
+    }),
+  ),
+  unsure: z.optional(ranges),
+  unsureMore: z.optional(count),
+  turns: z.optional(z.array(openTurn).check(z.maxLength(MAX_OPEN_TURNS))),
+  newer: z.optional(word(64)),
+  version: z.optional(word(64)),
+  atWork: z.optional(z.object({ ...work, seen: count, ended: z.optional(word(20)) })),
+  cut: z.optional(
+    z.object({ ...work, at: count, by: word(20), times: count, until: z.optional(count) }),
+  ),
+});
 export type RunnerLeftState = z.infer<typeof runnerLeftStateInputSchema>;
 
 /**
- * What a runner wrote down, as the next one is left it: no more of each list than is read back,
- * the oldest of what is unread and the latest of what was told, and without what does not read.
- * One word a release of another day bounds otherwise costs the account that word alone, and
- * never the signals its agent has not read. Nothing where it does not say how far the account is.
+ * What a runner wrote down, as the next one is left it: all that goes along of what a runner
+ * reads of its own file. One word a release of another day bounds otherwise costs the account
+ * that word alone, and never the signals its agent has not read. Nothing where it does not say
+ * how far the account is.
  */
 export function runnerLeftStateOf(written: unknown): RunnerLeftState | null {
   if (typeof written !== "object" || written === null) {
     return null;
   }
   const said = new Map(Object.entries(written));
-  const latest = (list: unknown): unknown =>
-    Array.isArray(list) ? list.slice(-MAX_LEFT_SIGNALS) : list;
-  const kept = said.get("kept");
-  if (Array.isArray(kept)) {
-    said.set("kept", kept.slice(0, MAX_LEFT_SIGNALS));
-  }
-  const told = said.get("told");
-  if (typeof told === "object" && told !== null) {
-    said.set(
-      "told",
-      Object.fromEntries(Object.entries(told).map(([how, list]) => [how, latest(list)])),
-    );
-  }
-  said.set("unsure", latest(said.get("unsure")));
   const read = runnerLeftStateInputSchema.safeParse(
     Object.fromEntries(
       Object.entries(runnerLeftStateInputSchema.shape).flatMap(([key, one]) => {
@@ -244,7 +241,9 @@ export type RestRunnerLeave = z.infer<typeof restRunnerLeaveSchema>;
  */
 export const restRunnerLeftSchema = z.object({
   held: z.boolean(),
-  state: z.nullable(leftState(answered)),
+  // Read by whoever takes it as it reads a file of its own (`runnerStateOf`), and so not refused
+  // whole for a word a later release writes another way.
+  state: z.nullable(z.record(z.string(), z.unknown())),
   kept: keptBySources(answeredPair),
   behind: z.nullable(
     z.object({ machine: machineSaid(answered), after: z.int().check(z.nonnegative()) }),

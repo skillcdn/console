@@ -130,6 +130,8 @@ export const MAX_SIGNAL_KEY_LENGTH = 200;
 export const MAX_REPORT_BYTES = 48 * 1024;
 export const MAX_REPORT_EVENTS = 200;
 export const MAX_REPORT_TEXT_LENGTH = 2000;
+/** How many ranges of signals a report says that its turn read, of each kind: one that read more says of none. */
+export const MAX_REPORT_RANGES = 200;
 /** A line a runner says of its machine, its product, a model or a level of effort; and how many of those a product offers. */
 export const MAX_RUNNER_LINE_LENGTH = 120;
 export const MAX_RUNNER_OFFERS = 50;

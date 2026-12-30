@@ -1,10 +1,13 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
 import { createClaudeCloudDriver } from "./claude-cloud.js";
+import { leftOf } from "./left.js";
+import { isIn, rangesListed } from "./ranges.js";
 import type { Scratch } from "./registry.js";
 import type { RunnerState } from "./runner.js";
 import { CLAUDE_CLOUD_REFUSALS, claudeCloud } from "./testing/claude-cloud.js";
 import { type FakeConsole, it, type Made, MIRA, ownClock, TOKEN, until } from "./testing/runner.js";
+import type { Driver } from "./types.js";
 
 // The runner over the `claude-cloud` driver as it ships, with a stand-in for the product's
 // command (`testing/claude-cloud.ts`): what becomes of a signal where a message is a call that
@@ -111,20 +114,80 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     expect(JSON.stringify(after)).not.toContain("<script>");
   });
 
-  it("leaves a report that comes while no session is open, and says so once in its log", async ({
+  it("holds a report that comes while no session is open for the next one, which reads it first", async ({
     setup,
   }) => {
-    const { driver, config, calls } = cloud();
+    const { kept, driver, config, calls } = cloud();
     const made = setup({ ships: driver, config });
     await until("the stream", () => made.console.streams.length === 1);
     made.console.report(reported());
-    made.console.report(reported({ key: "another" }));
+    made.console.report(reported({ key: "another", events: [{ kind: "assistant", text: "Ok." }] }));
     await until("the log", () =>
       made.log.some((line) => line.includes("reported while no session")),
     );
     expect(made.log.filter((line) => line.includes("reported while no session"))).toHaveLength(1);
+    // Nothing begins for it: a session is opened for what the agent is to be told.
     expect(made.console.begun).toEqual([]);
     expect(calls()).toEqual([]);
+    made.console.signal({ text: "And the docs." });
+    await until("the message", () => kept.messages.length === 1);
+    const record = made.console.record();
+    expect(record.indexOf("assistant: Deployed.")).toBeGreaterThan(-1);
+    expect(record.indexOf("assistant: Ok.")).toBeGreaterThan(
+      record.indexOf("assistant: Deployed."),
+    );
+    expect(record.indexOf("person: And the docs.")).toBeGreaterThan(
+      record.indexOf("assistant: Ok."),
+    );
+  });
+
+  it("holds the newest of many such reports, and says in its log what it left", async ({
+    setup,
+  }) => {
+    const { kept, driver, config } = cloud();
+    const made = setup({ ships: driver, config });
+    await until("the stream", () => made.console.streams.length === 1);
+    const said = (at: number): string => `Report ${at}.`;
+    for (let at = 1; at <= 18; at += 1) {
+      made.console.report(
+        reported({ key: `key-${at}`, events: [{ kind: "assistant", text: said(at) }] }),
+      );
+    }
+    await until(
+      "both to be left",
+      () => made.log.filter((l) => l.includes("was left")).length === 2,
+    );
+    made.console.signal({ text: "And the docs." });
+    await until("the message", () => kept.messages.length === 1);
+    const record = made.console.record();
+    expect([1, 2, 3, 18].map((at) => record.includes(`assistant: ${said(at)}`))).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    // By their length too, whatever their number.
+    const long = cloud();
+    const holds = setup({ ships: long.driver, config: long.config });
+    await until("the third's stream", () => holds.console.streams.length === 1);
+    const words = "w".repeat(1_900);
+    const events = Array.from({ length: 24 }, () => ({ kind: "assistant" as const, text: words }));
+    for (let at = 1; at <= 13; at += 1) {
+      holds.console.report(reported({ key: `key-${at}`, events }));
+    }
+    const isLeft = (line: string): boolean => line.includes("the oldest report was left");
+    await until("two of them to be left", () => holds.log.filter(isLeft).length === 2);
+    // And what is held as the runner ends is left, and said to be.
+    const other = cloud();
+    const ends = setup({ ships: other.driver, config: other.config });
+    await until("the other's stream", () => ends.console.streams.length === 1);
+    ends.console.report(reported());
+    await until("it to be held", () => ends.log.some((line) => line.includes("is held")));
+    ends.runner.stop();
+    await ends.done;
+    expect(
+      ends.log.some((line) => line.includes("1 report of the product's own session was left")),
+    ).toBe(true);
   });
 
   it("hands a signal over as one call, counts it delivered once the session took it, and writes nothing where it runs", async ({
@@ -449,6 +512,7 @@ describe.concurrent("a turn that runs where the claude-cloud product works, as t
           seen: Date.now(),
           session: "s",
           turn: true,
+          away: true,
           signals: [1],
         },
       },
@@ -569,7 +633,7 @@ describe.concurrent("a turn that runs where the claude-cloud product works, as t
       // The runner writes down that it is at the second message before it hands it over: the
       // driver says the limit of the first meanwhile, which the runner reads once that is done.
       saveMs: ({ atWork }) => {
-        if (limits === undefined || atWork?.signals?.includes(2) !== true) {
+        if (limits === undefined || !isIn(rangesListed(atWork?.signals), 2)) {
           return 0;
         }
         limits();
@@ -586,6 +650,260 @@ describe.concurrent("a turn that runs where the claude-cloud product works, as t
     expect(made.console.lines("limit_reached")).toHaveLength(1);
     expect(kept.messages.join().split("ASK-B")).toHaveLength(2);
     expect(kept.messages.join().split("DEPLOY-A")).toHaveLength(2);
+  });
+
+  it("is over by a report that came while no session was open, after a refusal that ended it", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud();
+    const made = setup({ ships: driver, config, coolDownMs: 60, maxCoolDownMs: 60 });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    world.next({ refuses: CLAUDE_CLOUD_REFUSALS.signedOut });
+    made.console.signal({ text: "ASK-B" });
+    await until("the refusal", () =>
+      made.console.record().some((line) => line.startsWith("error:")),
+    );
+    made.console.report(reported({ read: { said: [[1, 1]], named: [] } }));
+    await until("the second", () => kept.messages.length === 2);
+    expect(made.log.some((line) => line.includes("is held for the next one"))).toBe(true);
+    expect(kept.messages[1]).toContain("ASK-B");
+    expect(kept.messages[1]).not.toContain("#1");
+    await until("its lines", () =>
+      [...made.console.kept.values()].flat().some(({ text }) => text === "Deployed."),
+    );
+  });
+
+  it("is over by a report that waited for the runner started after, which says nothing of it to the agent", async ({
+    setup,
+  }) => {
+    const one = cloud();
+    const made = setup({ ships: one.driver, config: one.config });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    made.runner.stop();
+    await made.done;
+    const state = stateOf(made);
+    expect(state?.turns).toEqual([
+      { signals: [[1, 1]], says: { said: [[1, 1]], named: [] }, cut: true },
+    ]);
+    const after = setup({
+      ships: one.driver,
+      config: one.config,
+      state,
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+        at.report(reported({ read: { said: [[1, 1]], named: [] } }));
+      },
+    });
+    await after.console.turnOver();
+    await until("nothing to be told of", () => stateOf(after)?.cut === undefined);
+    expect(stateOf(after)).not.toHaveProperty("turns");
+    expect(stateOf(after)).not.toHaveProperty("told");
+    // No turn is spent on it, and what comes next says nothing of it.
+    expect(one.kept.messages).toHaveLength(1);
+    after.console.signal({ text: "ASK-B" });
+    await until("the next", () => one.kept.messages.length === 2);
+    expect(one.kept.messages[1]).not.toContain("#1");
+  });
+
+  it("is over by such a report before a message is made of what came with it", async ({
+    setup,
+  }) => {
+    const one = cloud();
+    const made = setup({ ships: one.driver, config: one.config });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    made.runner.stop();
+    await made.done;
+    // A person's word reaches the runner as the session begins, with the report not heard yet: an
+    // agent that was cut before too waits, and is handed such a word at once.
+    const since = Date.now() - 5000;
+    const before = { since, at: since, by: "lost", turn: true, away: true, times: 1, signals: [1] };
+    let begins = (): void => {};
+    const driver: Driver = {
+      ...one.driver,
+      start(options) {
+        begins();
+        return one.driver.start(options);
+      },
+    };
+    const after = setup({
+      ships: driver,
+      config: one.config,
+      coolDownMs: 20,
+      state: runnerStateOf(JSON.stringify({ ...stateOf(made), cut: before })),
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+        at.report(reported({ read: { said: [[1, 1]], named: [] } }));
+        at.signal({ text: "ASK-B" });
+        begins = () => at.signal({ text: "ASK-C" });
+      },
+    });
+    await until("what came", () => one.kept.messages.slice(1).join().includes("ASK-C"));
+    await until("nothing to be told of", () => stateOf(after)?.cut === undefined);
+    expect(one.kept.messages.slice(1).join()).not.toMatch(/lost sight of your turn|#1\b/);
+  });
+
+  it("is over by a report to the runner started after, as the word of its cut is lost", async ({
+    setup,
+  }) => {
+    const one = cloud();
+    const made = setup({ ships: one.driver, config: one.config });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    made.runner.stop();
+    await made.done;
+    one.world.next({ lost: "Error: the connection was closed before an answer" });
+    const after = setup({
+      ships: one.driver,
+      config: one.config,
+      state: stateOf(made),
+      coolDownMs: 60,
+      maxCoolDownMs: 60,
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    await until("the line", () => after.console.lines("outcome_unknown").length === 1);
+    after.console.report(reported({ read: { said: [[1, 1]], named: [] } }));
+    await after.console.turnOver();
+    await until("nothing to be told of", () => stateOf(after)?.cut === undefined);
+    after.console.signal({ text: "ASK-B" });
+    await until("the next", () => one.kept.messages.length === 2);
+    expect(one.kept.messages[1]).toContain("ASK-B");
+    expect(one.kept.messages[1]).not.toContain("#1");
+  });
+
+  it.for([
+    ["on the same machine", (state: RunnerState | undefined) => state],
+    // As the account moves between a machine and the console (ADR-0392), going on in one session.
+    [
+      "at the place the account moved to",
+      (state: RunnerState | undefined) => runnerStateOf(JSON.stringify(leftOf(state))),
+    ],
+  ] as const)(
+    "is not said to have ended by the runner started after %s, where the one before it would not",
+    async ([, next], { setup }) => {
+      const one = cloud();
+      const made = setup({ ships: one.driver, config: one.config, coolDownMs: 600_000 });
+      made.console.signal({ text: "DEPLOY-A" });
+      await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+      one.world.next({ refuses: CLAUDE_CLOUD_REFUSALS.signedOut });
+      made.console.signal({ text: "ASK-B" });
+      await until("the refusal", () =>
+        made.console.record().some((line) => line.startsWith("error:")),
+      );
+      made.runner.stop();
+      await made.done;
+      const after = setup({
+        ships: one.driver,
+        config: one.config,
+        state: next(stateOf(made)),
+        before: (at: FakeConsole) => {
+          at.says.delivered = 1;
+          at.signal({ text: "DEPLOY-A" });
+          at.signal({ text: "ASK-B" });
+        },
+      });
+      await until("the second", () => one.kept.messages.length === 2);
+      expect(one.kept.messages[1]).toContain(
+        "Nothing says that your turn with #1, above in this conversation, is over.",
+      );
+      expect(one.kept.messages[1]).not.toContain("ended before you were done");
+      after.console.report(reported({ read: { said: [[2, 2]], named: [[1, 1]] } }));
+      await after.console.turnOver();
+      await until("both to be done with", () => stateOf(after)?.told === undefined);
+    },
+  );
+
+  it("is not called ended at a usage limit of the call behind it, nor its sub-agents", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud();
+    const made = setup({ ships: driver, config, ...SHORT });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    world.next({ refuses: LIMIT });
+    made.console.signal({ text: "ASK-B" });
+    await until("the second", () => kept.messages.length === 2);
+    const said = kept.messages[1] ?? "";
+    expect(said).toContain("Your product's usage limit stopped you at");
+    expect(said).toContain("what you were being handed was refused");
+    expect(said).toContain(
+      "Nothing says that your turn with #1, above in this conversation, is over.",
+    );
+    for (const word of ["ended where it was", "sub-agent", "Go on with what you were doing"]) {
+      expect(said).not.toContain(word);
+    }
+    // Nor where it had ended well before, or none had run: then no word is of a turn at all.
+    for (const isAnswered of [true, false]) {
+      const at = cloud();
+      const next = setup({ ships: at.driver, config: at.config, ...SHORT });
+      if (isAnswered) {
+        next.console.signal({ text: "DEPLOY-A" });
+        await until("the first to be counted", () => stateOf(next)?.delivered === 1);
+        next.console.report(reported({ session: at.kept.id }));
+        await next.console.turnOver();
+      }
+      at.world.next({ refuses: LIMIT });
+      next.console.signal({ text: "ASK-B" });
+      await until("the message", () => at.kept.messages.join().includes("ASK-B"));
+      const text = at.kept.messages.at(-1) ?? "";
+      expect(text).toContain("what you were being handed was refused");
+      expect(text).not.toContain("ended where it was");
+      expect(text).not.toContain("Nothing says");
+    }
+  });
+
+  it("ends for the messages it read, and the next turn's stay the agent's to answer", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud();
+    const made = setup({ ships: driver, config, ...SHORT });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    made.console.signal({ text: "ASK-B" });
+    await until("the second to be counted", () => stateOf(made)?.delivered === 2);
+    // The report of the first turn is read once the second was taken.
+    made.console.report(reported({ read: { said: [[1, 1]], named: [] } }));
+    await made.console.turnOver();
+    await until("the first to be done with", () => stateOf(made)?.turns?.length === 1);
+    expect(stateOf(made)).toMatchObject({
+      told: { unanswered: [[2, 2]] },
+      atWork: { signals: [[2, 2]] },
+    });
+    // The turn of the second dies, and nothing reports it: it is named with the next message.
+    world.next({ refuses: LIMIT });
+    made.console.signal({ text: "ASK-C" });
+    await until("the third", () => kept.messages.length === 3);
+    expect(kept.messages[2]).toContain("Nothing says that your turn with #2, above in this");
+    expect(kept.messages[2]).not.toContain("#1");
+  });
+
+  it("is over with nobody told how, where a turn after it is reported and it never was", async ({
+    setup,
+  }) => {
+    const { kept, driver, config } = cloud();
+    const made = setup({ ships: driver, config });
+    for (const [at, text] of ["DEPLOY-A", "ASK-B"].entries()) {
+      made.console.signal({ text });
+      await until(text, () => stateOf(made)?.delivered === at + 1);
+    }
+    made.console.report(reported({ read: { said: [[2, 2]], named: [] } }));
+    await until("the first to be named", () => kept.messages.length === 3);
+    expect(kept.messages[2]).toContain("Nothing says that your turn with #1, above in this");
+    expect(kept.messages[2]).not.toContain("DEPLOY-A");
+    // What an outsider or the agent wrote as a number nobody was handed settles nothing.
+    made.console.report(reported({ key: "b", read: { said: [[9, 9]], named: [] } }));
+    await until("the end to be heard", () => {
+      const ends = made.console.record().filter((line) => line === "status: The turn completed.");
+      return ends.length === 2;
+    });
+    expect(stateOf(made)?.told).toEqual({ unanswered: [[1, 1]] });
   });
 
   it("is not named as above where the settings name another session since", async ({ setup }) => {

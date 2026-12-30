@@ -3,6 +3,8 @@ import { runnerStateOf } from "../cli/runner-files.js";
 import type { RestSignal, RestTranscriptEventInput } from "../schemas.js";
 import { createClaudeCloudDriver } from "./claude-cloud.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
+import { leftOf } from "./left.js";
+import { rangesOf } from "./ranges.js";
 import type { DriverHost } from "./registry.js";
 import type { RunnerState } from "./runner.js";
 import { CLAUDE_CLOUD_REFUSALS, type CloudAnswer, claudeCloud } from "./testing/claude-cloud.js";
@@ -17,6 +19,7 @@ import {
   sleep,
   until,
 } from "./testing/runner.js";
+import { turnReadIn } from "./turn-read.js";
 import type { Driver } from "./types.js";
 
 // The two promises of ADR-0384 over runs nobody wrote, for both drivers of a desk away as they
@@ -40,11 +43,14 @@ const GONE = "gRPC failed: RpcStatus { code: 14, .. }";
 const ASKED = "Error: turn/start failed: request outcome may be unknown";
 const BEGUN = "A turn of yours had begun with";
 
-/** A turn the provider took: what it was sent, when, and whether it ended well. */
+/** What a turn at the provider's was sent in one message, when, and how that turn ended and when. */
 interface Turn {
   readonly text: string;
   readonly at: number;
-  ended?: "well";
+  /** When the message was made, where the call that handed it over was held meanwhile. */
+  readonly madeAt?: number | undefined;
+  ended?: "well" | "died";
+  endedAt?: number;
 }
 
 /** A product as the runs play it: each call answered as is drawn, while the run is `wild`. */
@@ -53,7 +59,7 @@ interface Product {
   /** The driver of a runner that is there while `on` says so. */
   driver(on: () => boolean): Driver;
   /** Has what is under way there go on: a call that is held ends, and a turn that runs. */
-  goesOn(console: FakeConsole): void;
+  goesOn(): void;
   /** Whether it has a message of a call that has not said so. */
   unheard(): boolean;
   /** Each conversation, as the turns it was sent. */
@@ -72,6 +78,8 @@ interface Drawing {
   readonly chance: (of: number) => boolean;
   /** Whether calls are answered as is drawn, and not as a product at its best does. */
   readonly wild: () => boolean;
+  /** Has the console hold what a session reported, for whichever runner reads its stream next. */
+  readonly posts: (report: string) => void;
 }
 
 /** Threads the calls begin, a turn to a call. */
@@ -150,6 +158,7 @@ function codex({ pick, chance, wild }: Drawing): Product {
             call.finish("done");
             for (const turn of open) {
               if (turn.ended === "well") {
+                turn.endedAt = Date.now();
                 told.set(turn, Date.now());
               }
             }
@@ -166,24 +175,81 @@ function codex({ pick, chance, wild }: Drawing): Product {
   };
 }
 
-/** Two sessions made elsewhere, one of which the settings name: a call hands a message over, one that comes during a turn joins it, as the driver reads it, and a turn is reported as it ends. */
-function claude({ pick, chance, wild }: Drawing): Product {
+/**
+ * Sessions made elsewhere, one of which the settings name: a call hands a message over, and a
+ * turn there begins with it or takes it with the one before, as the product likes. A session runs
+ * one turn at a time and reports each as it ends, with what it read: at once or a while after,
+ * whoever is there to read it. One that dies reports nothing.
+ */
+function claude({ pick, chance, wild, posts }: Drawing): Product {
   const world = claudeCloud();
-  const sessions = [world.session(), world.session()] as const;
-  const turns = new Map(sessions.map((session) => [session, [] as Turn[]]));
+  /** A session, what it was sent, and the turns of that which are not over, the oldest first. */
+  const opens = () => ({ of: world.session(), sent: [] as Turn[], open: [] as Turn[][] });
+  let named = opens();
+  const sessions = [named];
   const told = new Map<Turn, number>();
-  let named: (typeof sessions)[number] = sessions[0];
+  const calls: { readonly call: (typeof world.calls)[number]; readonly at: number }[] = [];
   let reports = 0;
   /** The calls that are under way, and whether the session has their message already: gone with their runner. */
   let held: { readonly call: (typeof world.calls)[number]; readonly sent: boolean }[] = [];
   const conversations = (): Turn[][] =>
-    sessions.map((session) => {
-      const mine = turns.get(session) ?? [];
-      for (let index = mine.length; index < session.messages.length; index += 1) {
-        mine.push({ text: session.messages[index] ?? "", at: session.at[index] ?? 0 });
+    sessions.map(({ of, sent, open }) => {
+      for (let index = sent.length; index < of.messages.length; index += 1) {
+        const text = of.messages[index] ?? "";
+        const madeAt = calls.findLast(({ call }) => call.input === text)?.at;
+        const turn: Turn = { text, at: of.at[index] ?? 0, madeAt };
+        sent.push(turn);
+        const joined = chance(0.4) ? open.pop() : undefined;
+        open.push([...(joined ?? []), turn]);
       }
-      return mine;
+      return sent;
     });
+  /** The turn that runs in a session is over: its report comes at once, late, or never. */
+  const ends = (session: typeof named): void => {
+    const turn = session.open.shift();
+    if (turn === undefined) {
+      return;
+    }
+    const isDead = wild() && chance(0.15);
+    for (const one of turn) {
+      one.ended = isDead ? "died" : "well";
+      one.endedAt = Date.now();
+    }
+    if (isDead) {
+      return;
+    }
+    const read = turn.flatMap(({ text }) => turnReadIn(text) ?? []);
+    reports += 1;
+    const report = JSON.stringify({
+      session: session.of.id,
+      key: `0199c4d8-0000-7000-8000-${String(reports).padStart(12, "0")}`,
+      over: true,
+      read: {
+        said: rangesOf(
+          [],
+          read.flatMap(({ said }) => said),
+        ),
+        named: rangesOf(
+          [],
+          read.flatMap(({ named }) => named),
+        ),
+      },
+      events: [{ kind: "assistant", text: "Done." }],
+    });
+    const comes = (): void => {
+      if (session === named) {
+        for (const one of turn) {
+          told.set(one, Date.now());
+        }
+      }
+      posts(report);
+    };
+    if (wild() && chance(0.4)) {
+      void sleep(pick([5, 20, 60, 150])).then(comes);
+    } else {
+      comes();
+    }
+  };
   return {
     config: { driver: "claude-cloud" },
     driver: (on) => {
@@ -205,9 +271,12 @@ function claude({ pick, chance, wild }: Drawing): Product {
             ])
           : undefined;
         const child = world.spawn(command, args, options);
+        const call = world.calls.at(-1);
+        if (call !== undefined) {
+          calls.push({ call, at: Date.now() });
+        }
         if (does !== undefined && wild()) {
           world.next(does);
-          const call = world.calls.at(-1);
           if ("holds" in does && call !== undefined) {
             held.push({ call, sent: does.sent === true });
           }
@@ -217,11 +286,11 @@ function claude({ pick, chance, wild }: Drawing): Product {
       return createClaudeCloudDriver({
         spawn,
         cwd: "/home/mira/desk",
-        cloud: { session: named.id },
+        cloud: { session: named.of.id },
         timing: { reportMs: [250, 250], callMs: 400 },
       });
     },
-    goesOn: (console) => {
+    goesOn: () => {
       for (const { call, sent } of held.splice(0)) {
         if (call.child.killed.length > 0) {
           continue;
@@ -234,32 +303,8 @@ function claude({ pick, chance, wild }: Drawing): Product {
           call.finish();
         }
       }
-      for (const [index, mine] of conversations().entries()) {
-        const open = mine.filter(({ ended }) => ended === undefined);
-        if (open.length === 0) {
-          continue;
-        }
-        const isTold = !(wild() && chance(0.15));
-        for (const turn of open) {
-          turn.ended = "well";
-          if (isTold && sessions[index] === named) {
-            told.set(turn, Date.now());
-          }
-        }
-        if (!isTold) {
-          // The driver lets the turn go after a while.
-          continue;
-        }
-        reports += 1;
-        console.report(
-          JSON.stringify({
-            session: sessions[index]?.id,
-            key: `0199c4d8-0000-7000-8000-${String(reports).padStart(12, "0")}`,
-            over: true,
-            events: [{ kind: "assistant", text: "Done." }],
-          }),
-        );
-      }
+      conversations();
+      sessions.forEach(ends);
     },
     unheard: () => held.some(({ call, sent }) => sent && call.child.killed.length === 0),
     conversations: () => conversations().filter(({ length }) => length > 0),
@@ -269,7 +314,8 @@ function claude({ pick, chance, wild }: Drawing): Product {
       held = [];
     },
     another: () => {
-      named = named === sessions[0] ? sessions[1] : sessions[0];
+      named = opens();
+      sessions.push(named);
     },
   };
 }
@@ -277,7 +323,10 @@ function claude({ pick, chance, wild }: Drawing): Product {
 const PRODUCTS = { "codex-cloud": codex, "claude-cloud": claude };
 
 /** The signals a turn was handed, whole or by their numbers, with the wakes that one of the same key stands for, which says how many it is: those before it, and news since that wakes nobody. */
-const heldIn = ({ text, at }: Turn, signals: readonly Partial<RestSignal>[]): Set<number> => {
+const heldIn = (
+  { text, at, madeAt = at }: Turn,
+  signals: readonly Partial<RestSignal>[],
+): Set<number> => {
   const held = namedIn(text);
   for (const [, said, times] of text.matchAll(/#(\d+) · wake · [^\]\n]* · (\d+) times\b/g)) {
     const same = signals.flatMap((one, index) =>
@@ -287,7 +336,7 @@ const heldIn = ({ text, at }: Turn, signals: readonly Partial<RestSignal>[]): Se
     const woke = since.findIndex(({ waits }) => waits !== true);
     const news = since
       .slice(0, woke === -1 ? undefined : woke)
-      .filter((one) => Date.parse(one.at ?? "") <= at);
+      .filter((one) => Date.parse(one.at ?? "") <= madeAt);
     const before = same.filter(({ number }) => number < Number(said));
     for (const { number } of [
       ...news,
@@ -343,6 +392,16 @@ const CUT = "lost sight of your turn";
 /** The state as a runner started after reads it from the file. */
 const stateOf = (made: Made): RunnerState | undefined =>
   runnerStateOf(JSON.stringify(made.saved.at(-1)));
+/** The same where the account moved meanwhile (ADR-0392): what goes along comes from what was left, and the rest from the place. */
+const movedTo = (state: RunnerState | undefined): RunnerState | undefined => {
+  const left = leftOf(state);
+  return left === null || state === undefined
+    ? state
+    : {
+        limited: state.limited,
+        ...(runnerStateOf(JSON.stringify(left)) ?? { delivered: 0, conversation: undefined }),
+      };
+};
 
 async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: Over) => Made) {
   // What people do, what the product does and how slow the machine is, each in an order of its own.
@@ -350,18 +409,29 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
   const does = drawn(seed + 1000);
   const slow = drawn(seed + 2000);
   let wild = true;
+  /** What was reported and no runner was there to read: the console keeps it for the next. */
+  const mail: string[] = [];
+  let isThere = false;
   const product = PRODUCTS[name]({
     pick: (from) => from[Math.floor(does() * from.length)] as (typeof from)[number],
     chance: (of) => does() < of,
     wild: () => wild,
+    posts: (report) => {
+      if (isThere) {
+        now().console.report(report);
+      } else {
+        mail.push(report);
+      }
+    },
   });
   const signals: Partial<RestSignal>[] = [];
   /** What each runner had put on the record while it was there. */
   const records: RestTranscriptEventInput[][] = [];
-  /** The signals a turn held as somebody ended the session: what becomes of that turn is theirs to say. */
-  const leftBy = new Set<number>();
-  /** When a turn's end was on a record. */
+  /** When somebody ended the session, or stopped its turn: what becomes of the turn is theirs to say. */
+  const stops: number[] = [];
+  /** When a turn's end was on a record, and when that nothing told of one. */
   const completed: number[] = [];
+  const unheard: number[] = [];
   /** When a runner was gone with its machine: what it had heard a moment before may be written nowhere. */
   const lost: number[] = [];
   /** When each runner was started: one started after a turn may have found it cut. */
@@ -390,13 +460,19 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
         for (const signal of signals) {
           at.signal(signal);
         }
+        for (const report of mail.splice(0)) {
+          at.report(report);
+        }
         const taken = at.client.sendTranscript;
         Object.assign(at.client, {
           sendTranscript: async (...given: Parameters<typeof taken>) => {
             const answer = await taken(...given);
-            for (const { text } of given[1].events) {
+            for (const { text, data } of given[1].events) {
               if (text === "The turn completed.") {
                 completed.push(Date.now());
+              }
+              if (data?.line === "turn_unheard") {
+                unheard.push(Date.now());
               }
             }
             return answer;
@@ -405,8 +481,10 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
       },
     });
     now = () => made;
-    last = () => stateOf(made) ?? state;
+    isThere = true;
+    last = () => (seed % 2 === 0 ? stateOf(made) : movedTo(stateOf(made))) ?? state;
     gone = () => {
+      isThere = false;
       mine.on = false;
       records.push([...made.console.kept.values()].flat());
       made.runner.stop();
@@ -438,13 +516,7 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
     );
   };
   const letsGo = (): void => {
-    for (const turn of turns()) {
-      if (turn.ended === undefined) {
-        for (const number of readIn(turn, signals)) {
-          leftBy.add(number);
-        }
-      }
-    }
+    stops.push(Date.now());
   };
 
   run();
@@ -492,16 +564,17 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
       beginnings += 1;
       send({ kind: "reset", text: random() < 0.5 ? "" : says() });
     } else if (what < 0.9) {
-      product.goesOn(now().console);
+      product.goesOn();
     } else {
       // The runner ends, by a word or with its machine, and another is started.
       if (random() < 0.5) {
+        isThere = false;
         now().runner.stop();
         await now().done;
       } else {
         // Not between a turn that began and the word of it: that one is said again (ADR-0384).
         do {
-          product.goesOn(now().console);
+          product.goesOn();
           await sleep(30);
         } while (product.unheard() || turns().some(({ at }) => Date.now() - at < 30));
         await until("what was taken to be written down", written);
@@ -520,12 +593,13 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
   // From here on the product answers, and nobody ends anything.
   wild = false;
   const quiet = (): boolean => {
-    product.goesOn(now().console);
+    product.goesOn();
     const state = last();
     return (
       state?.delivered === signals.length &&
       state.kept === undefined &&
       state.told === undefined &&
+      state.turns === undefined &&
       state.atWork === undefined &&
       state.cut === undefined &&
       state.limited === undefined &&
@@ -539,7 +613,7 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
   }
   const left = quiet() ? "" : JSON.stringify(last());
   gone();
-  return { product, signals, records, leftBy, beginnings, completed, lost, starts, left };
+  return { product, signals, records, stops, unheard, beginnings, completed, lost, starts, left };
 }
 
 /** What a run did that the runner promises not to. */
@@ -561,6 +635,20 @@ function wrongs(run: Awaited<ReturnType<typeof played>>): readonly string[] {
     new Set(lines.filter(({ line }) => names.includes(line)).flatMap(({ numbers }) => numbers));
   const letGo = saidOf("never_taken", "let_go_after_reset");
   const doubted = saidOf("outcome_unknown");
+  const isOpenAt = ({ at: began, ended, endedAt = Number.POSITIVE_INFINITY }: Turn, at: number) =>
+    began <= at && (ended !== "well" || endedAt > at);
+  // One that began as the stop was on its way is stopped with the rest.
+  const leftBy = new Set(
+    turns
+      .filter((turn) => run.stops.some((at) => isOpenAt(turn, at) || isOpenAt(turn, at + 50)))
+      .flatMap((turn) => [...readIn(turn, signals)]),
+  );
+  // And one whose end nothing tells is waited for no longer after a while, which the record says.
+  const unheard = new Set(
+    turns
+      .filter((turn) => run.unheard.some((at) => isOpenAt(turn, at)))
+      .flatMap((turn) => [...readIn(turn, signals)]),
+  );
   for (const [index, { text = "" }] of signals.entries()) {
     const number = index + 1;
     if (text === "") {
@@ -580,7 +668,8 @@ function wrongs(run: Awaited<ReturnType<typeof played>>): readonly string[] {
     if (
       !letGo.has(number) &&
       !doubted.has(number) &&
-      !run.leftBy.has(number) &&
+      !leftBy.has(number) &&
+      !unheard.has(number) &&
       !turns.some((turn) => turn.ended === "well" && readIn(turn, signals).has(number))
     ) {
       wrong.push(`#${number} left undone in silence`);

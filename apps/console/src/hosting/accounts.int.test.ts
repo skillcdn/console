@@ -16,6 +16,7 @@ import {
   restRunnerLeftSchema,
   restSessionsSchema,
   restSignalSchema,
+  runnerLeftStateOf,
 } from "@skillcdn/console/api";
 import { ownRunnerModules } from "@skillcdn/console/runner";
 import { and, eq } from "drizzle-orm";
@@ -669,10 +670,11 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
     expect(one.accounts.running()).toBe(0);
     const back = await left();
     // Whoever runs it next hands over the last message exactly where the console's own did not.
-    expect((back.state?.delivered ?? 0) - (back.state?.kept?.length ?? 0)).toBe(
+    const state = runnerLeftStateOf(back.state);
+    expect((state?.delivered ?? 0) - (state?.kept?.length ?? 0)).toBe(
       4 + times("Said as it moves back."),
     );
-    expect(back.state?.driver).toBe("codex-cloud");
+    expect(state?.driver).toBe("codex-cloud");
     expect(back.kept.slack).toEqual([["carried:C0OPS:1", "said"]]);
     // Heard of again, the machine went on from it, and what stands here is of before.
     await beat(5);

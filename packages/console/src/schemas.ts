@@ -55,6 +55,7 @@ import {
   MAX_PROJECT_SYMBOL_LENGTH,
   MAX_QUESTION_LENGTH,
   MAX_REPORT_EVENTS,
+  MAX_REPORT_RANGES,
   MAX_REPORT_TEXT_LENGTH,
   MAX_RULES_LENGTH,
   MAX_RUNNER_GATHER_COUNT,
@@ -2122,6 +2123,10 @@ export type RestSignalInput = z.infer<typeof restSignalInputSchema>;
 export const REPORT_EVENT_KINDS = ["assistant", "thinking", "tool_call", "tool_result"] as const;
 /** A count of tokens in a report: a turn that read nothing counted nothing, and says none (ADR-0391). */
 const reportCount = z.int().check(z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
+/** Signals in a report, by their numbers: ranges, each from a number to one. */
+const reportRanges = z
+  .array(z.tuple([reportCount, reportCount]).check(z.refine(([from, to]) => from <= to)))
+  .check(z.maxLength(MAX_REPORT_RANGES));
 /**
  * What a product's own session reports of one turn through the console (ADR-0383), where the
  * product works on a machine the account's runner cannot reach: written by `console agent
@@ -2131,8 +2136,11 @@ const reportCount = z.int().check(z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
  * speaks to, and of no other. `key` names the report, so that one sent twice is one; `over` says
  * that the turn ended with it; `tokens` is what the turn read, where the product counted it,
  * and is left out where it counted nothing, never zero; `events` is what the agent did, in
- * order and each within a bound, and `left` how many more the report holds no room for. All of
- * it comes from a machine nobody here controls: data, parsed here and bounded, and never run.
+ * order and each within a bound, and `left` how many more the report holds no room for. `read`
+ * says which messages of the account's runner the turn read (ADR-0384), by the numbers of the
+ * signals in the lines the runner wrote into them: `said` under a header of their own, `named`
+ * as standing above; it is left out where the product's record does not tell. All of it comes
+ * from a machine nobody here controls: data, parsed here and bounded, and never run.
  */
 export const agentReportSchema = z.object({
   session: z
@@ -2154,6 +2162,7 @@ export const agentReportSchema = z.object({
       context: z.optional(reportCount),
     }),
   ),
+  read: z.optional(z.object({ said: reportRanges, named: reportRanges })),
   events: z
     .array(
       z.object({

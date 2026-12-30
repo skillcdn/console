@@ -1735,7 +1735,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       key: "PUT /api/v1/agents/me/runner/left",
       body: {
         machine: { name: expect.any(String), os: "Darwin 24.1.0", user: "mira" },
-        state: { delivered: 12, driver: "codex", conversation: "0193", kept: [11] },
+        state: { delivered: 12, driver: "codex", conversation: "0193", kept: [[11, 11]] },
         kept: {},
       },
     });

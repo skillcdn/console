@@ -14,6 +14,17 @@ export type Standing = (typeof STANDINGS)[number];
 /** A range of numbers: from one up to another, both among them. */
 export type NumberRange = readonly [from: number, to: number];
 
+/** Signals as a state file lists them: as ranges, or one by one, as a runner before 0.9 wrote them. */
+export type Listed = readonly (number | NumberRange)[];
+
+/**
+ * How many ranges of signals one list of a state file is read to hold: signals that come
+ * together are one range, however many. And how many turns that are not known to be over a state
+ * file holds (`told.ts`): past it the oldest is said to have ended.
+ */
+export const MAX_RANGES = 500;
+export const MAX_OPEN_TURNS = 50;
+
 /** The fewest ranges that hold exactly these numbers and those of the ranges beside them, the lowest first. */
 export function rangesOf(
   numbers: readonly number[],
@@ -33,6 +44,13 @@ export function rangesOf(
   }
   return ranges;
 }
+
+/** What a state file lists, as ranges, whichever way it lists them. */
+export const rangesListed = (listed: Listed | undefined): NumberRange[] =>
+  rangesOf(
+    [],
+    (listed ?? []).map((one): NumberRange => (typeof one === "number" ? [one, one] : one)),
+  );
 
 /** The ranges without the numbers of others. */
 export function rangesWithout(
@@ -63,6 +81,14 @@ export function numbersIn(ranges: readonly NumberRange[], most: number): number[
   }
   return numbers;
 }
+
+/** Whether one of the ranges holds the number. */
+export const isIn = (ranges: readonly NumberRange[], number: number): boolean =>
+  ranges.some(([from, to]) => from <= number && number <= to);
+
+/** Whether one number at least is in a range of both. */
+export const isShared = (one: readonly NumberRange[], other: readonly NumberRange[]): boolean =>
+  one.some(([from, to]) => other.some(([low, high]) => from <= high && low <= to));
 
 /** How many numbers the ranges hold. */
 export const countIn = (ranges: readonly NumberRange[]): number =>

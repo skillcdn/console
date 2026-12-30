@@ -1,4 +1,9 @@
-import { type AgentReport, agentReportSchema, MAX_REPORT_TEXT_LENGTH } from "@skillcdn/console/api";
+import {
+  type AgentReport,
+  agentReportSchema,
+  MAX_REPORT_RANGES,
+  MAX_REPORT_TEXT_LENGTH,
+} from "@skillcdn/console/api";
 import { claudeReportOf, redactorOf, WITHHELD } from "@skillcdn/console/runner";
 import { describe, expect, it } from "vitest";
 import { CONNECT_SECRET_PREFIX } from "../auth/connect.js";
@@ -19,6 +24,7 @@ const REPORT: AgentReport = {
   effort: "xhigh",
   version: "2.1.358",
   tokens: { read: 10, written: 2 },
+  read: { said: [[12, 14]], named: [[3, 3]] },
   events: [
     { kind: "tool_call", text: "console secret git.token", tool: "Bash", id: "toolu_01A" },
     { kind: "tool_result", text: `${VALUE}\n`, id: "toolu_01A", error: false },
@@ -57,6 +63,12 @@ describe("a report with the account's secrets out of it", () => {
     expect(agentReportSchema.safeParse(withheld).success).toBe(true);
     // With nothing to take out, the report is what it was.
     expect(reportWithheld(REPORT, redactorOf([]))).toEqual(REPORT);
+    // What a turn read is numbers in order, and bounded.
+    const many = Array.from({ length: MAX_REPORT_RANGES + 1 }, (_, at) => [2 * at + 1, 2 * at + 1]);
+    for (const said of [[[3, 2]], [[0, 1]], [["1", 2]], [[1]], [1], many]) {
+      const read = { said, named: [] };
+      expect(agentReportSchema.safeParse({ ...REPORT, read }).success, `${said}`).toBe(false);
+    }
   });
 
   it("takes out the beginning of a value that the command cut a text in, since the values are known here alone", () => {
@@ -115,6 +127,7 @@ describe("a report with the account's secrets out of it", () => {
       key: "turn-1",
       over: true,
       tokens: REPORT.tokens,
+      read: REPORT.read,
       events: [{ kind: "tool_call", text: "x" }],
     });
     expect(reportWithheld({ ...REPORT, key: VALUE }, redact)).toBeUndefined();

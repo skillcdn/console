@@ -109,7 +109,7 @@ A page of [the runner's specification](../runner.md).
 - The runner keeps a few things between its own restarts, in `work/runner-state.json` under the desk:
   the number of the last signal delivered, the conversation to go on with, the driver that conversation was begun under, the usage limit the agent is not back from, since when and until when, with the numbers of the signals it keeps for the agent that the record has as delivered (`kept`)
   the signals after that number that are done with while one before them waits (`done` in `told`), so that a runner started after acts on none of them again,
-  and, under a desk away, how each signal stands that the agent was told already (`unanswered` and `before` in `told`), all as ranges of their numbers ([ADR-0384](../../adr/agent-sessions.md)),
+  and, under a desk away, how each signal stands that the agent was told already (`unanswered` and `before` in `told`) and the turns that are not known to be over (`turns`), all as ranges of their numbers ([ADR-0384](../../adr/agent-sessions.md)), and read as single numbers too,
   the kinds of the product's output the driver had no reading for that a record says already (`unknown`) and the version of the console the agent was told a newer command exists for (`newer`, both [ADR-0182](../../adr/runner.md)),
   the version of the package up to which the agent was told what an update asks of an account (`version`, [ADR-0187](../../adr/runner.md)), the version the product last started as,
   when the agent was last told to keep it current and under which version of the command (`product`, [ADR-0206](../../adr/runner.md)), when the agent was last told how it writes at a team's chat (`chat`,

@@ -107,11 +107,11 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       driver: { onStart: () => before.push(made.saved.at(-1)?.atWork) },
     });
     const session = await atWork(made);
-    expect(before).toEqual([expect.objectContaining({ turn: true, signals: [1] })]);
+    expect(before).toEqual([expect.objectContaining({ turn: true, signals: [[1, 1]] })]);
     // What joins the turn stands there too, and the time it was last seen moves on.
     made.console.signal({ text: "And test it." });
     await until("the second message", () => session.sent.length === 2);
-    expect(after(made)?.atWork).toMatchObject({ turn: true, signals: [1, 2] });
+    expect(after(made)?.atWork).toMatchObject({ turn: true, signals: [[1, 2]] });
     const { since, seen } = after(made)?.atWork ?? { since: 0, seen: 0 };
     await until("a later look", () => (after(made)?.atWork?.seen ?? 0) > seen);
     expect(after(made)?.atWork?.since).toBe(since);
@@ -764,14 +764,14 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     await until("the state", () => made.console.beats.at(-1)?.reason === "crashed");
     made.runner.stop();
     await made.done;
-    expect(after(made)?.cut).toMatchObject({ signals: [1, 2] });
+    expect(after(made)?.cut).toMatchObject({ signals: [[1, 2]] });
     const next = await sessionOf(setup({ state: after(made), before: meanwhile() }).product);
     await until("the word of it again", () => next.sent.length === 1);
     expect(next.sent[0]?.text).toContain(" The runner brings you back.");
     expect(next.sent[0]?.text).toContain("not said again: #1, #2 ");
   });
 
-  it("is named what its turn had been handed with the command that reads it, where the conversation was put in fewer words before the word of it was read", async ({
+  it("is said what its turn had been handed whole once more, and never as in doubt, where the conversation was put in fewer words before the word of it was read", async ({
     setup,
   }) => {
     const made = setup({ state: AT_WORK, before: meanwhile() });
@@ -782,9 +782,30 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     await until("the word of it again", () => session.sent.length === 2);
     expect(session.sent[1]?.text).toContain(" The runner brings you back.");
     expect(session.sent[1]?.text).not.toContain("not said again");
+    expect(session.sent[1]?.text).not.toContain("is not known");
     expect(session.sent[1]?.text).toMatch(
-      /Whether you took #1, #2 is not known[\s\S]*console agent signals me --json --before 3 --limit 2/,
+      /What the turn had been handed [\s\S]* follow, [\s\S]*#1 [\s\S]*First\.[\s\S]*#2 [\s\S]*Second\./,
     );
+  });
+
+  it("is said it whole with the next message, where the product begins another conversation with the word of it", async ({
+    setup,
+  }) => {
+    const made = setup({ state: AT_WORK, before: meanwhile() });
+    const session = await sessionOf(made.product);
+    await until("the word of it", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("not said again: #1, #2 ");
+    session.emit(
+      { type: "conversation", id: "c-2", anew: true },
+      { type: "taken" },
+      { type: "turn_completed" },
+    );
+    await until("what it had been handed", () => session.sent.length === 2);
+    const text = session.sent[1]?.text ?? "";
+    expect(text).toMatch(
+      /A turn of yours had begun with #1, #2 already[\s\S]*First\.[\s\S]*Second\./,
+    );
+    expect(text).not.toContain("is not known");
   });
 
   it("is told it after the product did not start with the word of it, once the cool-down is over", async ({
@@ -899,7 +920,7 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     await until("the message", () => session.sent.length === 1);
     session.emit(...STARTED, { type: "taken" });
     made.console.signal({ kind: "reset", by: MIRA, text: "Begin with task 7." });
-    await until("the reset to be kept", () => after(made)?.kept?.includes(3) === true);
+    await until("the reset to be kept", () => `${after(made)?.kept}` === "3,3");
     session.emit(...CRASHED);
     const next = await sessionOf(made.product, 2);
     await until("the message", () => next.sent.length === 1);
@@ -1094,12 +1115,12 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     const first = setup({ account: MIRA.id });
     const session = await atWork(first);
     first.console.signal({ kind: "reset", by: MIRA, text: "Begin with task 7." });
-    await until("the reset to be kept", () => after(first)?.kept?.includes(2) === true);
+    await until("the reset to be kept", () => `${after(first)?.kept}` === "2,2");
     const ends = holdsEnd(session);
     session.emit({ type: "turn_completed" });
     await ends.begun;
     const meanwhile = after(first);
-    expect(meanwhile).toMatchObject({ delivered: 2, kept: [2] });
+    expect(meanwhile).toMatchObject({ delivered: 2, kept: [[2, 2]] });
     expect(meanwhile).not.toHaveProperty("atWork");
     const next = await sessionOf(
       setup({

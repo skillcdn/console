@@ -202,8 +202,8 @@ export interface Limited {
 /**
  * What the agent is told when it is handed something again after a usage limit stopped it
  * (ADR-0150), ahead of what reached it meanwhile: that it was stopped and from when, that its
- * turn and its sub-agents ended where they were, and whether the limit is over. The words,
- * without a header.
+ * turn and its sub-agents ended where they were, where they did, and whether the limit is over.
+ * The words, without a header.
  */
 export function limitWords(
   limited: Limited,
@@ -219,11 +219,14 @@ export function limitWords(
     readonly above?: number | undefined;
     /** Whether this is a supervisor's signal tried before the runner's own try, with what else is kept left for then. */
     readonly early?: boolean | undefined;
+    /** `false` where the limit ended no turn that is known of: what was handed over was refused alone. */
+    readonly ended?: boolean | undefined;
   },
 ): string {
   const at = (ms: number): string => options.moment(new Date(ms).toISOString());
   const early = options.early === true;
-  const stopped = `Your product's usage limit stopped you at ${at(limited.since)}: your turn ended where it was, and so did every sub-agent it had started, since they draw on the one allowance.`;
+  const ended = options.ended !== false;
+  const stopped = `Your product's usage limit stopped you at ${at(limited.since)}: ${ended ? "your turn ended where it was, and so did every sub-agent it had started, since they draw on the one allowance" : "what you were being handed was refused"}.`;
   const now = early
     ? `${limited.until === undefined ? "The product did not say when the limit resets" : `The product said the limit resets ${at(limited.until)}`}, and a supervisor's message is tried now all the same: where the limit still stands this is not read, and the runner hands it to you again when it brings you back.`
     : limited.until === undefined
@@ -242,7 +245,10 @@ export function limitWords(
       : above === 0
         ? "What reached you meanwhile follows, in the order it came, what you were handed as the limit was reached and had not read among it."
         : `${unanswered}What reached you since follows, in the order it came.`;
-  return `${stopped} ${now} Go on with what you were doing: look at what each sub-agent left before you start it again. ${meanwhile}`;
+  const goesOn = ended
+    ? " Go on with what you were doing: look at what each sub-agent left before you start it again."
+    : "";
+  return `${stopped} ${now}${goesOn} ${meanwhile}`;
 }
 
 /** What the product last said of each window of its allowance, by the window's name, and when (ADR-0156). */

@@ -4,7 +4,7 @@
 // the rest.
 
 import { lineToRun } from "../cli/to-run.js";
-import { signalsNamed } from "./ranges.js";
+import { type Listed, signalsNamed } from "./ranges.js";
 
 /**
  * What the agent is at work with, in the runner's state file from before a turn is begun until
@@ -20,10 +20,12 @@ export interface AtWork {
   readonly session: string;
   /** Whether a turn is under way; where none is, sub-agents are at work in the background. */
   readonly turn: boolean;
-  /** The numbers of the signals the turn was begun with, or was handed since. */
-  readonly signals: readonly number[];
+  /** Whether it is where the product works, on a machine the runner cannot reach (ADR-0381): it may go on there whatever ends here. */
+  readonly away?: true | undefined;
+  /** The numbers of the signals the turn was begun with, or was handed since: written as ranges. */
+  readonly signals: Listed;
   /** Those the product put in fewer words since: the conversation holds a summary of them at best, and they are handed over again. */
-  readonly summed?: readonly number[] | undefined;
+  readonly summed?: Listed | undefined;
   /** The last tool call of the agent's own in the turn, on one line, bounded and its secrets out. */
   readonly call?: string | undefined;
   /** How the runner ended that ended with the agent at work: left out by one that had no time to say. */
@@ -49,8 +51,9 @@ export interface Cut {
   readonly detail?: string | undefined;
   /** As `AtWork` has them; the signals of the cuts before it in a row among them. */
   readonly turn: boolean;
-  readonly signals: readonly number[];
-  readonly summed?: readonly number[] | undefined;
+  readonly away?: true | undefined;
+  readonly signals: Listed;
+  readonly summed?: Listed | undefined;
   readonly call?: string | undefined;
   /** How many times in a row the agent was cut: counted anew once nothing is at work any more. */
   readonly times: number;
@@ -111,12 +114,13 @@ function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment, awa
  * is known: a shell whose product is gone goes on under the system's first process, and a
  * service that ends its runner ends what the runner started on one system and not on another.
  * An agent told that a build is gone would run it a second time beside the first. The runner
- * ends none of them either: what was left may be a server that is meant to stay.
+ * ends none of them either: what was left may be a server that is meant to stay. An agent that
+ * works on another machine since (`moved`) finds none of it.
  */
-const goneOf = (cut: Pick<Cut, "by" | "booted">): string =>
+const goneOf = (cut: Pick<Cut, "by" | "booted">, moved: boolean): string =>
   cut.by === "machine" || cut.booted !== undefined
     ? "Every command and every sub-agent you had running is gone."
-    : "Every sub-agent you had running is gone. A command you had running may still run, or may have ended: look for it before you run it again.";
+    : `Every sub-agent you had running is gone. A command you had running may still run${moved ? " there, out of your reach." : ", or may have ended: look for it before you run it again."}`;
 
 /** When it was cut: to the moment where the runner saw it, and about when where it was gone by then. */
 const whenOf = (cut: Pick<Cut, "by" | "at">, moment: Moment): string =>
@@ -141,32 +145,39 @@ export function cutWords(
     /** Whether the conversation goes on: one that does not holds nothing of what the agent was at. */
     readonly resumed: boolean;
     /**
-     * Whether the agent's product works on a machine the runner cannot reach (ADR-0381). What
-     * was cut is then the runner's sight of the turn and not the turn, which may have gone on
-     * there to its end; nothing the agent ran is what cut it; and the machine it comes back to
-     * may be another, with the desk's repository alone kept.
+     * Whether the agent works on a machine the runner cannot reach from here on (ADR-0381), which
+     * may be a new one at any turn. Where the turn ran is the cut's own to say (`cut.away`), since
+     * an account moves (ADR-0392): what was cut of one there is the runner's sight of it and not
+     * the turn, which may have gone on to its end, and nothing the agent ran is what cut it.
      */
     readonly away?: boolean | undefined;
   },
 ): string {
   const { moment, named } = options;
   const away = options.away === true;
+  const ranAway = cut.away === true;
+  const moved = ranAway !== away;
   const since = `You had been at work since ${moment(new Date(cut.since).toISOString())}.`;
   const lines = [
-    away
-      ? `Your runner lost sight of your turn ${whenOf(cut, moment)}: ${causeOf(cut, moment, true)}. ${since} The turn itself runs where your product works: it may have gone on there to its end, and what you said or did after that moment is not on your record. The runner brings you back.`
-      : `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. ${since} ${goneOf(cut)} The runner brings you back.`,
+    ranAway
+      ? `Your runner lost sight of your turn ${whenOf(cut, moment)}: ${causeOf(cut, moment, true)}. ${since} The turn itself runs where your product ${moved ? "worked then" : "works"}: it may have gone on there to its end, and what you said or did after that moment is not on your record. The runner brings you back.`
+      : `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. ${since} ${goneOf(cut, moved)} The runner brings you back.`,
   ];
   if (cut.times > 1) {
     lines.push(
       `It is the ${ordinal(cut.times)} cut in a row${cut.times > MAX_GOES_ON ? ", after which the runner waits for a message" : ""}: where what you do may be why, do it another way.`,
     );
   }
-  if (away) {
+  if (moved) {
+    lines.push(
+      "You work on another machine since: of what you did on the one before, only what was pushed is here.",
+    );
+  } else if (away) {
     lines.push(
       "The machine you work on may be a new one since: count on nothing there but what was pushed to your desk's repository.",
     );
-  } else {
+  }
+  if (!ranAway) {
     lines.push(
       `The last ${cut.call === undefined ? "command run" : "thing you ran"} may be what cut it: look whether it has done its work before you run it again.`,
     );

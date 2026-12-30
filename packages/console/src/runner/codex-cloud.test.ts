@@ -257,7 +257,7 @@ describe("the codex-cloud driver", () => {
         text: "The product started.",
         data: { line: "started", model: "gpt-6-luna", effort: "low", version: null },
       },
-      { type: "taken" },
+      { type: "taken", begins: true },
       { type: "event", kind: "assistant", text: "ready", data: { phase: "final_answer" } },
       // The product counts nothing of a turn there: no count is said, and none is zero.
       { type: "turn_completed", messages: 1, tokens: undefined },

@@ -163,12 +163,12 @@ describe.concurrent("a turn whose end is read once the next message was handed o
       await until("the first to be counted", () => stateOf(made)?.delivered === 1);
       made.console.signal({ text: "SAID-TWO" });
       await until("the second message", () => session.sent.length === 2);
-      expect(stateOf(made)?.atWork?.signals).toEqual([1, 2]);
+      expect(stateOf(made)?.atWork?.signals).toEqual([[1, 2]]);
       session.emit({ type: "turn_completed", messages: 1 });
       await until("the end to be read", () =>
         made.console.record().includes("status: The turn completed."),
       );
-      expect(stateOf(made)?.atWork?.signals).toEqual([2]);
+      expect(stateOf(made)?.atWork?.signals).toEqual([[2, 2]]);
       session.emit({ type: "taken" });
       await until("the second to be counted", () => stateOf(made)?.delivered === 2);
       const state = stateOf(made);
@@ -206,7 +206,7 @@ describe.concurrent("a message taken behind a turn that failed", () => {
     session.emit({ type: "taken" });
     await until("the second to be counted", () => stateOf(made)?.delivered === 2);
     await until("the agent to be at work", () => stateOf(made)?.atWork !== undefined);
-    expect(stateOf(made)?.atWork?.signals).toEqual([2]);
+    expect(stateOf(made)?.atWork?.signals).toEqual([[2, 2]]);
   });
 });
 

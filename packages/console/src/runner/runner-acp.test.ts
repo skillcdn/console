@@ -85,7 +85,7 @@ async function slowAt(setup: Setup, method: Parameters<typeof agentSlowAt>[0]) {
   if (method === "session/prompt") {
     await until("the first message to be taken", () => made.saved.at(-1)?.delivered === 1);
     made.console.signal({ text: "And test it." });
-    await until("the second message", () => made.saved.at(-1)?.atWork?.signals?.length === 2);
+    await until("the second message", () => `${made.saved.at(-1)?.atWork?.signals}` === "1,2");
   }
   /** What the first session's record holds of a message, by its number. */
   const recorded = (signal: number) =>

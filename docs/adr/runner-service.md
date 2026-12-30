@@ -151,6 +151,7 @@ Moving is one change of the settings by a supervisor: `runs`, `driver` and `clou
 Its runner ends between two turns and leaves the next what it keeps: how far it is in the account's signals, which its agent has not read, what its wake sources keep; ids and moments, never a word.
 One that begins on a machine asks for it first, and waits while the console's own has the account.
 It is taken from the machine last heard of alone, and let go of once a runner that went on from it was heard.
+Where a turn ran is written with it: what may go on at a product away is not called ended by the runner of a machine, nor what ended with a machine said to run.
 A machine not heard of for ninety seconds is not waited for: the console's own begins from the console's record, and takes what that machine had put by once it is back.
 While the console's own has the account nothing of a machine's runner is taken: one that slept through the move would stop it, and leave an older state over its own.
 Another `cloud.session` than the settings named before is gone to once: a reset does not go back to it.

@@ -2,7 +2,7 @@ import { type RestRunnerLeftInput, sourceLeftOf } from "../agent-hosting.js";
 import { ApiError, type ConsoleClient } from "../client.js";
 import { leftOf, takenOver, withLeftBehind } from "../runner/left.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
-import { runnerStateOf } from "./runner-files.js";
+import { notReadIn, runnerStateOf } from "./runner-files.js";
 
 // An account that moves between a machine and the console (ADR-0392,
 // docs/specs/runner/at-the-console.md): the runner that stands back leaves what it keeps, and
@@ -13,6 +13,8 @@ import { runnerStateOf } from "./runner-files.js";
 export interface RunnerFiles {
   readonly state: {
     load(): Promise<RunnerState | undefined>;
+    /** The file as it stands, for what of it `load` does not read. */
+    text(): Promise<string | undefined>;
     save(state: RunnerState): Promise<void>;
   };
   /** What each wake source keeps, by the names of the sources this command has. */
@@ -47,6 +49,7 @@ export async function leaveToConsole(input: {
   const { files } = input;
   try {
     const state = await files.state.load();
+    const unread = notReadIn(await files.state.text());
     const kept: Record<string, [string, string][]> = {};
     for (const source of files.sources) {
       const pairs = sourceLeftOf((await files.kept.load(source)) ?? []);
@@ -63,6 +66,11 @@ export async function leaveToConsole(input: {
       input.say(
         "what this runner keeps, how far the account is in its signals and which its agent has not read, was left to the console's own: it goes on from there",
       );
+      if (unread.length > 0) {
+        input.say(
+          `what this command does not read of that was not left, and stands in this runner's file alone (work/runner-state.json): ${unread.join(", ")}`,
+        );
+      }
     }
     return true;
   } catch (error) {
@@ -104,7 +112,14 @@ export async function takeFromConsole(input: {
         return "held";
       }
       // Read as a file of this machine is: what the console answers is data here too.
-      const state = left.state === null ? undefined : runnerStateOf(JSON.stringify(left.state));
+      const written = left.state === null ? undefined : JSON.stringify(left.state);
+      const state = runnerStateOf(written);
+      const unread = notReadIn(written);
+      if (unread.length > 0) {
+        input.say(
+          `what the console's own runner left was not read whole here, a word of a later release say: ${unread.join(", ")}`,
+        );
+      }
       if (state === undefined) {
         return "ready";
       }

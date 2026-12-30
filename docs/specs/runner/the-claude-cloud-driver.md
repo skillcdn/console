@@ -76,10 +76,13 @@ The call ends when the session took the message, and the turn then runs where no
   A report says which session it is of, and the driver reads those of the session the settings name, by its id under either tag, `cse_` as the product tells it to the session or `session_` as its page's address does.
   One of another session of the account's ends no turn here and leaves no word of its own: it is left out, and the record says so once (`report_elsewhere`).
   One that does not read as a report is said once as a line of an unknown kind and changes nothing; one heard a second time, by its key, is read once.
-  An end is an end for the messages whose calls have answered, and says how many they are (`messages`, [The driver](the-driver.md)).
+  An end is an end for the messages its turn read, which the report says (`read`, [A desk away](a-desk-away.md#what-the-products-own-session-reports)), and for no other: one that the session took meanwhile is the next turn's, and its end is waited for.
+  One that names the message of a call that has not answered is said once that call has, whatever other end is reported in between.
+  One that names a message whose call has not answered is said once the call did; a call that was lost is then no loss, since the session has the message.
+  A report that names no message of the runner's, a person's own turn at the product's page or one of a second session in the desk say, ends nothing that names a signal.
+  One that does not say what its turn read is an end for the messages whose calls have answered, and says how many they are (`messages`, [The driver](the-driver.md)).
+  It is said at once while a turn is under way; else once the call under way answered, with its message counted where it was taken.
   A message whose call was never begun, as the session was stopped while the call's folder was made, was sent to nobody and is counted by none: it is the runner's still.
-  One that comes while a call has not answered is the end of the turn that is under way, and is said at once, whatever becomes of the call's message.
-  Where no turn was under way as the call began, it is the message's own, of a turn that was over before the call was, or of a turn that nobody here began: it is said once the call answered, with the message counted where it was taken.
 - **With no report**, the driver waits ten minutes for the first word of a turn, and two hours after a report that did not end it, and then lets the turn go: the record says that nothing told its end (`turn_unheard`), a turn is over by that line for whoever reads the record, and the runner writes no word that it completed, with no count.
   A report that arrives after that is read all the same.
 - **Nothing here stops a turn.**

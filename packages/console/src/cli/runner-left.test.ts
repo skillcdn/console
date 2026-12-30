@@ -10,12 +10,14 @@ import { onceAtMachine } from "./runner-settings.js";
 // where the console does not answer, or its own runner has the account still.
 
 const MACHINE = { name: "mac-mini", os: "Darwin", user: "mira" };
-const files = (state?: RunnerState, slack?: KeptBySource) => {
-  const at = { state, kept: new Map(slack === undefined ? [] : [["slack", slack]]) };
+const files = (state?: RunnerState, slack?: KeptBySource, beside: object = {}) => {
+  const at = { state, beside, kept: new Map(slack === undefined ? [] : [["slack", slack]]) };
   const written: string[] = [];
   const read: RunnerFiles = {
     state: {
       load: async () => at.state,
+      text: async () =>
+        at.state === undefined ? undefined : JSON.stringify({ ...at.state, ...at.beside }),
       save: async (next) => {
         written.push("state");
         at.state = next;
@@ -65,6 +67,23 @@ describe("a runner that stands back", () => {
       },
     ]);
     expect(said).toEqual([expect.stringContaining("was left to the console's own")]);
+  });
+
+  it("says which words of its file it does not read, and so did not leave", async () => {
+    const leave = async (beside: object) => {
+      const said: string[] = [];
+      await leaveToConsole({
+        client: { leaveRunner: async () => ({ taken: true }) },
+        files: files({ delivered: 7, conversation: undefined }, undefined, beside).files,
+        machine: MACHINE,
+        say: (line) => said.push(line),
+      });
+      return said.slice(1);
+    };
+    expect(await leave({ kept: [4, [5, 6]], told: { done: [[7, 7]] } })).toEqual([]);
+    expect(await leave({ kept: { from: 4 }, cut: { at: "now" }, later: 1 })).toEqual([
+      expect.stringMatching(/ \(work\/runner-state\.json\): kept, cut, later$/),
+    ]);
   });
 
   it("says that it let go where it kept nothing, tries again where the console does not answer, and not where it moves no account", async () => {
@@ -149,10 +168,27 @@ describe("a runner that is to begin on a machine", () => {
       delivered: 30,
       driver: "codex-cloud",
       conversation: "0193",
-      kept: [29],
+      kept: [[29, 29]],
       product: { started: "2.1.0" },
     });
     expect(mine.at.kept.get("slack")).toEqual([["carried:C0OPS:2", "said"]]);
+  });
+
+  it("takes what it reads of a state a later release left, and says what it does not", async () => {
+    const at = take([
+      {
+        held: false,
+        state: { delivered: 30, kept: [[28, 29]], unsure: "#4", later: true },
+        kept: {},
+        behind: null,
+      },
+    ]);
+    expect(await at.done).toBe("ready");
+    expect(at.mine.at.state).toMatchObject({ delivered: 30, kept: [[28, 29]] });
+    expect(at.said).toEqual([
+      expect.stringMatching(/ was not read whole here, .*: unsure, later$/),
+      expect.stringContaining("goes on from where the console's own left off"),
+    ]);
   });
 
   it("begins with its own where nothing newer was left, and waits while the console's own has the account", async () => {
@@ -185,10 +221,13 @@ describe("a runner that is to begin on a machine", () => {
       );
     const here = back(MACHINE.name);
     expect(await here.done).toBe("ready");
-    expect(here.mine.at.state?.kept).toEqual([8, 29]);
+    expect(here.mine.at.state?.kept).toEqual([
+      [8, 8],
+      [29, 29],
+    ]);
     const other = back("old-mini");
     expect(await other.done).toBe("ready");
-    expect(other.mine.at.state?.kept).toEqual([29]);
+    expect(other.mine.at.state?.kept).toEqual([[29, 29]]);
   });
 
   it("asks for as long as the console is away, however long, and goes on with its own where the answer does not read", async () => {
@@ -204,7 +243,7 @@ describe("a runner that is to begin on a machine", () => {
     ]);
     expect(await again.done).toBe("ready");
     expect(again.paused()).toBe(away.length);
-    expect(again.mine.at.state).toMatchObject({ delivered: 9, kept: [4] });
+    expect(again.mine.at.state).toMatchObject({ delivered: 9, kept: [[4, 4]] });
     // Said once, and not at every try.
     expect(again.said).toEqual([
       expect.stringContaining("is asked for again (unavailable)"),

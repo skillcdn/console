@@ -30,6 +30,7 @@ What an agent does itself as its allowance runs short is [several-tasks.md](../.
   Your product's usage limit stopped you at 2026-11-10T13:02:40+09:00: your turn ended where it was, and so did every sub-agent it had started, since they draw on the one allowance. The limit reset 2026-11-10T15:30:00+09:00, and the runner brings you back by itself. Go on with what you were doing: look at what each sub-agent left before you start it again. What reached you meanwhile follows, in the order it came, what you were handed as the limit was reached and had not read among it.
   ```
 
+  Where the limit ended no turn that is known of, a call alone being refused under a desk away, the first sentence says `what you were being handed was refused` in place of what ended, and the one on going on is left out.
   The signals follow under their own headers, or the line says that nothing reached the agent.
   It goes on in the conversation it was stopped in, whatever `conversation` says of a new day, in the open session or in one begun for it.
   A supervisor's signals are tried at once meanwhile, as for any agent that cannot go on, and alone: what else is kept stays kept, and undelivered, so that the console sends it again to a runner started meanwhile.

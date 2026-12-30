@@ -1,6 +1,7 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
+import { leftOf } from "./left.js";
 import type { DriverHost } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
 import {
@@ -9,6 +10,7 @@ import {
   type Made,
   type Over,
   ownClock,
+  sessionOf,
   TOKEN,
   until,
 } from "./testing/runner.js";
@@ -294,7 +296,7 @@ describe.concurrent("a message whose turn began and was never answered, under th
     one.runner.stop();
     await one.done;
     const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
-    expect(kept).toMatchObject({ kept: [1], told: { unanswered: [[1, 1]] } });
+    expect(kept).toMatchObject({ kept: [[1, 1]], told: { unanswered: [[1, 1]] } });
     // The limit is over by the time the next runner starts: it brings the agent back at once.
     const next = cloud({}, first.world);
     const two = setup({
@@ -360,6 +362,40 @@ describe.concurrent("a message whose turn began and was never answered, under th
     expect(first.calls()[2]?.input).not.toContain(ABOVE);
   });
 
+  it("is said by the runner of a machine to be of a turn that may run still, and never of one that ended", async ({
+    setup,
+  }) => {
+    const { world, driver } = cloud();
+    world.next({ holds: true });
+    const away = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    away.console.signal({ text: "DEPLOY-A" });
+    await until("the turn to be under way", () => away.saved.at(-1)?.delivered === 1);
+    away.runner.stop();
+    await away.done;
+    // As the console's own leaves it, whether the account moved or its driver changed.
+    const left = runnerStateOf(JSON.stringify(leftOf(away.saved.at(-1))));
+    expect(left).toMatchObject({ atWork: { away: true } });
+    const here = setup({
+      config: { driver: "claude" },
+      coolDownMs: 20,
+      ...(left === undefined ? {} : { state: left }),
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    const session = await sessionOf(here.product);
+    await until("the message", () => session.sent.length === 1);
+    const text = session.sent[0]?.text ?? "";
+    expect(text).toContain("Your runner lost sight of your turn");
+    expect(text).toContain(
+      "A turn of yours had begun with #1 already, and nothing says that it is over.",
+    );
+    expect(text).toContain("DEPLOY-A");
+    expect(text).not.toContain("ended before you were done");
+    expect(text).not.toContain("is gone");
+  });
+
   it("is named with the next message after its turn failed for the sign-in, which the cool-down's end brings by itself", async ({
     setup,
   }) => {
@@ -375,6 +411,46 @@ describe.concurrent("a message whose turn began and was never answered, under th
     expect(
       made.saved.some((state) => state.told?.unanswered?.some(([from]) => from === 1) === true),
     ).toBe(true);
+  });
+
+  it("is of a turn that is over once another began in its thread, however that one ends", async ({
+    setup,
+  }) => {
+    const { world, driver, calls } = cloud();
+    world.next({ holds: true });
+    const one = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    one.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => one.saved.at(-1)?.delivered === 1);
+    one.runner.stop();
+    await one.done;
+    // Its turn runs on where the product works, and is over before the next runner's message.
+    for (const thread of world.threads.values()) {
+      thread.active = false;
+    }
+    const before = calls().length;
+    world.next({ fails: "unexpected status 401 Unauthorized" });
+    const state = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    const two = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 20,
+      ...(state === undefined ? {} : { state }),
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+        at.signal({ text: "ASK-B" });
+      },
+    });
+    await until("the call after the one that failed", () => calls().length === before + 2);
+    const [failed, after] = calls()
+      .slice(before)
+      .map((call) => call.input);
+    expect(failed).toContain("Your runner lost sight of your turn");
+    expect(after).toContain("Your turn ended before you were done with #2, above");
+    expect(after).not.toContain("Nothing says that your turn");
+    // The one the thread was at before is written as under way no more, from the next one's beginning on.
+    const begun = two.saved.find(({ turns }) => turns?.at(-1)?.says.said[0]?.[0] === 2);
+    expect(begun?.turns).toHaveLength(1);
   });
 
   it("is named after its turn failed for the sign-in, in the session a supervisor's restart begins", async ({

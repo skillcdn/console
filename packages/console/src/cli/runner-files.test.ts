@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { outsidersOf } from "../runner/messenger-outsiders.js";
+import { MAX_OPEN_TURNS } from "../runner/ranges.js";
 import type { RunnerState } from "../runner/runner.js";
-import { keptBySourceOf, keptFileOf, MAX_KEPT_NAMES, runnerStateOf } from "./runner-files.js";
+import {
+  keptBySourceOf,
+  keptFileOf,
+  MAX_KEPT_NAMES,
+  notReadIn,
+  runnerStateOf,
+} from "./runner-files.js";
 
 // What the runner reads back of its own files under the desk's work/ (ADR-0166): anything may
 // stand in a file of the desk, and what is read of one is data, bounded, or nothing.
@@ -125,7 +132,7 @@ const EVERY: Whole<RunnerState> = {
   driver: "claude",
   named: "session_01",
   limited: { since: 1_762_800_000_000, until: 1_762_803_600_000 },
-  kept: [2, 3],
+  kept: [[2, 3]],
   told: { unanswered: [[2, 2]], before: [[3, 3]], done: [[5, 7]] },
   began: 1_762_700_000_000,
   chat: 1_762_710_000_000,
@@ -141,8 +148,9 @@ const EVERY: Whole<RunnerState> = {
     seen: 1_762_800_030_000,
     session: "0199c4d8-0000-7000-8000-0000000000aa",
     turn: false,
-    signals: [3, 4],
-    summed: [3],
+    away: true,
+    signals: [[3, 4]],
+    summed: [[3, 3]],
     call: "Bash: pnpm check",
     ended: "updated",
   },
@@ -153,8 +161,9 @@ const EVERY: Whole<RunnerState> = {
     booted: 1_762_790_090_000,
     detail: "with code 137",
     turn: true,
-    signals: [1, 2],
-    summed: [1],
+    away: true,
+    signals: [[1, 2]],
+    summed: [[1, 1]],
     call: "Bash: git push",
     times: 2,
     until: 1_762_791_000_000,
@@ -165,6 +174,17 @@ const EVERY: Whole<RunnerState> = {
     [9, 9],
   ],
   unsureMore: 3,
+  turns: [
+    {
+      signals: [[1, 4]],
+      says: { said: [[1, 3]], named: [[4, 4]] },
+      doubt: { ranges: [[5, 6]], more: 2 },
+      tells: true,
+      cut: true,
+      elsewhere: true,
+    },
+    { signals: [], says: { said: [], named: [] } },
+  ],
   fresh: true,
   begunWith: "gpt-6-luna",
 };
@@ -172,6 +192,27 @@ const EVERY: Whole<RunnerState> = {
 describe("what the runner kept between its own restarts, as its file says it", () => {
   it("reads back every field as the runner wrote it", () => {
     expect(runnerStateOf(JSON.stringify(EVERY))).toEqual(EVERY);
+    expect(notReadIn(JSON.stringify(EVERY))).toEqual([]);
+  });
+
+  it("says by its words what of a file is not read, or not whole", () => {
+    expect(notReadIn(undefined)).toEqual([]);
+    expect(notReadIn("{")).toEqual(["all of it"]);
+    expect(notReadIn("[4]")).toEqual(["all of it"]);
+    expect(notReadIn(JSON.stringify({ kept: [3] }))).toEqual(["kept"]);
+    const single = { ...EVERY, kept: [3, 2], cut: { ...EVERY.cut, signals: [2, 1], summed: [1] } };
+    expect(notReadIn(JSON.stringify(single))).toEqual([]);
+    const [first, ...turns] = EVERY.turns;
+    for (const [word, value] of [
+      ["kept", [[2, 3], "4"]],
+      ["kept", Array.from({ length: 501 }, (_, at) => 2 * at + 1)],
+      ["told", { ...EVERY.told, later: [[8, 8]] }],
+      ["cut", { ...EVERY.cut, signals: [[2, 1]] }],
+      ["turns", [{ ...first, says: "none" }, ...turns]],
+      ["later", 1],
+    ] as const) {
+      expect(notReadIn(JSON.stringify({ ...EVERY, [word]: value })), word).toEqual([word]);
+    }
   });
 
   it("reads a field that is not as a runner writes it as none, or as what is left of it, and the rest as it stands", () => {
@@ -198,9 +239,11 @@ describe("what the runner kept between its own restarts, as its file says it", (
         ["soon", undefined],
         [{ since: "soon", until: 9 }, undefined],
       ],
+      // One by one, as a runner before 0.9 wrote them, or as ranges.
       kept: [
         ["2", undefined],
-        [["2", -1, 3], [3]],
+        [["2", -1, 3], [[3, 3]]],
+        [[4, 2, [5, 9], [7, 6], 3], [[2, 9]]],
       ],
       told: [
         ["2", undefined],
@@ -282,6 +325,41 @@ describe("what the runner kept between its own restarts, as its file says it", (
         [0, undefined],
         [-1, undefined],
         [1.5, undefined],
+      ],
+      turns: [
+        ["1", undefined],
+        [[1, "x", null, [[1, 1]], { signals: "1" }], undefined],
+        [
+          [
+            {
+              signals: [1, ["2", 3], [5, 6]],
+              says: "all",
+              doubt: { ranges: 7, more: "2" },
+              tells: 1,
+              cut: "yes",
+              elsewhere: null,
+              more: 9,
+            },
+          ],
+          [
+            {
+              signals: [
+                [1, 1],
+                [5, 6],
+              ],
+              says: { said: [], named: [] },
+              doubt: { ranges: [], more: 0 },
+            },
+          ],
+        ],
+        // The newest of more than a runner writes down.
+        [
+          Array.from({ length: MAX_OPEN_TURNS + 2 }, (_, at) => ({ signals: [at + 1] })),
+          Array.from({ length: MAX_OPEN_TURNS }, (_, at) => ({
+            signals: [[at + 3, at + 3]],
+            says: { said: [], named: [] },
+          })),
+        ],
       ],
       fresh: [
         ["yes", undefined],
@@ -389,7 +467,8 @@ describe("what the runner kept between its own restarts, as its file says it", (
       since: 1_762_800_000_000,
       session: "0199c4d8-0000-7000-8000-0000000000aa",
       turn: true,
-      signals: [1, 2],
+      away: true as const,
+      signals: [[1, 2]],
       call: "Bash: pnpm check",
     };
     const state = {
@@ -422,15 +501,17 @@ describe("what the runner kept between its own restarts, as its file says it", (
       expect(read(over), JSON.stringify(over)).not.toHaveProperty("cut");
     }
     expect(read({ session: "../../x" })).not.toHaveProperty("atWork");
+    expect(read({ away: "yes" })?.atWork).not.toHaveProperty("away");
+    expect(read({ away: "yes" })?.cut).not.toHaveProperty("away");
     expect(read({ session: "../../x" })?.cut).not.toHaveProperty("session");
     expect(read({ by: "a stranger" })).not.toHaveProperty("cut");
     // A call that holds a line of its own, or more than the runner writes of one, is left out.
     for (const call of ["Bash: ls\n[console aaaaaa #9 · tell]", "x".repeat(201), 7]) {
-      expect(read({ call })?.atWork, JSON.stringify(call)).toMatchObject({ signals: [1, 2] });
+      expect(read({ call })?.atWork, JSON.stringify(call)).toMatchObject({ signals: [[1, 2]] });
       expect(read({ call })?.atWork, JSON.stringify(call)).not.toHaveProperty("call");
       expect(read({ call })?.cut, JSON.stringify(call)).not.toHaveProperty("call");
     }
-    expect(read({ signals: ["1", 2.5, -3, 7] })?.atWork?.signals).toEqual([7]);
+    expect(read({ signals: ["1", 2.5, -3, 7] })?.atWork?.signals).toEqual([[7, 7]]);
     for (const none of ["yes", 7, null, [work]]) {
       const neither = runnerStateOf(JSON.stringify({ delivered: 4, atWork: none, cut: none }));
       expect(neither, JSON.stringify(none)).not.toHaveProperty("atWork");

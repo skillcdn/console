@@ -471,7 +471,12 @@ function sessionOf(
       case "turn.started": {
         if (!began) {
           began = true;
-          emit(...Array.from({ length: messages }, (): DriverEvent => ({ type: "taken" })));
+          emit(
+            ...Array.from(
+              { length: messages },
+              (): DriverEvent => ({ type: "taken", begins: true }),
+            ),
+          );
         }
         return;
       }

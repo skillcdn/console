@@ -1,13 +1,16 @@
 import {
   MAX_REPORT_BYTES,
   MAX_REPORT_EVENTS,
+  MAX_REPORT_RANGES,
   MAX_REPORT_TEXT_LENGTH,
   MAX_RUNNER_LINE_LENGTH,
   MAX_SIGNAL_KEY_LENGTH,
 } from "../limits.js";
 import { type AgentReport, agentReportSchema, RUNNER_CHOICE } from "../schemas.js";
 import { countedOf, inputOf, lineOf, resultOf } from "./claude.js";
+import { type NumberRange, rangesOf } from "./ranges.js";
 import { cutShown, redactorOf } from "./redact.js";
+import { looksHanded, type TurnRead, turnReadIn } from "./turn-read.js";
 
 // What a session of Claude Code reports of one turn through the console (ADR-0383), made from
 // the product's own record of its conversation: the file a hook of the product's is handed the
@@ -84,12 +87,101 @@ export function claudeHookOf(input: string, session: string | undefined): Claude
 
 type ReportEvent = AgentReport["events"][number];
 
+/** Ranges as a report holds them. */
+const pairsOf = (ranges: readonly NumberRange[]): [number, number][] =>
+  ranges.map(([from, to]) => [from, to]);
+
+/**
+ * The texts a line of the record holds of what the product was sent: a message that begins a turn
+ * is a line of its own, a text or blocks of one, and one that is put into the turn under way is
+ * attached to it (both seen of 2.1.358, 2026-12-30). None of what a tool answered. `inner` says
+ * that the product wrote them itself, or another session of its own did.
+ */
+function sentIn(line: Json): { readonly texts: readonly string[]; readonly inner: boolean } {
+  const attached = isObject(line.attachment) ? line.attachment : undefined;
+  const message = isObject(line.message) ? line.message : undefined;
+  const of =
+    line.type === "user" && message !== undefined
+      ? { content: message.content, origin: line.origin }
+      : line.type === "attachment" && attached?.type === "queued_command"
+        ? { content: attached.prompt, origin: attached.origin }
+        : { content: undefined, origin: undefined };
+  const kind = isObject(of.origin) ? of.origin.kind : undefined;
+  return {
+    texts:
+      typeof of.content === "string"
+        ? [of.content]
+        : listOf(of.content).flatMap((block) =>
+            isObject(block) && block.type === "text" && typeof block.text === "string"
+              ? [block.text]
+              : [],
+          ),
+    inner:
+      line.isMeta === true ||
+      line.isCompactSummary === true ||
+      (kind !== undefined && kind !== "human"),
+  };
+}
+
+/**
+ * What the turn that the lines end with read of the runner's messages (ADR-0384), by the lines of
+ * the runner's own in them (`turn-read.ts`). A message that begins a turn, a person's or the
+ * runner's, stands after an answer of the agent's where the turn before it ended with no word of
+ * it, at a usage limit say: what that one read is not this one's. Nothing where the lines do not tell: they
+ * hold no word of anybody's, or a header of the runner's where no message of its begins, as of a
+ * product that writes down in another way what it was sent.
+ */
+function readOf(lines: readonly Json[]): TurnRead | undefined {
+  let read: TurnRead[] = [];
+  let isSent = false;
+  let isAnswered = false;
+  for (const line of lines) {
+    if (line.isSidechain === true) {
+      continue;
+    }
+    if (line.type === "assistant") {
+      isAnswered = true;
+      continue;
+    }
+    const { texts, inner } = sentIn(line);
+    for (const text of texts) {
+      const one = turnReadIn(text);
+      if (one === undefined && inner) {
+        continue;
+      }
+      if (one === undefined && looksHanded(text)) {
+        return undefined;
+      }
+      isSent = true;
+      if (line.type === "user" && isAnswered) {
+        read = [];
+        isAnswered = false;
+      }
+      if (one !== undefined) {
+        read.push(one);
+      }
+    }
+  }
+  const said = rangesOf(
+    [],
+    read.flatMap((one) => one.said),
+  );
+  const named = rangesOf(
+    [],
+    read.flatMap((one) => one.named),
+  );
+  return isSent && Math.max(said.length, named.length) <= MAX_REPORT_RANGES
+    ? { said, named }
+    : undefined;
+}
+
 /**
  * The report of the turn the product's record ends with: the lines after the last end of a
  * turn that the product wrote there (`stop_hook_summary`, which it writes once a turn's `Stop`
  * hooks ran), of the session's own conversation and of no sub-agent's. What the agent said and
  * thought, the tools it called and what they answered, each within a bound; what the turn
- * read, summed over its requests, each counted once;
+ * read, summed over its requests, each counted once; which of the runner's messages it read,
+ * where it is over and the lines hold all of it;
  * and the name of the last line, which names the report. The latest events are kept where the
  * report holds no room for all, with how many were left (`left`). `partial` says that the
  * lines begin after the record's beginning and may hold a turn from its middle. Nothing where
@@ -197,10 +289,12 @@ export function claudeReportOf(
   const written = sum((one) => one.written);
   const context = requests.at(-1)?.read ?? 0;
   const effort = nameOf(hook.effort);
+  const isOver = hook.event === "Stop";
+  const reads = isOver && !(partial && from === 0) ? readOf(read.slice(from)) : undefined;
   const head: Omit<AgentReport, "events" | "left"> = {
     session: hook.session,
     key,
-    over: hook.event === "Stop",
+    over: isOver,
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     ...(version === undefined ? {} : { version }),
@@ -215,6 +309,9 @@ export function claudeReportOf(
           },
         }
       : {}),
+    ...(reads === undefined
+      ? {}
+      : { read: { said: pairsOf(reads.said), named: pairsOf(reads.named) } }),
   };
   // The latest of the turn within what a report holds, by count and then by size: the turn's
   // end is what whoever reads the record asks for first.

@@ -36,6 +36,8 @@ One the product is not handed, for its kind, for a file its driver could not wri
   The command writes every file of that signal under `work/inbox/<number>/` of the folder it is run in ([the command's page](../cli/agent-signals.md)).
 - An agent that was cut at work ([ADR-0321](../../adr/agent-sessions.md)) is told that its runner lost sight of its turn, and not that the turn was cut: the turn runs where the product works and may have gone on there to its end.
   It is told that the machine it works on may be a new one, with nothing kept but what was pushed to its desk's repository, and never that its last command may be what cut it.
+  The words go by where the turn ran, which the state file says (`away` in `atWork` and `cut`), and not by the driver of the runner that says them: an account moves ([At the console](at-the-console.md#moving-between-a-machine-and-the-cloud)).
+  An agent that works on another machine since is told that only what was pushed is there.
   Where what the turn had been handed follows again, it is told that what the conversation holds above already reached it before the cut.
 - A stretch the runner did not run in is said as the sleep of the machine the runner is on, which is not the one the agent works on.
 - Each of these names a command of `console`, which the agent runs where it works: the command is installed there and signed in as the account.
@@ -61,12 +63,20 @@ It changes by what happened alone, a message handed over, taken, refused or lost
 - **It is kept for the agent to come back to**, and the message that brings it back says so under the runner's header and names it:
   `Your turn ended before you were done with #8812, above in this conversation. Part of it may be done: look at what is, and go on with it.`, and
   `[console k3f9a2 · above in this conversation, handed to you before and not said again: #8812 (console agent signals me reads them)]`.
-  At the end of a usage limit the words of the limit stand in place of the first.
+  At the end of a usage limit that ended the turn the words of the limit stand in place of the first.
   After any other failure that message comes by itself at the end of the runner's cool-down, longer after each failure, or at a supervisor's word.
 - **A turn that may go on is not called ended.**
   Where the driver says that an earlier turn may still run as a later message was refused (`runs`), the words are
-  `Nothing says that your turn with #8812, above in this conversation, is over. Look at what is done of it, and go on with what is not.`, and once its end is reported it is named no more, in a session begun after too.
-  That end settles all the turn began with, whatever was refused and whichever session ended meanwhile: what a message on its way only names, or one that was lost named and put in doubt; the doubt the turn was told of; and the word of a cut that it was brought back by.
+  `Nothing says that your turn with #8812, above in this conversation, is over. Look at what is done of it, and go on with what is not.`, and once its end is reported it is named no more, in a session begun after and under a runner started after too.
+  The words of a usage limit then say that what was handed over was refused, and not that a turn or its sub-agents ended.
+  That end settles all the turn began with, whatever was refused and whichever session or runner ended meanwhile: what a message on its way only names, or one that was lost named and put in doubt; the doubt the turn was told of; and the word of a cut that it was brought back by, or that was to name it alone.
+- **The turns that are not known to be over are one list**, each with what it was told: the signals, a doubt, and the word of a cut.
+  It is written with the state (`turns`, fifty at the most, the oldest let go), so that a runner started after says of a turn what the one before it would have; a state file without it is read as one that knows of none.
+  A runner whose driver is none of a desk away keeps those it was left the same way, says of them that they may run still, and lets each go once its agent began with what it held.
+- **An end settles the turn it is of, and no other.**
+  A session that reports a turn says which of the runner's messages that turn read ([below](#what-the-products-own-session-reports)): one that was taken and is not among them stays the next turn's, unanswered until an end of its own.
+  One taken before the newest of those and not among them was in a turn before, whose end nobody was told of: it is named to the agent with the words above, by itself.
+  Under a driver that says that a turn began (`begins` with `taken`), every turn before it in the conversation is over with nobody told how, and is no longer said to run.
 - **It is named so wherever that conversation goes on**: in the session it was taken in, in one a supervisor's `restart` begins, after another signal was tried ahead of the limit's reset, and under a runner started after, however the one before ended.
 - **It is said whole again only where the conversation holds it no more**: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), another one the account's settings name since, one the product put in fewer words, also while the message that names it was on its way.
   The runner then says ahead of it: `A turn of yours had begun with #8812 already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`
@@ -114,9 +124,16 @@ No process of the runner's reads a product that works away: what it did in a tur
 - **The runner** hands it to the session's driver, `DriverSession.told(report)`, with its words as the stream sent them, and reads nothing of it itself.
   They are what an agent's session sent, untrusted data: a driver parses them by a schema, bounds what it keeps, and runs nothing of them.
   What the driver says of a report is recorded as what it says of a process is, the account's secrets out of it once more.
-- A report that comes while no session is open on the runner's side, or under a driver that reads none, is left, and the runner's log says so once: there is no record to write it on.
-- A driver says with a turn's end how many of the messages it was handed it is an end for (`messages`), and the runner counts those as taken and no other.
-  A message handed over after the turn ended is the next turn's, and one whose call is under way may yet be refused: it is delivered when the product says that it took it, however late the runner reads the end ([ADR-0384](../../adr/agent-sessions.md)).
+- A report that comes while no session is open on the runner's side is held for the next one, which reads it before a message is made for it: what a turn did reaches the record, and what it was done with is said no more.
+  The newest sixteen are held, 512 KiB of them in all, no session is begun for one, and what a runner still holds as it ends is left; the log says each.
+  Under a driver that reads none it is left.
+- **The report says which of the runner's messages the turn read** (`read`): those `said` under a header of their own and those `named` as standing above, as ranges, 200 of each at the most.
+  They are read out of the product's record of the turn by the runner's own lines alone: those under the mark that the message begins with, which nothing a member, an outsider or the agent writes carries.
+  A number that was never handed over in this conversation settles nothing.
+  Nothing is said (`read` left out) where the record does not tell: a turn from its middle, or a message written down in another way than it was sent.
+  Such a report, and one of a command before this one, is the end of every turn whose messages were taken by then.
+- A driver whose product says no such thing says with a turn's end how many of the messages it was handed it is an end for (`messages`), and the runner counts those as taken and no other.
+  One whose call is under way may yet be refused: it is delivered when the product says that it took it, however late the runner reads the end ([ADR-0384](../../adr/agent-sessions.md)).
 
 ## What the desk carries
 

@@ -6797,6 +6797,7 @@ const runner: Command = async (args, io) => {
   const runnerFiles: RunnerFiles = {
     state: {
       load: async () => runnerStateOf(await host.readText(statePath)),
+      text: () => host.readText(statePath),
       save: (state) => host.replacePrivate(statePath, `${JSON.stringify(state)}\n`),
     },
     sources: modules.wakeSources.names(),

@@ -92,8 +92,10 @@ An account moves by one change of its settings, `runs`, `driver` and `cloud` tog
 3. The other one begins from that: at the console within fifteen seconds; on a machine within a minute, once it has asked whether the console's own let go (`GET` there) and written what was left into its own files.
    Where the console is away just then, restarting say, the runner on the machine asks until it answers, and does not begin from files of before.
 
-- **What goes along**: how far the account is in its signals, which of them its agent has not read, which it was told already and which are in doubt ([A desk away](a-desk-away.md)), and what its wake sources keep.
+- **What goes along**: how far the account is in its signals, which of them its agent has not read, which it was told already and which are in doubt, the turns that are not known to be over ([A desk away](a-desk-away.md)), and what its wake sources keep.
+  It is read as a runner reads its own file, and all of it goes on: a word that the one that leaves, or the one that takes over, does not read, one of a later release say, is named in its log, and stays where it was written.
   So a message that comes while it moves is handed over once, by whichever runner has the account then.
+  A turn that may go on at a product away is said to be one that may, by the runner of a machine too, and one that ended with its machine is said to have been cut there.
   Where the account listens, its secrets, its settings and its record are the console's and stay as they are.
 - **What does not**: the conversation, which is the product's at the place that is left; the limit of a sign-in and the state of the product's command, which are of the runner that saw them; and what follows is said of each account by `console agent move --check`:
   work that was not committed and pushed, files git leaves out, what the product remembers outside the desk, the jobs of `runner.json`, what a browser on the machine is signed in at, secrets handed to a session as variables or files, and, on the way back, what was not pushed in the cloud and the environment with its sign-in as the account.

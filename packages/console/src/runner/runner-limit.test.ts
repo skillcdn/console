@@ -521,7 +521,7 @@ describe.concurrent("the runner", () => {
     const session = await first.begun();
     session.emit(...STARTED, { type: "taken" }, usageLimit(Date.now() + 60_000));
     await until("the state file", () => first.saved.at(-1)?.limited !== undefined);
-    expect(first.saved.at(-1)).toMatchObject({ delivered: 1, kept: [1] });
+    expect(first.saved.at(-1)).toMatchObject({ delivered: 1, kept: [[1, 1]] });
 
     // A runner started meanwhile, with that file: it reads the stream from before what was kept.
     const since = Date.now() - 60_000;

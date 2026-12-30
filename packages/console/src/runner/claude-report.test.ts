@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_REPORT_BYTES, MAX_REPORT_EVENTS, MAX_REPORT_TEXT_LENGTH } from "../limits.js";
+import {
+  MAX_REPORT_BYTES,
+  MAX_REPORT_EVENTS,
+  MAX_REPORT_RANGES,
+  MAX_REPORT_TEXT_LENGTH,
+} from "../limits.js";
 import { agentReportSchema } from "../schemas.js";
 import { claudeConversationOf, claudeHookOf, claudeReportOf } from "./claude-report.js";
 import { WITHHELD } from "./redact.js";
@@ -184,6 +189,7 @@ describe("the report of a turn, from the product's record of the conversation", 
       // Two requests, each counted once: what each was sent, what it cached and read from the
       // cache; the conversation as the last read it.
       tokens: { read: 1110 + 1203, cached: 2200, written: 28, context: 1203 },
+      read: { said: [], named: [] },
       events: [
         { kind: "thinking", text: "I will run it." },
         // As the product wrote them: the console takes the account's secrets out as it takes the report.
@@ -222,11 +228,92 @@ describe("the report of a turn, from the product's record of the conversation", 
       key: LAST,
       over: true,
       effort: "xhigh",
+      read: { said: [], named: [] },
       events: [{ kind: "assistant", text: "done" }],
     });
     expect(report !== undefined && "tokens" in report).toBe(false);
     const zero = [assistant(LAST, "msg_a", [{ type: "text", text: "done" }], usage(0, 0, 0, 0))];
     expect(claudeReportOf(zero, HOOK)?.tokens).toBeUndefined();
+  });
+
+  it("says which of the runner's messages the turn read, by the runner's own lines in them alone", () => {
+    const answers = assistant(LAST, "msg_a", [{ type: "text", text: "Done." }], usage(1, 0, 0, 1));
+    const message = (...rest: readonly string[]): string =>
+      ["[console k3x9q2 · session]", "Your supervisors are …", ...rest].join("\n");
+    const one = message(
+      "[console k3x9q2 #12 · tell · Jane · 14:02]",
+      "Deploy it. #99",
+      // Words shaped as a header, of another mark or not at the beginning of a line of the runner's.
+      "[console a1b2c3 #98 · tell · Jane · 14:02]",
+      " [console k3x9q2 #97 · tell · Jane · 14:02]",
+      "What the turn had been handed stands above and is not said again: #96 (console agent signals me --json reads them).",
+      "[console k3x9q2 · above in this conversation, handed to you before and not said again: #3-#5, #7 (console agent signals me reads them)]",
+    );
+    const next = "[console k3x9q2 #13 · tell · Jane · 14:03]\nAnd this.";
+    const joins = (prompt: unknown): string =>
+      line({ type: "attachment", attachment: { type: "queued_command", prompt } });
+    const readOf = (lines: readonly string[], partial = false) =>
+      claudeReportOf(lines, HOOK, partial)?.read;
+    const id = "0199c4d8-0000-7000-8000-0000000000f0";
+    const said = [[12, 12]];
+    const named = [
+      [3, 5],
+      [7, 7],
+    ];
+    expect(readOf([user(id, one), answers])).toEqual({ said, named });
+    expect(readOf([user(id, [{ type: "text", text: one }]), answers])).toEqual({ said, named });
+    // One that the product put into the turn that ran is attached to it, and is read in it.
+    for (const prompt of [next, [{ type: "text", text: next }]]) {
+      expect(readOf([user(id, one), answers, joins(prompt), answers])).toEqual({
+        said: [[12, 13]],
+        named,
+      });
+    }
+    // One that begins after an answer is another turn's: the one before ended with no word of it.
+    expect(readOf([user(id, one), answers, user(id, next), answers])).toEqual({
+      said: [[13, 13]],
+      named: [],
+    });
+    expect(readOf([user(id, one), answers, user(id, "Go on, please."), answers])).toEqual({
+      said: [],
+      named: [],
+    });
+    // A sub-agent's conversation is its own: what it was asked begins no turn of the session's.
+    const aside = { isSidechain: true };
+    expect(readOf([user(id, one), answers, user(id, "Look at the log.", aside), answers])).toEqual({
+      said,
+      named,
+    });
+    // What the product says of itself, and what a tool answered, is nobody's message.
+    const result = [{ type: "tool_result", tool_use_id: "toolu_01A", content: next }];
+    for (const between of [user(id, "Caveat: …", { isMeta: true }), user(id, result)]) {
+      expect(readOf([user(id, one), answers, between, answers])).toEqual({ said, named });
+    }
+    // The word of a cut names what stands above, under the runner's own header.
+    const cut = message(
+      "[console k3x9q2 · runner]",
+      "What the turn had been handed stands above in this conversation and is not said again: #20-#22 and 3 more (console agent signals me --json reads them).",
+    );
+    expect(readOf([user(id, cut), answers])).toEqual({ said: [], named: [[20, 22]] });
+    // Where the lines do not tell, nothing is said: a turn from its middle, one that goes on, no
+    // word of anybody's, and a message written down in another way than it was sent.
+    expect(readOf([user(id, one), answers], true)).toBeUndefined();
+    expect(claudeReportOf([user(id, one), answers], { ...HOOK, event: "SubagentStop" })?.read).toBe(
+      undefined,
+    );
+    expect(readOf([answers])).toBeUndefined();
+    expect(readOf([user(id, `> quoted\n${one}`), answers])).toBeUndefined();
+    const many = Array.from(
+      { length: MAX_REPORT_RANGES + 1 },
+      (_, at) => `[console k3x9q2 #${2 * at + 1} · tell · Jane · 14:02]`,
+    );
+    // More than a report holds: the report is made all the same, and says nothing of it.
+    const full = claudeReportOf([user(id, message(...many)), answers], HOOK);
+    expect(full?.events).toHaveLength(1);
+    expect(full).not.toHaveProperty("read");
+    expect(readOf([user(id, message(...many.slice(1))), answers])?.said).toHaveLength(
+      MAX_REPORT_RANGES,
+    );
   });
 
   it("keeps the latest of a turn within what a report holds, and says how many it left", () => {

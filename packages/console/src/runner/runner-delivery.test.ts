@@ -124,7 +124,7 @@ describe.concurrent("the runner", () => {
     expect(console.ended).toEqual([]);
     expect(product.sessions).toHaveLength(1);
     expect(first.state.stopped).toBe(false);
-    expect(saved.at(-1)).toMatchObject({ delivered: 2, kept: [2] });
+    expect(saved.at(-1)).toMatchObject({ delivered: 2, kept: [[2, 2]] });
     // What a supervisor says meanwhile is put into the turn, taken and delivered as any is.
     console.signal({ text: "Tag it before you go." });
     await until("the tell", () => first.sent.length === 2);
@@ -163,7 +163,7 @@ describe.concurrent("the runner", () => {
     await until("the state", () => console.beats.at(-1)?.reason === "reset");
     expect(console.beats.at(-1)).toMatchObject({ state: "running", reason: "reset" });
     // Kept by the runner until the new conversation took it, and by nobody after.
-    expect(saved.at(-1)).toMatchObject({ delivered: 3, kept: [2] });
+    expect(saved.at(-1)).toMatchObject({ delivered: 3, kept: [[2, 2]] });
     second.emit({ type: "conversation", id: "c-2" }, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-2");
     await until("nothing kept", () => saved.at(-1)?.kept === undefined);
@@ -234,7 +234,7 @@ describe.concurrent("the runner", () => {
     first.emit(...STARTED, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     console.signal({ kind: "reset", by: MIRA, text: "Done with this." });
-    await until("the reset kept", () => saved.at(-1)?.kept?.includes(2) === true);
+    await until("the reset kept", () => `${saved.at(-1)?.kept}` === "2,2");
     // The turn ends on a refusal, and the reset waits for a turn that completes.
     first.emit({ type: "cannot_go_on", state: "refused", reason: "model_refused" });
     await until("the state", () => console.beats.at(-1)?.state === "refused");
@@ -296,9 +296,9 @@ describe.concurrent("the runner", () => {
     // and waits itself.
     console.signal({ kind: "reset", by: MIRA, text: "A first thought." });
     console.signal({ kind: "reset", by: MIRA, text: "A second thought." });
-    await until("the second to be kept", () => saved.at(-1)?.kept?.[0] === 3);
+    await until("the second to be kept", () => `${saved.at(-1)?.kept}` === "3,3");
     expect(console.ended).toEqual([]);
-    expect(saved.at(-1)).toMatchObject({ delivered: 3, kept: [3] });
+    expect(saved.at(-1)).toMatchObject({ delivered: 3, kept: [[3, 3]] });
     // The record says what became of the first: delivered, and never read.
     await until("the line", () =>
       console.events().some(([, , text]) => String(text).includes("own reset #2 was let go")),
@@ -324,10 +324,10 @@ describe.concurrent("the runner", () => {
     second.emit({ type: "taken" });
     await until("the count", () => saved.at(-1)?.delivered === 5);
     console.signal({ kind: "reset", by: MIRA, text: "A third." });
-    await until("it to be kept", () => saved.at(-1)?.kept?.[0] === 6);
+    await until("it to be kept", () => `${saved.at(-1)?.kept}` === "6,6");
     runner.stop();
     await done;
-    expect(saved.at(-1)).toMatchObject({ conversation: "c-1", delivered: 6, kept: [6] });
+    expect(saved.at(-1)).toMatchObject({ conversation: "c-1", delivered: 6, kept: [[6, 6]] });
     expect(console.ended).toEqual(["stopped", "exited"]);
   });
 
@@ -524,14 +524,16 @@ describe.concurrent("the runner", () => {
       [6, "status", "The session ended: exited."],
     ]);
 
-    // The runner after that is sent the second alone: nothing twice to a product that took it.
+    // The runner after that hands over the second alone: nothing twice to a product that took it.
+    // It reads the first from the stream again all the same, whose turn was cut: its words are
+    // here where the product turns out to have begun another conversation.
     const third = setup({
       state: second.saved.at(-1),
       before: (at) =>
         again(at, second.console.says.delivered, ["Hold the release.", "And say which failed."]),
     });
     await until("the stream to be asked for", () => third.console.streams.length === 1);
-    expect(third.console.streams).toEqual([1]);
+    expect(third.console.streams).toEqual([0]);
     const last = await sessionOf(third.product);
     await until("the message", () => last.sent.length === 1);
     expect(last.sent[0]?.text).toContain("#2 · tell · Jane · 14:02]\nAnd say which failed.");
@@ -557,7 +559,7 @@ describe.concurrent("the runner", () => {
       // The version the product started as, and since when the agent is owed no word of it (ADR-0206).
       product: { started: "2.1.0", said: expect.any(Number), under: "0.5.0" },
       // The runner ended with the agent at work (ADR-0321).
-      atWork: expect.objectContaining({ ended: "stopped", signals: [1] }),
+      atWork: expect.objectContaining({ ended: "stopped", signals: [[1, 1]] }),
     });
     expect(console.events().map(([, , text]) => text)).toEqual([
       "Hold the release.",

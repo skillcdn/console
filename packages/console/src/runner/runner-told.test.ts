@@ -238,7 +238,10 @@ describe.concurrent("a signal a turn began with, under a desk away", () => {
     made.console.signal({ text: "DEPLOY-A" });
     await until("its turn", () => stateOf(made)?.delivered === 1);
     made.console.signal({ text: "ASK-B" });
-    await until("the second to be handed over", () => stateOf(made)?.atWork?.signals.length === 2);
+    await until(
+      "the second to be handed over",
+      () => `${stateOf(made)?.atWork?.signals}` === "1,2",
+    );
     c.calls()[0]?.fail(FAILED);
     await completed(made, 1);
     expect(c.calls()).toHaveLength(2);
@@ -254,7 +257,10 @@ describe.concurrent("a signal a turn began with, under a desk away", () => {
     made.console.signal({ text: "FIRST-ANSWERED" });
     await until("the first turn", () => stateOf(made)?.delivered === 1);
     made.console.signal({ text: "SECOND-FAILED" });
-    await until("the second to be handed over", () => stateOf(made)?.atWork?.signals.length === 2);
+    await until(
+      "the second to be handed over",
+      () => `${stateOf(made)?.atWork?.signals}` === "1,2",
+    );
     c.calls()[0]?.finish("The first is done.");
     await completed(made, 2);
     const text = c.calls()[2]?.input ?? "";
@@ -405,6 +411,7 @@ describe.concurrent("what stands in a message that the product did not take, und
           seen: Date.now() - 1000,
           session: "0199c4d8-0000-7000-8000-0000000000aa",
           turn: true,
+          away: true,
           signals: [1],
         },
       },
@@ -534,6 +541,7 @@ describe.concurrent("a signal a turn began with, in a message the driver holds o
           at: Date.now() - 4000,
           by: "lost",
           turn: true,
+          away: true,
           times: 1,
           signals: numbers(1),
         },
@@ -542,6 +550,7 @@ describe.concurrent("a signal a turn began with, in a message the driver holds o
           seen: Date.now() - 2000,
           session: "0199c4d8-0000-7000-8000-0000000000aa",
           turn: true,
+          away: true,
           signals: numbers(31),
         },
       },

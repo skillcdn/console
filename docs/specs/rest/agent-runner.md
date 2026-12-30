@@ -143,9 +143,10 @@ A browser's session asks from the console's own pages alone (`auth.forbidden_ori
 
 **What a session of an account's product reports of a turn** ([ADR-0383](../../adr/agent-sessions.md), [ADR-0391](../../adr/transcript-and-usage.md)).
 `POST /api/v1/agents/me/reports`, for an agent account on a session of its own and never a token it made (`agent.own_command`; `agent.not_found` for anyone else), sent by `console agent record` where the account's product works on a machine its runner cannot reach ([A desk away](../runner/a-desk-away.md)).
-It takes one report (`agentReportSchema`): `{ "session", "key", "over", "model"?, "effort"?, "version"?, "tokens"?: { "read", "cached"?, "written"?, "context"? }, "events": [{ "kind", "text", "tool"?, "id"?, "error"? }], "left"? }`.
+It takes one report (`agentReportSchema`): `{ "session", "key", "over", "model"?, "effort"?, "version"?, "tokens"?: { "read", "cached"?, "written"?, "context"? }, "read"?: { "said", "named" }, "events": [{ "kind", "text", "tool"?, "id"?, "error"? }], "left"? }`.
 `session` is the session at the product's provider the report is of, as the product names it there, and the account's runner reads the reports of the one it speaks to alone;
 `key` names the report, by the last line of the turn it is of; `over` says that the turn ended; `kind` is `assistant`, `thinking`, `tool_call` or `tool_result`; `left` is how many more the report had no room for.
+`read` is which signals the turn read in the runner's messages, `said` whole and `named` alone, each as ranges `[from, to]` of their numbers, 200 at the most; it is left out where the product's record does not tell.
 A report holds 200 events of 2,000 characters each at the most and 48 KiB in all (`request.invalid`, `request.too_large`), and a count of nothing read is left out, never sent as zero.
 The console takes the values of the account's secrets out of every text of it, as the account's runner does of what it records, with the credential the request presents and whatever has the shape of a sign-in of the console ([The transcript](../runner/the-transcript.md)).
 It keeps the report as data until that runner read it, and runs nothing of it: `201` with `{ "known": false }`.
@@ -232,9 +233,9 @@ The two `POST` that begin one are refused with `agent.no_hosting` (`409`) where 
 
 `GET` and `PUT /api/v1/agents/me/runner/left` are the runner's of a machine, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person), as the account moves between the two ([ADR-0392](../../adr/runner-service.md)).
 `PUT` takes what it keeps as it lets the account go, `{ "machine", "state", "kept" }`, of 2 MiB at the most: the machine as its heartbeat says it, what a runner keeps from one start to the next or `null`, and what each wake source keeps, by its name, pairs of an id and a word, 2000 a source at the most and 200 characters each.
-What is of that machine alone in `state` is left out as it is kept.
+What is of that machine alone in `state` is left out as it is kept; a list of signals in it holds numbers or ranges `[from, to]`, 500 at the most, and `turns`, those not known to be over, fifty.
 It answers `{ "taken" }`: `false` where the settings do not say the console, where another machine was the last heard of, or where the console's own runs the account already, unless that one began without what this machine keeps, which is then taken once.
-`GET` answers `{ "held", "state", "kept", "behind" }`: whether the console's own runner has the account still, and what it left, `null` and none where nothing stands that is newer than the last word of a machine's runner.
+`GET` answers `{ "held", "state", "kept", "behind" }`: whether the console's own runner has the account still, and what it left, `null` and none where nothing stands that is newer than the last word of a machine's runner; `state` is read as a runner's own file is, word by word.
 `behind` is `{ "machine", "after" }` where the console's own began without what the runner of that machine keeps and has not been left it since, `after` being the last signal it was known to have, and `null` otherwise.
 
 While the console's own runner has the account, another command of it that asks as its runner is out of turn: its heartbeat is answered how the account stands and changes nothing of that, its stream of signals ends at once, and a wake it raises is `agent.runs_at_console` (`409`).

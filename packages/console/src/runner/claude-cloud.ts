@@ -14,6 +14,7 @@ import {
   withWhy,
 } from "./record-line.js";
 import type { DriverHost, Scratch } from "./registry.js";
+import { endOf as endFor, READ_NOTHING, type TurnRead, turnReadIn } from "./turn-read.js";
 import {
   type Child,
   type Driver,
@@ -113,6 +114,14 @@ const tokensOf = (tokens: AgentReport["tokens"]): TurnTokens | undefined =>
         context: tokens.context,
       };
 
+/** A turn's end as a report told of it: what the turn counted, and which messages it read, where it says so. */
+type End = Pick<AgentReport, "tokens" | "read">;
+
+/** A message as a turn's end names it. */
+interface Sent {
+  readonly says: TurnRead;
+}
+
 /** How one call ended, for what the session does next. */
 type Outcome =
   /** The session took the messages: a turn runs there, or begins. */
@@ -176,10 +185,12 @@ function sessionOf(
   let stopping = false;
   let folder: Scratch | undefined;
   /**
-   * Whether a turn runs where the product works, for all that is known here: the session took a
-   * message, and no word came since that the turn it began is over.
+   * The messages the session took and whose turns are not known to be over, the oldest first: a
+   * turn runs where the product works while there is one, for all that is known here.
    */
-  let turn = false;
+  let open: Sent[] = [];
+  /** The messages of the call under way. */
+  let calling: Sent[] = [];
   /** Whether a report of the session was heard: its desk has the hooks. */
   let heard = false;
   /** The wait for a turn's end that counts, by its number: one begun later stands for it. */
@@ -188,15 +199,15 @@ function sessionOf(
   let goesOnSaid = false;
   /**
    * How many of the messages handed here have their answer, whatever it was: what a turn's end
-   * is an end for. One whose call is under way may yet be refused.
+   * is an end for that does not say what its turn read. One whose call is under way may yet be
+   * refused.
    */
   let answered = 0;
   /**
-   * What the turns read whose ends came while a call was under way and no turn was known to
-   * run: the message's own, a short one's that was over before the command that began it, or
-   * one of a turn that nobody here began. Which, the call's answer tells: said after it.
+   * The ends that came while a call was under way whose message may be theirs, a short turn's
+   * say that was over before the command that began it: said once the call answered, which tells.
    */
-  const held: AgentReport["tokens"][] = [];
+  let held: End[] = [];
   const unknown = new Set<string>();
   /** Whether it was said that a session the settings do not name reported a turn. */
   let otherSaid = false;
@@ -216,25 +227,54 @@ function sessionOf(
     void folder?.remove();
   };
 
-  /** The turn under way is over, or was let go: another is begun by the next message taken. */
-  const overNow = (): void => {
-    turn = false;
+  /** The turn under way is over, or was let go: another is begun by the next message taken, or runs with one that it did not read. */
+  const overNow = (left: readonly Sent[] = []): void => {
+    open = [...left];
     goesOnSaid = false;
     watch += 1;
+    if (open.length > 0) {
+      watches();
+    }
   };
 
-  /** Says the turns' ends that waited for a call's answer. */
-  const sayHeld = (): void => {
-    for (const tokens of held.splice(0)) {
-      overNow();
-      emit({ type: "turn_completed", tokens: tokensOf(tokens), messages: answered });
+  /** Whether a turn that read these read a message of the call under way: the session has it, whatever the call comes to. */
+  const hasRead = (read: TurnRead): boolean => endFor(calling, read).ended.length > 0;
+
+  /**
+   * Whether a turn's end waits for the call under way. One that says what its turn read does
+   * where the call's message is among that. One that does not is the end of the turn that is
+   * under way, whatever becomes of a message whose call has no answer yet, and waits where no
+   * turn is known.
+   */
+  const waits = ({ read }: End): boolean =>
+    busy && (read === undefined ? open.length === 0 : hasRead(read));
+
+  /** Says the turns' ends that are held: `all` of them once the call answered, and else those that wait for none. */
+  const sayHeld = (all = true): void => {
+    const said = held.filter((end) => all || !waits(end));
+    held = held.filter((end) => !said.includes(end));
+    for (const { tokens, read } of said) {
+      if (read === undefined) {
+        overNow();
+      } else {
+        const { ended, after } = endFor(open, read);
+        if (ended.length > 0) {
+          overNow(after);
+        }
+      }
+      emit({ type: "turn_completed", tokens: tokensOf(tokens), messages: answered, read });
     }
   };
 
   /** The session cannot go on: said once, with why, and the session is over. */
   const cannot = (why: DriverEvent, reason: "start" | "sign_in"): Outcome => {
     sayHeld();
-    emit(why, { type: "cannot_go_on", state: "failed", reason, runs: turn || undefined });
+    emit(why, {
+      type: "cannot_go_on",
+      state: "failed",
+      reason,
+      runs: open.length > 0 || undefined,
+    });
     end("crashed");
     return "ended";
   };
@@ -247,16 +287,10 @@ function sessionOf(
     }
   };
 
-  /**
-   * A turn's end, by the session's own word. It is the turn's that is under way, whatever
-   * becomes of a message whose call has no answer yet, and is said at once; with a call under
-   * way and no turn known, once the call answered.
-   */
-  const endOf = (tokens: AgentReport["tokens"]): void => {
-    held.push(tokens);
-    if (turn || !busy) {
-      sayHeld();
-    }
+  /** A turn's end, by the session's own word: said at once, or once the call it waits for answered. */
+  const endOf = (end: End): void => {
+    held.push(end);
+    sayHeld(false);
   };
 
   /**
@@ -268,7 +302,7 @@ function sessionOf(
     watch += 1;
     const mine = watch;
     void wait(host.reportMs[heard ? 1 : 0]).then(() => {
-      if (mine !== watch || !turn || over || stopping) {
+      if (mine !== watch || open.length === 0 || over || stopping) {
         return;
       }
       overNow();
@@ -399,6 +433,11 @@ function sessionOf(
     }
     const answer = heardOf.answer;
     const doubt = (what: string): Outcome => {
+      if (held.some(({ read }) => read !== undefined && hasRead(read))) {
+        // A turn read it: the session took it, though the call never said so.
+        emit(...messages.map((): DriverEvent => ({ type: "taken" })));
+        return stopping ? "stopped" : "taken";
+      }
       // Sent or not, nothing tells (ADR-0384): the runner hands these over no second time.
       emit(...messages.map((): DriverEvent => ({ type: "outcome_unknown", what })));
       return stopping ? "stopped" : "waits";
@@ -435,7 +474,7 @@ function sessionOf(
           state: "failed",
           reason: "usage_limit",
           messages: answered + messages.length,
-          runs: turn || undefined,
+          runs: open.length > 0 || undefined,
         });
         return "waits";
       }
@@ -484,6 +523,7 @@ function sessionOf(
     try {
       while (!over && !stopping && waiting.length > 0) {
         const messages = waiting.splice(0);
+        calling = messages.map(({ text }) => ({ says: turnReadIn(text) ?? READ_NOTHING }));
         const outcome = await call(messages);
         if (over) {
           break;
@@ -493,21 +533,23 @@ function sessionOf(
         }
         if (outcome === "taken") {
           // A turn runs with it there, or begins: its end is the session's to say.
-          turn = true;
+          open.push(...calling);
           watches();
         }
+        calling = [];
         // An end that waited is of the turn the message began, a short one, where the message
         // was taken: nothing of it goes on. Where it was not, of one that nobody here began.
         sayHeld();
       }
     } finally {
       busy = false;
+      calling = [];
     }
   };
 
   /** Says once, of the turn under way, that nothing here stops it. */
   const goesOn = (): void => {
-    if (turn && !goesOnSaid) {
+    if (open.length > 0 && !goesOnSaid) {
       goesOnSaid = true;
       emit(
         lineEvent(
@@ -572,7 +614,7 @@ function sessionOf(
     },
     told(report: DriverReport) {
       if (over || stopping) {
-        return;
+        return false;
       }
       let parsed: unknown;
       try {
@@ -583,7 +625,7 @@ function sessionOf(
       const read = agentReportSchema.safeParse(parsed);
       if (!read.success) {
         unread("a report that does not read as one");
-        return;
+        return true;
       }
       const told = read.data;
       // An account may be at work in more than one session at the provider's, and each reports
@@ -599,11 +641,11 @@ function sessionOf(
             ),
           );
         }
-        return;
+        return true;
       }
       // One handed over twice, by a hook that ran twice say, is read once.
       if (reports.includes(told.key)) {
-        return;
+        return true;
       }
       reports.push(told.key);
       if (reports.length > MAX_REPORTS_KEPT) {
@@ -642,11 +684,12 @@ function sessionOf(
         );
       }
       if (told.over) {
-        endOf(told.tokens);
-      } else if (turn) {
+        endOf(told);
+      } else if (open.length > 0) {
         // Word of a turn that goes on: its end is waited for from here.
         watches();
       }
+      return true;
     },
     async stop() {
       if (over) {
@@ -658,7 +701,7 @@ function sessionOf(
       // said before the session's.
       ends?.("stopped");
       await pumping?.catch(() => undefined);
-      if (turn) {
+      if (open.length > 0) {
         emit(
           lineEvent(
             "turn_goes_on",

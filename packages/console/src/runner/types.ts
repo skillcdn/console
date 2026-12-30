@@ -6,6 +6,7 @@ import type {
   WriterHow,
 } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
+import type { TurnRead } from "./turn-read.js";
 
 // What the runner's modules are to one another (ADR-0085, docs/specs/runner.md): a driver speaks
 // to one product, a wake source raises wakes from outside the console, a service keeps the
@@ -64,9 +65,12 @@ export type DriverEvent =
   /**
    * The product took a message: the oldest it was sent and had not said so of. Said once for
    * every message sent, when the product reads it, so that a message handed over in a turn is
-   * on the record where the agent came to it and not where it was written.
+   * on the record where the agent came to it and not where it was written. `begins` is true
+   * where a turn began with it that could only once every turn before it in the conversation was
+   * over (ADR-0384): said by a driver whose product works on where the runner cannot reach, so
+   * that a turn nobody was told the end of is not said to run still.
    */
-  | { readonly type: "taken" }
+  | { readonly type: "taken"; readonly begins?: true | undefined }
   /**
    * A turn completed: the agent is done with what it was sent, and waits for more. With what the
    * turn read, where the product counts it (ADR-0233).
@@ -89,6 +93,13 @@ export type DriverEvent =
        * event no sooner than the runner reads it: every message handed over by then.
        */
       readonly messages?: number | undefined;
+      /**
+       * What the turn read of the runner's messages, by the lines of the runner's own in them
+       * (ADR-0384), where the product works on a machine the runner cannot reach and its session
+       * reported so: the end is an end for those, whichever session of the runner's handed them
+       * over, and `messages` counts none then.
+       */
+      readonly read?: TurnRead | undefined;
     }
   /**
    * The product put the conversation so far in fewer words of its own, as one does whose
@@ -270,9 +281,11 @@ export interface DriverSession {
   /**
    * Takes what the product's own session reported through the console (ADR-0381), and says
    * what it reads of it as events, as it does of what a process writes. Left out by a driver
-   * that reads its product's process, which is told nothing this way.
+   * that reads its product's process, which is told nothing this way. `false` says that the
+   * session reads none any more, since it is over or ends: the runner keeps the report for the
+   * session after.
    */
-  told?(report: DriverReport): void;
+  told?(report: DriverReport): boolean;
   /** What the product does, as whole blocks, until it ends. Read once. */
   readonly events: AsyncIterable<DriverEvent>;
 }

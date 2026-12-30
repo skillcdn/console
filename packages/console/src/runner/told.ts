@@ -2,13 +2,19 @@ import type { RestSignal } from "../schemas.js";
 import type { Cut, CutFacts } from "./cut.js";
 import {
   countIn,
+  isIn,
+  isShared,
+  type Listed,
+  MAX_OPEN_TURNS,
   type NumberRange,
   numbersIn,
+  rangesListed,
   rangesOf,
   rangesWithout,
   STANDINGS,
   type Standing,
 } from "./ranges.js";
+import { endOf, isNumbered, READ_NOTHING, type TurnRead } from "./turn-read.js";
 
 // What the agent was told (ADR-0384): the one record of every signal the runner holds, where it
 // is and what the agent's conversation holds of it. Everything that is said again, named, counted
@@ -56,12 +62,6 @@ interface Entry {
   cut: boolean;
   /** It is said again for the cut alone: let go of with it. */
   again: boolean;
-  /**
-   * The message whose turn may run still where the product works, for all that was refused or
-   * ended here since: 0 for one of a session before this one, and none that can be counted
-   * (`ELSEWHERE`) for one of another conversation, whose end is told of nowhere here.
-   */
-  runs: number | undefined;
   /** A product that did not start was handed it; `last` where a reset gave it one more try. */
   tried: "once" | "last" | undefined;
 }
@@ -83,17 +83,47 @@ export type Handed<M> = M & {
   readonly cuts?: boolean;
   /** The signals in doubt it named. */
   readonly doubt?: Doubt | undefined;
+  /** What its own lines say of its signals, by which a turn's end names it. */
+  readonly says?: TurnRead;
+};
+
+/**
+ * A turn that is not known to be over, for one message that it began with or that it took (ADR-0384):
+ * what its end settles, whenever that is told of. Where the product works on a machine the runner
+ * cannot reach a turn goes on past a refusal, past the end of its session and past the runner.
+ */
+export interface OpenTurn {
+  /** The signals of the message: said, named by itself or by the word of a cut, or counted. */
+  readonly signals: readonly NumberRange[];
+  readonly says: TurnRead;
+  /** The signals in doubt it was told of. */
+  readonly doubt?: Doubt | undefined;
+  /** Whether it was told that the agent was cut, of the cut that stands. */
+  readonly tells?: boolean | undefined;
+  /** Whether that cut is of this turn. */
+  readonly cut?: boolean | undefined;
+  /** Whether it is in a conversation the agent goes on in no more: no end that is told of here is its. */
+  readonly elsewhere?: boolean | undefined;
+}
+type Turn<M> = OpenTurn & {
+  /** Which message of the session: 0 for one of a session before. */
+  readonly nth: number;
+  /** How many of the doubts that are named no more were told of once it was: `Doubt.more`, counted from the first ever. */
+  readonly older: number;
+  /** The message, but of a turn that a runner before this one knew. */
+  readonly message?: Handed<M>;
 };
 
 /** What the state file holds of the record (`RunnerState`). */
 export interface ToldKept {
   readonly delivered: number;
-  readonly kept?: readonly number[] | undefined;
+  readonly kept?: Listed | undefined;
   readonly told?: { readonly [how in Standing]?: readonly NumberRange[] | undefined } | undefined;
   readonly atWork?: Pick<Cut, "signals" | "summed"> | undefined;
   readonly cut?: Cut | undefined;
   readonly unsure?: readonly NumberRange[] | undefined;
   readonly unsureMore?: number | undefined;
+  readonly turns?: readonly OpenTurn[] | undefined;
 }
 
 /** How the product refused what it was handed. */
@@ -105,8 +135,6 @@ export type Refusal =
   /** It failed, or its model refused. */
   | { readonly how: "failed" };
 
-/** The most signals the state file lists one by one: what the agent was told is kept as ranges. */
-export const MAX_KEPT = 50;
 /**
  * The most ranges of signals in doubt that are kept (ADR-0384). Signals that go in one call are
  * numbered one after another and are one range, however many: fifty ranges are fifty calls lost
@@ -114,9 +142,7 @@ export const MAX_KEPT = 50;
  * counted, for the record and for the agent.
  */
 export const MAX_UNSURE_RANGES = 50;
-/** Which message a turn began with that runs in a conversation the agent goes on in no more: no end that is said here is its. */
-const ELSEWHERE = Number.POSITIVE_INFINITY;
-/** The most numbers read from a state file for one standing: a file may say any range. */
+/** The most numbers read from one list of a state file: a file may say any range. */
 const MAX_TOLD = 1000;
 
 /**
@@ -137,30 +163,29 @@ export function createTold<M extends object>(of: {
   let most = 0;
   /** The messages the product was handed and has not said it took, the oldest first. */
   let handed: Handed<M>[] = [];
-  /** Those it took in the turn under way. One it took and was not handed, for all this knows, counts as one that held nothing. */
-  let taken: (Handed<M> | undefined)[] = [];
+  /** The turn under way, a message each. One the product took and was not handed, for all this knows, counts as one that held nothing. */
+  let taken: Turn<M>[] = [];
   /** The first message of the work under way: one before it was refused, or its turn is over. */
   let from = 1;
   /**
-   * Those it took in a turn that may run still where the product works, for all that was refused
-   * since: what the turn's end settles beside its signals, a doubt they told, is settled by it yet.
+   * The turns before it that nobody here waits for and that may run still, the oldest first. Under
+   * a driver that remembers nothing each is one of the runner before it, whose product worked away
+   * (ADR-0392): its end is told to nobody here, and no turn of this one's own is among them.
    */
-  let running: { readonly nth: number; readonly message: Handed<M> }[] = [];
+  let open: Turn<M>[] = [];
+  /** Whether a runner ended with the turn under way, this one or the one before it: which turns the cut that is said next is of is noted. */
+  let isFound = false;
   let doubt: readonly NumberRange[] = [];
   /** The signals in doubt that are named no more: how many there were ever, and how many of them the agent was told of. */
   let older = { ever: 0, told: 0 };
   /** How many there were ever as a message was handed over that told of them. */
   const olderBy = new WeakMap<object, number>();
-  /** Those in doubt since a message that named them was lost, whose own turn may run still: with the message that turn began with (`runs`). */
-  const doubtRuns = new Map<number, number>();
   /** The work that was cut and that the agent is not done with, how far the word of it is, and which message carries that. */
   let cut: CutFacts | undefined;
   let word: { readonly how: "owed" | "handed" | "read" | "over"; readonly nth: number } = {
     how: "owed",
     nth: 0,
   };
-  /** The message that carried that word into a turn which may run still, for all that was refused since: as an `Entry` says it (`runs`). */
-  let wordRuns: number | undefined;
 
   const inPlace = (...places: readonly Place[]): Entry[] =>
     [...entries.values()]
@@ -178,7 +203,6 @@ export function createTold<M extends object>(of: {
       unsaid: false,
       cut: false,
       again: false,
-      runs: undefined,
       tried: undefined,
       ...more,
     };
@@ -192,6 +216,9 @@ export function createTold<M extends object>(of: {
     });
   const upTo = (messages: readonly Handed<M>[], nth: number): Handed<M>[] =>
     messages.filter((message) => message.nth <= nth);
+  /** Those the state file tells of, whose words the stream has not brought once more. */
+  const unheard = (): Entry[] =>
+    inPlace("asked", "cut").filter(({ signal }) => signal === undefined);
 
   /** Counts what is delivered: in order, and never past one that waits or that the product has not said it took. */
   const count = (): void => {
@@ -206,10 +233,18 @@ export function createTold<M extends object>(of: {
         entries.delete(number);
       }
     }
+    open = open.filter(settlesMore);
   };
+  /** Whether a turn's end would settle anything yet: a signal the agent is not done with or that is in doubt, a doubt, or the cut. */
+  const settlesMore = (turn: Turn<M>): boolean =>
+    ((cut !== undefined || isFound) && (turn.tells === true || turn.cut === true)) ||
+    (turn.doubt !== undefined && (isShared(turn.doubt.ranges, doubt) || turn.older > older.told)) ||
+    [...entries.values()].some(
+      ({ number, place }) => place !== "done" && isIn(turn.signals, number),
+    ) ||
+    isShared(turn.signals, doubt);
   const done = (entry: Entry): void => {
     Object.assign(entry, { place: "done", told: undefined, cut: false, again: false });
-    entry.runs = undefined;
     most = Math.max(most, entry.number);
   };
   /** What was only named went to a conversation that holds none of it: said whole with the next message. */
@@ -233,41 +268,58 @@ export function createTold<M extends object>(of: {
     return gone;
   };
   const inDoubt = (): Doubt => ({ ranges: doubt, more: older.ever - older.told });
-  const doubtTold = (messages: readonly (Handed<M> | undefined)[]): void => {
-    for (const message of messages) {
-      if (message?.doubt !== undefined) {
-        doubt = rangesWithout(doubt, message.doubt.ranges);
+  const doubtTold = (turns: readonly Turn<M>[]): void => {
+    for (const turn of turns) {
+      if (turn.doubt !== undefined) {
+        doubt = rangesWithout(doubt, turn.doubt.ranges);
         // Two messages may tell of the same: each says how far, and none is counted off twice.
-        older = { ...older, told: Math.max(older.told, olderBy.get(message) ?? 0) };
+        older = { ...older, told: Math.max(older.told, turn.older) };
       }
     }
   };
-  /** One the word of a cut would name, and that no conversation of the agent's holds: said whole where its words are here, and else named as one in doubt, with the command that reads it. */
+  /** The turn a message is in from here on. */
+  const turnOf = (message: Handed<M>, signals: readonly Entry[]): Turn<M> => ({
+    nth: message.nth,
+    signals: rangesOf(signals.map(({ number }) => number)),
+    says: message.says ?? READ_NOTHING,
+    doubt: message.doubt,
+    older: message.doubt === undefined ? 0 : (olderBy.get(message) ?? 0),
+    tells: message.cuts,
+    message,
+  });
+  /** Whether a turn that holds it may run still, for all that is known here. */
+  const mayRun = (number: number): boolean => open.some(({ signals }) => isIn(signals, number));
+  /**
+   * One the word of a cut would name, and that no conversation of the agent's holds: said whole,
+   * once the stream brought its words again where they are not here. Where the word of the cut
+   * went out already, that a turn had begun with it is said ahead of it.
+   */
   const cutUnheld = (entry: Entry): void => {
-    if (entry.signal !== undefined) {
-      // One that the word named, in a turn which may run still, is done with as that turn is.
-      const runs = entry.place === "cut" ? wordRuns : undefined;
-      wait(entry, { again: true, cut: true, runs });
-    } else {
-      done(entry);
-      doubtOf([entry.number]);
-    }
+    Object.assign(entry, {
+      place: entry.signal === undefined ? "asked" : "waits",
+      again: true,
+      cut: true,
+      ...(word.how === "owed" ? {} : { told: "before" }),
+    });
   };
-  /** The turn under way is this session's no more, and `runs` on where the product works, for all that is known: its end settles what it was told of all the same. */
-  const turnGoes = (runs: boolean): void => {
+  /**
+   * The turn under way is waited for here no more, and `runs` on where the product works, for all
+   * that is known: its end settles what it was told of all the same. `isCut` says that the cut
+   * that is said next is this turn's, and no turn's before it.
+   */
+  const turnGoes = (runs: boolean, isCut = false): void => {
+    if (isCut) {
+      taken = taken.map((turn) => ({ ...turn, cut: true }));
+      open = open.map((turn) => ({ ...turn, cut: false }));
+    }
     if (runs) {
-      running.push(
-        ...taken.flatMap((message) =>
-          message === undefined ? [] : [{ nth: message.nth, message }],
-        ),
-      );
+      open.push(...taken);
     }
     taken = [];
   };
-  /** The word of the cut is owed still: the message that carried it was not taken, or its turn did not end well; `anew` where all that turn was handed is said again, and `runs` where that turn may go on all the same. */
-  const wordOwed = (nth = Number.POSITIVE_INFINITY, anew = remembers, runs = false): void => {
+  /** The word of the cut is owed still: the message that carried it was not taken, or its turn did not end well; `anew` where all that turn was handed is said again. */
+  const wordOwed = (nth = Number.POSITIVE_INFINITY, anew = remembers): void => {
     if (word.nth <= nth && (word.how === "handed" || (anew && word.how === "read"))) {
-      wordRuns = runs ? word.nth : wordRuns;
       word = { how: "owed", nth: 0 };
       for (const entry of inPlace("cut")) {
         if (entry.told !== "unanswered") {
@@ -279,7 +331,6 @@ export function createTold<M extends object>(of: {
   const cutOver = (): void => {
     cut = undefined;
     word = { how: "owed", nth: 0 };
-    wordRuns = undefined;
     for (const entry of entries.values()) {
       if (entry.place === "cut") {
         done(entry);
@@ -290,36 +341,48 @@ export function createTold<M extends object>(of: {
     count();
   };
 
-  const cutSignals = (): Pick<Cut, "signals" | "summed"> => {
-    const all = [...entries.values()]
-      .filter((entry) => entry.cut && entry.place !== "done")
-      .sort((one, other) => one.number - other.number);
+  const signalsOf = (all: readonly Entry[]) => {
     const summed = all.filter((entry) => entry.summed).map(({ number }) => number);
     return {
-      signals: all.map(({ number }) => number).slice(-MAX_KEPT),
-      ...(summed.length === 0 ? {} : { summed: summed.slice(-MAX_KEPT) }),
+      signals: rangesOf(all.map(({ number }) => number)),
+      ...(summed.length === 0 ? {} : { summed: rangesOf(summed) }),
     };
   };
-  const atWork = (): Pick<Cut, "signals" | "summed"> => {
-    const all = inPlace("making", "handed", "turn").filter(
-      ({ nth, place }) => place === "making" || nth >= from,
+  const cutSignals = () =>
+    signalsOf([...entries.values()].filter((entry) => entry.cut && entry.place !== "done"));
+  const atWork = () =>
+    signalsOf(
+      inPlace("making", "handed", "turn").filter(
+        ({ nth, place }) => place === "making" || nth >= from,
+      ),
     );
-    const summed = all.filter((entry) => entry.summed).map(({ number }) => number);
-    return {
-      signals: all.map(({ number }) => number).slice(-MAX_KEPT),
-      ...(summed.length === 0 ? {} : { summed: summed.slice(-MAX_KEPT) }),
-    };
-  };
-  const kept = (beside: readonly number[] = []): number[] =>
-    [
-      ...new Set([
+  const kept = (beside: readonly number[] = []): NumberRange[] =>
+    rangesOf(
+      [
         ...inPlace("asked", "waits", "making", "handed").map(({ number }) => number),
         ...beside,
-      ]),
+      ].filter((number) => number <= delivered),
+    );
+  /**
+   * The turns that are not known to be over, for a runner started after: those nobody waits for
+   * any more, and the one under way, which is cut where that runner finds the agent at work.
+   */
+  const turns = (): OpenTurn[] =>
+    [
+      ...open.map((turn) => (taken.length > 0 ? { ...turn, cut: false } : turn)),
+      ...taken.filter(({ nth }) => remembers && nth > 0).map((turn) => ({ ...turn, cut: true })),
     ]
-      .filter((number) => number <= delivered)
-      .sort((one, other) => one - other)
-      .slice(0, MAX_KEPT);
+      .slice(-MAX_OPEN_TURNS)
+      .map(({ signals, says, doubt: told, older: upTo, tells, cut: isCut, elsewhere }) => ({
+        signals,
+        says,
+        ...(told === undefined
+          ? {}
+          : { doubt: { ranges: told.ranges, more: Math.max(0, upTo - older.told) } }),
+        ...(tells === true ? { tells } : {}),
+        ...(isCut === true ? { cut: isCut } : {}),
+        ...(elsewhere === true ? { elsewhere } : {}),
+      }));
   /**
    * What the agent was told, as ranges: of a signal that is done with and delivered nothing,
    * since no runner meets it again, and of one the runner holds itself (`beside`) nothing either,
@@ -354,30 +417,25 @@ export function createTold<M extends object>(of: {
     isBefore: (number: number): boolean => entries.get(number)?.told === "before",
     /** Whether a turn began with it already. */
     isTold: (number: number): boolean => entries.get(number)?.told !== undefined,
-    /** Whether its turn may run still, for all that is known here. */
-    mayRun: (number: number): boolean => entries.get(number)?.runs !== undefined,
+    mayRun,
     /** Whether the state file told of signals the stream has not brought once more. */
-    asks: (): boolean => inPlace("asked").length > 0,
+    asks: (): boolean => unheard().length > 0,
     /** After which signal the stream is read from: before the first whose words are not here. */
-    readsAfter: (): number =>
-      Math.min(
-        delivered,
-        ...[...entries.values()]
-          .filter(({ place, signal }) =>
-            place === "cut" ? remembers && signal === undefined : place === "asked",
-          )
-          .map(({ number }) => number - 1),
-      ),
+    readsAfter: (): number => Math.min(delivered, ...unheard().map(({ number }) => number - 1)),
     /** The messages handed over and not taken, the oldest first. */
     handed: (): readonly Handed<M>[] => handed,
+    /** The messages whose turn is not over: handed over, or in the turn under way. */
+    going: (): readonly Handed<M>[] => [
+      ...taken.flatMap(({ message }) => (message === undefined ? [] : [message])),
+      ...handed,
+    ],
     /** Whether a turn is under way, for all that the product said: it was handed a message, or took one, since the last was over. */
-    underWay: (): boolean =>
-      [...handed, ...taken].some((message) => message !== undefined && message.nth >= from),
+    underWay: (): boolean => [...handed, ...taken].some(({ nth }) => nth >= from),
     /** What the agent is to be told is in doubt: nothing while a message that says so is handed over, or in the turn under way. */
     doubted: (): Doubt | undefined => {
       const owed = inDoubt();
       return (owed.ranges.length === 0 && owed.more === 0) ||
-        [...handed, ...taken].some((message) => message?.doubt !== undefined)
+        [...handed, ...taken].some((one) => one.doubt !== undefined)
         ? undefined
         : owed;
     },
@@ -407,6 +465,7 @@ export function createTold<M extends object>(of: {
     atWork,
     cutSignals,
     unsure: inDoubt,
+    turns,
     /** All that the state file holds of it, in one word: written again where it changed. */
     stamp: (beside: readonly number[] = []): string =>
       JSON.stringify([
@@ -416,6 +475,7 @@ export function createTold<M extends object>(of: {
         atWork(),
         cutSignals(),
         inDoubt(),
+        turns(),
       ]),
 
     // What happens.
@@ -428,11 +488,14 @@ export function createTold<M extends object>(of: {
     starts(file: ToldKept, goesOn: boolean): void {
       delivered = file.delivered;
       most = delivered;
-      for (const number of file.kept ?? []) {
+      const numbersOf = (listed: Listed | undefined): number[] =>
+        numbersIn(rangesListed(listed), MAX_TOLD);
+      const keptOnce = rangesListed(file.kept);
+      for (const number of numbersOf(file.kept)) {
         enter(number, "asked");
       }
       for (const how of STANDINGS) {
-        for (const number of numbersIn(file.told?.[how] ?? [], MAX_TOLD)) {
+        for (const number of numbersOf(file.told?.[how])) {
           if (how === "done") {
             if (number > delivered) {
               enter(number, "done");
@@ -443,22 +506,21 @@ export function createTold<M extends object>(of: {
           }
         }
       }
-      const summed = new Set([...(file.atWork?.summed ?? []), ...(file.cut?.summed ?? [])]);
-      const ofKept = new Set(file.kept ?? []);
-      for (const number of [...(file.atWork?.signals ?? []), ...(file.cut?.signals ?? [])]) {
+      const summed = rangesListed([...(file.atWork?.summed ?? []), ...(file.cut?.summed ?? [])]);
+      for (const number of [...numbersOf(file.atWork?.signals), ...numbersOf(file.cut?.signals)]) {
         const entry = entries.get(number) ?? enter(number, "asked");
         if (entry.place === "done") {
           continue;
         }
         entry.cut = true;
-        entry.summed = summed.has(number);
+        entry.summed = isIn(summed, number);
         if (entry.summed) {
           gone(entry);
         }
         // What the product never took is past what is delivered: it comes from the stream all the
         // same, and stays the agent's to read where the cut is let go of. So does what was kept.
         const wasTaken = number <= delivered || entry.told !== undefined;
-        if (!wasTaken || ofKept.has(number)) {
+        if (!wasTaken || isIn(keptOnce, number)) {
           continue;
         }
         if (goesOn && !entry.summed && entry.told !== "before") {
@@ -473,6 +535,13 @@ export function createTold<M extends object>(of: {
         const { signals: _signals, summed: _summed, ...facts } = file.cut;
         cut = facts;
       }
+      open = (file.turns ?? []).slice(-MAX_OPEN_TURNS).map((turn) => ({
+        ...turn,
+        nth: 0,
+        older: turn.doubt?.more ?? 0,
+        elsewhere: turn.elsewhere === true || !goesOn,
+      }));
+      isFound = file.atWork !== undefined;
       count();
     },
 
@@ -571,16 +640,33 @@ export function createTold<M extends object>(of: {
       }
     },
 
-    /** The product took the oldest message it was handed: a turn began with it, or it joined the one under way. */
-    takes(): Handed<M> | undefined {
+    /**
+     * The product took the oldest message it was handed: a turn began with it, or it joined the
+     * one under way. `begins` where a turn did, and could only once every one before it in the
+     * conversation was over: of those nobody was told how they ended, and what they were told
+     * stands above.
+     */
+    takes(begins = false): Handed<M> | undefined {
       const message = handed.shift();
-      taken.push(message);
+      if (begins) {
+        const past = open.filter(({ elsewhere }) => elsewhere !== true);
+        doubtTold(past);
+        open = open.filter((turn) => !past.includes(turn));
+      }
       if (message === undefined) {
+        taken.push({ nth: 0, signals: [], says: READ_NOTHING, older: 0 });
         return undefined;
       }
       // One before it failed, and the product goes on: this is the work under way from here.
       from = Math.min(from, message.nth);
-      for (const entry of ofMessage(message)) {
+      const begun = ofMessage(message);
+      const turn = turnOf(message, [
+        ...begun.filter(({ unsaid }) => !unsaid),
+        // The word of a cut names these, and its turn is told of them as of any that is named.
+        ...(message.cuts === true ? inPlace("cut") : []),
+      ]);
+      taken.push(turn);
+      for (const entry of begun) {
         most = Math.max(most, entry.number);
         if (entry.unsaid) {
           saidNot(entry);
@@ -593,7 +679,6 @@ export function createTold<M extends object>(of: {
           (entry.named && entry.told !== "unanswered");
         Object.assign(entry, {
           place: "turn",
-          runs: undefined,
           told: of.holds ? "unanswered" : undefined,
           summed: of.holds && isLess,
         });
@@ -606,7 +691,12 @@ export function createTold<M extends object>(of: {
         }
       }
       if (!remembers) {
-        doubtTold([message]);
+        doubtTold([turn]);
+        // The agent was told that the turn before may run, and is at it itself from here.
+        open = open.map((before) => ({
+          ...before,
+          signals: rangesWithout(before.signals, turn.signals),
+        }));
       }
       count();
       return message;
@@ -620,14 +710,21 @@ export function createTold<M extends object>(of: {
     },
 
     /**
-     * A turn is over and ended well, for the first `nth` messages of the session: the agent is
-     * done with them, and with no other. `known` is false where nothing said so, and its driver
-     * waits for the turn no longer. What the product had not said it took of them is read.
+     * A turn is over and ended well: the agent is done with the messages it read, and with no
+     * other. Which these are the end says itself (`read`, `turn-read.ts`), of a product that works
+     * on a machine the runner cannot reach; else they are the first `nth` of the session, with
+     * what the product had not said it took of them. `known` is false where nothing said that the
+     * turn is over, and its driver waits for it no longer. It may be a turn that nobody here
+     * waited for any more, of a session or a runner before this one: what a message on its way
+     * only names of it is done with too, and what one that was lost named is in no doubt. A turn
+     * before the one that ended, whose end nobody was told of, is waited for no longer: what it
+     * held is the agent's to look at.
      */
-    over(nth: number, known = true): readonly Handed<M>[] {
-      const read = upTo(handed, nth);
-      handed = handed.filter((message) => message.nth > nth);
-      for (const entry of read.flatMap(ofMessage)) {
+    over(nth: number, known = true, read?: TurnRead): readonly Handed<M>[] {
+      const messages = read === undefined ? upTo(handed, nth) : [];
+      const readNow = messages.flatMap(ofMessage);
+      handed = handed.filter((message) => !messages.includes(message));
+      for (const entry of readNow) {
         if (entry.unsaid) {
           most = Math.max(most, entry.number);
           saidNot(entry);
@@ -635,38 +732,53 @@ export function createTold<M extends object>(of: {
           done(entry);
         }
       }
-      for (const entry of inPlace("turn")) {
-        if (entry.nth <= nth) {
-          done(entry);
+      const past = known ? open.filter(({ elsewhere }) => elsewhere !== true) : [];
+      const { ended, missed }: { ended: readonly Turn<M>[]; missed: readonly Turn<M>[] } =
+        read === undefined
+          ? { ended: [...past, ...taken].filter((turn) => turn.nth <= nth), missed: [] }
+          : // One that names no signal is one of the turn under way, where that has such a message.
+            endOf(isNumbered(read) ? [...past, ...taken] : [...taken, ...past], read);
+      const heldBy = (turns: readonly Turn<M>[]): Entry[] =>
+        [...entries.values()].filter(
+          ({ number, unsaid }) => !unsaid && turns.some(({ signals }) => isIn(signals, number)),
+        );
+      for (const entry of heldBy(ended)) {
+        done(entry);
+      }
+      for (const entry of heldBy(missed)) {
+        if (entry.place === "turn") {
+          wait(entry);
         }
       }
-      for (const entry of inPlace("waits", "making", "handed")) {
-        // Kept for the agent as a message behind it was refused: its own turn ended well since,
-        // also where a message that is not taken yet names it.
-        if (known && entry.runs !== undefined && entry.runs <= nth) {
-          done(entry);
-        }
+      if (missed.some(({ tells }) => tells === true)) {
+        wordOwed();
       }
-      const isOver = (message: { readonly nth: number } | undefined): boolean =>
-        message === undefined || message.nth <= nth;
-      doubtTold(remembers ? [...taken.filter(isOver), ...read] : read);
-      taken = taken.filter((message) => !isOver(message));
+      doubtTold([...ended, ...messages.map((message) => turnOf(message, []))]);
       if (known) {
-        doubtTold(running.filter(isOver).map(({ message }) => message));
-        running = running.filter((one) => !isOver(one));
-        for (const [number, runs] of doubtRuns) {
-          if (runs <= nth) {
-            doubt = rangesWithout(doubt, [[number, number]]);
-            doubtRuns.delete(number);
-          }
-        }
+        doubt = rangesWithout(
+          doubt,
+          ended.flatMap(({ signals }) => signals),
+        );
       }
-      from = Math.max(from, nth + 1);
+      open = [
+        ...open.filter((turn) => !ended.includes(turn)),
+        ...taken.filter((turn) => missed.includes(turn)),
+      ];
+      taken = taken.filter((turn) => !ended.includes(turn) && !missed.includes(turn));
+      from = Math.min(
+        Math.max(from, nth + 1),
+        ...taken.filter((turn) => turn.nth > 0).map((turn) => turn.nth),
+      );
       if (
         cut !== undefined &&
-        ((word.how !== "owed" && word.nth <= nth) ||
-          // The turn that began with the word ended well, for all that was refused after it.
-          (known && wordRuns !== undefined && wordRuns <= nth))
+        ((read === undefined && word.how !== "owed" && word.nth <= nth) ||
+          // The turn that began with the word ended well, for all that was refused after it; or
+          // the one that was cut did, and nothing is left to come back to.
+          ended.some(({ tells }) => tells === true) ||
+          (known &&
+            ended.some((turn) => turn.cut === true) &&
+            inPlace("cut").length === 0 &&
+            !open.some((turn) => turn.cut === true && turn.elsewhere !== true)))
       ) {
         if (remembers) {
           cutOver();
@@ -680,7 +792,7 @@ export function createTold<M extends object>(of: {
         }
       }
       count();
-      return read;
+      return messages;
     },
 
     /**
@@ -713,12 +825,12 @@ export function createTold<M extends object>(of: {
       const letGo: Entry[] = [];
       if (refusal.how === "limit") {
         const unread = new Set(
-          refusal.unread === 0 ? [] : taken.slice(-refusal.unread).map((message) => message?.nth),
+          refusal.unread === 0 ? [] : taken.slice(-refusal.unread).map((turn) => turn.nth),
         );
         for (const entry of begun) {
           // Under a desk away whatever the agent said since is no answer: its turn did not end well.
           if (remembers || unread.has(entry.nth)) {
-            wait(entry, { runs: runs ? entry.nth : undefined });
+            wait(entry);
             again.push(entry);
           } else {
             done(entry);
@@ -731,7 +843,7 @@ export function createTold<M extends object>(of: {
       } else {
         for (const entry of begun) {
           if (remembers) {
-            wait(entry, { runs: runs ? entry.nth : undefined });
+            wait(entry);
           } else if (of.away) {
             done(entry);
           } else {
@@ -745,7 +857,7 @@ export function createTold<M extends object>(of: {
           }
           wait(entry, {
             // A product that took nothing is told all of it again, where nothing is remembered.
-            ...(remembers ? {} : { told: undefined }),
+            ...(remembers || entry.told === "before" ? {} : { told: undefined }),
             ...(refusal.how === "start" ? { tried: "once" } : {}),
           });
           again.push(entry);
@@ -756,14 +868,13 @@ export function createTold<M extends object>(of: {
         entry.tried = undefined;
       }
       handed = handed.filter((message) => !messages.includes(message));
-      const isRead = !messages.some((message) => message.cuts === true);
       turnGoes(runs);
       from = Math.max(from, nth + 1);
-      wordOwed(nth, remembers || refusal.how === "start", runs && isRead);
+      wordOwed(nth, remembers || refusal.how === "start");
       count();
-      const signalsOf = (some: readonly Entry[]): RestSignal[] =>
+      const wordsOf = (some: readonly Entry[]): RestSignal[] =>
         some.flatMap(({ signal }) => (signal === undefined ? [] : [signal]));
-      return { again: signalsOf(again), gone: signalsOf(letGo), messages };
+      return { again: wordsOf(again), gone: wordsOf(letGo), messages };
     },
 
     /**
@@ -785,9 +896,6 @@ export function createTold<M extends object>(of: {
       }
       const lost = ofMessage(message);
       for (const entry of lost) {
-        if (entry.runs !== undefined) {
-          doubtRuns.set(entry.number, entry.runs);
-        }
         done(entry);
         entry.tried = undefined;
       }
@@ -841,25 +949,17 @@ export function createTold<M extends object>(of: {
 
     /** The agent goes on in a conversation that holds nothing of what it was told so far. */
     another(): void {
-      if (wordRuns !== undefined) {
-        wordRuns = ELSEWHERE;
-      }
       for (const entry of [...entries.values()]) {
         if (entry.place === "handed" && entry.named) {
           entry.unsaid = true;
         }
         gone(entry);
-        if (entry.runs !== undefined) {
-          entry.runs = ELSEWHERE;
-        }
         if (entry.place === "cut") {
           cutUnheld(entry);
         }
       }
       // No end that is told of here is that of a turn there.
-      running = [];
-      wordRuns = undefined;
-      doubtRuns.clear();
+      open = open.map((turn) => ({ ...turn, elsewhere: true }));
       count();
     },
 
@@ -883,6 +983,8 @@ export function createTold<M extends object>(of: {
      * (`goesOn`), and is else said whole again.
      */
     cuts(facts: CutFacts, goesOn: boolean): void {
+      cut = facts;
+      word = { how: "owed", nth: 0 };
       for (const entry of inPlace("waits", "turn", "cut")) {
         if (entry.place === "waits") {
           // Handed over in the turn, and never taken.
@@ -894,10 +996,10 @@ export function createTold<M extends object>(of: {
           cutUnheld(entry);
         }
       }
-      turnGoes(remembers);
-      cut = facts;
-      word = { how: "owed", nth: 0 };
-      wordRuns = undefined;
+      turnGoes(remembers, !isFound);
+      // Nobody was told of this one yet.
+      open = open.map((turn) => ({ ...turn, tells: false }));
+      isFound = false;
       count();
     },
 
@@ -937,7 +1039,8 @@ export function createTold<M extends object>(of: {
      * on with the conversation.
      */
     ends(isAtWork: boolean): void {
-      turnGoes(remembers);
+      turnGoes(remembers, isAtWork);
+      isFound = isAtWork;
       for (const entry of inPlace("waits", "turn")) {
         if (entry.place === "turn" && !isAtWork) {
           done(entry);
@@ -952,17 +1055,10 @@ export function createTold<M extends object>(of: {
     opens(): void {
       handed = [];
       taken = [];
-      running = running.map(({ message }) => ({ nth: 0, message }));
-      wordRuns = wordRuns === undefined ? undefined : 0;
-      for (const number of doubtRuns.keys()) {
-        doubtRuns.set(number, 0);
-      }
+      open = open.map((turn) => ({ ...turn, nth: 0 }));
       from = 1;
       for (const entry of entries.values()) {
         entry.nth = 0;
-        if (entry.runs !== undefined && entry.runs !== ELSEWHERE) {
-          entry.runs = 0;
-        }
       }
     },
   };

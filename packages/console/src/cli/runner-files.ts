@@ -2,8 +2,15 @@ import { MAX_SOURCE_KEPT, MAX_SOURCE_KEPT_LENGTH } from "../agent-hosting.js";
 import { parseVersion } from "../compat.js";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { type AtWork, CUT_BY, type Cut, type CutBy } from "../runner/cut.js";
-import { type NumberRange, rangesOf, STANDINGS } from "../runner/ranges.js";
+import {
+  MAX_OPEN_TURNS,
+  MAX_RANGES,
+  type NumberRange,
+  rangesOf,
+  STANDINGS,
+} from "../runner/ranges.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
+import type { OpenTurn } from "../runner/told.js";
 import { hasForbiddenCodePoint } from "../text.js";
 
 // The runner's own files under the desk's `work/`, as `console runner` reads them back and
@@ -38,29 +45,20 @@ const momentOf = (value: unknown): number | undefined =>
     ? value
     : undefined;
 
-/** A signal's numbers, no more than a runner writes down. */
-const numbersOf = (value: unknown): number[] =>
-  Array.isArray(value)
-    ? value.filter((number): number is number => momentOf(number) !== undefined).slice(-50)
-    : [];
+/** One entry of a list of signals: a range, or a number alone, as a file of a runner before this one has it, which is a range of one. */
+const rangeIn = (one: unknown): NumberRange[] => {
+  const alone = momentOf(one);
+  if (alone !== undefined) {
+    return [[alone, alone]];
+  }
+  const from = Array.isArray(one) && one.length === 2 ? momentOf(one[0]) : undefined;
+  const to = Array.isArray(one) && one.length === 2 ? momentOf(one[1]) : undefined;
+  return from !== undefined && to !== undefined && from <= to ? [[from, to]] : [];
+};
 
-/**
- * Signals in doubt as ranges (ADR-0384), no more than a runner writes down: each from a number
- * to one, and a number alone, as a file of a runner before this one has it, a range of one.
- */
-const rangesIn = (value: readonly unknown[]): NumberRange[] =>
-  rangesOf(
-    [],
-    value.flatMap((one): NumberRange[] => {
-      const alone = momentOf(one);
-      if (alone !== undefined) {
-        return [[alone, alone]];
-      }
-      const from = Array.isArray(one) && one.length === 2 ? momentOf(one[0]) : undefined;
-      const to = Array.isArray(one) && one.length === 2 ? momentOf(one[1]) : undefined;
-      return from !== undefined && to !== undefined && from <= to ? [[from, to]] : [];
-    }),
-  ).slice(-50);
+/** Signals as ranges (ADR-0384), bounded. None for what is no list. */
+const rangesIn = (value: unknown): NumberRange[] =>
+  rangesOf([], (Array.isArray(value) ? value : []).flatMap(rangeIn)).slice(-MAX_RANGES);
 
 /** How long the name of a model may be, as a runner keeps the one a conversation was begun with. */
 const MAX_MODEL_LENGTH = 200;
@@ -88,13 +86,14 @@ function workOf(json: Readonly<Record<string, unknown>>) {
       ? json.session
       : undefined;
   const call = wordsOf(json.call, MAX_CALL_LENGTH);
-  const summed = numbersOf(json.summed);
+  const summed = rangesIn(json.summed);
   return {
     since: momentOf(json.since),
     session,
     rest: {
       turn: json.turn !== false,
-      signals: numbersOf(json.signals),
+      ...(json.away === true ? { away: true as const } : {}),
+      signals: rangesIn(json.signals),
       ...(summed.length === 0 ? {} : { summed }),
       ...(call === undefined ? {} : { call }),
     },
@@ -105,6 +104,29 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : undefined;
+
+/** The turns that are not known to be over (ADR-0384), no more than a runner writes down: one that does not read is left out. */
+const turnsOf = (value: unknown): OpenTurn[] =>
+  (Array.isArray(value) ? value : []).slice(-MAX_OPEN_TURNS).flatMap((one: unknown) => {
+    const json = recordOf(one);
+    if (json === undefined || !Array.isArray(json.signals)) {
+      return [];
+    }
+    const says = recordOf(json.says);
+    const doubt = recordOf(json.doubt);
+    return [
+      {
+        signals: rangesIn(json.signals),
+        says: { said: rangesIn(says?.said), named: rangesIn(says?.named) },
+        ...(doubt === undefined
+          ? {}
+          : { doubt: { ranges: rangesIn(doubt.ranges), more: momentOf(doubt.more) ?? 0 } }),
+        ...(json.tells === true ? { tells: true } : {}),
+        ...(json.cut === true ? { cut: true } : {}),
+        ...(json.elsewhere === true ? { elsewhere: true } : {}),
+      },
+    ];
+  });
 
 /** What the agent was at work with when the state was written (ADR-0321); nothing where it does not read. */
 function atWorkOf(value: unknown): AtWork | undefined {
@@ -179,6 +201,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const lasting: unknown = "lasting" in json ? json.lasting : undefined;
   const unsure: unknown = "unsure" in json ? json.unsure : undefined;
   const unsureMore: unknown = "unsureMore" in json ? json.unsureMore : undefined;
+  const turns = turnsOf("turns" in json ? json.turns : undefined);
   const fresh: unknown = "fresh" in json ? json.fresh : undefined;
   const begunWith: unknown = "begunWith" in json ? json.begunWith : undefined;
   const named: unknown = "named" in json ? json.named : undefined;
@@ -218,13 +241,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
           },
         }),
     // The signals the record has as delivered that the agent never read: taken from the stream once more.
-    ...(Array.isArray(kept)
-      ? {
-          kept: kept
-            .filter((number): number is number => momentOf(number) !== undefined)
-            .slice(0, 50),
-        }
-      : {}),
+    ...(Array.isArray(kept) ? { kept: rangesIn(kept) } : {}),
     // What the agent was told already (ADR-0384), by how it stands: ranges of signals' numbers.
     ...(told === undefined
       ? {}
@@ -277,10 +294,12 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     ...(atWork === undefined ? {} : { atWork }),
     ...(cut === undefined ? {} : { cut }),
     // The signals of which it is not known whether the product took them (ADR-0384), which the
-    // agent is named with its next message: ranges of signals' numbers, fifty at the most, and
-    // how many more the runner counts and names no more.
+    // agent is named with its next message: ranges of signals' numbers, and how many more the
+    // runner counts and names no more.
     ...(Array.isArray(unsure) ? { unsure: rangesIn(unsure) } : {}),
     ...(momentOf(unsureMore) === undefined ? {} : { unsureMore: momentOf(unsureMore) }),
+    // The turns that may run still where the product works, each with what its end settles.
+    ...(turns.length === 0 ? {} : { turns }),
     // Whether the conversation before was let go and the product named none since (ADR-0382).
     ...(fresh === true ? { fresh: true as const } : {}),
     // The model the conversation was begun with, where its driver said one (ADR-0382): a name
@@ -342,6 +361,52 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
         }
       : {}),
   };
+}
+
+/** The words of a state file that list signals, wherever in it they stand. */
+const SIGNALS: ReadonlySet<string> = new Set([
+  ...["kept", "unsure", "signals", "summed", "ranges", "said", "named"],
+  ...STANDINGS,
+]);
+
+/** A word of a state file as two of them are compared: signals as their ranges, whichever way they are listed, and an object's words in one order. */
+const comparedAs = (value: unknown, name: string): unknown => {
+  if (Array.isArray(value)) {
+    const ranges = SIGNALS.has(name) ? value.flatMap(rangeIn) : [];
+    return SIGNALS.has(name) && ranges.length === value.length
+      ? rangesOf([], ranges)
+      : value.map((one: unknown) => comparedAs(one, ""));
+  }
+  const json = recordOf(value);
+  return json === undefined
+    ? value
+    : Object.keys(json)
+        .sort()
+        .map((key) => [key, comparedAs(json[key], key)]);
+};
+
+/**
+ * The words of a state file that `runnerStateOf` does not read, or not whole: one a later release
+ * wrote, or wrote another way, and one that something else spoiled. Whoever hands a state on
+ * says them, so that what is not taken along is not lost in silence (ADR-0392).
+ */
+export function notReadIn(text: string | undefined): string[] {
+  if (text === undefined) {
+    return [];
+  }
+  let written: Readonly<Record<string, unknown>> | undefined;
+  try {
+    written = recordOf(JSON.parse(text));
+  } catch {
+    written = undefined;
+  }
+  if (written === undefined) {
+    return ["all of it"];
+  }
+  const read = recordOf(JSON.parse(JSON.stringify(runnerStateOf(text) ?? {}))) ?? {};
+  const as = (state: Readonly<Record<string, unknown>>, key: string): string | undefined =>
+    JSON.stringify(comparedAs(state[key], key));
+  return Object.keys(written).filter((key) => as(written, key) !== as(read, key));
 }
 
 /** How many names a wake source's file holds at the most, and how long a name and what stands under it may be. */

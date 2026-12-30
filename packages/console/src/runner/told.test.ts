@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { RestSignal } from "../schemas.js";
 import type { CutFacts } from "./cut.js";
+import { type NumberRange, rangesOf } from "./ranges.js";
 import { drawn } from "./testing/drawn.js";
 import { createTold, type Doubt, MAX_UNSURE_RANGES, type Refusal, type ToldKept } from "./told.js";
+import type { TurnRead } from "./turn-read.js";
 
 // The record of what the agent was told (ADR-0384), by itself: no runner, no file and no clock.
 // What the runner does with it is in `runner-told.test.ts`, over the drivers as they ship.
@@ -48,10 +50,12 @@ function told(name: Name, ...messages: readonly (readonly number[])[]) {
       record.keeps(signal(number));
     }
     record.begins(numbers);
-    record.hands({ nth: at + 1, signals: numbers.map(signal) });
+    record.hands({ nth: at + 1, signals: numbers.map(signal), says: said(...numbers) });
   });
   return record;
 }
+/** What a message says that has these under a header each, and what a turn read that read it. */
+const said = (...numbers: readonly number[]): TurnRead => ({ said: rangesOf(numbers), named: [] });
 /** What the state file holds of it, as it reads after it was written. */
 const kept = (record: ReturnType<typeof told>, working = true): ToldKept => {
   const { ranges, more } = record.unsure();
@@ -65,6 +69,7 @@ const kept = (record: ReturnType<typeof told>, working = true): ToldKept => {
       ...(cut === undefined ? {} : { cut: { ...cut, ...record.cutSignals() } }),
       unsure: ranges,
       unsureMore: more,
+      turns: record.turns(),
     }),
   );
 };
@@ -177,12 +182,15 @@ describe("the record of what the agent was told", () => {
     expect(left.owesCut()).toBe(false);
     left.leaves("after");
     expect(left.owesCut()).toBe(true);
-    // The word that was refused is in no turn, whichever ends after.
+    // The word that was refused is in no turn, whichever ends after: but that the turn that was
+    // cut ended well after all leaves nothing to come back to.
     const second = cutTold(false);
     second.ends(false);
     second.opens();
-    second.over(0);
+    second.over(0, true, said(2));
     expect(second.owesCut()).toBe(true);
+    second.over(0, true, said(1));
+    expect(second.cut()).toBeUndefined();
     // What it named is that turn's too, also where a summary took its words meanwhile.
     for (const known of [true, false]) {
       const less = cutTold(true);
@@ -191,6 +199,225 @@ describe("the record of what the agent was told", () => {
       less.over(1, known);
       expect(numbersOf(less.waiting())).toEqual(known ? [3] : [1, 2, 3]);
     }
+  });
+
+  it("settles by an end that says what its turn read the messages of that turn, and no other", () => {
+    const ended = (...read: readonly number[]): ReturnType<typeof told> => {
+      const record = told("claude-cloud", [1], [2], [3]);
+      record.takes();
+      record.takes();
+      record.takes();
+      record.over(3, true, said(...read));
+      return record;
+    };
+    // The next turn began before the report of the first was read.
+    const first = ended(1);
+    expect(first.told()).toEqual({ unanswered: [[2, 3]] });
+    expect(first.atWork()).toEqual({ signals: [[2, 3]] });
+    expect(first.underWay()).toBe(true);
+    // Both joined the turn that ran.
+    expect(ended(1, 2, 3).told()).toEqual({});
+    // One that was passed over: its turn is over, and nobody was told how.
+    const second = ended(2);
+    expect(numbersOf(second.waiting())).toEqual([1]);
+    expect(second.isAbove(1)).toBe(true);
+    expect(second.mayRun(1)).toBe(true);
+    expect(second.atWork()).toEqual({ signals: [[3, 3]] });
+    // A number nobody was handed, a part of a message, and nothing at all: none of these is over.
+    for (const read of [[9], []]) {
+      expect(ended(...read).told()).toEqual({ unanswered: [[1, 3]] });
+    }
+    const joined = told("claude-cloud", [1, 2]);
+    joined.takes();
+    joined.over(1, true, said(2));
+    expect(joined.told()).toEqual({ unanswered: [[1, 2]] });
+    // Nor is a message on its way, whatever number the end is told with.
+    const sent = told("claude-cloud", [1], [2]);
+    sent.takes();
+    sent.over(2, true, said(1));
+    expect(sent.handed().map(({ nth }) => nth)).toEqual([2]);
+    expect(sent.takes()?.nth).toBe(2);
+    expect(sent.told()).toEqual({ unanswered: [[2, 2]] });
+  });
+
+  it("has nothing to come back to of a cut once every turn of it ended, and not before", () => {
+    /** Cut with #1 and a word of the runner's own under way, which names no signal. */
+    const both = told("claude-cloud", [1]);
+    both.takes();
+    both.hands({ nth: 2, signals: [], says: said() });
+    both.takes();
+    both.cuts(CUT, true);
+    both.over(0, true, said(1));
+    expect(both.cut()).toEqual(CUT);
+    both.over(0, true, said());
+    expect(both.cut()).toBeUndefined();
+    // Cut twice: the end of the second's turn says nothing of what the first had.
+    const twice = told("claude-cloud", [1]);
+    twice.takes();
+    twice.cuts(CUT, true);
+    twice.keeps(signal(2));
+    twice.begins([2]);
+    twice.hands({ nth: 2, signals: [signal(2)], says: said(2) });
+    twice.takes();
+    twice.cuts({ ...CUT, times: 2 }, true);
+    expect(twice.cutNames()).toEqual([1, 2]);
+    twice.over(0, true, said(2));
+    expect(twice.cutNames()).toEqual([1]);
+    expect(twice.owesCut()).toBe(true);
+    twice.over(0, true, said(1));
+    expect(twice.told()).toEqual({});
+  });
+
+  it("settles by the end of a turn that was told of a cut what the word of it named, after another cut too", () => {
+    const record = told("claude-cloud", [1]);
+    record.takes();
+    record.cuts(CUT, true);
+    record.ends(false);
+    record.opens();
+    record.keeps(signal(2));
+    record.begins([2]);
+    const says: TurnRead = { said: [[2, 2]], named: [[1, 1]] };
+    record.hands({ nth: 1, signals: [signal(2)], says, cuts: true });
+    record.takes();
+    record.cuts({ ...CUT, times: 2 }, true);
+    expect(record.cutNames()).toEqual([1, 2]);
+    record.over(0, true, says);
+    expect(record.cutNames()).toEqual([]);
+    expect(record.told()).toEqual({});
+  });
+
+  it("has a runner started after know the turns that may run still, and settle each by its end", () => {
+    const record = told("claude-cloud", [1], [2], [3], [4]);
+    record.takes();
+    record.refuses({ how: "limit", unread: 1 }, 2, true);
+    record.takes();
+    record.loses();
+    // The turn of #1 runs behind what was refused, that of #3 is under way, and #4 is in doubt.
+    const start = (goesOn: boolean): ReturnType<typeof told> => {
+      const after = createTold(DRIVERS["claude-cloud"]);
+      after.starts(kept(record), goesOn);
+      after.cuts(CUT, goesOn);
+      for (const number of [1, 2, 3, 4]) {
+        if (after.arrives(signal(number), false) === "acts") {
+          after.keeps(signal(number));
+        }
+      }
+      after.opens();
+      return after;
+    };
+    const after = start(true);
+    expect([1, 2, 3].map(after.mayRun)).toEqual([true, false, true]);
+    expect(after.cutNames()).toEqual([3]);
+    expect(numbersOf(after.waiting())).toEqual([1, 2]);
+    after.over(0, true, said(1));
+    expect(numbersOf(after.waiting())).toEqual([2]);
+    expect(after.owesCut()).toBe(true);
+    after.over(0, true, said(3));
+    expect(after.cut()).toBeUndefined();
+    // #2 waits before them: a runner after this one is to pass them by.
+    expect(after.told()).toEqual({ done: [[3, 4]] });
+    // One in another conversation: no end that is told of here is its.
+    const elsewhere = start(false);
+    elsewhere.over(0, true, said(1));
+    elsewhere.over(0, true, said(3));
+    expect(numbersOf(elsewhere.waiting())).toEqual([1, 2, 3]);
+    expect(elsewhere.mayRun(1)).toBe(true);
+    // A file that says nothing of turns, a runner's before this one, is read all the same.
+    const { turns: _turns, ...without } = kept(record);
+    const older = createTold(DRIVERS["claude-cloud"]);
+    older.starts(without, true);
+    expect(older.mayRun(1)).toBe(false);
+    expect(older.isAbove(1)).toBe(true);
+  });
+
+  it("has a turn that may run where the product worked be one, under a driver beside its runner too, until a turn there began with the same", () => {
+    const away = told("codex-cloud", [1, 2]);
+    away.takes(true);
+    const start = (file: ToldKept): ReturnType<typeof told> => {
+      const here = createTold(DRIVERS.claude);
+      here.starts(file, false);
+      here.cuts(CUT, false);
+      for (const number of [1, 2]) {
+        here.arrives(signal(number), false);
+      }
+      here.opens();
+      return here;
+    };
+    // By the first runner there, and by one started after it before the agent was told.
+    const first = start(kept(away));
+    for (const here of [first, start(kept(first, false))]) {
+      expect(numbersOf(here.waiting())).toEqual([1, 2]);
+      expect([1, 2].map(here.mayRun)).toEqual([true, true]);
+      here.begins([1]);
+      here.hands({ nth: 1, signals: [signal(1)], cuts: true });
+      here.takes();
+      expect([1, 2].map(here.mayRun)).toEqual([false, true]);
+      // Its own turn ends with it: that one is written as none that may go on.
+      expect(here.turns()).toMatchObject([{ signals: [[2, 2]], elsewhere: true }]);
+      expect(here.turns()).toHaveLength(1);
+      here.begins([2]);
+      here.hands({ nth: 2, signals: [signal(2)] });
+      here.takes();
+      here.over(2);
+      here.cutOver();
+      expect(here.turns()).toEqual([]);
+    }
+  });
+
+  it("owes the word of a cut again where the turn that was told of it was passed over", () => {
+    const record = told("claude-cloud", [1]);
+    record.takes();
+    record.cuts(CUT, true);
+    record.ends(false);
+    record.opens();
+    record.keeps(signal(2));
+    record.begins([2]);
+    record.hands({
+      nth: 1,
+      signals: [signal(2)],
+      says: { said: [[2, 2]], named: [[1, 1]] },
+      cuts: true,
+    });
+    record.takes();
+    record.keeps(signal(3));
+    record.begins([3]);
+    record.hands({ nth: 2, signals: [signal(3)], says: said(3) });
+    record.takes();
+    expect(record.cutTold()).toBe(true);
+    record.over(2, true, said(3));
+    expect(record.owesCut()).toBe(true);
+    expect(record.cutNames()).toEqual([1]);
+    expect(numbersOf(record.waiting())).toEqual([2]);
+  });
+
+  it("knows of a turn that began that those before it are over, and calls none of them well ended", () => {
+    const record = told("codex-cloud", [1]);
+    record.takes(true);
+    record.cuts(CUT, true);
+    record.ends(false);
+    record.opens();
+    expect(record.mayRun(1)).toBe(true);
+    record.keeps(signal(2));
+    record.begins([2]);
+    record.hands({ nth: 1, signals: [signal(2)], says: said(2) });
+    record.takes(true);
+    expect(record.mayRun(1)).toBe(false);
+    record.over(1);
+    // The word of the cut, which that turn was not told, names it still.
+    expect(record.cutNames()).toEqual([1]);
+    expect(record.owesCut()).toBe(true);
+    // One in a conversation that was left says nothing of its end by beginning elsewhere.
+    const left = told("codex-cloud", [1]);
+    left.takes(true);
+    left.cuts(CUT, true);
+    left.another();
+    left.ends(false);
+    left.opens();
+    left.keeps(signal(2));
+    left.begins([2]);
+    left.hands({ nth: 1, signals: [signal(2)], says: said(2) });
+    left.takes(true);
+    expect(left.mayRun(1)).toBe(true);
   });
 
   it("settles by a turn's own end, and by no other, the doubt that it was told of", () => {
@@ -242,6 +469,37 @@ describe("the record of what the agent was told", () => {
       past.over(0);
       expect(past.unsure().ranges, how).toEqual(how === "elsewhere" ? [[1, 1]] : []);
     }
+    // And to a runner started after, which has it from the state file.
+    const written = createTold(DRIVERS["claude-cloud"]);
+    written.starts(kept(doubtTold()), true);
+    written.opens();
+    expect(written.unsure().ranges).toEqual([[1, 1]]);
+    written.over(0);
+    expect(written.unsure().ranges).toEqual([]);
+  });
+
+  it("settles what is left of a doubt that a turn was told of whole", () => {
+    // #1 to #3 went in one call that was lost; #2 is in a turn of its own as well, which ends first.
+    const record = told("claude-cloud", [2], [9]);
+    record.takes();
+    record.refuses({ how: "limit", unread: 1 }, 2, true);
+    record.keeps(signal(1));
+    record.keeps(signal(3));
+    record.begins([1, 2, 3]);
+    record.hands({ nth: 3, signals: [1, 2, 3].map(signal), says: said(1, 3) });
+    record.loses();
+    const doubt = record.doubted();
+    expect(doubt?.ranges).toEqual([[1, 3]]);
+    record.begins([9]);
+    record.hands({ nth: 4, signals: [signal(9)], says: said(9), doubt });
+    record.takes();
+    record.over(4, true, said(2));
+    expect(record.unsure().ranges).toEqual([
+      [1, 1],
+      [3, 3],
+    ]);
+    record.over(4, true, said(9));
+    expect(record.unsure().ranges).toEqual([]);
   });
 
   it("takes back a doubt of what a lost message only named, once its own turn is known to be over", () => {
@@ -317,7 +575,7 @@ describe("the record of what the agent was told", () => {
     record.hands({ nth: 2, signals: [signal(1)] });
     record.summarized();
     record.takes();
-    expect(record.atWork()).toEqual({ signals: [1], summed: [1] });
+    expect(record.atWork()).toEqual({ signals: [[1, 1]], summed: [[1, 1]] });
   });
 
   it("has the account's own reset, which the runner holds, done with nowhere it writes", () => {
@@ -419,12 +677,59 @@ describe("the record of what the agent was told", () => {
     expect(record.cutNames()).toEqual(numbers(1, 60));
   });
 
+  it("has a runner started after say or name every signal of a turn, however many, under every driver", () => {
+    const all = Array.from({ length: 60 }, (_, at) => at + 1);
+    for (const name of Object.keys(DRIVERS) as Name[]) {
+      for (const how of ["limit", "cut"]) {
+        const record = told(name, all);
+        record.takes();
+        if (how === "limit") {
+          record.refuses({ how: "limit", unread: 1 }, 1);
+        }
+        const after = createTold(DRIVERS[name]);
+        after.starts(kept(record, how === "cut"), DRIVERS[name].holds);
+        if (how === "cut") {
+          after.cuts(CUT, DRIVERS[name].holds);
+        }
+        for (const number of all.filter((one) => one > after.readsAfter())) {
+          after.arrives(signal(number), false);
+        }
+        const there = [...numbersOf(after.waiting()), ...after.cutNames()];
+        expect(
+          there.sort((one, other) => one - other),
+          `${name}, ${how}`,
+        ).toEqual(all);
+      }
+    }
+  });
+
+  it("says whole, and never as in doubt, what a cut named in a conversation the product went on in no more", () => {
+    for (const name of ["claude", "codex", "claude-cloud"] as const) {
+      const record = told(name, [1]);
+      record.takes();
+      const after = createTold(DRIVERS[name]);
+      after.starts(kept(record), true);
+      after.cuts(CUT, true);
+      expect(after.readsAfter(), name).toBe(0);
+      expect(after.arrives(signal(1), false), name).toBe("passes");
+      after.opens();
+      after.begins([]);
+      after.hands({ nth: 1, signals: [], says: { said: [], named: [[1, 1]] }, cuts: true });
+      after.another();
+      after.takes();
+      after.over(1);
+      expect(numbersOf(after.waiting()), name).toEqual([1]);
+      expect(after.isBefore(1), name).toBe(true);
+      expect(after.unsure().ranges, name).toEqual([]);
+    }
+  });
+
   it("has nothing of a turn that is over in the work under way", () => {
     for (const name of Object.keys(DRIVERS) as Name[]) {
       const record = told(name, [1], [2]);
       record.takes();
       record.over(1);
-      expect(record.atWork(), name).toEqual({ signals: [2] });
+      expect(record.atWork(), name).toEqual({ signals: [[2, 2]] });
     }
   });
 
@@ -474,16 +779,18 @@ interface Message {
   readonly doubt: Doubt | undefined;
   /** Which cut it carried the word of, counted from 1: 0 for none. */
   readonly cuts: number;
-  /** Whether its turn went on where the product works, for all that was refused after it. */
-  readonly runs?: boolean;
   /** The conversation it was made for. */
   readonly of: Conversation;
 }
+const isNumbered = ({ whole, named }: Message): boolean => whole.length + named.length > 0;
+const saysOf = (...messages: readonly Pick<Message, "whole" | "named">[]): TurnRead => ({
+  said: rangesOf(messages.flatMap(({ whole }) => whole)),
+  named: rangesOf(messages.flatMap(({ named }) => named)),
+});
+const allOf = (ranges: readonly NumberRange[]): number[] =>
+  ranges.flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, at) => from + at));
 /** The numbers of those named in doubt. */
-const inDoubt = (doubt: Doubt | undefined): number[] =>
-  (doubt?.ranges ?? []).flatMap(([from, to]) =>
-    Array.from({ length: to - from + 1 }, (_, at) => from + at),
-  );
+const inDoubt = (doubt: Doubt | undefined): number[] => allOf(doubt?.ranges ?? []);
 
 /**
  * A run nobody wrote: signals, what a product does with them and how sessions and runners end, in
@@ -493,6 +800,8 @@ const inDoubt = (doubt: Doubt | undefined): number[] =>
 function played(seed: number, name: Name): readonly string[] {
   const driver = DRIVERS[name];
   const remembers = driver.holds && driver.away;
+  /** Whether a message is a call of its own, and a turn's end is the session's own to report, whoever waits for it. */
+  const reports = name === "claude-cloud";
   const random = drawn(seed);
   const chance = (of: number): boolean => random() < of;
   const wrong: string[] = [];
@@ -507,8 +816,16 @@ function played(seed: number, name: Name): readonly string[] {
   /** What the product was handed and has not begun with, and what the turn there holds. */
   let line: Message[] = [];
   let turn: Message[] = [];
-  /** What turns were told is in doubt that went on past their session: the end told of next in their conversation comes after theirs. */
-  let past: (Doubt | undefined)[] = [];
+  /**
+   * The turns of the conversation that run where the product works, the oldest first and one at a
+   * time, whoever waits for them; the reports on their way of those that ended; and what was read
+   * there that no report says the end of.
+   */
+  let there: (readonly Message[])[] = [];
+  let onTheWay: (readonly Message[])[] = [];
+  let unsaid: Message[] = [];
+  /** Those whose turn goes on after a refusal of what came behind it: nobody waits for it by its session any more. */
+  const passed = new Set<Message>();
   let working = false;
   /** How many of the last messages the agent has said nothing since. */
   let unread = 0;
@@ -540,6 +857,13 @@ function played(seed: number, name: Name): readonly string[] {
     }
   };
   const goesOn = (): boolean => driver.holds && begun;
+  /** The agent goes on in a conversation that holds nothing yet: no end of a turn of the one before is told of here. */
+  const goesElsewhere = (): void => {
+    conversation = { whole: new Set(), less: new Set() };
+    there = [];
+    onTheWay = [];
+    unsaid = [];
+  };
 
   /** The product begins with a message: what it says is in the conversation from then on. `isHeard` is false where no runner is there to hear it. */
   const reads = (message: Message, isHeard = true): Message => {
@@ -570,11 +894,13 @@ function played(seed: number, name: Name): readonly string[] {
     );
     return { ...message, above };
   };
-  const tellsDoubt = (doubt: Doubt | undefined): void => {
+  const tellsDoubt = (doubt: Doubt | undefined, isSure = true): void => {
     for (const number of inDoubt(doubt)) {
       doubted.delete(number);
       said.add(number);
-      told.add(number);
+      if (isSure) {
+        told.add(number);
+      }
     }
   };
   const endsWell = (messages: readonly Message[]): void => {
@@ -614,6 +940,14 @@ function played(seed: number, name: Name): readonly string[] {
       if (!begun) {
         record.another();
       }
+      if (onTheWay.length > 0) {
+        // What was reported meanwhile is heard before a message is made.
+        record.beginsNot();
+        while (onTheWay.length > 0) {
+          hears();
+        }
+        return;
+      }
     }
     working = true;
     save();
@@ -639,6 +973,14 @@ function played(seed: number, name: Name): readonly string[] {
         wrong.push(`#${number} is named as above, where a summary of it stands at best`);
       }
     }
+    for (const number of numbersOf(batch)) {
+      const isRunning = [...there, ...onTheWay].some((messages) =>
+        messages.some(({ whole, above = [] }) => [...whole, ...above].includes(number)),
+      );
+      if (isRunning && record.isTold(number) && !record.mayRun(number)) {
+        wrong.push(`#${number} is of a turn said to be over, and it runs`);
+      }
+    }
     for (const number of inDoubt(doubt)) {
       if (well.has(number) && !window.has(number)) {
         wrong.push(`#${number} is said to be in doubt, and the agent is done with it`);
@@ -651,7 +993,7 @@ function played(seed: number, name: Name): readonly string[] {
       wrong.push("the agent is told of a cut again, and a turn told of it ended well");
     }
     for (const number of message.whole) {
-      if (well.has(number)) {
+      if (well.has(number) && !window.has(number)) {
         wrong.push(`#${number} is handed over again, and the agent is done with it`);
       }
     }
@@ -662,6 +1004,7 @@ function played(seed: number, name: Name): readonly string[] {
     record.hands({
       nth: open.given,
       signals: batch,
+      says: saysOf(message),
       ...(owesCut ? { cuts: true } : {}),
       ...(doubt === undefined ? {} : { doubt }),
     });
@@ -676,21 +1019,98 @@ function played(seed: number, name: Name): readonly string[] {
     }
     if (driver.holds && turn.length === 0 && begun && chance(0.08)) {
       // The product keeps the conversation no more, and begins another with this message.
-      conversation = { whole: new Set(), less: new Set() };
-      past = [];
+      goesElsewhere();
       record.another();
     }
     line = line.slice(1);
-    turn.push(reads(message));
+    const taken = reads(message);
+    turn.push(taken);
+    if (reports) {
+      begins(taken);
+    } else {
+      // Every turn before it is over, since this one began.
+      for (const { doubt } of there.splice(0).flat()) {
+        tellsDoubt(doubt);
+      }
+    }
     unread += 1;
     open.took = true;
     working = true;
-    record.takes();
+    record.takes(remembers && !reports);
+    save();
+  };
+  /** The session has it: for the turn that runs or the one after it, or for a turn of its own. */
+  const begins = (message: Message): void => {
+    const joined = chance(0.5) ? (there.pop() ?? []) : [];
+    there.push([...joined, message]);
+  };
+
+  /** The turn that runs there ends well and its report is on its way, or it dies, and nothing says so. */
+  const endsThere = (mayDie = true): void => {
+    const [first, ...rest] = there;
+    if (first === undefined) {
+      return;
+    }
+    there = rest;
+    if (mayDie && chance(0.15)) {
+      unsaid.push(...first);
+    } else {
+      onTheWay.push(first);
+    }
+    if (chance(0.6)) {
+      hears();
+    }
+  };
+  /** The oldest report on its way is read, where a session is open to read it. */
+  const hears = (): void => {
+    const [first, ...rest] = onTheWay;
+    if (first === undefined || open === undefined) {
+      return;
+    }
+    onTheWay = rest;
+    const last = first.findLastIndex(isNumbered);
+    const read = first.flatMap(({ whole, named }) => [...whole, ...named]);
+    // What it was, of those that name no signal or that named the same before, nothing tells: the
+    // conversation holds what they said of a doubt.
+    for (const { whole, named, doubt } of [...unsaid, ...first]) {
+      if ([...whole, ...named].every((number) => read.includes(number))) {
+        tellsDoubt(doubt, false);
+      }
+    }
+    if (last === -1) {
+      const at = turn.findIndex((message) => !isNumbered(message));
+      turn = turn.filter((_, index) => index !== at);
+    } else {
+      endsWell(first.filter(isNumbered));
+      turn = turn.slice(turn.lastIndexOf(first[last] as Message) + 1);
+    }
+    record.over(open.given - line.length, true, saysOf(...first));
+    working = record.underWay();
+    save();
+  };
+  /** Its driver waits no longer for the end of what it has there: the record says so. */
+  const unheard = (): void => {
+    if (!reports || open === undefined || turn.length === 0) {
+      return;
+    }
+    for (const { whole, above = [], doubt } of turn.filter((one) => !passed.has(one))) {
+      for (const number of [...whole, ...above]) {
+        said.add(number);
+      }
+      tellsDoubt(doubt, false);
+    }
+    turn = [];
+    record.over(open.given - line.length, false);
+    working = record.underWay();
     save();
   };
 
   /** The turn ends, and is done with what it had: for a product at hand, of what it had not said it took too. */
   const ends = (): void => {
+    if (reports) {
+      endsThere();
+      return;
+    }
     if (open === undefined || (turn.length === 0 && (remembers || line.length === 0))) {
       return;
     }
@@ -700,8 +1120,6 @@ function played(seed: number, name: Name): readonly string[] {
     }
     line = behind;
     endsWell(turn);
-    past.forEach(tellsDoubt);
-    past = [];
     open.took = true;
     record.over(turn.at(-1)?.nth ?? 0);
     turn = [];
@@ -710,25 +1128,13 @@ function played(seed: number, name: Name): readonly string[] {
     save();
   };
 
-  /** The session is closed: a turn that was said to go on where the product works goes on, and its end is told of in the session after. */
+  /** The session is closed: a turn goes on where the product works. */
   const closes = (): void => {
     open = undefined;
-    // What it began with and was handed again since is of the turn that is over with the session.
-    const since = turn
-      .filter(({ runs }) => !runs)
-      .flatMap(({ whole, named }) => [...whole, ...named]);
-    const isOld = (number: number): boolean => !since.includes(number);
-    if (remembers) {
-      past.push(...turn.filter(({ runs }) => !runs).map(({ doubt }) => doubt));
+    if (remembers && !reports && turn.length > 0) {
+      there.push(turn);
     }
-    turn = turn
-      .filter(({ runs }) => runs)
-      .map((message) => ({
-        ...message,
-        nth: 0,
-        whole: message.whole.filter(isOld),
-        above: message.above?.filter(isOld),
-      }));
+    turn = [];
     line = [];
     unread = 0;
     working = false;
@@ -750,12 +1156,11 @@ function played(seed: number, name: Name): readonly string[] {
 
   const refuses = (): void => {
     // Where a message is a call of its own, a call alone is refused, and the turn there goes on.
-    const isCall = name === "claude-cloud";
-    if (open === undefined || line.length + (isCall ? 0 : turn.length) === 0) {
+    if (open === undefined || line.length + (reports ? 0 : turn.length) === 0) {
       return;
     }
     const how = (["limit", "start", "failed"] as const)[Math.floor(random() * 3)] ?? "failed";
-    const runs = isCall && turn.length > 0;
+    const runs = reports && turn.length > 0;
     // One handed over since the product said so is another call's.
     const since =
       remembers && how !== "start" && line.length > 1 && chance(0.3) ? line.slice(-1) : [];
@@ -776,7 +1181,13 @@ function played(seed: number, name: Name): readonly string[] {
       }
       said.add(number);
     }
-    turn = runs ? turn.map((message) => ({ ...message, runs })) : turn.filter((one) => one.runs);
+    if (reports) {
+      for (const message of turn) {
+        passed.add(message);
+      }
+    } else {
+      turn = [];
+    }
     unread = 0;
     line = !remembers && how === "failed" ? line : since;
     working = record.underWay();
@@ -831,7 +1242,7 @@ function played(seed: number, name: Name): readonly string[] {
         left.add(number);
       }
     }
-    for (const number of [...record.cutNames(), ...record.cutSignals().signals]) {
+    for (const number of [...record.cutNames(), ...allOf(record.cutSignals().signals)]) {
       left.add(number);
     }
     record.letsCutGo();
@@ -848,9 +1259,7 @@ function played(seed: number, name: Name): readonly string[] {
     record.ends(false);
     closes();
     if (anew) {
-      turn = [];
-      past = [];
-      conversation = { whole: new Set(), less: new Set() };
+      goesElsewhere();
       begun = false;
       record.another();
       record.triesLast();
@@ -869,15 +1278,16 @@ function played(seed: number, name: Name): readonly string[] {
       for (const number of line[0].whole) {
         window.add(number);
       }
-      reads(line[0], false);
-    }
-    if (chance(0.15)) {
-      conversation = { whole: new Set(), less: new Set() };
-      begun = false;
+      const taken = reads(line[0], false);
+      if (reports) {
+        begins(taken);
+      }
     }
     closes();
-    turn = [];
-    past = [];
+    if (chance(0.15)) {
+      goesElsewhere();
+      begun = false;
+    }
     const from = file;
     record = createTold(driver);
     record.starts(from, goesOn());
@@ -919,6 +1329,8 @@ function played(seed: number, name: Name): readonly string[] {
     [0.2, hands],
     [0.18, takes],
     [0.12, ends],
+    [0.04, hears],
+    [0.02, unheard],
     [0.09, refuses],
     [0.05, loses],
     [0.04, isCut],
@@ -953,7 +1365,18 @@ function played(seed: number, name: Name): readonly string[] {
         ends();
       }
     }
-    ends();
+    while (there.length + onTheWay.length > 0 && reports) {
+      endsThere(false);
+      if (open === undefined) {
+        break;
+      }
+      hears();
+    }
+    if (reports) {
+      unheard();
+    } else {
+      ends();
+    }
     if (record.doubted() !== undefined && record.waiting().length === 0) {
       arrives();
     }
@@ -962,7 +1385,8 @@ function played(seed: number, name: Name): readonly string[] {
   if (last.delivered !== sent || JSON.stringify(last.kept) !== "[]" || record.cut() !== undefined) {
     wrong.push(`something is owed still: ${JSON.stringify(last)}`);
   }
-  if (JSON.stringify([last.told, last.unsure, record.atWork()]) !== '[{},[],{"signals":[]}]') {
+  const still = [last.told, last.unsure, record.atWork(), record.turns()];
+  if (JSON.stringify(still) !== '[{},[],{"signals":[]},[]]') {
     wrong.push(`something is told of still: ${JSON.stringify([last, record.atWork()])}`);
   }
   for (let number = 1; number <= sent; number += 1) {

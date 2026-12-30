@@ -1205,6 +1205,96 @@ describe("a turn's end that comes while a message has no answer yet", () => {
     },
   );
 
+  describe("where the report says what its turn read", () => {
+    /** A message as the runner makes one, with a signal of this number. */
+    const asked = (number: number): DriverMessage =>
+      message(`[console k3f9a2 #${number} · tell · Jane · 14:02]\nGo.`);
+    const read = (...said: readonly number[]) => ({
+      said: said.map((number): [number, number] => [number, number]),
+      named: [],
+    });
+
+    it("is the end of that turn, and the turn of a message it did not read is waited for on", async () => {
+      const made = started({ host: { timing: { reportMs: [600_000, 40] } } });
+      await made.session.send(asked(1));
+      await until("the first to be taken", () => made.count("taken") === 1);
+      await made.session.send(asked(2));
+      await until("the second to be taken", () => made.count("taken") === 2);
+      made.session.told?.({ text: report({ key: "turn-1", read: read(1) }) });
+      await until("the first end", () => made.count("turn_completed") === 1);
+      expect(made.events.at(-1)).toMatchObject({ type: "turn_completed", read: read(1) });
+      // The second's own end never comes: it is let go once its wait is over, and said to be.
+      await until("the second to be let go", () => made.count("turn_completed") === 2);
+      expect(made.lines().at(-1)).toBe("turn_unheard");
+      expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false, messages: 2 });
+    });
+
+    it("is said at once for a turn before the message of a call under way, and after the call for that message's own", async () => {
+      const made = started();
+      made.world.next({ prints: [] }, { holds: true });
+      await made.session.send(asked(1));
+      await until("the first to be taken", () => made.count("taken") === 1);
+      await made.session.send(asked(2));
+      await until("the second call", () => made.calls().length === 2);
+      made.session.told?.({ text: report({ key: "turn-1", read: read(1) }) });
+      await until("the first end", () => made.count("turn_completed") === 1);
+      made.session.told?.({ text: report({ key: "turn-2", read: read(2) }) });
+      await tick();
+      expect(made.count("turn_completed")).toBe(1);
+      made.calls()[1]?.finish();
+      await until("the second end", () => made.count("turn_completed") === 2);
+      expect(made.events.slice(-2)).toMatchObject([
+        { type: "taken" },
+        { type: "turn_completed", read: read(2) },
+      ]);
+    });
+
+    it.each([
+      ["another end comes after it, and the call is answered", [2, 0], { prints: [] }],
+      ["another end comes before it, and the call is answered", [0, 2], { prints: [] }],
+      ["another end comes after it, and the call is lost", [2, 0], { lost: "", sent: true }],
+      ["another end comes before it, and the call is lost", [0, 2], { lost: "", sent: true }],
+    ] as const)(
+      "waits for the call whose message its turn read, where %s",
+      async (_what, numbers, answer) => {
+        const made = started();
+        made.world.next({ prints: [] }, { holds: true });
+        await made.session.send(asked(1));
+        await until("the first to be taken", () => made.count("taken") === 1);
+        await made.session.send(asked(2));
+        await until("the second call", () => made.calls().length === 2);
+        // One of a turn a person began, which read no message of the runner's, and the second's own.
+        for (const number of numbers) {
+          const its = number === 0 ? read() : read(number);
+          made.session.told?.({ text: report({ key: `turn-${number}`, read: its }) });
+          await tick();
+        }
+        await until("the person's end", () => made.count("turn_completed") === 1);
+        expect(made.events.at(-1)).toMatchObject({ type: "turn_completed", read: read() });
+        await tick();
+        expect(made.count("turn_completed")).toBe(1);
+        made.calls()[1]?.answer(answer);
+        await until("the second's own end", () => made.count("turn_completed") === 2);
+        expect(made.count("taken")).toBe(2);
+        expect(made.count("outcome_unknown")).toBe(0);
+        expect(made.events.at(-1)).toMatchObject({ type: "turn_completed", read: read(2) });
+      },
+    );
+
+    it("tells that the session has the message, where its call is lost", async () => {
+      const made = started();
+      made.world.next({ holds: true });
+      await made.session.send(asked(1));
+      await until("the call", () => made.calls().length === 1);
+      made.session.told?.({ text: report({ read: read(1) }) });
+      await tick();
+      made.calls()[0]?.answer({ lost: "Error: socket hang up", sent: true });
+      await until("the end", () => made.count("turn_completed") === 1);
+      expect(made.count("taken")).toBe(1);
+      expect(made.count("outcome_unknown")).toBe(0);
+    });
+  });
+
   it("lets a turn go of which nothing was heard while the call is under way, and not the message", async () => {
     const made = started({ host: { timing: { reportMs: [2000, 600_000] } } });
     // The wait is over when the test says so, and never before the second call is under way.

@@ -245,6 +245,21 @@ describe("what the agent is told", () => {
     expect(words).toContain("What reached you meanwhile follows, in the order it came");
   });
 
+  it("calls nothing ended where the limit refused what was handed over alone", () => {
+    for (const early of [true, false]) {
+      const words = limitWords(
+        { since: NOW, until: RESETS },
+        { now: RESETS + 60_000, moment, follow: 2, ended: false, early },
+      );
+      expect(words).toContain(
+        "Your product's usage limit stopped you at 2026-11-10 04:00: what you were being handed was refused. The ",
+      );
+      for (const word of ["ended", "sub-agent", "Go on with what you were doing"]) {
+        expect(words).not.toContain(word);
+      }
+    }
+  });
+
   it("says so where nothing reached the agent meanwhile, and where no reset was named", () => {
     const words = limitWords(
       { since: NOW, until: undefined },

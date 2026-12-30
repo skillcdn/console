@@ -300,7 +300,9 @@ describe("the codex-cloud driver, as every driver", () => {
       }
     })();
     await session.send(message("Go."));
-    await vi.waitFor(() => expect(events).toContainEqual({ type: "taken" }), { timeout: 15_000 });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: "taken", begins: true }), {
+      timeout: 15_000,
+    });
     return { product, session, events, read };
   }
 

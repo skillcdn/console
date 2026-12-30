@@ -98,9 +98,9 @@ A driver that hands a message over in a call of its own says `outcome_unknown` w
 The runner writes the message on the record as what the agent may have read, says so in a line, counts its signals delivered and hands them over no more.
 The next message opens with one line that names them and the command that reads them, kept until the product took one that said it, under a desk away until a turn with it ended well.
 A word of the runner's own in such a message is owed again, and the runner waits out a cool-down first.
-A turn's end says how many of the session's messages it is an end for: the runner counts those taken alone.
+A turn's end is one for the messages it read alone, by the runner's own lines in them if reported.
 Under a desk away a signal whose turn did not end well, whatever was said in it, is named as standing above, and said whole again only in a conversation begun since, each time with the word that part of it may be done.
-What the agent was told is one record by number, changed by what happened alone, and a session's end is settled once its driver's last words are heard.
+What the agent was told is one record by number, with the turns that may still run, changed by events alone; a session's end is settled once its driver is heard.
 Why: a signal acted on twice, a deploy say, costs more than one read late, which its sender can put right.
 Rejected: sending it again, where the product has no key to tell a repeat by; letting it go in silence; asking the product, which none answers.
 Open: nothing wakes the agent for the line alone, so a signal in doubt waits for the next message; a runner killed between the hand-over and the product's word still sends again (ADR-0131).

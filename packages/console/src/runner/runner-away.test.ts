@@ -41,6 +41,11 @@ const AT_WORK: RunnerState = {
     signals: [1, 2],
   },
 };
+/** The same of a turn that ran where the runner does not reach. */
+const AWAY_AT_WORK = {
+  ...AT_WORK,
+  atWork: { ...AT_WORK.atWork, away: true },
+} as RunnerState;
 /** A console that sent two signals before, which were delivered. */
 const twoBefore = (console: FakeConsole): void => {
   console.says.delivered = 2;
@@ -165,7 +170,7 @@ describe.concurrent("a runner whose product works on a machine it cannot reach (
   it("says of a cut that the runner lost sight of the turn, which may have gone on where the product works", async ({
     setup,
   }) => {
-    const away = setup({ driver: AWAY, state: AT_WORK, before: twoBefore });
+    const away = setup({ driver: AWAY, state: AWAY_AT_WORK, before: twoBefore });
     const session = await sessionOf(away.product);
     await until("the message", () => session.sent.length === 1);
     const text = session.sent[0]?.text ?? "";
@@ -185,6 +190,58 @@ describe.concurrent("a runner whose product works on a machine it cannot reach (
     expect(near.sent[0]?.text).toContain("Your turn was cut");
     expect(near.sent[0]?.text).toContain("may be what cut it");
     expect(near.sent[0]?.text).not.toContain("lost sight");
+  });
+
+  it("says the same where the process that spoke to the product ended under a runner that goes on", async ({
+    setup,
+  }) => {
+    const away = setup({ driver: AWAY, coolDownMs: 20 });
+    const first = await away.begun("Deploy it.");
+    first.emit(...STARTED, { type: "taken" });
+    await until("the signal to be counted", () => away.saved.at(-1)?.delivered === 1);
+    const exit = { code: 137, signal: null };
+    first.emit(
+      { type: "cannot_go_on", state: "failed", reason: "crashed", exit },
+      { type: "ended", how: "crashed" },
+    );
+    const second = await sessionOf(away.product, 2);
+    await until("the message", () => second.sent.length === 1);
+    expect(second.sent[0]?.text).toMatch(
+      /Your runner lost sight of your turn at [^ ]+: the process that spoke to your product ended with code 137\./,
+    );
+    expect(second.sent[0]?.text).not.toContain("Your turn was cut");
+  });
+
+  it("says of a cut where the turn ran, and not where the agent works since", async ({ setup }) => {
+    const told = async (state: RunnerState, driver: typeof AWAY | undefined): Promise<string> => {
+      const made = setup({ ...(driver === undefined ? {} : { driver }), state, before: twoBefore });
+      const session = await sessionOf(made.product);
+      await until("the message", () => session.sent.length === 1);
+      // The word of a cut is owed for as long as nobody did anything of it: a runner started now
+      // says the same, whatever the turn under way since runs on.
+      expect(made.saved.at(-1)?.cut?.away).toBe(state.atWork?.away);
+      return session.sent[0]?.text ?? "";
+    };
+    // Nothing of the conversation there goes along to another product.
+    const left = { conversation: undefined, driver: "codex" };
+    const here = await told({ ...AWAY_AT_WORK, ...left }, undefined);
+    expect(here).toContain("Your runner lost sight of your turn");
+    expect(here).toContain(
+      "The turn itself runs where your product worked then: it may have gone on there to its end",
+    );
+    expect(here).toContain(
+      "You work on another machine since: of what you did on the one before, only what was pushed is here.",
+    );
+    expect(here).not.toContain("sub-agent");
+    expect(here).not.toContain("may be what cut it");
+    const there = await told({ ...AT_WORK, ...left }, AWAY);
+    expect(there).toContain("Your turn was cut");
+    expect(there).toContain(
+      "Every sub-agent you had running is gone. A command you had running may still run there, out of your reach.",
+    );
+    expect(there).toContain("You work on another machine since: ");
+    expect(there).not.toContain("where your product work");
+    expect(there).not.toContain("look for it before you run it again");
   });
 });
 
@@ -264,12 +321,12 @@ describe.concurrent("a message of which nothing says whether the product took it
     session.emit(...STARTED);
     at.console.signal({ text: "And the docs." });
     await until("the second message", () => session.sent.length === 2);
-    await until("both to be noted", () => at.saved.at(-1)?.atWork?.signals.length === 2);
+    await until("both to be noted", () => `${at.saved.at(-1)?.atWork?.signals}` === "1,2");
     // Of the first, the oldest the product was handed, nothing tells; the second is in its hands still.
     session.emit({ type: "outcome_unknown", what: "" });
     await until("the signal to be counted", () => at.saved.at(-1)?.delivered === 1);
     // What a runner started after this one reads the agent was at work with.
-    expect(at.saved.at(-1)?.atWork?.signals).toEqual([2]);
+    expect(at.saved.at(-1)?.atWork?.signals).toEqual([[2, 2]]);
     // The product then did not start: what was sent is tried again, and the first is none of it.
     session.emit(
       { type: "cannot_go_on", state: "failed", reason: "start" },
@@ -444,7 +501,7 @@ describe.concurrent("a message of which nothing says whether the product took it
   it("owes the agent again the word that it was cut, where that word was what the message carried", async ({
     setup,
   }) => {
-    const at = setup({ driver: AWAY, state: AT_WORK, before: twoBefore, coolDownMs: 20 });
+    const at = setup({ driver: AWAY, state: AWAY_AT_WORK, before: twoBefore, coolDownMs: 20 });
     const session = await sessionOf(at.product);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("Your runner lost sight of your turn");
@@ -567,7 +624,10 @@ describe("what the runner says to an agent that works elsewhere, and of what it 
     const cut: Cut = { since: SINCE, at: SEEN, by: "machine", turn: true, times: 2, signals: [3] };
     const options = { moment, follow: 1, named: [], again: true, resumed: true };
     const beside = cutWords({ ...cut, call: "systemctl restart" }, options);
-    const away = cutWords({ ...cut, call: "systemctl restart" }, { ...options, away: true });
+    const away = cutWords(
+      { ...cut, call: "systemctl restart", away: true },
+      { ...options, away: true },
+    );
     expect(beside).toContain("Your turn was cut");
     expect(beside).toContain("> systemctl restart");
     expect(away).toContain("Your runner lost sight of your turn");
@@ -578,7 +638,10 @@ describe("what the runner says to an agent that works elsewhere, and of what it 
       "Where this conversation holds one of them above already, it reached you before the cut, and is not asked of you twice.",
     );
     expect(
-      cutWords({ ...cut, by: "product", detail: "with code 1" }, { ...options, away: true }),
+      cutWords(
+        { ...cut, by: "product", detail: "with code 1", away: true },
+        { ...options, away: true },
+      ),
     ).toContain("the process that spoke to your product ended with code 1");
     // A runner begins again for its file and for the account's settings, and the words hold for
     // both (ADR-0385).

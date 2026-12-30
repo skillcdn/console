@@ -53,6 +53,7 @@ export function reportWithheld(
     ...(effort === undefined ? {} : { effort }),
     ...(version === undefined ? {} : { version }),
     ...(report.tokens === undefined ? {} : { tokens: report.tokens }),
+    ...(report.read === undefined ? {} : { read: report.read }),
   };
   const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), "utf8");
   const sizes = events.map((event) => bytesOf(event) + 1);

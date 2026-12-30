@@ -1,13 +1,10 @@
 import { type RunnerLeftState, runnerLeftStateOf } from "../agent-hosting.js";
-import { type NumberRange, numbersIn, rangesOf } from "./ranges.js";
+import { type NumberRange, rangesListed, rangesOf } from "./ranges.js";
 import type { RunnerState } from "./runner.js";
 
 // What one runner of an account leaves the next (ADR-0392, docs/specs/runner/at-the-console.md),
 // where one is on a machine and the other at the console: read by the schema the console holds
 // it to, so that nothing leaves a machine that is not named there.
-
-/** The most signals and ranges of them a state lists, as a runner writes it. */
-const MAX_LISTED = 50;
 
 /** Of a runner's state what the next one goes on with elsewhere: nothing of the place it is left at. */
 export const leftOf = (state: RunnerState | undefined): RunnerLeftState | null =>
@@ -48,11 +45,16 @@ export function withLeftBehind(
   after: number,
 ): RunnerState {
   const at = state ?? { delivered: after, conversation: undefined };
-  const unread = (behind?.kept ?? []).filter((number) => number <= after);
+  const unread = upTo(rangesListed(behind?.kept), after);
   const begun = upTo(
     rangesOf(
-      [...(behind?.atWork?.signals ?? []), ...(behind?.cut?.signals ?? [])],
-      [...(behind?.told?.unanswered ?? []), ...(behind?.told?.before ?? [])],
+      [],
+      [
+        ...rangesListed(behind?.atWork?.signals),
+        ...rangesListed(behind?.cut?.signals),
+        ...(behind?.told?.unanswered ?? []),
+        ...(behind?.told?.before ?? []),
+      ],
     ),
     after,
   );
@@ -60,18 +62,13 @@ export function withLeftBehind(
   if (behind === undefined || (unread.length === 0 && begun.length === 0 && doubt.length === 0)) {
     return at;
   }
-  const kept = [...new Set([...(at.kept ?? []), ...unread])].sort((one, other) => one - other);
-  // Past as many as are listed one by one they are said as ones a turn may have begun with, and
-  // none is left out.
-  const before = rangesOf(
-    [...kept.slice(MAX_LISTED), ...numbersIn(begun, MAX_LISTED * MAX_LISTED)],
-    at.told?.before ?? [],
-  );
+  const kept = rangesOf([], [...rangesListed(at.kept), ...unread]);
+  const before = rangesOf([], [...(at.told?.before ?? []), ...begun]);
   const unsure = rangesOf([], [...(at.unsure ?? []), ...doubt]);
   const more = (at.unsureMore ?? 0) + (doubt.length === 0 ? 0 : (behind.unsureMore ?? 0));
   return {
     ...at,
-    ...(kept.length === 0 ? {} : { kept: kept.slice(0, MAX_LISTED) }),
+    ...(kept.length === 0 ? {} : { kept }),
     ...(before.length === 0 ? {} : { told: { ...at.told, before } }),
     ...(unsure.length === 0 ? {} : { unsure }),
     ...(more === 0 ? {} : { unsureMore: more }),
