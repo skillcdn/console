@@ -581,9 +581,16 @@ describe("an adoption that stops at a step", () => {
       await adopted(inRows, single, { slug: one });
       await heldApart(inRows, one);
     }
-    // Once it has its new name the old one is free: what stands under it now is another console.
+    // Once it has its new name nothing stands under the old one, which is what is meant by it still.
     const single = await copyOf("twice_name");
     await adopt(inRows, single, { slug: "one-name" }, stopAt("name"));
+    await refuses(
+      inRows,
+      single,
+      { slug: "two-name" },
+      `the database "${single.database}" is being taken in under another name: one-name is half taken in, and served to nobody: finish it with admin workspace adopt one-name --host one-name.console.example.com`,
+    );
+    // It is free, though: what is put there now is another console.
     await adopted(inRows, await copyOf("twice_name"), { slug: "two-name" });
     await adopted(inRows, {}, { slug: "one-name" });
     await heldApart(inRows, "two-name");

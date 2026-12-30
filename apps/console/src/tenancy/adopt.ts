@@ -224,7 +224,7 @@ export async function adoptionStands(
 /**
  * Refuses a database that another workspace is half taken in from: it is that one's to finish,
  * whatever a run before left of it, and by no other name. One that has its new name already left
- * the old one free, for whatever stands under it now.
+ * the old one free for whatever stands under it now, and is what is meant where nothing does.
  */
 async function holdFree(
   control: ControlDatabase,
@@ -237,7 +237,7 @@ async function holdFree(
       one.id !== row?.id &&
       one.state === "making" &&
       one.adoptedFrom === database &&
-      !databases.has(one.databaseName),
+      !(databases.has(one.databaseName) && databases.has(database)),
   );
   if (other === undefined) {
     return;
@@ -785,7 +785,7 @@ function holdFiles(
 }
 
 /** A prefix in the bucket as it is said: none is said so. */
-const shown = (prefix: string): string => (prefix === "" ? "no prefix" : prefix);
+export const shown = (prefix: string): string => (prefix === "" ? "no prefix" : prefix);
 
 /** How many values a database keeps sealed, and how many of them a secret does not open. None is opened for anything but that, and none is written. */
 async function countSealed(
