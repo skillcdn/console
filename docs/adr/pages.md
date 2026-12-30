@@ -93,6 +93,7 @@ Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace
 `/kept` says what is stored of a person, of an agent account and of whoever writes at a messenger where one reads without being a member (ADR-0354), who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
 The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts or its log is kept, is said as set by whoever runs it.
 A test of the app lists every table of the console's schemas with the rows that say what it holds of a member, or with why it holds nothing of one, and of the tables that keep facts of a member every column under its row, so that a table or such a column added later fails until a sentence covers it.
+Those are all but the tables one row says whole, what a member writes and what a plugin keeps; and the cookies the console leaves in a browser, which keeps nothing else of it, are listed the same way.
 That a row's words are true of what stands under it stays for a reader.
 Read before signing in, the page leads on to the sign-in page, by the workspace's name.
 An installation adds two things of its own on the workspace's settings, shown under them: whom to ask, in a line, and the `https` address of a policy of its own.

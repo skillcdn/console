@@ -77,8 +77,8 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         rows={[
           ...person.rows,
           {
-            name: person.connects.name,
-            says: person.connects.says(LINK_KEPT_MINUTES, LINK_FAILED_HOURS),
+            name: person.links.name,
+            says: person.links.says(LINK_KEPT_MINUTES, LINK_FAILED_HOURS),
           },
           person.log,
         ]}
@@ -88,7 +88,10 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         rows={[
           agent.account,
           agent.standing,
+          agent.setup,
           agent.machine,
+          agent.hosted,
+          agent.signIns,
           agent.elsewhere,
           {
             name: agent.transcript.name,

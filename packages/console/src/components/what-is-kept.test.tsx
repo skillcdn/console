@@ -59,6 +59,20 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link`);
   });
 
+  it("says that a browser signs a person in, and the command an agent account alone", () => {
+    const { person, agent } = words;
+    const mine = person.rows.find((row) => row.name === "Your sign-ins")?.says;
+    expect(mine).toContain("For each browser you sign in with");
+    expect(mine).not.toContain("command");
+    // Every cookie the row stands for, that of connecting the directory too, which is no sign-in.
+    expect(mine).toContain("while you are signing in or connecting the workspace's directory");
+    const korean = KOREAN.messages.kept.person.rows.find((row) => row.name === "내 로그인")?.says;
+    expect(korean).toContain("로그인하거나 워크스페이스의 디렉터리를 연결하는 동안에만");
+    const agents = person.rows.find((row) => row.name === "Your agents")?.says;
+    expect(agents).not.toContain("signed in as you");
+    expect(agent.signIns.says).toContain("Where its command is signed in");
+  });
+
   it("writes no figure into a sentence of either language: each takes it as it is given", () => {
     const GIVEN = [701, 702] as const;
     /** Every sentence under a part of the words, by its path, with figures no sentence has of its own. */
@@ -156,11 +170,14 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     for (const pack of [ENGLISH, KOREAN]) {
       const { person, agent, outside, readers, time, removal } = pack.messages.kept;
       const names = [
-        ...[...person.rows, person.connects, person.log].map((row) => row.name),
+        ...[...person.rows, person.links, person.log].map((row) => row.name),
         ...[
           agent.account,
           agent.standing,
+          agent.setup,
           agent.machine,
+          agent.hosted,
+          agent.signIns,
           agent.elsewhere,
           agent.transcript,
           agent.secrets,

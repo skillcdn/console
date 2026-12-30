@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { ENGLISH, KOREAN } from "@skillcdn/console";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -6,15 +8,17 @@ import { drizzleOf } from "./db/client.js";
 import { controlDrizzleOf } from "./db/control/client.js";
 import { CONSOLE_SCHEMAS } from "./plugins/sql.js";
 import { boardOf } from "./testing/api.js";
+import { modules } from "./testing/kept-writers.js";
 import { deploymentOf } from "./testing/workspaces.js";
 
 // The page of what the console keeps (ADR-0347) against the database it speaks of: every table
 // of the console's schemas, read from the catalog, stands here with the rows of the page that
 // say what it holds of a person, of an agent account or of someone outside who wrote to one, or
-// with a word on why it holds nothing of anyone. For the tables that keep facts of a member, a
-// row a member, every column stands here too, under the row that says it. A table or such a
-// column added later is in the catalog and not here, so the test fails until whoever adds it
-// says which sentence covers it, or writes the sentence.
+// with a word on why it holds nothing of anyone. Of every table that stands under more than what
+// a member writes and what a plugin keeps, each column stands here too, under the row that says
+// it. A table or such a column added later is in the catalog and not here, so the test fails
+// until whoever adds it says which sentence covers it, or writes the sentence. The cookies the
+// console leaves in a browser are read from its sources and held the same way.
 //
 // What it holds: that nothing of these is kept without having been placed by someone who read
 // the page. What it does not hold, and stays for a reader: that the words of a row are true of
@@ -45,9 +49,13 @@ const SIGN_INS = person("Your sign-ins");
 const AGENTS = person("Your agents");
 const MESSENGER = person("At a messenger");
 const CONNECTS = person("What you connect");
+const LINKS = person("What you sign an agent account in with");
 const ACCOUNT = agent("The account");
 const STANDING = agent("How it stands");
+const SETUP = agent("How it is set up");
 const MACHINE = agent("Its machine");
+const HOSTED = agent("Where it runs at this console");
+const ITS_SIGN_INS = agent("Its sign-ins");
 const ELSEWHERE = agent("Its accounts elsewhere");
 const TRANSCRIPT = agent("Its transcript");
 const SECRETS = agent("Its secrets");
@@ -60,11 +68,14 @@ const PLUGINS = row(kept.readers.title, "Plugins");
 
 /** Every row of the page a table may stand under: what is kept, and what a plugin keeps. */
 const ROWS: readonly string[] = [
-  ...[...kept.person.rows, kept.person.connects, kept.person.log].map((one) => person(one.name)),
+  ...[...kept.person.rows, kept.person.links, kept.person.log].map((one) => person(one.name)),
   ...[
     kept.agent.account,
     kept.agent.standing,
+    kept.agent.setup,
     kept.agent.machine,
+    kept.agent.hosted,
+    kept.agent.signIns,
     kept.agent.elsewhere,
     kept.agent.transcript,
     kept.agent.secrets,
@@ -72,6 +83,9 @@ const ROWS: readonly string[] = [
   ...[kept.outside.kept, kept.outside.beside, kept.outside.time].map((one) => outside(one.name)),
   ...kept.readers.rows.map((one) => row(kept.readers.title, one.name)),
 ];
+
+/** The rows that say whole what stands under them, whatever its columns are. */
+const WHOLE: readonly string[] = [WRITES, PLUGINS];
 
 /** The rows that say when or how something goes, which a column may stand under beside those. */
 const ENDS = row(kept.time.title, kept.time.signIns.name);
@@ -95,7 +109,8 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.workspaces": { rows: [HERE, CONNECTS] },
   // With when one last signed in at all, which the row of sign-ins says.
   "public.people": { rows: [WHO, HERE, SETTINGS, SIGN_INS, ACCOUNT] },
-  "public.teams": { rows: [HERE, WRITES] },
+  // A team is the workspace's, by whoever made it; who is in one is the row under it.
+  "public.teams": { rows: [WRITES] },
   "public.team_members": { rows: [HERE, WRITES] },
   "public.listings": { rows: [WHO, HERE, WRITES] },
   "public.project_members": { rows: [HERE] },
@@ -103,9 +118,9 @@ const TABLES: Readonly<Record<string, Placed>> = {
   // What a member who is being erased was called, until the console's own words are through.
   "public.erasures": { rows: [WHO, ACCOUNT] },
   // Where they are signed in, where they signed an agent account in, and the agents they connected.
-  "public.sessions": { rows: [SIGN_INS, MACHINE, CONNECTS] },
+  "public.sessions": { rows: [SIGN_INS, ITS_SIGN_INS, LINKS] },
   "public.tokens": { rows: [SIGN_INS, AGENTS] },
-  "public.connect_requests": { rows: [AGENTS] },
+  "public.connect_requests": { rows: [AGENTS, ITS_SIGN_INS] },
   "public.sign_in_tickets": {
     none: "a digest of a sign-in ticket the front door issued and nobody read yet, and when it ends: nothing of who signs in, and the row goes at the reading or once its time is over",
   },
@@ -131,14 +146,17 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.document_files": { rows: [WRITES] },
   "public.pack_notes": { rows: [WRITES] },
   "public.events": { rows: [WRITES] },
-  "public.pack_connects": { rows: [WRITES] },
-  "public.workspace_pack_connects": { rows: [WRITES] },
+  // While a pack is being connected, by whoever began it.
+  "public.pack_connects": { rows: [CONNECTS] },
+  "public.workspace_pack_connects": { rows: [CONNECTS] },
   // What they chose to be told of, and what they were told.
   "public.task_follows": { rows: [SETTINGS] },
   "public.notifications": { rows: [SETTINGS] },
   // An agent account: its runner and machine, what it was sent, what it holds.
   // With its heartbeat, a wake source's count of what came from outside the console in a day.
-  "public.agent_runners": { rows: [STANDING, MACHINE, ELSEWHERE, OUTSIDE_IDS] },
+  "public.agent_runners": {
+    rows: [STANDING, SETUP, MACHINE, ITS_SIGN_INS, ELSEWHERE, OUTSIDE_IDS],
+  },
   "public.agent_invitations": { rows: [ACCOUNT, WRITES] },
   // The wakes an account keeps for itself for later, in its own words: nothing a messenger brought.
   "public.agent_wakes": { rows: [TRANSCRIPT] },
@@ -154,12 +172,13 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_accounts": { rows: [ELSEWHERE, WRITES] },
   "public.agent_listens": { rows: [ELSEWHERE] },
   "public.agent_writers": { rows: [ELSEWHERE, OUTSIDE_IDS] },
-  "public.agent_settings": { rows: [STANDING] },
-  // Of one that runs at the console: what its runner keeps between two runs, a messenger's ids among it.
-  "public.agent_hosted": { rows: [STANDING, ELSEWHERE, OUTSIDE_IDS] },
+  "public.agent_settings": { rows: [SETUP] },
+  // Of one that runs at the console: what its runner keeps between two runs, a messenger's ids
+  // among it, and the machine it ran on before.
+  "public.agent_hosted": { rows: [HOSTED, MACHINE, OUTSIDE_IDS] },
   // The sign-in of its product it works with there, and one a person is linking: theirs, and the account's to use.
-  "public.agent_product_sign_ins": { rows: [SECRETS, CONNECTS] },
-  "public.agent_product_links": { rows: [SECRETS, CONNECTS] },
+  "public.agent_product_sign_ins": { rows: [ITS_SIGN_INS, LINKS] },
+  "public.agent_product_links": { rows: [LINKS] },
   "public.runner_role": {
     none: "whether the role that runs accounts at the console is there, for the workspace: nothing of a member",
   },
@@ -201,8 +220,8 @@ const WORKSPACE = "of the workspace, and of no member";
 /**
  * The tables that keep facts of a member, a row a member or a row a thing of theirs, with every
  * column under the row of the page that says it. A sign-in, a token and a request are kept as
- * hashes and codes, which are the row's own. The board's tables are not here: their columns are
- * what a member wrote, which one row says whole.
+ * hashes and codes, which are the row's own. The board's tables and a plugin's are not here:
+ * their columns are what a member wrote and what a plugin keeps, which one row each says whole.
  */
 const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
   "public.people": {
@@ -228,6 +247,116 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     ],
     [BARE]: ["id", "workspace_id", "created_at", "updated_at"],
   },
+  // What a member who is being erased was called, by which the console's own words are found.
+  "public.erasures": {
+    [ERASED]: ["login", "handle", "login_shared", "handle_shared", "left_at"],
+    [BARE]: [
+      "person_id",
+      "workspace_id",
+      "line",
+      "step",
+      "feed_at",
+      "reached",
+      "settles_at",
+      "tried_at",
+    ],
+  },
+  "public.team_members": {
+    [HERE]: ["team_id"],
+    [WRITES]: ["added_by"],
+    [BARE]: ["person_id", "added_at"],
+  },
+  "public.project_members": {
+    [HERE]: ["project_id", "role"],
+    [BARE]: ["person_id", "created_at"],
+  },
+  "public.workspaces": {
+    [HERE]: ["pack_keeper_id"],
+    [CONNECTS]: ["pack_token", "pack_token_set_at"],
+    [WORKSPACE]: [
+      "id",
+      "key",
+      "name",
+      "next_task_number",
+      "members_synced_at",
+      "people_visibility",
+      "week_start",
+      "time_zone",
+      "language",
+      "handle",
+      "domain",
+      "services",
+      "pack_round_at",
+      "pack_rounded_at",
+      "admins_listed_at",
+      // What an administrator writes for whoever is not in, and whom to ask, as the page shows it.
+      "sign_in_note",
+      "sign_in_link",
+      "contact",
+      "policy_link",
+      "bounds_near",
+      "created_at",
+      "updated_at",
+    ],
+  },
+  "public.projects": {
+    [CONNECTS]: ["pack_token", "pack_token_set_at"],
+    [WRITES]: [
+      "key",
+      "name",
+      "description",
+      "visibility",
+      "skills_address",
+      "color",
+      "symbol",
+      "glyph",
+      "icon_sha256",
+      "icon_content_type",
+    ],
+    [BARE]: ["id", "workspace_id", "next_task_number", "archived_at", "created_at", "updated_at"],
+  },
+  "public.pack_connects": {
+    [CONNECTS]: ["address", "code", "url", "secret", "started_by_id"],
+    [BARE]: ["project_id", "interval_seconds", "expires_at", "created_at"],
+  },
+  "public.workspace_pack_connects": {
+    [CONNECTS]: ["address", "code", "url", "secret", "started_by_id"],
+    [BARE]: ["workspace_id", "interval_seconds", "expires_at", "created_at"],
+  },
+  "public.task_follows": {
+    [SETTINGS]: ["task_id", "state"],
+    [BARE]: ["person_id", "updated_at"],
+  },
+  "public.notifications": {
+    [SETTINGS]: [
+      "event_id",
+      "kind",
+      "followed",
+      "woken",
+      "project_id",
+      "task_id",
+      "decision_id",
+      "about_id",
+      "created_at",
+      "read_at",
+    ],
+    [BARE]: ["id", "workspace_id", "person_id"],
+  },
+  // Whether a member was shown a plugin's notice, closed it, and was told of it.
+  "public.plugin_notices": {
+    [SETTINGS]: [
+      "notice",
+      "item",
+      "occasion",
+      "shown_at",
+      "said",
+      "cleared_at",
+      "closed_at",
+      "told_event_id",
+      "told_at",
+    ],
+    [BARE]: ["workspace_id", "plugin_key", "person_id"],
+  },
   "public.listings": {
     [WHO]: ["host", "login"],
     [HERE]: ["role"],
@@ -236,8 +365,6 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
   },
   "public.sessions": {
     [SIGN_INS]: [
-      "kind",
-      "name",
       "user_agent",
       "hint_brands",
       "hint_mobile",
@@ -255,10 +382,11 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "ended_at",
       "ended_by",
       "token_hash",
-      "made_for",
     ],
-    // Who signed an agent account in at an environment.
-    [CONNECTS]: ["made_by_id"],
+    // A command's, which signs in an agent account alone, what it calls itself and where it runs;
+    // and one made for an environment, by whom and what they called it.
+    [ITS_SIGN_INS]: ["kind", "name", "made_for"],
+    [LINKS]: ["made_by_id"],
     [ENDS]: ["expires_at"],
     [BARE]: ["id", "person_id", "created_at"],
   },
@@ -269,9 +397,10 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["id", "person_id", "created_at"],
   },
   "public.connect_requests": {
+    // What an agent account's own command asks is to be signed in as the account.
+    [ITS_SIGN_INS]: ["as"],
     [AGENTS]: [
       "agent",
-      "as",
       "user_agent",
       "client_address",
       "client_country",
@@ -312,6 +441,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "heard_at",
       "stop_signal",
       "usage",
+    ],
+    [SETUP]: [
       "runner",
       "product",
       "offers",
@@ -320,10 +451,12 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "effort",
       "day_start",
       "day_end",
-      "sign_in",
       "jobs",
     ],
+    // With the programs that keep running, by name.
     [MACHINE]: ["machine", "load"],
+    [ITS_SIGN_INS]: ["sign_in"],
+    // Each wake source as it stands, the other consoles the account is signed in at among them.
     [ELSEWHERE]: ["sources"],
     [OUTSIDE_REMOVED]: ["outside_removed"],
     [BARE]: [
@@ -382,8 +515,41 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["id", "person_id"],
   },
   "public.agent_settings": {
-    [STANDING]: ["settings"],
+    [SETUP]: ["settings"],
     [BARE]: ["person_id", "revision", "moved_at", "updated_at"],
+  },
+  "public.agent_hosted": {
+    // By the messenger's id, who wrote lately, among what a wake source keeps.
+    [HOSTED]: ["state", "kept", "waits"],
+    // The machine it ran on, with what its runner there had kept until this console took it.
+    [MACHINE]: ["behind"],
+    [BARE]: ["person_id", "held_by", "resting_at", "left_at", "updated_at"],
+  },
+  "public.agent_product_sign_ins": {
+    [ITS_SIGN_INS]: ["driver", "sealed", "form", "linked_by_id", "linked_at", "ends_at", "out_at"],
+    [BARE]: ["person_id", "version", "told_days"],
+  },
+  "public.agent_product_links": {
+    [LINKS]: [
+      "driver",
+      "state",
+      "started_by_id",
+      "started_at",
+      "link",
+      "code",
+      "takes_code",
+      "answer",
+      "problem",
+    ],
+    [BARE]: ["person_id", "id", "ends_at", "held_by"],
+  },
+  "public.agent_invitations": {
+    [WRITES]: ["created_by_id", "agent", "created_at"],
+    [BARE]: ["person_id", "code_hash", "expires_at"],
+  },
+  "public.agent_signal_files": {
+    [SENDS]: ["name", "size", "content_type", "sha256", "created_at"],
+    [BARE]: ["id", "person_id", "number"],
   },
   "public.agent_reports": {
     [TRANSCRIPT]: ["text", "sent_at"],
@@ -410,6 +576,14 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "last_event_at",
     ],
     [BARE]: ["id", "workspace_id", "person_id", "month", "events", "chain", "sealed"],
+  },
+  "transcript.files": {
+    [TRANSCRIPT]: ["name", "size", "content_type", "sha256", "created_at"],
+    [BARE]: ["month", "id", "session_id", "person_id"],
+  },
+  "transcript.blobs": {
+    [TRANSCRIPT]: ["bytes"],
+    [BARE]: ["month", "sha256", "size", "created_at"],
   },
   "transcript.events": {
     // A sealed one says who sealed it, when and why, in place of what it held.
@@ -487,6 +661,33 @@ const CONTROL: Readonly<Record<string, Placed | Readonly<Record<string, readonly
   "drizzle.__drizzle_control_migrations": { none: "the record of the migrations that ran" },
 };
 
+/**
+ * Every cookie the console leaves in a browser, by the name its source gives it, under the row of
+ * the page that says it; the console keeps nothing else there.
+ */
+const COOKIES: Readonly<Record<string, string>> = {
+  console_session: SIGN_INS,
+  // For the minutes of a sign-in, at a workspace and at the address in front of several, and of
+  // connecting the workspace's directory.
+  console_login: SIGN_INS,
+  console_sign_in_: SIGN_INS,
+  console_directory: SIGN_INS,
+  // Who somebody signed in as at the address in front of several workspaces.
+  console_visitor: MINE,
+  "__Host-console_visitor": MINE,
+  console_operator: OPERATORS,
+};
+
+/** The sources of what runs in a browser, the console's pages and the package they are made of, each by its path. */
+function pagesOfTheConsole(): readonly (readonly [string, string])[] {
+  return ["../web/src/", "../../../packages/console/src/"].flatMap((folder) => {
+    const root = fileURLToPath(new URL(folder, import.meta.url));
+    return readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
+      .map((file) => [file, readFileSync(`${root}${file}`, "utf8")] as const);
+  });
+}
+
 /** The columns of a table, as the catalog has them. */
 async function columnsOf(
   table: string,
@@ -549,7 +750,10 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
     for (const key of [
       "account",
       "standing",
+      "setup",
       "machine",
+      "hosted",
+      "signIns",
       "elsewhere",
       "transcript",
       "secrets",
@@ -562,21 +766,12 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
   });
 
   it("places every column of the tables that keep facts of a member under the row that says it", async () => {
-    // The tables the second review named, and those found beside them.
-    expect(Object.keys(COLUMNS)).toEqual(
-      expect.arrayContaining([
-        "public.people",
-        "public.sessions",
-        "public.tokens",
-        "public.connect_requests",
-        "public.agent_runners",
-        "public.messenger_accounts",
-        "public.member_directories",
-        "public.agent_writers",
-        "public.agent_secrets",
-        "public.agent_secret_accesses",
-        "public.agent_secret_approvals",
-      ]),
+    // Every table but those one row says whole: what a member writes, and what a plugin keeps.
+    expect(Object.keys(COLUMNS).sort()).toEqual(
+      Object.entries(TABLES)
+        .filter(([, at]) => "rows" in at && at.rows.some((one) => !WHOLE.includes(one)))
+        .map(([table]) => table)
+        .sort(),
     );
     for (const [table, placed] of Object.entries(COLUMNS)) {
       const listed = Object.values(placed).flat();
@@ -617,6 +812,32 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
         }
       }
     }
+  });
+
+  it("places every cookie it leaves in a browser, and keeps nothing else there", () => {
+    const sources = Object.entries(modules());
+    // Whatever writes a cookie names it in a constant of its own, or beside it.
+    const writes = sources.filter(
+      ([file, text]) => file !== "auth/cookies.ts" && text.includes("writeCookie("),
+    );
+    const named = writes.flatMap(([file, text]) => {
+      const names = [...text.matchAll(/"((?:__Host-)?console_[a-z_]+)"/g)].map((one) => one[1]);
+      expect(names, `${file} writes a cookie and names none`).not.toEqual([]);
+      return names;
+    });
+    expect([...new Set(named)].sort()).toEqual(Object.keys(COOKIES).sort());
+    const said = [...ROWS, ...kept.operated.rows.map((one) => operated(one.name)), OPERATORS];
+    for (const [name, at] of Object.entries(COOKIES)) {
+      expect(said, name).toContain(at);
+    }
+    // And its pages write nothing of their own there.
+    const pages = pagesOfTheConsole();
+    expect(pages.map(([file]) => file)).toEqual(expect.arrayContaining(["main.tsx"]));
+    expect(
+      pages.filter(([, text]) =>
+        /\b(?:localStorage|sessionStorage|indexedDB)\b|document\.cookie\s*=/.test(text),
+      ),
+    ).toEqual([]);
   });
 
   it("puts every table that names a member under a row: no reason stands in for a sentence there", async () => {
