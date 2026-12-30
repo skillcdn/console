@@ -611,38 +611,42 @@ describe("a workspace's database", () => {
       connections: 4,
     });
     // A database is made open to every role of the server, and is closed by a statement after
-    // the one that made it. The server's superuser asks, over and over, for a lock on the
-    // catalogue of databases that no statement changing one is given beside: asked while the
-    // database is being made, it is given the moment the database is there, before the
-    // statement that closes it, and what the catalogue says then is how the database was made.
-    let first: { open: boolean; everyone: boolean } | undefined;
-    const making = makeWorkspaceDatabase(control, name, ownerAt(name, password));
-    try {
-      const until = Date.now() + 60_000;
-      while (first === undefined && Date.now() < until) {
-        await admin.query("begin");
-        try {
-          await admin.query("lock table pg_catalog.pg_database in share mode");
-          const { rows } = await admin.query<{ open: boolean; everyone: boolean }>(
-            "select datallowconn as open, has_database_privilege('public', oid, 'connect') as everyone from pg_database where datname = $1",
-            [name],
-          );
-          [first] = rows;
-        } finally {
-          await admin.query("commit");
-        }
+    // the one that made it. Every answer to the making waits here until the server's superuser
+    // has read what the catalogue says by then, so that no state between two statements goes by
+    // unseen. No lock is asked for: one on the catalogue of databases would have every other
+    // test file's making at this server wait behind it.
+    const query = Client.prototype.query;
+    const seen = new Set<string>();
+    const look = async (): Promise<void> => {
+      const { rows } = await (Reflect.apply(query, admin, [
+        "select datallowconn as open, has_database_privilege('public', oid, 'connect') as everyone from pg_database where datname = $1",
+        [name],
+      ]) as Promise<{ rows: { open: boolean; everyone: boolean }[] }>);
+      for (const { open, everyone } of rows) {
+        seen.add(`${open ? "open" : "closed"} to ${everyone ? "every role" : "its own"}`);
       }
+    };
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
+      this: Client,
+      ...asked: unknown[]
+    ) {
+      const told = asked.at(-1);
+      if (typeof told !== "function") {
+        const answer: unknown = Reflect.apply(query, this, asked);
+        return Promise.resolve(answer).finally(look);
+      }
+      const answered = (...answer: unknown[]): void => {
+        void look().finally(() => Reflect.apply(told, undefined, answer));
+      };
+      return Reflect.apply(query, this, [...asked.slice(0, -1), answered]);
+    } as typeof query);
+    try {
+      await makeWorkspaceDatabase(control, name, ownerAt(name, password));
     } finally {
-      await making;
+      spy.mockRestore();
     }
     // Open to every role only while it takes no connection, and never both at once.
-    expect(first).toBeDefined();
-    expect(first?.open === true && first.everyone).toBe(false);
-    const { rows } = await admin.query(
-      "select datallowconn as open, has_database_privilege('public', oid, 'connect') as everyone from pg_database where datname = $1",
-      [name],
-    );
-    expect(rows).toEqual([{ open: true, everyone: false }]);
+    expect([...seen]).toEqual(["closed to every role", "open to its own"]);
   });
 });
 
