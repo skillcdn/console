@@ -2,6 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseAst } from "vitest/node";
+import { fetchCommand } from "../runner/message.js";
+import { noDayWords } from "../runner/sign-in.js";
 import { restProjectRulesSchema } from "../schemas.js";
 import { COMMAND_WORDS } from "./cli.js";
 import type { Credentials } from "./credentials.js";
@@ -147,6 +149,24 @@ describe("a line the command prints to be run next", () => {
     expect(said).toBe(`console project restore ops --url ${ORIGIN}`);
   });
 
+  it("says where a runner works on the commands its messages name, and nothing where they go there by themselves", () => {
+    // Started at a console that is not the default of its machine, as one of two accounts there.
+    const elsewhere = typed({ url: ORIGIN, account: "bob" }, TWO_CONSOLES);
+    const flags = `--url ${ORIGIN} --account bob`;
+    const said = (at: AtHand | undefined): readonly string[] =>
+      withAtHand(at, () => [fetchCommand(7), noDayWords("claude.token")]);
+    const [files, day] = said(elsewhere);
+    expect(files).toBe(`console agent signals me --files 7 ${flags}`);
+    expect(day).toContain(
+      `console secret claude.token ${flags} | console secret claude.token --set --expires <day> ${flags}, which`,
+    );
+    // At the account's own desk, whose default it is, and in a runner no command started.
+    for (const at of [typed({}, one(ORIGIN, "cns_t_b")), undefined]) {
+      expect(said(at).join(" ")).not.toContain("--url");
+      expect(said(at)[0]).toBe("console agent signals me --files 7");
+    }
+  });
+
   it("says the forms of a command in a row, each whole where it needs a flag", () => {
     const forms = ["console team new <key>", "console team remove <key>"] as const;
     expect(withAtHand(typed({}), () => formsToRun(...forms))).toBe(
@@ -169,7 +189,7 @@ describe("a line the command prints to be run next", () => {
   });
 });
 
-describe("the sources of the command", () => {
+describe("the sources of the command and of the runner", () => {
   /** What makes a line to run, or takes the command to make one of it. */
   const MAKERS: ReadonlySet<string> = new Set([
     "lineToRun",
@@ -181,6 +201,8 @@ describe("the sources of the command", () => {
     "sayLine",
     "readSkills",
     "readSkill",
+    // What the command hands a source of the runner's to make one with (`Line`).
+    "line",
   ]);
   /** What takes the name of an answer the command composes, by its form, as its first word. */
   const NAMED: ReadonlySet<string> = new Set(["own", "joined"]);
@@ -188,6 +210,10 @@ describe("the sources of the command", () => {
   const OTHER_WORDS: Readonly<Record<string, string>> = {
     "answers.ts": "the names of the answers the command composes, by the form that prints each",
     "help.ts": "the pages of the help: the forms a command has, wherever it is run",
+    "runner/desk.ts":
+      "the pages a desk is set up with: files of a repository, read on every machine that has it",
+    "runner/claude-auto-mode.ts":
+      "what a product's own judge of commands is told of those an account types",
   };
   /** What stands in a source without a maker, by how it begins, and why it is right so. */
   const AS_IT_IS: readonly (readonly [file: string, begins: string, why: string])[] = [
@@ -228,6 +254,20 @@ describe("the sources of the command", () => {
     ],
     ["pack.ts", "console skills", "the names of the reads, for a page of an agreement"],
     ["pack.ts", "console skill", "the names of the reads, for a page of an agreement"],
+    ["runner/awake.ts", "--who=console runner", "a name the system shows, and no command"],
+    [
+      "runner/browser-relay.ts",
+      "Types a secret of your console store",
+      "a tool's description, which a product keeps and shows in every session alike",
+    ],
+    ["runner/message.ts", "[console …", "the header of a message, with its mark"],
+    ["runner/message.ts", "A message from the console begins with", "the header, explained"],
+    ["runner/runner.ts", "[console …", "the header of a message, with its mark"],
+    ["runner/runner.ts", "a newer command exists: the console runs", "a version, and no command"],
+    ["runner/runner.ts", "The runner woke the agent to say", "a version, and no command"],
+    ["runner/runner.ts", "A newer command exists: the console runs", "a version, and no command"],
+    ["runner/runner.ts", "the console runs …, and this runner", "a version, and no command"],
+    ["runner/usage.ts", "[console …", "the header of a message, with its mark"],
   ];
 
   interface Node {
@@ -243,22 +283,30 @@ describe("the sources of the command", () => {
   }
   const isNode = (value: unknown): value is Node =>
     typeof value === "object" && value !== null && typeof (value as Node).type === "string";
-  /** Every node of a program with those it stands in, the outermost first. */
-  function* nodesOf(
+  /**
+   * Shows every node of a program with those it stands in, the outermost first: one list, which
+   * holds them for as long as the node is looked at. There are three hundred thousand of them.
+   */
+  const visit = (
     value: unknown,
-    within: readonly Node[] = [],
-  ): Generator<[Node, readonly Node[]]> {
+    see: (node: Node, within: readonly Node[]) => void,
+    within: Node[] = [],
+  ): void => {
     if (typeof value !== "object" || value === null) {
       return;
     }
-    if (isNode(value)) {
-      yield [value, within];
+    const node = isNode(value) ? value : undefined;
+    if (node !== undefined) {
+      see(node, within);
+      within.push(node);
     }
-    const inside = isNode(value) ? [...within, value] : within;
     for (const each of Object.values(value)) {
-      yield* nodesOf(each, inside);
+      visit(each, see, within);
     }
-  }
+    if (node !== undefined) {
+      within.pop();
+    }
+  };
   const calls = (node: Node, names: ReadonlySet<string>): boolean =>
     node.type === "CallExpression" && names.has(node.callee?.name ?? "");
   const words = COMMAND_WORDS.filter((word) => !OF_NO_CONSOLE.has(word));
@@ -288,16 +336,29 @@ describe("the sources of the command", () => {
   };
 
   it("print no command to run but by what says where it goes", async () => {
-    const folder = fileURLToPath(new URL(".", import.meta.url));
-    const files = (await readdir(folder)).filter(
-      (name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && !(name in OTHER_WORDS),
-    );
+    const folder = fileURLToPath(new URL("..", import.meta.url));
+    const files = (
+      await Promise.all(
+        // Named from the command's own folder.
+        [
+          ["cli/", ""],
+          ["runner/", "runner/"],
+        ].map(async ([of, named]) =>
+          (await readdir(`${folder}${of}`)).map((name) => [`${of}${name}`, `${named}${name}`]),
+        ),
+      )
+    )
+      .flat()
+      .filter(
+        ([, name = ""]) =>
+          name.endsWith(".ts") && !name.endsWith(".test.ts") && !(name in OTHER_WORDS),
+      );
     const byHand: string[] = [];
     const early: string[] = [];
     const met = new Set<string>();
-    for (const file of files) {
-      const source = await readFile(`${folder}${file}`, "utf8");
-      for (const [node, within] of nodesOf(parseAst(source, { lang: "ts" }).body)) {
+    for (const [path, file] of files) {
+      const source = await readFile(`${folder}${path}`, "utf8");
+      visit(parseAst(source, { lang: "ts" }).body, (node, within) => {
         const at = (): string => `${file}:${source.slice(0, node.start).split("\n").length}`;
         // Made as the module loads, a line knows nothing of the command that prints it.
         if (calls(node, MAKERS) && !within.some((each) => /Function/.test(each.type))) {
@@ -313,7 +374,7 @@ describe("the sources of the command", () => {
           (by !== undefined && calls(by, NAMED) && by.arguments?.[0] === node) ||
           by?.type === "BinaryExpression"
         ) {
-          continue;
+          return;
         }
         const right = AS_IT_IS.find(([of, begins]) => of === file && said.startsWith(begins));
         if (right === undefined) {
@@ -321,7 +382,7 @@ describe("the sources of the command", () => {
         } else {
           met.add(right.join(" "));
         }
-      }
+      });
     }
     expect(byHand, "a command printed by hand: make it with lineToRun (to-run.ts)").toEqual([]);
     expect(early, "a line made as its module loads: make it in a function").toEqual([]);

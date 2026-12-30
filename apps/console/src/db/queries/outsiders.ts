@@ -75,7 +75,8 @@ export const namingPattern = (source: string, writer: string): string => {
 
 /**
  * What a wake of a source says of a conversation or a thread by its id, in a line of the
- * console's own: the command that reads there, which ends the line, and the list of what was
+ * console's own: the command that reads there, which ends the line but for the flags of a
+ * runner that works at another console than the default of its machine, and the list of what was
  * written in and not read (`messenger-outsiders.ts`, the gatherings of `slack.ts` and
  * `discord-gather.ts`). A wake whose key names no conversation, as a hand-over of what
  * outsiders wrote does not, says so where it was. Nobody who writes at a messenger writes such
@@ -84,7 +85,7 @@ export const namingPattern = (source: string, writer: string): string => {
  */
 export const placePattern = (source: string, id: string): string => {
   const place = id.replaceAll(".", "[.]");
-  return `(^|\n)# ([^\n]* Read there: console agent messages ${source}:([^ :\n]+:)?${place}(:[^ :\n]+)?|Written in too, [^\n]*[: ]${place}[,. ][^\n]*)(\n|$)`;
+  return `(^|\n)# ([^\n]* Read there: console agent messages ${source}:([^ :\n]+:)?${place}(:[^ :\n]+)?( [(-][^\n]*)?|Written in too, [^\n]*[: ]${place}[,. ][^\n]*)(\n|$)`;
 };
 
 /**

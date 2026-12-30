@@ -14,6 +14,7 @@
 // line that does not read is let go. A process is known by its program's name alone, never by
 // the words it was started with, which hold what nobody else is to read.
 
+import { lineToRun } from "../cli/to-run.js";
 import { MAX_RUNNER_LASTING, MAX_RUNNER_PROGRAM_LENGTH } from "../limits.js";
 
 /** How long a runner waits between two looks at its machine. */
@@ -601,8 +602,8 @@ export function lastingWords(fresh: readonly LastingProcess[]): string {
     .join(", ");
   const rest = more === 0 ? "" : `, and ${more} more`;
   return fresh.length === 1
-    ? `A process of your OS account has run for more than a day outside your session: ${list}. End it where you no longer use it; console agent me says what your account holds on this machine.`
-    : `${fresh.length} processes of your OS account have run for more than a day outside your session: ${list}${rest}. End those you no longer use; console agent me says what your account holds on this machine.`;
+    ? `A process of your OS account has run for more than a day outside your session: ${list}. End it where you no longer use it; ${lineToRun("console agent me")} says what your account holds on this machine.`
+    : `${fresh.length} processes of your OS account have run for more than a day outside your session: ${list}${rest}. End those you no longer use; ${lineToRun("console agent me")} says what your account holds on this machine.`;
 }
 
 /** Whether a process is one that was said already: its number, started within two minutes of the one kept. */

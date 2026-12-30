@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { isWriterId } from "../schemas.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
@@ -930,7 +931,7 @@ function heardOf(payload: unknown, hears: Hears, read = false): Heard | undefine
       ? `${following ? "A reply in a thread you follow" : "A message"} in a group conversation at Slack`
       : undefined;
   const letGo = following
-    ? ` (let it go: console agent listen slack:${event.channel}:${thread} --off)`
+    ? ` (let it go: ${lineToRun(`console agent listen slack:${event.channel}:${thread} --off`)})`
     : "";
   const own = [installed?.team_id, installed?.enterprise_id].map(workspaceOf);
   // A conversation shared with another organization is said to be one, whoever wrote in it:
@@ -1405,7 +1406,9 @@ const wordsAmong = (said: Said): string =>
 
 /** The command that reads on where a wake was raised: the conversation, or the thread in it. */
 const readWith = (channel: string, thread: string | undefined, after?: string): string =>
-  `console agent messages slack:${channel}${thread === undefined ? "" : `:${thread}`}${after === undefined ? "" : ` --after ${after}`}`;
+  lineToRun(
+    `console agent messages slack:${channel}${thread === undefined ? "" : `:${thread}`}${after === undefined ? "" : ` --after ${after}`}`,
+  );
 
 /**
  * A message said before the one that raised a wake, as the wake carries it: who wrote it and how
@@ -1839,7 +1842,7 @@ async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal)
         },
         {
           says: reads
-            ? `There a mention of you, a call of everyone and a reply in a thread you follow wake you; what else is written there you are handed gathered, with every other conversation you are in, about ${everyWords(gatherEveryOf(host))}. Leave it out of that: console agent listen ${place} --off. What is said there: console agent messages ${place}`
+            ? `There a mention of you, a call of everyone and a reply in a thread you follow wake you; what else is written there you are handed gathered, with every other conversation you are in, about ${everyWords(gatherEveryOf(host))}. Leave it out of that: ${lineToRun(`console agent listen ${place} --off`)}. What is said there: ${lineToRun(`console agent messages ${place}`)}`
             : `There a mention of you, a call of everyone and a reply in a thread you follow wake you. What else is written there reaches you gathered once your store keeps ${SLACK_USER_TOKEN}, your member's own token, to read it with: the skill running-an-agent says how (references/slack-app.md)`,
         },
       ],
@@ -2851,7 +2854,9 @@ const slackWakesAmong = (
  */
 const sayWith = (heard: Pick<Heard, "channel" | "thread" | "ts" | "group" | "direct">): string => {
   const thread = heard.thread ?? (heard.group || heard.direct ? undefined : heard.ts);
-  return `console agent say slack:${heard.channel}${thread === undefined ? "" : `:${thread}`}${heard.direct ? "" : ` --seen ${heard.ts}`}`;
+  return lineToRun(
+    `console agent say slack:${heard.channel}${thread === undefined ? "" : `:${thread}`}${heard.direct ? "" : ` --seen ${heard.ts}`}`,
+  );
 };
 
 /** Where a read is asked for, as a wake's key names it after the source's name: the conversation, and the thread in it. */
@@ -4251,7 +4256,7 @@ async function raiseGathered(
       gathered.places.some((one) => one.unjudged)
         ? "what was said to you by name not told apart from the rest this time. Read it, and answer where it was said to you or your word is needed"
         : "none of which woke you. It is news: read it, and answer only where your word is needed"
-    }, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>`,
+    }, in the message's thread: ${lineToRun("console agent say slack:<conversation>:<message> --seen <message>")}`,
   };
   const rest: WakePart[] = [];
   // Of those noted past what one wake reads, so many are named; the others wait on.
@@ -4262,7 +4267,7 @@ async function raiseGathered(
         .map((one) => one.channel)
         .join(
           ", ",
-        )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: console agent messages slack:<conversation>`,
+        )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: ${lineToRun("console agent messages slack:<conversation>")}`,
     });
   }
   const named_ = (those: typeof refused): string =>
@@ -4279,7 +4284,7 @@ async function raiseGathered(
   const passing = refused.filter((one) => one.passing);
   if (passing.length > 0) {
     rest.push({
-      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(passing)}. Read one: console agent messages slack:<conversation>`,
+      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(passing)}. Read one: ${lineToRun("console agent messages slack:<conversation>")}`,
     });
   }
   // The conversations a person wrote in first, whole for as many as fit, and a line for each

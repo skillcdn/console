@@ -6385,7 +6385,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
         }
         return {
           link: `${(await session()).url}${agentApprovalHref(handle, { name, host: box, within })}`,
-          command: approvalLine("--approve", handle, name, { host: box, within }),
+          command: lineForAnother(approvalLine("--approve", handle, name, { host: box, within })),
         };
       }),
     keep: (name, value, expiresOn) =>

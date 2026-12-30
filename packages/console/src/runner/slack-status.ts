@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { lineToRun } from "../cli/to-run.js";
 import { en } from "../i18n/en.js";
 import { ko } from "../i18n/ko.js";
 import { withoutForbiddenCodePoints } from "../text.js";
@@ -285,8 +286,8 @@ async function write(
 /** What the agent is told where the messenger refuses its status, in a line of the source's own. */
 const noteOf = (why: string): string =>
   why === "missing_scope"
-    ? `Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope ${SLACK_STATUS_SCOPE}. The skill running-an-agent says how to add it (references/slack-app.md); status=false in your settings shows none (console agent settings)`
-    : `Your status at Slack is not shown while you work (${why}); status=false in your settings shows none (console agent settings)`;
+    ? `Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope ${SLACK_STATUS_SCOPE}. The skill running-an-agent says how to add it (references/slack-app.md); status=false in your settings shows none (${lineToRun("console agent settings")})`
+    : `Your status at Slack is not shown while you work (${why}); status=false in your settings shows none (${lineToRun("console agent settings")})`;
 
 /**
  * Brings what stands at the messenger to what the runner said last, a call at a time, until

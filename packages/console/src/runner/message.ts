@@ -1,3 +1,4 @@
+import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
@@ -91,7 +92,7 @@ export interface Attached {
  * on its machine (ADR-0381).
  */
 export const fetchCommand = (signal: number): string =>
-  `console agent signals me --files ${signal}`;
+  lineToRun(`console agent signals me --files ${signal}`);
 
 /** A size as a line says it: bytes, then kilobytes and megabytes to a tenth. */
 export function sizeOf(bytes: number): string {
@@ -268,7 +269,7 @@ function entryOf(signal: RestSignal, options: MessageOptions, times: number): st
  */
 function aboveLine(signals: readonly RestSignal[], mark: string): string {
   const named = signalsNamed(signals.map((signal) => signal.number));
-  return `[console ${mark} · above in this conversation, handed to you before and not said again: ${named} (console agent signals me reads them)]`;
+  return `[console ${mark} · above in this conversation, handed to you before and not said again: ${named} (${lineToRun("console agent signals me")} reads them)]`;
 }
 
 export interface Composed {
@@ -353,7 +354,7 @@ export function composeSignals(signals: readonly RestSignal[], options: MessageO
   const more = left.length;
   if (more > 0) {
     parts.push(
-      `[console ${options.mark} · ${more} more ${more === 1 ? "signal" : "signals"}, not shown here: console agent signals me]`,
+      `[console ${options.mark} · ${more} more ${more === 1 ? "signal" : "signals"}, not shown here: ${lineToRun("console agent signals me")}]`,
     );
   }
   return {
@@ -479,13 +480,13 @@ export function introOf(
     const said =
       reset.kept === true
         ? own
-          ? `You asked for a new conversation (console agent reset me), and this is the one you were in: ${goesOn}: ask who supervises you where you need one.`
+          ? `You asked for a new conversation (${lineToRun("console agent reset me")}), and this is the one you were in: ${goesOn}: ask who supervises you where you need one.`
           : `You were reset by ${inHeader(reset.by)}, and this is the conversation you were in: ${goesOn}: say so where a new one is what was meant.`
         : own
-          ? "You began this conversation yourself (console agent reset me), once your turn was over: it is a new one, with nothing of the one before."
+          ? `You began this conversation yourself (${lineToRun("console agent reset me")}), once your turn was over: it is a new one, with nothing of the one before.`
           : `You were reset by ${inHeader(reset.by)}: this is a new conversation, with nothing of the one before.`;
     lines.push(
-      `${said}${why} Read first what was kept of your work: the board (console work), your desk from its AGENTS.md on, and the memory your product keeps, where it keeps one.`,
+      `${said}${why} Read first what was kept of your work: the board (${lineToRun("console work")}), your desk from its AGENTS.md on, and the memory your product keeps, where it keeps one.`,
     );
   }
   return lines.join("\n");
@@ -627,5 +628,5 @@ export function unsureWords(ranges: readonly NumberRange[], more = 0): string {
       : span > MAX_SIGNALS_PAGE_LIMIT
         ? `${paged}, down to #${oldest}`
         : "";
-  return `Whether you took ${whom} is not known: the call that handed ${it} to your product ended before the product said that a turn began with ${it}. Your runner does not send ${it} again, since you may have acted on ${it} already. Where this conversation does not hold ${it} above, read ${it} now${how}: console agent signals me --json --before ${newest + 1} --limit ${Math.min(span, MAX_SIGNALS_PAGE_LIMIT)}`;
+  return `Whether you took ${whom} is not known: the call that handed ${it} to your product ended before the product said that a turn began with ${it}. Your runner does not send ${it} again, since you may have acted on ${it} already. Where this conversation does not hold ${it} above, read ${it} now${how}: ${lineToRun(`console agent signals me --json --before ${newest + 1} --limit ${Math.min(span, MAX_SIGNALS_PAGE_LIMIT)}`)}`;
 }

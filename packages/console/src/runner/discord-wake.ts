@@ -1,3 +1,4 @@
+import { lineToRun } from "../cli/to-run.js";
 import { firstOf } from "../text.js";
 import {
   type DiscordHeard,
@@ -107,7 +108,9 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
   const followed = kind === "thread";
   const begun = heard.begins === "thread" && !followed;
   const letGo =
-    joined && (followed || begun) ? ` (let it go: console agent listen ${place} --off)` : "";
+    joined && (followed || begun)
+      ? ` (let it go: ${lineToRun(`console agent listen ${place} --off`)})`
+      : "";
   if (where.unknown === true) {
     // Nothing says whether it is a channel or a thread, and Discord did not answer which: the
     // line says the place by its id, and claims neither.
@@ -115,7 +118,7 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
   }
   const tail = where.thread
     ? `in the thread ${where.id}${joined && begun ? ", which you follow from here on: what is written there wakes you" : ""}${letGo}`
-    : `outside any thread${heard.begins === "channel" ? `; from here on what else is written in the channel is gathered for you (leave it out: console agent listen ${place} --off)` : ""}`;
+    : `outside any thread${heard.begins === "channel" ? `; from here on what else is written in the channel is gathered for you (leave it out: ${lineToRun(`console agent listen ${place} --off`)})` : ""}`;
   return `${what}${channel === undefined ? "" : ` in the channel ${channel}`} at Discord, ${from}, ${tail}`;
 }
 
@@ -359,16 +362,20 @@ async function beforeOf(
     keptOf(answeredAs(where.id)) === undefined;
   const sending: readonly WakePart[] = where.direct
     ? fuller
-      ? [{ says: `To answer there, pipe your words to: console agent say ${place}` }]
+      ? [
+          {
+            says: `To answer there, pipe your words to: ${lineToRun(`console agent say ${place}`)}`,
+          },
+        ]
       : []
     : [
         {
           says: where.thread
-            ? `To answer there, pipe your words to: console agent say ${place} --seen ${message.id}`
-            : `To answer there, pipe your words to: console agent say discord:${where.id}:${message.id} --seen ${message.id}${fuller ? `, a reply to the message; with --thread "<name>" they begin a thread on it instead` : ""}`,
+            ? `To answer there, pipe your words to: ${lineToRun(`console agent say ${place} --seen ${message.id}`)}`
+            : `To answer there, pipe your words to: ${lineToRun(`console agent say discord:${where.id}:${message.id} --seen ${message.id}`)}${fuller ? `, a reply to the message; with --thread "<name>" they begin a thread on it instead` : ""}`,
         },
       ];
-  const command = `console agent messages ${place}`;
+  const command = lineToRun(`console agent messages ${place}`);
   // The message it answers came with the event: it is read whether or not the place is.
   const replied = message.reference?.forward === true ? undefined : message.referenced;
   const answer =
@@ -848,7 +855,7 @@ export async function raiseDiscordWake(
         return { parts: [], carried: [], unread: true };
       }
       const said = saidBefore(host, heard, gap, state?.awaited);
-      const command = `console agent messages ${discordPlaceNamed(heard.where)}`;
+      const command = lineToRun(`console agent messages ${discordPlaceNamed(heard.where)}`);
       return {
         parts: [{ says: unreadOf("failed", said.length, command) }],
         carried: [],

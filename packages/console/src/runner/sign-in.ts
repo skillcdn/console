@@ -2,6 +2,7 @@
 // which lead is owed a word, and the words. Of what a product says of its sign-in only the
 // moment reaches here.
 
+import { lineToRun } from "../cli/to-run.js";
 import { SIGN_IN_TOLD_DAYS } from "../limits.js";
 
 const DAY_MS = 86_400_000;
@@ -145,10 +146,10 @@ export function signInWords(of: SignInWordsOf): string {
       : `with the longest-lived sign-in the product offers: ${of.longest}`;
   const kept =
     end.by === "secret"
-      ? `Set the secret again with what you made and the day it ends (console secret ${end.secret ?? "<name>"} --set --expires <day>): the runner sees it once ${of.alone ? "this turn" : "a turn"} is over and begins the next session with it.`
+      ? `Set the secret again with what you made and the day it ends (${lineToRun(`console secret ${end.secret ?? "<name>"} --set --expires <day>`)}): the runner sees it once ${of.alone ? "this turn" : "a turn"} is over and begins the next session with it.`
       : of.variable === undefined
         ? `The runner looks at the sign-in again once ${of.alone ? "this turn" : "a turn"} is over.`
-        : `Where what you made is a token, keep it as a secret with the day it ends (console secret ${of.name ?? "<name>"} --set --expires <day>), mapped to ${of.variable} under secrets.env in your settings (console agent settings): the runner begins the next session with it. It looks at the sign-in again once ${of.alone ? "this turn" : "a turn"} is over.`;
+        : `Where what you made is a token, keep it as a secret with the day it ends (${lineToRun(`console secret ${of.name ?? "<name>"} --set --expires <day>`)}), mapped to ${of.variable} under secrets.env in your settings (${lineToRun("console agent settings")}): the runner begins the next session with it. It looks at the sign-in again once ${of.alone ? "this turn" : "a turn"} is over.`;
   const text = `Your product's sign-in ends: ${of.product} is signed in until ${of.moment(end.endsAt)}, in ${leftOf(end.endsAt, of.now)}, ${whose}${of.alone ? ", and you were woken for this alone" : ""}. Renew it before then, ${longest}. Do what of it you can yourself, and ask whom you report to only for the step a person must take. ${kept} Your runner says this ${leadsSaid(end.by)} days ahead; whom you report to is told when ${SIGN_IN_TOLD_DAYS} days are left.`;
   return text.length > MAX_SIGN_IN_WORDS ? `${text.slice(0, MAX_SIGN_IN_WORDS - 1)}…` : text;
 }
@@ -158,5 +159,5 @@ export function signInWords(of: SignInWordsOf): string {
  * cannot tell before it ends, and how the day is set without the value being typed again.
  */
 export function noDayWords(secret: string): string {
-  return `Your product signs in with your secret ${secret}, which carries no day, so your runner cannot tell you before it ends. Set it again with the day it ends: console secret ${secret} | console secret ${secret} --set --expires <day>, which prints nothing. Ask whom you report to where you do not know the day.`;
+  return `Your product signs in with your secret ${secret}, which carries no day, so your runner cannot tell you before it ends. Set it again with the day it ends: ${lineToRun(`console secret ${secret}`)} | ${lineToRun(`console secret ${secret} --set --expires <day>`)}, which prints nothing. Ask whom you report to where you do not know the day.`;
 }

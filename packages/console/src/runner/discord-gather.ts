@@ -1,3 +1,4 @@
+import { lineToRun } from "../cli/to-run.js";
 import {
   type DiscordHeard,
   type DiscordNoted,
@@ -530,7 +531,7 @@ export async function raiseDiscordGathered(
       }
       const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
       const since = one.found ? " since the last a wake brought you from there" : "";
-      const command = `console agent messages discord:${one.channel}`;
+      const command = lineToRun(`console agent messages discord:${one.channel}`);
       const here = hereSaid(one.fresh, one.picked, one.more);
       channels.push({
         channel: one.channel,
@@ -587,7 +588,7 @@ export async function raiseDiscordGathered(
       return;
     }
     const first: WakePart = {
-      says: "Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>",
+      says: `Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: ${lineToRun("console agent say discord:<channel>:<message> --seen <message>")}`,
     };
     const rest: WakePart[] = [];
     // Of those noted past what one wake reads, so many are named; the others wait on.
@@ -598,7 +599,7 @@ export async function raiseDiscordGathered(
           .map((one) => one.channel)
           .join(
             ", ",
-          )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: console agent messages discord:<channel>`,
+          )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: ${lineToRun("console agent messages discord:<channel>")}`,
       });
     }
     const unanswered = refused.filter((one) => one.why === NO_MESSAGES);
@@ -611,7 +612,7 @@ export async function raiseDiscordGathered(
     const notRead = refused.filter((one) => one.lasting === true);
     if (notRead.length > 0) {
       rest.push({
-        says: `Written in too, and not read ${MAX_GATHER_PASSING} times in a row: ${whys(notRead)}. Read one: console agent messages discord:<channel>`,
+        says: `Written in too, and not read ${MAX_GATHER_PASSING} times in a row: ${whys(notRead)}. Read one: ${lineToRun("console agent messages discord:<channel>")}`,
       });
     }
     if (unanswered.length > 0) {

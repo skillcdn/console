@@ -3,6 +3,7 @@
 // gone on with, and the words of it: to the agent, and on a session's record. The runner does
 // the rest.
 
+import { lineToRun } from "../cli/to-run.js";
 import { signalsNamed } from "./ranges.js";
 
 /**
@@ -178,12 +179,12 @@ export function cutWords(
   );
   if (!options.resumed) {
     lines.push(
-      "This conversation holds nothing of the one before: what you were doing is in your desk, from its AGENTS.md on, and on the board (console work).",
+      `This conversation holds nothing of the one before: what you were doing is in your desk, from its AGENTS.md on, and on the board (${lineToRun("console work")}).`,
     );
   }
   if (named.length > 0) {
     lines.push(
-      `What the turn had been handed stands above in this conversation and is not said again: ${signalsNamed(named)} (console agent signals me --json reads them).`,
+      `What the turn had been handed stands above in this conversation and is not said again: ${signalsNamed(named)} (${lineToRun("console agent signals me --json")} reads them).`,
     );
   }
   lines.push(

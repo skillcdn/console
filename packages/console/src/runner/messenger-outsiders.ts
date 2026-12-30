@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { UNKNOWN_WRITERS } from "../vocabulary.js";
@@ -1349,7 +1350,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         ? " The console took no wake with their words: they are here without them, to read where each line says."
         : "";
       const first: WakePart = {
-        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")}${writers === 0 ? "" : ` of ${of}`} said to you since the last time, none of which woke you: people outside the console, and whoever you take so.${wordless} Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear ${shape.source}:<account> --now | --gathered | --off`,
+        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")}${writers === 0 ? "" : ` of ${of}`} said to you since the last time, none of which woke you: people outside the console, and whoever you take so.${wordless} Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: ${lineToRun(`console agent hear ${shape.source}:<account> --now | --gathered | --off`)}`,
       };
       const whoOf = (writer: string): string => memory.who.get(writer) ?? shape.who(writer);
       const whereOf = (place: string): string =>
@@ -1357,13 +1358,14 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       // Of a place and of no writer there: a flood puts whoever wrote first out of what is kept
       // by name, and it is then that more was written than a read holds. When that was is said:
       // the line waits for a hand-over that has something else in it, for days where nobody
-      // outside writes. The command ends the line, as it ends a writer's: by it the console's
-      // removal tells the id of a place from a writer's, where a messenger spells them alike.
+      // outside writes. The command ends the line, as it ends a writer's, whatever flags it
+      // carries: by it the console's removal tells the id of a place from a writer's, where a
+      // messenger spells them alike.
       const marked = [...kept].filter(([name]) => name.startsWith(MORE));
       const more: WakePart[] = marked.slice(0, MORE_NAMED).map(([name, at]) => {
         const place = name.slice(MORE.length);
         return {
-          says: `More was written than was read in ${whereOf(place)}, ${ago(Number(at))}. Read there: console agent messages ${shape.source}:${place}`,
+          says: `More was written than was read in ${whereOf(place)}, ${ago(Number(at))}. Read there: ${lineToRun(`console agent messages ${shape.source}:${place}`)}`,
         };
       });
       if (marked.length > MORE_NAMED) {
@@ -1382,7 +1384,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
             one.count === 1 || one.first === latest
               ? ago(shape.writtenAt(one.first))
               : `the first ${ago(shape.writtenAt(one.first))} and the latest ${ago(shape.writtenAt(latest))}`
-          }${here}. Read there: console agent messages ${shape.source}:${place}`,
+          }${here}. Read there: ${lineToRun(`console agent messages ${shape.source}:${place}`)}`,
         };
       };
       const said = order.map((entry) => {
@@ -1415,7 +1417,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           ? []
           : [
               {
-                says: `Left by your word meanwhile, neither woken for nor gathered: ${counted(left, "message")}. Whose, and how many of each: console agent hear`,
+                says: `Left by your word meanwhile, neither woken for nor gathered: ${counted(left, "message")}. Whose, and how many of each: ${lineToRun("console agent hear")}`,
               },
             ]),
       ];

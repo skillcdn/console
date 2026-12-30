@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { lineToRun } from "../cli/to-run.js";
 import { discordClientOf } from "./discord-gateway.js";
 import { discordKnew } from "./discord-kept.js";
 import {
@@ -712,7 +713,9 @@ const foundSaid = (place: Place): string =>
 
 /** The command that reads a place at Discord, and what was written there after a message of it. */
 const readWith = (where: string, after?: string): string =>
-  `console agent messages discord:${where}${after === undefined ? "" : ` --after ${after}`}`;
+  lineToRun(
+    `console agent messages discord:${where}${after === undefined ? "" : ` --after ${after}`}`,
+  );
 
 /** What is said where a forum itself was read: Discord answers that with no message, and with no refusal. */
 const forumRead = (forum: string, server: string | undefined): string =>

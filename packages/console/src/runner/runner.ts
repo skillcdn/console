@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lineToRun } from "../cli/to-run.js";
 import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
 import {
@@ -2539,7 +2540,7 @@ export function createRunner(options: RunnerOptions): Runner {
       if (Object.keys(config.secrets.env).length + Object.keys(config.secrets.files).length > 0) {
         sayOnce(
           "secrets away",
-          `the account's settings map secrets for the product, which works on a machine this runner cannot reach under the driver ${driver.name}: none is handed over, and the agent reads a secret with console secret`,
+          `the account's settings map secrets for the product, which works on a machine this runner cannot reach under the driver ${driver.name}: none is handed over, and the agent reads a secret with ${lineToRun("console secret")}`,
         );
       }
       return { env, written };
@@ -5449,7 +5450,7 @@ export function createRunner(options: RunnerOptions): Runner {
       const said = await sayToAgent(
         session,
         ofSettings
-          ? `Your settings at the console are not ones this runner can run with: ${now.problem}. The runner goes on with those it was started with. Put them right (console agent settings), and the runner takes them by itself once your turn is over.`
+          ? `Your settings at the console are not ones this runner can run with: ${now.problem}. The runner goes on with those it was started with. Put them right (${lineToRun("console agent settings")}), and the runner takes them by itself once your turn is over.`
           : `The desk's runner.json does not read: ${now.problem}. The runner goes on with the one it was started with. Put the file right, and the runner takes it by itself once your turn is over.`,
       );
       if (said) {
@@ -5575,7 +5576,7 @@ export function createRunner(options: RunnerOptions): Runner {
           listens = read;
           if (said) {
             log(
-              `what the account says of where it listens and whom it hears was read again (console agent listen, console agent hear): ${counted(read.items.length, "place")}, ${counted(read.writers?.length ?? 0, "writer")}`,
+              `what the account says of where it listens and whom it hears was read again (${lineToRun("console agent listen")}, ${lineToRun("console agent hear")}): ${counted(read.items.length, "place")}, ${counted(read.writers?.length ?? 0, "writer")}`,
             );
           }
         },

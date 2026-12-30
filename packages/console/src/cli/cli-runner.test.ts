@@ -1020,7 +1020,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     const link = `${ORIGIN}/agents/mira/settings?approve=pay.password&host=pay.example&within=shop.example`;
     expect(refused).toContain(`\n${link}\n`);
     expect(refused).toContain(
-      "\nconsole agent secret mira pay.password --approve --host pay.example --within shop.example\n",
+      `\nconsole agent secret mira pay.password --approve --host pay.example --within shop.example --url ${ORIGIN}\n`,
     );
     // What the link asks is what the page reads of it.
     expect(matchRoute("/agents/mira/settings", new URL(link).search)).toMatchObject({

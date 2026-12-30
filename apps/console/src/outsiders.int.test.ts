@@ -365,7 +365,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       },
       { words: "Where are the notes?" },
       {
-        says: `${other}, 1 message in the channel ${thread}, 2 hours ago. Read there: console agent messages discord:${channel}:${thread}`,
+        says: `${other}, 1 message in the channel ${thread}, 2 hours ago. Read there: console agent messages discord:${channel}:${thread} --url https://console.example.com --account mira`,
       },
       { words: "Hello." },
     ]);

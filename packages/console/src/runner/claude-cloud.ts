@@ -1,3 +1,4 @@
+import { lineToRun } from "../cli/to-run.js";
 import { type AgentReport, agentReportSchema } from "../schemas.js";
 import { claudeSignInEnds, claudeVersion, SIGN_IN } from "./claude.js";
 import { claudeConversationOf } from "./claude-report.js";
@@ -685,8 +686,7 @@ export function createClaudeCloudDriver(host: DriverHost): Driver {
     name: "claude-cloud",
     ...(host.cloud?.session === undefined
       ? {
-          lacks:
-            "the session it works in, made by a person at the product's page: console agent settings --set cloud.session=<its address>",
+          lacks: `the session it works in, made by a person at the product's page: ${lineToRun("console agent settings --set cloud.session=<its address>")}`,
         }
       : {}),
     product: { name: "Claude Code", tried: TRIED },
