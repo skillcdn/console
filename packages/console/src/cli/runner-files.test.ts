@@ -128,6 +128,7 @@ const EVERY: Whole<RunnerState> = {
   told: { unanswered: [[2, 2]], before: [[3, 3]], done: [[5, 7]] },
   began: 1_762_700_000_000,
   chat: 1_762_710_000_000,
+  outside: 1_762_715_000_000,
   unknown: ['a line of the kind "tool_stream"'],
   newer: "0.6.4",
   version: "0.6.3",
@@ -220,6 +221,10 @@ describe("what the runner kept between its own restarts, as its file says it", (
         [1.5, undefined],
         [1e300, undefined],
         [[9], undefined],
+      ],
+      outside: [
+        ["soon", undefined],
+        [-1, undefined],
       ],
       unknown: [
         [{}, undefined],

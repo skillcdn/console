@@ -93,7 +93,7 @@ import {
   stretchOf,
   type Under,
 } from "./messenger-words.js";
-import { writersOf } from "./messenger-writers.js";
+import { bySupervisor, NO_MEMBER, writersOf } from "./messenger-writers.js";
 import {
   KEPT_STATUS,
   keptStatusFits,
@@ -688,8 +688,9 @@ function namedIn(text: string): { readonly members: string[]; readonly group: bo
  * Who wrote a message, as a line of the source's says it: the account by the id the messenger
  * gives it, its workspace where the message says that it is another than the agent's own, and
  * that it wrote through an app where the message says so, which is how an agent account writes
- * with its member's token, and an app that posts in a member's name. An app that posted in
- * nobody's name is said as an app. The agent's own is the workspace the event was delivered
+ * with its member's token, and an app that posts in a member's name; of a supervisor's, that
+ * it is their word all the same (ADR-0160): said alone, a product asked them to say it again
+ * themselves (ADR-0373). An app that posted in nobody's name is said as an app. The agent's own is the workspace the event was delivered
  * for, and the organization that workspace is one of several of, either of which an
  * installation may leave out. Where the message names no workspace for its writer, or nothing
  * is known of the agent's own, nothing is said of it: a line that names no workspace is no
@@ -709,7 +710,9 @@ function writerOf(
     theirs === undefined || own.includes(theirs) || own.every((one) => one === undefined)
       ? undefined
       : theirs;
-  return `the member ${message.user}${elsewhere === undefined ? "" : ` of another workspace (${elsewhere})`}${message.bot_id === undefined ? "" : " through an app"}${who(message)}`;
+  const said = who(message);
+  const app = bySupervisor(said) ? " through an app, their word all the same" : " through an app";
+  return `the member ${message.user}${elsewhere === undefined ? "" : ` of another workspace (${elsewhere})`}${message.bot_id === undefined ? "" : app}${said}`;
 }
 
 /** What a message says of whoever wrote it. */
@@ -743,25 +746,38 @@ function accountOf(message: Written, home?: string): WakeAccount | undefined {
     : { workspace, account: message.user };
 }
 
+/** What a line says of a full member of the agent's own workspace the console knows nobody for (ADR-0373). */
+const OF_YOUR_WORKSPACE = " (a member of your workspace, no member the console knows)";
+
 /**
  * Asks the console who wrote (ADR-0164), of so many messages at once, and answers what a line
  * says of each writer after the account, as every messenger's source says it (`writersOf`):
  * the member it is and whether they supervise the agent, that it is no member the console
  * knows, or nothing. The account asked of is the one a message names as its writer
- * (`accountOf`), with `home` where the message names no workspace.
+ * (`accountOf`), with `home` where the message names no workspace. Where the console knows nobody
+ * for it, `outside` says whether the messenger answered that it is a full member of the workspace.
  */
 async function whoOf(
   host: Pick<WakeHost, "writers">,
   messages: readonly Written[],
   until: AbortSignal,
   home?: string,
+  outside?: Pick<Outsiders, "sure">,
 ): Promise<Who> {
   const known = await writersOf(
     host,
     messages.map((message) => accountOf(message, home)),
     until,
   );
-  return (message) => known(accountOf(message, home));
+  return (message) => {
+    const said = known(accountOf(message, home));
+    // Nobody the console knows, and no stranger: Slack says so of a full member of the workspace.
+    return said === NO_MEMBER &&
+      message.user !== undefined &&
+      outside?.sure(message.user) === "colleague"
+      ? OF_YOUR_WORKSPACE
+      : said;
+  };
 }
 
 /** What an event of the messenger means to the agent: the wake's key, its parts with nothing read of the conversation, and where it was said. */
@@ -2287,6 +2303,7 @@ async function beforeOf(
     }),
     until,
     heard.home,
+    outsidersOf(host, OUTSIDE),
   );
   const who: Who = (message) => first(message) || rest(message);
   const named = shown
@@ -2443,7 +2460,8 @@ async function raiseOf(
   const { parts, prior } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the conversation
     // and not after it: a messenger that does not answer costs the wake's first line nothing.
-    const writer = whoOf(askedOnce(host), [heard.from], until, heard.home);
+    const outside = outsidersOf(host, OUTSIDE);
+    const writer = whoOf(askedOnce(host), [heard.from], until, heard.home, outside);
     // A read that fails in a way of its own costs the wake nothing: it goes as it stands.
     const prior = await beforeOf(host, heard, writer, until, told).catch((): Prior => {
       if (told?.patient === true) {

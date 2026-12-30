@@ -2,7 +2,7 @@ import { getEventListeners } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
-import { AT_A_CHAT } from "./message.js";
+import { AT_A_CHAT, WITH_OUTSIDERS, wakeTextOf } from "./message.js";
 import { it, type Over, ownClock, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
 
 // The runner itself: its heartbeat, its first session, what it hands over and how it is stopped
@@ -399,6 +399,86 @@ describe.concurrent("the runner", () => {
     await until("the wake", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("#1 · wake · messenger: chat:ops:17");
     expect(session.sent[0]?.text).not.toContain(AT_A_CHAT);
+  });
+
+  it("says how the account takes people outside its organization ahead of the first wake that carries a word of one, once, and again in a new conversation (ADR-0373)", async ({
+    setup,
+  }) => {
+    const { console, product, saved } = setup();
+    const wake = (key: string, who: string) =>
+      console.signal({
+        kind: "wake",
+        by: null,
+        source: "messenger",
+        key,
+        text: wakeTextOf([
+          { says: `A direct message at Chat, from the account 7 (${who})` },
+          { words: "Hello?" },
+        ]),
+      });
+    const STRANGER = "no member the console knows";
+    // A colleague's message says how to write there, and nothing of people outside.
+    wake("chat:ops:17", "@kim in the console, no supervisor of yours");
+    const first = await sessionOf(product);
+    await until("the message", () => first.sent.length === 1);
+    expect(first.sent[0]?.text).toContain(AT_A_CHAT);
+    expect(first.sent[0]?.text).not.toContain(WITH_OUTSIDERS);
+    first.emit(...STARTED, { type: "taken" });
+    await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
+    expect(saved.at(-1)?.outside).toBeUndefined();
+    wake("chat:ops:18", STRANGER);
+    await until("the wake", () => first.sent.length === 2);
+    const text = first.sent[1]?.text ?? "";
+    expect(text).toContain(`· runner]\n${WITH_OUTSIDERS}\n\n[console `);
+    expect(text).not.toContain(AT_A_CHAT);
+    expect(text.indexOf(WITH_OUTSIDERS)).toBeLessThan(
+      text.indexOf("#2 · wake · messenger: chat:ops:18"),
+    );
+    // The moment is kept, so that a runner started after says nothing twice.
+    await until("the moment kept", () => saved.at(-1)?.outside !== undefined);
+    first.emit({ type: "taken" });
+    wake("chat:ops:19", STRANGER);
+    await until("the next wake", () => first.sent.length === 3);
+    expect(first.sent[2]?.text).not.toContain(WITH_OUTSIDERS);
+    first.emit({ type: "taken" });
+    // A new conversation holds nothing of it: both are said ahead of its first such wake.
+    await sleep(15);
+    console.signal({ kind: "reset", text: "Start over from the board." });
+    const second = await sessionOf(product, 2);
+    await until("the reset", () => second.sent.length === 1);
+    second.emit(
+      { type: "running", model: "opus", effort: "high", version: "2.1.0" },
+      { type: "conversation", id: "c-2" },
+      { type: "taken" },
+    );
+    wake("chat:ops:20", STRANGER);
+    await until("the wake after", () => second.sent.length === 2);
+    const again = second.sent[1]?.text ?? "";
+    expect(again.indexOf(AT_A_CHAT)).toBeGreaterThan(-1);
+    expect(again.indexOf(WITH_OUTSIDERS)).toBeGreaterThan(again.indexOf(AT_A_CHAT));
+  });
+
+  it("says nothing of people outside again where a runner started after goes on with the conversation that holds it (ADR-0373)", async ({
+    setup,
+  }) => {
+    const said = Date.now() - 60_000;
+    const { console, product } = setup({
+      state: { delivered: 0, conversation: "c-0", began: said - 60_000, chat: said, outside: said },
+    });
+    console.signal({
+      kind: "wake",
+      by: null,
+      source: "messenger",
+      key: "chat:ops:17",
+      text: wakeTextOf([
+        { says: "A direct message at Chat, from the account 7 (no member the console knows)" },
+        { words: "Hello?" },
+      ]),
+    });
+    const session = await sessionOf(product);
+    await until("the wake", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("#1 · wake · messenger: chat:ops:17");
+    expect(session.sent[0]?.text).not.toContain(WITH_OUTSIDERS);
   });
 
   it("begins a new conversation for a reset, and says who reset it", async ({ setup }) => {

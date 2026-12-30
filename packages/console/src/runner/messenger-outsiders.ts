@@ -8,7 +8,7 @@ import { GATHER_MARGIN } from "./messenger-gather.js";
 import { GATHER_LEAST_MS } from "./messenger-queue.js";
 import { ENDED, unlessEnded, within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
-import { MAX_WRITERS_ASKED } from "./messenger-writers.js";
+import { AS_OUTSIDE, MAX_WRITERS_ASKED, OUTSIDE_CONSOLE } from "./messenger-writers.js";
 import type {
   WakeAccount,
   WakeHost,
@@ -409,8 +409,11 @@ interface Memory {
   /** A writer and a place as a line says them, and whether the place is a direct conversation. */
   readonly who: Map<string, string>;
   readonly where: Map<string, { readonly says: string; readonly direct: boolean }>;
-  /** What the console said of a writer, and until when it is gone by. */
-  readonly stands: Map<string, { readonly stands: WriterStands; readonly until: number }>;
+  /** What the console said of a writer, whether for sure, and until when it is gone by. */
+  readonly stands: Map<
+    string,
+    { readonly stands: WriterStands; readonly sure: boolean; readonly until: number }
+  >;
   /** How a writer's last message was taken: one held or left shows nobody that the agent has it. */
   readonly quiet: Map<string, boolean>;
   /** The wakes that wait for their writer to be done, by place. */
@@ -528,6 +531,8 @@ export interface Outsiders {
   word(writer: string): WriterHow | undefined;
   /** What the console said of a writer a while ago, where it is gone by still. */
   stood(writer: string): WriterStands | undefined;
+  /** The same, where it was said for sure: a member taken for a full one since nobody could say so is none here. */
+  sure(writer: string): WriterStands | undefined;
   /** Remembers what was said of a writer, for a while: a short one where it was not said for sure. */
   stands(writer: string, stands: WriterStands, sure?: boolean): void;
   /** Whether nothing shows that the agent has a writer's message: the last one was held or left. */
@@ -957,9 +962,14 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       const was = memory.stands.get(writer);
       return was !== undefined && now() < was.until ? was.stands : undefined;
     },
+    sure: (writer) => {
+      const was = memory.stands.get(writer);
+      return was?.sure === true && now() < was.until ? was.stands : undefined;
+    },
     stands: (writer, stands, sure = true) =>
       remember(memory.stands, writer, {
         stands,
+        sure,
         until:
           now() +
           (stands === "unknown" || stands === "unanswered" || !sure
@@ -1072,7 +1082,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         // did not go up is owed still.
         return again ? "held" : "wake";
       }
-      remember(memory.who, writer, written.who);
+      remember(
+        memory.who,
+        writer,
+        `${written.who}${stands === "unknown" && outsider ? AS_OUTSIDE : ""}`,
+      );
       remember(memory.where, place, { says: written.where, direct: written.direct });
       if (outsider) {
         const day = dayOf();
@@ -1971,7 +1985,7 @@ export function askedOnce(
 /** What a line says after a writer of how they stand to the console, where the source's own words say nothing of it. */
 export const standsSaid = (stands: WriterStands): string =>
   stands === "outsider"
-    ? ", outside the console"
+    ? OUTSIDE_CONSOLE
     : stands === "unanswered"
       ? ", of whom the console said nothing in time"
       : stands === "colleague"

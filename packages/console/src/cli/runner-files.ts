@@ -166,6 +166,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const told = recordOf("told" in json ? json.told : undefined);
   const began: unknown = "began" in json ? json.began : undefined;
   const chat: unknown = "chat" in json ? json.chat : undefined;
+  const outside: unknown = "outside" in json ? json.outside : undefined;
   const unknown: unknown = "unknown" in json ? json.unknown : undefined;
   const newer: unknown = "newer" in json ? json.newer : undefined;
   const version: unknown = "version" in json ? json.version : undefined;
@@ -236,6 +237,8 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // When the agent was last told how it writes at a team's chat (ADR-0248): held to the
     // machine's clock by the runner too.
     ...(momentOf(chat) === undefined ? {} : { chat: momentOf(chat) }),
+    // And how it takes people outside its organization (ADR-0373).
+    ...(momentOf(outside) === undefined ? {} : { outside: momentOf(outside) }),
     // The processes that last and that the agent was told of (ADR-0293): each a number and a
     // moment, a few dozen at the most.
     ...(Array.isArray(lasting)

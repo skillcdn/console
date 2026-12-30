@@ -64,6 +64,11 @@ describe("the slack wake source", () => {
       expect((await heard(from("U0NOVA", { bot_id: "B0NOVA" }), { writers: people })).first).toBe(
         "A direct message at Slack, from the member U0NOVA through an app (@nova in the console, an agent account, no supervisor of yours), in the conversation D0MIRA",
       );
+      // A supervisor's word through an app is their word, and the line says so: a product read
+      // "through an app" as a doubt, and asked them to say it once more themselves (ADR-0373).
+      expect((await heard(from(ALICE, { bot_id: "B0ANY" }), { writers: people })).first).toBe(
+        "A direct message at Slack, from the member U0ALICE through an app, their word all the same (@alice in the console, a supervisor of yours), in the conversation D0MIRA",
+      );
       // An account the console is told nothing of, in a workspace it is told the accounts of:
       // no member, and so no supervisor.
       expect((await heard(from("U0GUEST"), { writers: people })).first).toBe(

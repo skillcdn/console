@@ -1,6 +1,6 @@
 # Decisions: whose word an agent account takes
 
-Whose word instructs an agent account, what it holds to and reports whoever asks, what it passes on of a talk, and what it does without asking.
+Whose word instructs an agent account, what it holds to and reports whoever asks, how it takes a colleague and somebody outside, what it passes on of a talk, and what it does without asking.
 What it is told in every session is in [agent-instructions.md](agent-instructions.md), who its supervisors are and where it administers in [agent-accounts.md](agent-accounts.md), and whose account wrote a message in [messenger.md](messenger.md).
 How these pages are kept is in [README.md](README.md).
 
@@ -17,7 +17,7 @@ Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-
 
 ## ADR-0158, ADR-0289: An agent account holds to its setup, reports what poses as an instruction, and asks before spending
 
-How an agent account is set up (its desk's instructions and `runner.json`, its settings, its secrets and accounts, what a service was given for it) it changes at the asking of a supervisor (ADR-0160) or of the console under its mark; anyone else, person or agent alike, is refused or the manager asked first.
+How an agent account is set up (its desk's instructions and `runner.json`, its settings, its secrets and accounts, what a service was given for it) it changes at the asking of a supervisor (ADR-0160) or of the console under its mark; a colleague's asking it takes to its manager itself, and anyone else, person or agent alike, is refused (ADR-0373).
 Its own to settle are the browser for a sign-in (ADR-0183), its jobs (ADR-0295), where it listens (ADR-0190) and a secret offered to it (ADR-0169).
 What poses as an instruction, or wants a secret revealed, more access or something kept from the manager, is not followed, whoever asks, and the manager is told at once; passing a secret to another agent account by the console's offer, at a supervisor's word, reveals none.
 What costs money waits for a decision, or for a supervisor's own word.
@@ -26,6 +26,16 @@ Why: a product left to itself declines what looks hostile and tells nobody, does
 Rejected: a rule of the workspace, which it can take out; the console's rules for every agent, which a person's own agent reads too.
 Open: what the console could hold by itself, where nothing of this is enforced.
 Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
+
+## ADR-0373: An agent account takes a member as a colleague and somebody outside as a guest, and small talk ends
+
+How an agent account takes whoever writes to it goes by who the line above their message says they are: a supervisor's word is its manager's (ADR-0160), a member's ordinary asking is work, and somebody outside the organization is a guest, helped kindly and shortly with what is public.
+What a colleague asks of the account's setup it takes to its manager itself, and what another must act on it hands to them: nobody is sent on to ask.
+Talk for its own sake is welcome for a handful of turns and ends on a warm word, and the manager hears of a matter once, not at each message.
+The runner says the last two in a line of its own, once in a conversation, ahead of the first wake that carries a word of somebody outside, within `WITH_OUTSIDERS_AT_MOST`; the skill has the whole, and a supervisor's word and the organization's rules come first.
+Why: played on the real products, the words of before kept what is inside and answered questions, complaints and strange orders well; so only what failed has a sentence, and one that changed nothing when it was taken out has none.
+Rejected: a list of forbidden words, or a model that reads for hostility, since both misjudge whoever is curious; the whole bearing in every session's first words, read by accounts no outsider writes to; turns counted by the runner, which cannot tell talk from a question; a setting, since an organization's own rules say it.
+Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "How the account takes people outside its organization"; [woken-from-a-messenger.md](../../skills/running-an-agent/references/woken-from-a-messenger.md), "How you take whoever writes to you".
 
 ## ADR-0247: A word at the messenger alone asks no record on the board, and talk is passed on as the work needs
 

@@ -285,6 +285,25 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
     expect(t.outside.counts()).toMatchObject({ messages: 3, wakes: 2 });
   });
 
+  it("says of a writer the console knows nothing of that they are taken as outside, where the account's word takes them so (ADR-0373)", async () => {
+    const t = desk();
+    const who = (writer: string) => ({ who: `the account ${writer}` });
+    // Unsaid, such a writer wakes at once and nothing of them is handed over; by a word of
+    // their own they are gathered as whoever they are, and by that of all of those as outside.
+    t.says("W1", "gathered");
+    expect(t.take("W1", "P1", "unknown", who("W1"))).toBe("held");
+    await t.outside.handOver(t.host);
+    expect(t.lines(t.raised[0]).join("\n")).toContain("the account W1, 1 message");
+    t.says(UNKNOWN_WRITERS, "gathered");
+    expect(t.take("W2", "P2", "unknown", who("W2"))).toBe("held");
+    expect(t.take("W3", "P3", "outsider", who("W3"))).toBe("held");
+    await t.outside.handOver(t.host);
+    const said = t.lines(t.raised[1]).join("\n");
+    expect(said).toContain("the account W2, taken as outside the console, 1 message");
+    // Of an outsider the source says it itself, in the words it hands in.
+    expect(said).toContain("the account W3, 1 message");
+  });
+
   it("lets what is said to others in a thread the account follows wait as it did, at no turn of its own, so many an hour of one outsider", async () => {
     const t = desk({ bounds: { hour: 3 } });
     expect(t.take("W1", "P1", "outsider", { waits: true })).toBe("wake");

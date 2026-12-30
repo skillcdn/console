@@ -68,6 +68,7 @@ import {
 import {
   AT_A_CHAT,
   type Attached,
+  carriesOutsider,
   composeSignals,
   deskName,
   GROUP_WINDOW_MS,
@@ -79,6 +80,7 @@ import {
   sleptOf,
   unfinishedWords,
   unsureWords,
+  WITH_OUTSIDERS,
   wakeTextOf,
 } from "./message.js";
 import { type NumberRange, rangesNamed, rangesOf, type Standing } from "./ranges.js";
@@ -359,6 +361,8 @@ export interface RunnerState {
    * messenger.
    */
   readonly chat?: number | undefined;
+  /** When the agent was last told how it takes people outside its organization (ADR-0373), said and kept as `chat` is. */
+  readonly outside?: number | undefined;
   /**
    * The kinds of the product's output the driver had no reading for that are on a session's
    * record already (ADR-0182), each in the driver's own words: a kind is said there once, and
@@ -1111,6 +1115,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * it brought (ADR-0166).
    */
   let chatSaid: number | undefined;
+  /** When it was last told how it takes people outside its organization (ADR-0373), in the same way. */
+  let outsideSaid: number | undefined;
   /** What each wake source keeps, by its name, and whether it changed since it was last written. */
   const keeps = new Map<string, Kept>();
   /**
@@ -1386,6 +1392,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(Object.keys(standings).length === 0 ? {} : { told: standings }),
         ...(began === 0 ? {} : { began }),
         ...(chatSaid === undefined ? {} : { chat: chatSaid }),
+        ...(outsideSaid === undefined ? {} : { outside: outsideSaid }),
         ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
         ...(toldNewer === undefined ? {} : { newer: toldNewer }),
         ...(ranAs === undefined ? {} : { version: ranAs }),
@@ -3329,6 +3336,11 @@ export function createRunner(options: RunnerOptions): Runner {
     const chats =
       batch.some((signal) => signal.source === "messenger" && !isAbove(signal)) &&
       !(chatSaid !== undefined && chatSaid >= began);
+    // How it takes people outside its organization (ADR-0373), ahead of the first wake that
+    // carries a word of one, and once in the same way.
+    const outsiders =
+      batch.some((signal) => !isAbove(signal) && carriesOutsider(signal)) &&
+      !(outsideSaid !== undefined && outsideSaid >= began);
     const product = keeps
       ? productWords(unsent && asks === undefined && newer === undefined && signs === undefined)
       : undefined;
@@ -3403,6 +3415,7 @@ export function createRunner(options: RunnerOptions): Runner {
         noDay === undefined ? undefined : runnerSays(target.mark, noDayWords(noDay.name)),
         lasted.length === 0 ? undefined : runnerSays(target.mark, lastingWords(lasted)),
         chats ? runnerSays(target.mark, AT_A_CHAT) : undefined,
+        outsiders ? runnerSays(target.mark, WITH_OUTSIDERS) : undefined,
         signals,
       ]
         .filter((part) => part !== undefined)
@@ -3432,8 +3445,9 @@ export function createRunner(options: RunnerOptions): Runner {
     if (slept === stretch) {
       slept = undefined;
     }
-    if (chats) {
-      chatSaid = options.now();
+    if (chats || outsiders) {
+      chatSaid = chats ? options.now() : chatSaid;
+      outsideSaid = outsiders ? options.now() : outsideSaid;
       void persist();
     }
     if (lasted.length > 0) {
@@ -5948,6 +5962,7 @@ export function createRunner(options: RunnerOptions): Runner {
       lastingTold = (kept?.lasting ?? []).slice(-MAX_LASTING_TOLD);
       // A moment after now is held to the clock, as when the conversation began is.
       chatSaid = kept?.chat === undefined ? undefined : Math.min(kept.chat, options.now());
+      outsideSaid = kept?.outside === undefined ? undefined : Math.min(kept.outside, options.now());
       // The product (ADR-0206): what a runner before this one noted and said. An account with
       // no state was set up now, its product with it, and is told in a week. A moment after now
       // is held to the clock, as when the conversation began is: one written while the clock

@@ -51,7 +51,16 @@ export type Writers = (account: WakeAccount | undefined) => string;
 export const NO_WRITERS: Writers = () => "";
 
 /** What a line says of an account that is none of those the console is told of in a workspace. */
-const NO_MEMBER = " (no member the console knows)";
+export const NO_MEMBER = " (no member the console knows)";
+
+/** What a hand-over says after a writer from outside the console. */
+export const OUTSIDE_CONSOLE = ", outside the console";
+
+/** What it says of one the console can say nothing of, whom the account takes so by its word of all of those (ADR-0355). */
+export const AS_OUTSIDE = ", taken as outside the console";
+
+/** Whether what is said of an account says that it is a supervisor's of the agent. */
+export const bySupervisor = (said: string): boolean => said.includes(", a supervisor of yours");
 
 /**
  * Of what the console says of one account asked of as an account of several workspaces, what
@@ -62,7 +71,7 @@ const NO_MEMBER = " (no member the console knows)";
  */
 export function mostSaid(said: readonly string[]): string {
   const rank = (one: string): number =>
-    one === "" ? 0 : one === NO_MEMBER ? 1 : one.includes(", a supervisor of yours") ? 3 : 2;
+    one === "" ? 0 : one === NO_MEMBER ? 1 : bySupervisor(one) ? 3 : 2;
   return said.reduce((most, one) => (rank(one) > rank(most) ? one : most), "");
 }
 

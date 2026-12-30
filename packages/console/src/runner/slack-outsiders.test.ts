@@ -6,6 +6,7 @@ import { OUTSIDERS_SETTLE_MS } from "./messenger-outsiders.js";
 import {
   direct,
   fakeHost,
+  firstOf,
   MEMBER,
   message,
   payload,
@@ -157,6 +158,11 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       `slack:D0KIM:${at(2)}`,
       `slack:D0FULL:${at(3)}`,
     ]);
+    // A full member the console knows nobody for is a colleague, and is said so where the
+    // messenger answered it (ADR-0373): said as a stranger, one was taken for somebody outside.
+    expect(firstOf(one.raised[2])).toBe(
+      "A direct message at Slack, from the member U0FULL (a member of your workspace, no member the console knows), in the conversation D0FULL",
+    );
     // The messenger is asked whether someone is a guest only of an account the console knows
     // nobody for, in the agent's own workspace.
     expect(asked).toEqual([FULL, GUEST]);
@@ -203,6 +209,12 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     });
     await run(one.host);
     expect(keysOf(one)).toHaveLength(3);
+    // Taken for one, and not said to be one: nobody answered that they are.
+    expect(one.raised.map((wake) => firstOf(wake).match(/\(.*\)/)?.[0])).toEqual([
+      "(no member the console knows)",
+      "(no member the console knows)",
+      "(no member the console knows)",
+    ]);
     expect(one.log.filter((line) => line.includes("is a guest of the workspace"))).toEqual([
       "the slack wake source could not ask whether a member is a guest of the workspace (missing_scope): it takes each as a full member until the account's token reads users.info",
     ]);

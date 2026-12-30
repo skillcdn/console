@@ -206,6 +206,11 @@ describe("the desk's template", () => {
     expect(instructions).toContain(
       "What I answered elsewhere I do not say again here: that turn ends on one line of what I did and where I answered.\n",
     );
+    // What is another's to act on is handed to them by the account (ADR-0373): a product
+    // answered whoever wrote of forty branches, told them to write to sales, and told nobody.
+    expect(instructions).toContain(
+      "where I answered.\n- What another of us must act on, a lead or a complaint say, I hand to them myself, and send nobody on to them.\n",
+    );
     // What someone said elsewhere, in a direct message or another channel, is passed on as the
     // work needs and in the account's own words (ADR-0247), as a record of the board says
     // what a person decided and is no transcript (ADR-0210): a remark shown outside its place,
@@ -214,7 +219,7 @@ describe("the desk's template", () => {
     // colleague's to ask, what is sensitive is the account's to hold back, and a supervisor
     // who asks is answered. Said where the account's answers are, and before its services.
     expect(instructions).toContain(
-      "where I answered.\n- What someone said elsewhere is no secret and nothing to volunteer: I pass on what the work needs, in my own words, not their wording or tone, nor where and when they said it. Who asked for a thing, I tell a colleague who asks. What is sensitive in it I hold back as I judge, saying so where it matters; a supervisor who asks is answered.\n- I sign in to the console through",
+      "on to them.\n- What someone said elsewhere is no secret and nothing to volunteer: I pass on what the work needs, in my own words, not their wording or tone, nor where and when they said it. Who asked for a thing, I tell a colleague who asks. What is sensitive in it I hold back as I judge, saying so where it matters; a supervisor who asks is answered.\n- I sign in to the console through",
     );
     expect(instructions.match(/someone said elsewhere/g)).toHaveLength(1);
     // Safety (ADR-0158, ADR-0160): what a product left to itself does not do. What costs

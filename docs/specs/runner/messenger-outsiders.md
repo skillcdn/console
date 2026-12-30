@@ -69,7 +69,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   The console keeps the words with where the account listens, and the runner reads them again when the heartbeat's `listens` moved, as it does the places.
   No word holds against a supervisor of the account.
 - **It says so of whoever the console can say nothing of, too**, a messenger at a time: `console agent hear <source> --gathered`, kept as a word of the writer `*`.
-  They are then taken as people outside the console are, in everything this page says: gathered, live for an hour where the account answered, within the bounds, and counted among what outsiders wrote.
+  They are then taken as people outside the console are, in everything this page says: gathered, live for an hour where the account answered, within the bounds, and counted among what outsiders wrote; a hand-over says of each `taken as outside the console`.
   `--now` is what holds where nothing is said, and there is no `--off`: the console cannot tell a supervisor from the others there, and what one of them wrote is handed over all the same.
   A writer is taken by the first of these that says anything: a supervisor, the account's word of that writer, what the console knows of them, and then this word.
   So the account names its supervisors and colleagues at that messenger first, `--now` each, which the command's answer asks for: until it does, what they say waits with the rest.
@@ -99,6 +99,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   Once a minute the source looks whether the interval has passed since it last handed over (`out:handed`): thirty minutes, or what `gather.outsiders.every` names, never less than fifteen.
   The wake's key is `<source>:outside`, and it begins a turn.
   Its first line says how many messages of how many writers, that none of them woke the account, that an answer makes a place live for an hour, and the command that takes a writer otherwise.
+  How the account takes whoever wrote is said ahead of the first such wake of a conversation, by the runner and not by the source ([How the account takes people outside its organization](sign-in-machine-and-chat.md#how-the-account-takes-people-outside-its-organization)).
   Then a line a place, writer by writer, whoever wrote in a direct conversation first: who wrote, how many messages, in which place, when the first and the latest of them came, and the command that reads there (`console agent messages <source>:<place>`).
   Under it the beginning of the first message and of the latest two, three hundred characters each at the most, each with how long ago it came and its id; a longer one says how long it is.
   The words are taken as a wake carries a message among others: without a character the console takes in no text, and with a mark for a file, a sticker and what hangs under the message (`[a message passed on, not carried in this wake]`).
