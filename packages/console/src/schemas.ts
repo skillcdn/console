@@ -1594,7 +1594,7 @@ export const restOwnWakeSchema = z.object({
       how: z.nullable(z.enum(WAKE_ENDS)),
     }),
   ),
-  /** How many times came while the last one raised waited, or while none could be raised, and the first of them. */
+  /** How many times came while the last one raised waited, and the first of them. */
   passed: z.optional(z.object({ times: z.int().check(z.positive()), since: instant })),
 });
 export type RestOwnWake = z.infer<typeof restOwnWakeSchema>;

@@ -39,7 +39,7 @@ What an account is to do every morning or each Monday is a wake that comes again
 - **What piled up is one wake.**
   Where the last one still waits for its agent, the machine off or its product at a usage limit, no second is added: the one that waits says how many times came since, on a line of its own.
   A runner that has it in hand already hands it over as it had it, so the one raised next says how many times the last one stood for.
-  A console that was down itself, a workspace that was suspended, an hour that was full and an account that was deactivated and is back raise it once, with the same line.
+  A console that was down itself, a workspace that was suspended, an hour that was full and an account that was deactivated and is back raise it once too, with a line that says how many times came before the console raised it.
 - **What is known of the last time** is said wherever the wake is read, in `last`: the `signal` it was raised as, when (`at`), and `how`:
   `waiting`, no turn has taken it; `under_way`, `completed`, `failed` or `ended`, how the turn stands that took it, as the account's transcript says; `null` where the console does not know, as of a month put away.
   A turn that was cut, or that an error ended, is followed into the one its runner went on with it in.

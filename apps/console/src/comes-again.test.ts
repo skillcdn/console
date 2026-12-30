@@ -136,11 +136,11 @@ describe("the console's line under the words of a wake that comes again (ADR-039
   });
 
   it("says how often it came while it waited", () => {
-    expect(passedLine({ times: 1, since: at, zone: SEOUL })).toBe(
-      "(It came once more while this waited, 2026-12-29 09:00: this one wake is for both.)",
+    expect(passedLine("while this waited", { times: 1, since: at, zone: SEOUL })).toBe(
+      "(It came once more while this waited, 2026-12-29 09:00: this one wake is for that time too.)",
     );
-    expect(passedLine({ times: 3, since: at, zone: SEOUL })).toBe(
-      "(It came 3 more times while this waited, from 2026-12-29 09:00 on: this one wake is for them all.)",
+    expect(passedLine("before the console raised it", { times: 3, since: at, zone: SEOUL })).toBe(
+      "(It came 3 more times before the console raised it, from 2026-12-29 09:00 on: this one wake is for them too.)",
     );
   });
 });

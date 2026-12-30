@@ -186,14 +186,14 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect(
       (await raised("morning-report")).map((signal) => signal.text.split("\n").at(-1)),
     ).toEqual([
-      "(It came once more while this waited, 2026-11-20 09:00: this one wake is for both.)",
+      "(It came once more while this waited, 2026-11-20 09:00: this one wake is for that time too.)",
     ]);
     await at("2026-11-21T00:00:03.000Z");
     const waiting = await raised("morning-report");
     expect(waiting).toHaveLength(1);
     expect(waiting[0]?.text.split("\n").slice(2)).toEqual([
       expect.stringMatching(/^\(The console raises this by itself every day at 09:00: /),
-      "(It came 2 more times while this waited, from 2026-11-20 09:00 on: this one wake is for them all.)",
+      "(It came 2 more times while this waited, from 2026-11-20 09:00 on: this one wake is for them too.)",
     ]);
     // A supervisor reads the same beside the account's record.
     const [seen] = (await readAs(restOwnWakesSchema, alice, agentPath("mira", "wakes"))).items;
@@ -324,7 +324,7 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     const late = await raised("morning-report");
     expect(late).toHaveLength(before + 1);
     expect(late.at(-1)?.text.split("\n").at(-1)).toBe(
-      "(It came 3 more times while this waited, from 2026-12-01 10:00 on: this one wake is for them all.)",
+      "(It came 3 more times before the console raised it, from 2026-12-01 10:00 on: this one wake is for them too.)",
     );
     expect((await one("morning-report"))?.at).toBe("2026-12-04T01:00:00.000Z");
     // Out for a week: nothing is raised for it, and nothing of it is lost.
@@ -399,6 +399,37 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect((await away).status).toBe(200);
     expect(await list()).toEqual([]);
     expect(await raised("wake:weekly-notes")).toHaveLength(1);
+  });
+
+  it("tells what came before it was raised from what came while it waited for its agent", async () => {
+    await delivered(0);
+    now = new Date("2026-12-11T02:00:00.000Z");
+    await kept({ key: "mail", every: { hours: 1 }, text: "Read the mail." });
+    // The console was down for two of its times: said by the one that is raised.
+    await at("2026-12-11T05:00:05.000Z");
+    const late =
+      "(It came 2 more times before the console raised it, from 2026-12-11 13:00 on: this one wake is for them too.)";
+    const [first] = await raised("mail");
+    expect(first?.text.split("\n").at(-1)).toBe(late);
+    expect(await one("mail")).not.toHaveProperty("passed");
+    // And then it waits for its agent.
+    await at("2026-12-11T06:00:05.000Z");
+    expect((await raised("mail"))[0]?.text.split("\n").slice(-2)).toEqual([
+      late,
+      "(It came once more while this waited, 2026-12-11 15:00: this one wake is for that time too.)",
+    ]);
+    // The next says of that one what it may not have been handed over with, and no more.
+    await delivered(first?.number ?? 0);
+    await at("2026-12-11T07:00:05.000Z");
+    expect((await raised("mail")).at(-1)?.text.split("\n").at(-1)).toBe(
+      "(The last one waited for you, and stood for the time that came meanwhile too, 2026-12-11 15:00.)",
+    );
+    // Nor does one whose last was raised late and handed over at once.
+    await delivered(9_999);
+    await at("2026-12-11T10:00:05.000Z");
+    await at("2026-12-11T11:00:05.000Z");
+    expect((await raised("mail")).at(-1)?.text).not.toContain("The last one waited");
+    expect((await send(mira, "DELETE", agentPath("me", "wakes", "mail"))).status).toBe(200);
   });
 
   it("says of one its agent never read that it was cut off, since nothing of it was done", async () => {

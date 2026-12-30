@@ -126,13 +126,12 @@ export function stoodLine(passed: {
     : `(The last one waited for you, and stood for the ${passed.times} times that came meanwhile too, from ${said(passed.zone, passed.since)} on.)`;
 }
 
-/** The line behind it where more times came than the one wake that is raised or waits. */
-export function passedLine(passed: {
-  readonly times: number;
-  readonly since: Date;
-  readonly zone: string;
-}): string {
+/** The line behind it where more times came than the one wake: before it was raised, the console down say, or while it waits. */
+export function passedLine(
+  when: "before the console raised it" | "while this waited",
+  passed: { readonly times: number; readonly since: Date; readonly zone: string },
+): string {
   return passed.times === 1
-    ? `(It came once more while this waited, ${said(passed.zone, passed.since)}: this one wake is for both.)`
-    : `(It came ${passed.times} more times while this waited, from ${said(passed.zone, passed.since)} on: this one wake is for them all.)`;
+    ? `(It came once more ${when}, ${said(passed.zone, passed.since)}: this one wake is for that time too.)`
+    : `(It came ${passed.times} more times ${when}, from ${said(passed.zone, passed.since)} on: this one wake is for them too.)`;
 }

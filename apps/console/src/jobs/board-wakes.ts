@@ -667,7 +667,7 @@ export class BoardWakes {
         text: `${signal.text}\n\n${againLine({ key: wake.key, every, zone, last })}`,
       },
       stoodLine: (passed) => stoodLine({ ...passed, zone }),
-      passedLine: (passed) => passedLine({ ...passed, zone }),
+      passedLine: (when, passed) => passedLine(when, { ...passed, zone }),
       now,
     });
   }

@@ -35,7 +35,7 @@ export interface OwnWakeRecord {
         readonly taken: { readonly session: string; readonly n: number } | undefined;
       }
     | undefined;
-  /** How many times came since and were no wake of their own, and the first of them. */
+  /** How many times came since it was raised and were no wake of their own, and the first of them. */
   readonly passed: { readonly times: number; readonly since: Date } | undefined;
 }
 
@@ -414,6 +414,7 @@ export async function takeOwnWake(
  * since, that is one wake. Where the last one still waits for its agent, none is added to it: the
  * one that waits says how many times came since, and it is that one the account is handed. The
  * one after it says so once more, since a runner that had it already handed over its first words.
+ * What came before a wake was raised, the console down or the hour full, that wake says itself.
  * Whether a wake was added. `OwnWakeGone` where the row is no more as it was read.
  */
 export async function raiseAgain(
@@ -426,7 +427,10 @@ export async function raiseAgain(
     /** The signal, its words among it; and the lines behind them where more times came than one, of the last one and of this. */
     readonly signal: SignalInput;
     readonly stoodLine: (passed: { readonly times: number; readonly since: Date }) => string;
-    readonly passedLine: (passed: { readonly times: number; readonly since: Date }) => string;
+    readonly passedLine: (
+      when: "before the console raised it" | "while this waited",
+      passed: { readonly times: number; readonly since: Date },
+    ) => string;
     readonly now: Date;
   },
 ): Promise<boolean> {
@@ -461,7 +465,7 @@ export async function raiseAgain(
           row.passed === 0 ? waiting.text : waiting.text.slice(0, waiting.text.lastIndexOf("\n"));
         await tx
           .update(agentSignals)
-          .set({ text: `${words}\n${input.passedLine(passed)}` })
+          .set({ text: `${words}\n${input.passedLine("while this waited", passed)}` })
           .where(and(eq(agentSignals.personId, account.id), eq(agentSignals.number, last)));
       }
       await move({ passed: passed.times, passedSince: passed.since });
@@ -475,14 +479,14 @@ export async function raiseAgain(
       text: [
         input.signal.text,
         ...(stood === undefined ? [] : [input.stoodLine(stood)]),
-        ...(passed === undefined ? [] : [input.passedLine(passed)]),
+        ...(passed === undefined ? [] : [input.passedLine("before the console raised it", passed)]),
       ].join("\n"),
     });
     await move({
       raised: number,
       raisedAt: now,
-      passed: passed?.times ?? 0,
-      passedSince: passed?.since ?? null,
+      passed: 0,
+      passedSince: null,
       takenSession: null,
       takenN: null,
     });
