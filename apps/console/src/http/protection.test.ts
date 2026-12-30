@@ -3,7 +3,7 @@ import type { Protect } from "../config/limit-sets.js";
 import type { Logger } from "../logger.js";
 import type { Credential } from "./auth.js";
 import type { Asked } from "./points.js";
-import { MAX_RETRY_AFTER_SECONDS, Protection } from "./protection.js";
+import { MAX_ADDRESSES, MAX_RETRY_AFTER_SECONDS, Protection } from "./protection.js";
 
 // What a workspace's `protect` lets through of one process (ADR-0366), by a clock the test
 // moves: the points and the burst, the requests in flight, the time of answering, a credential
@@ -16,11 +16,11 @@ const HEAVY: Asked = { cost: 20, pointsOnly: false, byAddress: false };
 /** A point a second, ten at once, for the workspace and for each credential alike. */
 const EVEN = { pointsPerMinute: 60, burst: 10, atOnce: 3, busyMsPerMinute: 60_000 };
 
-/** Whoever asks: what they present, by its hash, where they ask from and whose it turns out to be. */
+/** Whoever asks: what they present, by its hash, where they ask from and whose a route finds it to be, `null` for nobody's. */
 interface Who {
   readonly secretHash: string | undefined;
   readonly address: string | undefined;
-  readonly credential: Credential | undefined;
+  readonly credential: Credential | null;
 }
 const ALICE: Who = {
   secretHash: "hash-of-alice",
@@ -36,7 +36,7 @@ const BOB: Who = {
 const stranger = (secretHash: string | undefined, address: string | undefined): Who => ({
   secretHash,
   address,
-  credential: undefined,
+  credential: null,
 });
 
 function protectionOf(protect: Protect) {
@@ -108,7 +108,7 @@ describe("the points of a minute", () => {
 
   it("goes on giving points back where the machine's clock was set back", () => {
     const { ask, through, pass, lines } = protectionOf({ ...EVEN, credential: EVEN });
-    // A step within the minute a credential is remembered for.
+    // A step within the day a credential is remembered for.
     expect(through(ALICE, 20)).toBe(10);
     expect(lines).toHaveLength(1);
     pass(-30_000);
@@ -248,15 +248,66 @@ describe("a credential and its workspace", () => {
     expect(protection.held.known).toBe(1);
   });
 
-  it("forget whose a credential is a minute after a request last found it so", () => {
+  it("know whose a credential is for a day after a request last found it so, and no longer", () => {
     const { ask, through, pass } = protectionOf({ ...EVEN, credential: EVEN });
+    // Somebody else has taken all there is at Alice's address.
+    const wild = stranger(undefined, ALICE.address);
     expect(ask(ALICE)).toBe(0);
-    pass(61_000);
+    pass(86_400_000);
+    expect(through(wild, 20)).toBe(10);
+    expect(ask(ALICE)).toBe(0);
+    pass(86_400_001);
+    expect(through(wild, 20)).toBe(10);
+    expect(ask(ALICE)).toBe(1);
+  });
+
+  it("forget whose it is with the request that finds it nobody's", () => {
+    const { ask, through } = protectionOf({ ...EVEN, credential: EVEN });
+    expect(ask(ALICE)).toBe(0);
     // The session ended meanwhile: what presents it is nobody's, and is counted by its address.
     const ended = stranger(ALICE.secretHash, ALICE.address);
+    expect(ask(ended)).toBe(0);
     expect(through(ended, 20)).toBe(10);
-    // Nothing of that was the workspace's: a member has all of theirs.
-    expect(through(BOB, 20)).toBe(10);
+    // Only the two that were let in as Alice's were the workspace's.
+    expect(through(BOB, 20)).toBe(8);
+  });
+
+  it("share a credential's debt only as far as leaves the others a part, points and time alike", () => {
+    const { protection, ask, through, pass } = protectionOf({
+      pointsPerMinute: 60,
+      burst: 10,
+      atOnce: 100,
+      busyMsPerMinute: 10_000,
+      credential: { pointsPerMinute: 60, burst: 4, atOnce: 100, busyMsPerMinute: 4000 },
+    });
+    // Forty requests of Alice's at once, each from a network where nobody knows her yet, and
+    // each a minute on its way: a hundred and sixty points and forty minutes of answering.
+    const sent = Array.from({ length: 40 }, (_, n) =>
+      Array.from({ length: 4 }, () =>
+        protection.admit({ secretHash: ALICE.secretHash, address: `2001:db8:1:${n}::1` }, READ),
+      ),
+    ).flat();
+    pass(60_000);
+    for (const held of sent) {
+      if ("retryAfter" in held) {
+        throw new Error("one was refused at an address of its own");
+      }
+      held.done(ALICE.credential);
+    }
+    // Hers is a debt of a burst, and of a minute's time; the workspace has what lies between
+    // hers and its own, halved: three points of ten, and three seconds of ten.
+    expect(ask(ALICE)).toBeGreaterThan(60);
+    expect(through(BOB, 20)).toBe(3);
+  });
+
+  it("take of the workspace no more than the credential's own burst for one request", () => {
+    const { ask, through, pass } = protectionOf({ ...EVEN, credential: { ...EVEN, burst: 6 } });
+    expect(ask(ALICE)).toBe(0);
+    pass(1000);
+    // Twenty points of a route, of which a credential's whole burst is asked and no more: six of
+    // hers, and six of the workspace's ten.
+    expect(ask(ALICE, HEAVY)).toBe(0);
+    expect(through(BOB, 20)).toBe(4);
   });
 });
 
@@ -282,6 +333,33 @@ describe("what presents no credential the console knows", () => {
     }
     expect(made).toBe(10);
     expect(through(stranger(undefined, "2001:db8:1:3::1"), 20)).toBe(10);
+  });
+
+  it("counts a secret found to be nobody's apart from the rest of its address", () => {
+    const { ask, through } = protectionOf({ ...EVEN, credential: EVEN });
+    const takenBack = stranger("hash-of-a-token-taken-back", ALICE.address);
+    expect(ask(takenBack)).toBe(0);
+    // From the second on it is known to be nobody's: ten of its own, and nobody else's.
+    expect(through(takenBack, 500)).toBe(10);
+    expect(through(stranger(undefined, ALICE.address), 20)).toBe(9);
+  });
+
+  it("gives the address that comes once as many are counted as may be a meter of its own, and forgets the one last seen the longest ago", () => {
+    const { protection, ask, through } = protectionOf({ ...EVEN, credential: EVEN });
+    const at = (n: number) =>
+      stranger(undefined, `2001:db8:${n >> 16}:${(n % 65_536).toString(16)}::1`);
+    expect(through(at(0), 20)).toBe(10);
+    expect(through(at(1), 20)).toBe(10);
+    for (let n = 2; n < MAX_ADDRESSES; n += 1) {
+      ask(at(n));
+    }
+    expect(protection.held.meters).toBe(MAX_ADDRESSES);
+    // The first is seen again, so that the second is the one unseen the longest.
+    expect(ask(at(0))).toBe(1);
+    expect(through(at(MAX_ADDRESSES), 20)).toBe(10);
+    expect(protection.held.meters).toBe(MAX_ADDRESSES);
+    expect(ask(at(0))).toBe(1);
+    expect(through(at(1), 20)).toBe(10);
   });
 
   it("counts what is asked before sign-in by the address, of a member too", () => {
@@ -316,19 +394,38 @@ describe("what it keeps and what it writes", () => {
   it("writes one line a minute however many it refuses, with a count and nobody in it", () => {
     const { lines, through, pass } = protectionOf({ ...EVEN, credential: EVEN });
     expect(through(ALICE, 500)).toBe(10);
-    expect(through(stranger("made-up", "198.51.100.9"), 500)).toBe(10);
+    expect(through(stranger(undefined, "198.51.100.9"), 500)).toBe(10);
+    expect(through(stranger("made-up", "198.51.100.10"), 1)).toBe(1);
     expect(lines).toHaveLength(1);
     pass(60_000);
     expect(through(ALICE, 500)).toBe(10);
     expect(lines).toHaveLength(2);
     expect(lines[1]?.fields).toEqual({
-      // What the first minute refused after its line was written, and the first of the second.
-      refused: { workspace: 0, credential: 490, address: 490 },
+      // What the first minute refused after its line was written, which said one.
+      refused: { workspace: 0, credential: 489, address: 490 },
     });
     const written = JSON.stringify(lines);
     for (const never of [ALICE.secretHash, ALICE.address, ALICE.credential?.id, "made-up"]) {
       expect(written).not.toContain(never);
     }
     expect(written).toContain("request.limited");
+  });
+
+  it("says the whole of a flood that ended with the next request of any kind, a probe among them", () => {
+    const { protection, lines, through, pass } = protectionOf({ ...EVEN, credential: EVEN });
+    expect(through(stranger(undefined, "198.51.100.9"), 3000)).toBe(10);
+    pass(59_999);
+    protection.look();
+    expect(lines).toHaveLength(1);
+    pass(1);
+    protection.look();
+    expect(lines.map((line) => line.fields)).toEqual([
+      { refused: { workspace: 0, credential: 0, address: 1 } },
+      { refused: { workspace: 0, credential: 0, address: 2989 } },
+    ]);
+    // And nothing is said of a minute in which nothing was refused.
+    pass(3_600_000);
+    protection.look();
+    expect(lines).toHaveLength(2);
   });
 });

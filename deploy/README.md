@@ -686,7 +686,8 @@ None is on by default: a console of one organization needs none of them.
   A command signed in as the account itself (`console login --self`, what an agent account's machine holds) is a session and not a token: `TOKEN_DAYS_AT_MOST` does not bound it, and it lasts while it is used, ending when left unused for `SESSION_TTL_DAYS`, or when the member or a supervisor ends it; a request refused because the member is out is no use of it.
 - **Runs and tasks that end.**
   `RUN_ENDED_AFTER_HOURS` (default `12`) and `TASK_ARCHIVE_AFTER_DAYS` (default `30`) keep the boards of many projects from holding runs and tasks nobody comes back for; the defaults serve.
-- **Requests per client** are limited at the reverse proxy or the load balancer ([What a platform must provide](#what-a-platform-must-provide)): the image limits none, by design, since the proxy sees every client and the console only its own process.
+- **Requests per client** are limited at the reverse proxy or the load balancer ([What a platform must provide](#what-a-platform-must-provide)), which sees every client, where the console sees its own process.
+  The image limits none on its own; where a set of `WORKSPACE_LIMIT_SETS` names `protect`, each process holds a workspace, a credential and an address to what the set says ([How much of a process a workspace may take](#how-much-of-a-process-a-workspace-may-take)).
 - **The access log** (`ACCESS_LOG`) holds the addresses of people outside the organization: keep it only as long as the privacy policy says, or turn it off where the proxy keeps one.
 - **Where people sign in from.**
   A session keeps the address and the place it signed in from and was last seen at, and what the browser said it is, its user agent and the three hints a browser sends unasked ([ADR-0290](../docs/adr/sign-in.md)),
@@ -751,17 +752,22 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
 }
 ```
 
-- **The figures**, each a whole number from 1, hold for the workspace as a whole:
+- **The figures**, each a whole number from 2, hold for the workspace as a whole:
   `pointsPerMinute`, what its requests cost together, a read 1, a write 5 and the few routes that cost a process far more 20 (a file handed in, whichever way, a plugin's records read out, everything of one kind at once); `burst`, how many points may come at once after a pause, a minute's where it is left out;
-  `atOnce`, the requests being answered at the same moment; `busyMsPerMinute`, the milliseconds its answers take together, waiting for the database among them.
-- **Each credential** of the workspace, a session, a token or the command's own session, is held to figures of its own beside the workspace's, under `credential`: the same names, or half of the workspace's where nothing is said.
+  `atOnce`, the requests being answered at the same moment; `busyMsPerMinute`, the milliseconds its answers take together, waiting for the database among them, and not waiting for a file that is on its way over a slow line.
+- **Each credential** of the workspace, a session, a token or the command's own session, is held to figures of its own beside the workspace's, under `credential`: the same names, from 1, or half of the workspace's where nothing is said.
+  Each is less than the workspace's, or the process stops at boot: a credential given as much as the whole workspace is one that takes it.
+  What a credential takes beyond its figures while its requests are on their way is its own debt, and the workspace's to half of what lies between the two: the other half is the other members', whatever that one does and from however many addresses.
 - **Whoever presents no credential the console knows** is held to a credential's figures by the address they ask from, and so is everybody at what is asked before sign-in: the start and the return of a sign-in, a front door's ticket, a connection begun or claimed, and a setup's or an invitation's code.
   Nothing of that is counted against the workspace, so a stranger takes nothing from its members.
+  A session or a token is known as a member's for a day after its last request, wherever it asks from; one that is nobody's, taken back or ended, is counted apart from the rest of its address.
+  So whoever is wild at an address holds back only who is new there, a first sign-in among them, and nobody at another address; requests from very many addresses at once are the proxy's to hold.
   The address is the client's as [Behind a reverse proxy](#behind-a-reverse-proxy) decides it: behind a proxy that `TRUSTED_PROXIES` does not name, everybody is that proxy, and shares its figures.
   An IPv6 address is counted by its network of 64 bits, which is what one client is handed.
 - **A request over a figure** is refused before anything is done for it, `429` with `request.limited` and `retry-after`, the seconds until one like it is let in; the command says them, and a runner asks nothing sooner.
   The probes are never counted; a file of the pages and a read that waits for an answer cost their points and are not counted as being answered; a stream that stays open is held by the bound on streams as before.
   The refusals of a minute are one line of the log with their number, `requests were refused: more than the workspace's limits let through`, which names no credential and no address, and none of them is in the access log.
+  What a flood left unsaid is said a minute after the line before it, with the workspace's next request of any kind, or the next probe of a console over one database.
 - **With several workspaces** ([Several workspaces](#several-workspaces)) each is counted by itself, by the set its row names.
   The front door is no workspace's: whoever signs in there is counted by address, by the set `default`.
 - **It counts in each process**, in its memory: behind several replicas a bound is that many times looser, and a process started again begins from nothing.

@@ -108,9 +108,15 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use(requestContext({ logger, ...dependencies.requests }));
 
-  app.get("/healthz", (c) => c.json({ status: "ok" }));
+  // A probe is never counted (ADR-0366). It comes every few seconds whoever else does, and so has
+  // the log say what a flood that ended left unsaid.
+  app.get("/healthz", (c) => {
+    dependencies.protection?.look();
+    return c.json({ status: "ok" });
+  });
 
   app.get("/readyz", async (c) => {
+    dependencies.protection?.look();
     c.header("cache-control", "no-store");
     if (isShuttingDown()) {
       return c.json({ status: "shutting_down" }, 503);

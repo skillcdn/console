@@ -175,6 +175,7 @@ const login = (workspace: string): string =>
 
 describe("the front door, where the deployment's default set names protect (ADR-0366)", () => {
   const figures = { pointsPerMinute: 1, burst: 3, atOnce: 9, busyMsPerMinute: 60_000 };
+  const whole = { pointsPerMinute: 2, burst: 6, atOnce: 18, busyMsPerMinute: 120_000 };
   const setsOf = (sets: object) => ({ WORKSPACE_LIMIT_SETS: JSON.stringify(sets) });
   const statuses = async (get: ReturnType<typeof door>["get"], path: string, peer: string) => {
     const found: number[] = [];
@@ -187,7 +188,7 @@ describe("the front door, where the deployment's default set names protect (ADR-
   it("counts whoever comes by the address they ask from, at the start of a sign-in and at its return", async () => {
     const one = rowOf({});
     const { get, looked, lines } = door([one], {
-      environment: setsOf({ default: { protect: { ...figures, credential: figures } } }),
+      environment: setsOf({ default: { protect: { ...whole, credential: figures } } }),
     });
     expect(await statuses(get, login(one.id), "203.0.113.1")).toEqual([302, 302, 302, 429, 429]);
     // Refused before anything is done for it: no look in memory.
@@ -209,7 +210,7 @@ describe("the front door, where the deployment's default set names protect (ADR-
 
   it("counts nobody where that set names none, whatever another set says", async () => {
     const one = rowOf({});
-    for (const sets of [{}, { default: { people: 5 }, small: { protect: figures } }]) {
+    for (const sets of [{}, { default: { people: 5 }, small: { protect: whole } }]) {
       const { get } = door([one], { environment: setsOf(sets) });
       expect(await statuses(get, login(one.id), "203.0.113.1")).toEqual(Array(5).fill(302));
     }

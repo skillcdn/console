@@ -1,5 +1,12 @@
-import { AUTH_ROUTES, REST_ROUTES, VERSION_HEADER } from "@skillcdn/console/api";
-import { beforeAll, describe, expect, it } from "vitest";
+import {
+  AUTH_ROUTES,
+  projectPath,
+  REST_ROUTES,
+  restRunSchema,
+  restTaskSchema,
+  VERSION_HEADER,
+} from "@skillcdn/console/api";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Protect } from "./config/limit-sets.js";
 import { apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -243,8 +250,91 @@ describe("what presents no credential the console knows", () => {
   });
 });
 
+describe("the time a request is on its way to the console", () => {
+  it("is nobody's time of answering: files on a slow line keep no other member out, nor their sender", async () => {
+    // The figures of deploy/README.md, of which a credential has forty seconds a minute.
+    const console_ = createHarness(h.testDatabase, {
+      ...OPTIONS,
+      clock: { now: () => new Date(at) },
+      limits: {
+        protect: {
+          pointsPerMinute: 6000,
+          burst: 6000,
+          atOnce: 60,
+          busyMsPerMinute: 120_000,
+          credential: { pointsPerMinute: 2000, burst: 2000, atOnce: 30, busyMsPerMinute: 40_000 },
+        },
+      },
+    });
+    try {
+      const api = apiOf(console_);
+      await h.project(alice, { key: "slow", name: "Slow", visibility: "workspace" });
+      const board = projectPath("slow");
+      const task = await api.sendAs(restTaskSchema, alice, "POST", `${board}/tasks`, {
+        title: "Measure the line",
+      });
+      const run = await api.sendAs(restRunSchema, alice, "POST", `${board}/runs`, {
+        taskId: task.id,
+      });
+      const arrived = Promise.withResolvers<void>();
+      const words = new TextEncoder();
+      let begun = 0;
+      const upload = (name: string) => {
+        let first = true;
+        return console_.request(
+          `${board}/runs/${run.id}/files`,
+          {
+            method: "POST",
+            headers: { ...fromPages(alice), "content-type": "multipart/form-data; boundary=b" },
+            duplex: "half",
+            body: new ReadableStream<Uint8Array>(
+              {
+                async pull(controller) {
+                  if (first) {
+                    first = false;
+                    begun += 1;
+                    controller.enqueue(
+                      words.encode(
+                        `--b\r\ncontent-disposition: form-data; name="file"; filename="${name}"\r\ncontent-type: text/plain\r\n\r\n`,
+                      ),
+                    );
+                    return;
+                  }
+                  await arrived.promise;
+                  controller.enqueue(words.encode(`${name}\r\n--b--\r\n`));
+                  controller.close();
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          } as RequestInit,
+          { peer: ALICE_AT },
+        );
+      };
+      const sending = Array.from({ length: 5 }, (_, n) => upload(`${n}.txt`));
+      await vi.waitFor(() => expect(begun).toBe(5));
+      // The rest of the five is fifty seconds on its way.
+      at += 50_000;
+      arrived.resolve();
+      expect((await Promise.all(sending)).map((answer) => answer.status)).toEqual([
+        201, 201, 201, 201, 201,
+      ]);
+      const me = (cookie: string, peer: string) =>
+        console_.request(REST_ROUTES.me, { headers: { cookie } }, { peer });
+      expect((await me(bob, BOB_AT)).status).toBe(200);
+      expect((await me(bob, BOB_AT)).status).toBe(200);
+      expect((await me(alice, ALICE_AT)).status).toBe(200);
+    } finally {
+      await console_.close();
+    }
+  });
+});
+
 describe("a flood of refusals", () => {
   it("is one line of the log a minute, with a count, and no line of the access log each", async () => {
+    rest();
+    // What was refused before is said by whichever request comes next, a probe among them.
+    await guarded.request("/healthz", {}, { peer: ALICE_AT });
     rest();
     const from = guarded.logs.length;
     for (let n = 0; n < 60; n += 1) {
@@ -259,15 +349,15 @@ describe("a flood of refusals", () => {
       10,
     );
     expect(written.filter((line) => line.status === 429)).toEqual([]);
-    // A minute later the next refusal says how many there were.
+    // A minute later the next request says how many more there were, refused or not.
     at += 60_000;
-    await untilRefused(() => read({ cookie: alice }, ALICE_AT));
+    await guarded.request("/healthz", {}, { peer: ALICE_AT });
     const later = guarded.logs
       .slice(from)
       .filter((line) => String(line.msg).includes("request.limited"));
     expect(later).toHaveLength(2);
-    // All of the minute before were the workspace's: each credential had a point left.
-    expect(later[1]?.refused).toEqual({ workspace: 109, credential: 1, address: 0 });
+    // All of them were the workspace's: each credential had a point left.
+    expect(later[1]?.refused).toEqual({ workspace: 109, credential: 0, address: 0 });
     // Nothing of a credential is in any line.
     const all = JSON.stringify(guarded.logs);
     expect(all).not.toContain(token);

@@ -748,12 +748,16 @@ describe("the api of a deployment that holds several workspaces", () => {
 
 describe("a workspace held to what it may take of the process (ADR-0366)", () => {
   it("is refused by its own set's figures and keeps no other waiting, until its set changes", async () => {
-    // Five points at once, and one more a minute: what is refused stays refused while the test runs.
-    const five = { pointsPerMinute: 1, burst: 5, atOnce: 50, busyMsPerMinute: 600_000 };
+    // Five points at once for the one who asks, and one more a minute: what is refused stays
+    // refused while the test runs.
+    const five = { pointsPerMinute: 1, burst: 5, atOnce: 50, busyMsPerMinute: 300_000 };
+    const whole = { pointsPerMinute: 2, burst: 10, atOnce: 100, busyMsPerMinute: 600_000 };
     const held = await serveWorkspaces(
       deployment.configWith({
         ...here,
-        WORKSPACE_LIMIT_SETS: JSON.stringify({ small: { protect: { ...five, credential: five } } }),
+        WORKSPACE_LIMIT_SETS: JSON.stringify({
+          small: { protect: { ...whole, credential: five } },
+        }),
       }),
       { registry: { refreshEveryMs: 200 } },
     );

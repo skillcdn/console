@@ -28,10 +28,11 @@ export interface AppEnv {
     /** The events the route declares its stream tells (`stream.ts`); nothing where it opens none. */
     tells: readonly string[] | undefined;
     /**
-     * Whose credential the request presents, once a route found that out, where the workspace's
-     * set names `protect` (ADR-0366): what the request is counted by. Never set elsewhere.
+     * Whose credential the request presents, once a route found that out, and `null` where it
+     * found it to be nobody's, where the workspace's set names `protect` (ADR-0366): what the
+     * request is counted by. Never set elsewhere.
      */
-    credential: Credential | undefined;
+    credential: Credential | null | undefined;
     /** Refused as one too many (`request.limited`): the refusals of a minute are logged in one line, not each. */
     limited: boolean | undefined;
   };

@@ -72,7 +72,7 @@ describe("parseLimitSets", () => {
           credential: { pointsPerMinute: 20, atOnce: 1, busyMsPerMinute: 900 },
         },
       },
-      large: { protect: { pointsPerMinute: 1, burst: 9, atOnce: 1, busyMsPerMinute: 30_000 } },
+      large: { protect: { pointsPerMinute: 3, burst: 9, atOnce: 2, busyMsPerMinute: 30_000 } },
     });
     const small = said.get("small")?.protect;
     const large = said.get("large")?.protect;
@@ -88,10 +88,10 @@ describe("parseLimitSets", () => {
       credential: { pointsPerMinute: 20, burst: 20, atOnce: 1, busyMsPerMinute: 900 },
     });
     expect(eachOf(small)).toEqual(small.credential);
-    // Half, rounded up, and never nothing.
+    // Half, rounded up, and always less than the whole.
     expect(large.credential).toBeUndefined();
     expect(eachOf(large)).toEqual({
-      pointsPerMinute: 1,
+      pointsPerMinute: 2,
       burst: 5,
       atOnce: 1,
       busyMsPerMinute: 15_000,
@@ -176,7 +176,7 @@ describe("parseLimitSets", () => {
 
   it("refuses a protect that does not say all it must, or says more", () => {
     const told =
-      "small: protect must say pointsPerMinute, atOnce and busyMsPerMinute as whole numbers of 1 or more, and may say burst, and the same under credential";
+      "small: protect must say pointsPerMinute, atOnce and busyMsPerMinute as whole numbers of 2 or more, and may say burst, and the same under credential, of 1 or more";
     for (const protect of [
       { pointsPerMinute: 60, atOnce: 2, busyMsPerMinute: 1000, credential: {} },
       { pointsPerMinute: 60, atOnce: 2, busyMsPerMinute: 1000, credential: { pointsPerMinute: 6 } },
@@ -191,12 +191,52 @@ describe("parseLimitSets", () => {
       null,
       { pointsPerMinute: 60, atOnce: 2 },
       { pointsPerMinute: 0, atOnce: 2, busyMsPerMinute: 1000 },
+      // One of anything leaves no less of it for a credential.
+      { pointsPerMinute: 60, atOnce: 1, busyMsPerMinute: 1000 },
+      {
+        pointsPerMinute: 60,
+        atOnce: 2,
+        busyMsPerMinute: 1000,
+        credential: { pointsPerMinute: 6, atOnce: 0, busyMsPerMinute: 100 },
+      },
       { pointsPerMinute: 60, atOnce: 2, busyMsPerMinute: 1000, burst: 0 },
       { pointsPerMinute: 60, atOnce: 2, busyMsPerMinute: 1000, perSecond: 3 },
       { pointsPerMinute: "60", atOnce: 2, busyMsPerMinute: 1000 },
     ]) {
       expect(problemsOf({ small: { protect } }), JSON.stringify(protect)).toEqual([told]);
     }
+  });
+
+  it("refuses a protect that gives one credential as much as the whole workspace, and names the figures", () => {
+    const workspace = { pointsPerMinute: 60, burst: 30, atOnce: 4, busyMsPerMinute: 1000 };
+    const less = { pointsPerMinute: 59, burst: 29, atOnce: 3, busyMsPerMinute: 999 };
+    const saying = (credential: object) =>
+      JSON.stringify({ small: { protect: { ...workspace, credential } } });
+    expect(setsOf(saying(less)).get("small")?.protect?.credential).toEqual(less);
+    for (const figure of ["pointsPerMinute", "burst", "atOnce", "busyMsPerMinute"] as const) {
+      for (const more of [0, 1]) {
+        const credential = { ...less, [figure]: workspace[figure] + more };
+        expect(problemsOf(saying(credential)), `${figure} and ${more}`).toEqual([
+          `small: protect gives one credential as much as the whole workspace (${figure}): say less under credential, or leave it out for half`,
+        ]);
+      }
+    }
+  });
+
+  it("holds a credential whose burst is not said to half of the workspace's at most", () => {
+    const protect = {
+      pointsPerMinute: 60,
+      burst: 9,
+      atOnce: 4,
+      busyMsPerMinute: 1000,
+      credential: { pointsPerMinute: 40, atOnce: 2, busyMsPerMinute: 500 },
+    };
+    const burstOf = (credential: object) =>
+      setsOf({ small: { protect: { ...protect, credential } } }).get("small")?.protect?.credential
+        ?.burst;
+    expect(burstOf(protect.credential)).toBe(5);
+    // And to a minute's points, where that is less.
+    expect(burstOf({ ...protect.credential, pointsPerMinute: 3 })).toBe(3);
   });
 
   it("says every set's problem at once", () => {
