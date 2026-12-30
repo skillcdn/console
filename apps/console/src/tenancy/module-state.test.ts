@@ -77,9 +77,10 @@ const KEPT_BY_THE_PACKAGE: Readonly<Record<string, string>> = {
 
 /**
  * The functions that answer a value nothing is written to: a schema, a table, a column, a few
- * bytes, a path. What any other answers at the top of a module may keep something, as a cache
- * made by a function does, and is named above or not made there. A value of one of these that is
- * written to is said by itself, and this list excuses none.
+ * bytes of a content that stands there, a path. What any other answers at the top of a module may
+ * keep something, as a cache made by a function does, and is named above or not made there. A
+ * value of one of these that is written to is said by itself, as bytes made by their length are,
+ * and this list excuses neither.
  */
 const MAKES_A_CONSTANT = new Set([
   "z",
@@ -251,11 +252,33 @@ describe("what a module keeps between two requests", READING, () => {
     expect(said("const WORD = /a/g; export const f = (t: string) => WORD.test(t);")).toEqual([
       "WORD: a pattern that moves as it is asked",
     ]);
-    // Bytes made once and filled by each request, whatever made them and however they are filled:
-    // that they are written to is said beside who made them.
+    // Bytes made by their length are made to be filled, in whatever way nobody thought of.
+    for (const made of [
+      "Buffer.alloc(64)",
+      "Buffer.allocUnsafe(SIZE)",
+      "new Uint8Array(64)",
+      "new Uint8Array(SIZE) as Bytes",
+      "new Float32Array(4 * 2)",
+      "new ArrayBuffer(8)",
+    ]) {
+      expect(
+        said(`const SPARE = ${made}; export const f = () => SPARE.utf8Write("a", 0);`),
+      ).toEqual(["SPARE: bytes made by their length, to be filled"]);
+    }
+    for (const [made, answers] of [
+      ['Buffer.from("a")', "what Buffer() answers"],
+      ["Uint8Array.of(1, 2)", "what Uint8Array() answers"],
+      ["new Uint8Array([1, 2])", "new Uint8Array"],
+    ]) {
+      expect(said(`const HEAD = ${made};`)).toEqual([`HEAD: ${answers}`]);
+    }
+    // Bytes of a content that are written to by a request, however it is done: that they are is
+    // said beside who made them.
     const filled = (how: string, by: string): void => {
       expect(
-        said(`const SPARE = Buffer.alloc(64); export const f = (b: Uint8Array) => { ${how}; };`),
+        said(
+          `const SPARE = Buffer.from("spare"); export const f = (b: Uint8Array) => { ${how}; };`,
+        ),
       ).toEqual(["SPARE: what Buffer() answers", `SPARE: is written to${by}`]);
     };
     filled("SPARE.set(b)", " by set");
@@ -266,12 +289,28 @@ describe("what a module keeps between two requests", READING, () => {
     filled("for (SPARE[0] of b) {}", "");
     filled('SPARE.write("a")', " by write");
     filled("SPARE.writeUInt32BE(1)", " by writeUInt32BE");
+    filled("SPARE.writeUint32BE(1)", " by writeUint32BE");
+    filled("SPARE.writeUintBE(1, 0, 6)", " by writeUintBE");
+    filled("SPARE.writeBigUint64LE(1n)", " by writeBigUint64LE");
+    filled("file.read(SPARE, 0, 8, 0)", " by read");
+    filled("file.read({ buffer: SPARE })", " by read");
+    filled("file.readv([b, SPARE])", " by readv");
+    filled("readSync(1, SPARE)", " by readSync");
+    // A function of the source's own that goes by such a name is what it is written to be.
+    for (const own of [
+      "const read = async (file: string) => file;",
+      "async function read(file: string) { return file; }",
+    ]) {
+      expect(
+        said(`const FILE = z.string(); export const f = () => { ${own} return read(FILE); };`),
+      ).toEqual(["FILE: what z() answers"]);
+    }
     filled("SPARE.subarray(1).set(b)", " by set");
     filled("b.copy(SPARE)", " by copy");
     filled("randomFillSync(SPARE)", " by randomFillSync");
     filled('new TextEncoder().encodeInto("a", SPARE)', " by encodeInto");
     expect(said("const at = new Uint8Array(8); export const f = () => { at[0] += 1; };")).toEqual([
-      "at: new Uint8Array",
+      "at: bytes made by their length, to be filled",
       "at: is written to",
     ]);
     expect(
@@ -281,7 +320,10 @@ describe("what a module keeps between two requests", READING, () => {
       said(
         "class A { static readonly #spare = Buffer.alloc(8); static f(b: Uint8Array) { this.#spare.set(b); } }",
       ),
-    ).toEqual(["A.spare: what Buffer() answers", "A.spare: is written to by set"]);
+    ).toEqual([
+      "A.spare: bytes made by their length, to be filled",
+      "A.spare: is written to by set",
+    ]);
     // An export of a module of ours that is written to is said; what another's gives is always.
     expect(said('const { by } = await import("./by.js"); by.set(1, 2);')).toEqual([
       "by: is written to by set",

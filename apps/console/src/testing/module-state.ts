@@ -104,7 +104,7 @@ const CHANGING = new Set([
 ]);
 /** The same of bytes, by the kind of number each writes: `writeUInt32BE`, `setFloat64`, `swap16`. */
 const CHANGING_BYTES =
-  /^(?:write(?:Big)?U?(?:Int|Float|Double)|set(?:Big)?(?:Uint|Int|Float)\d|swap\d)/;
+  /^(?:write(?:Big)?(?:U?[Ii]nt|Float|Double)|set(?:Big)?(?:Uint|Int|Float)\d|swap\d)/;
 const changes = (member: string): boolean => CHANGING.has(member) || CHANGING_BYTES.test(member);
 /** The functions of the platform that write to what they are handed, wherever among it. */
 const FILLING = new Set([
@@ -113,8 +113,20 @@ const FILLING = new Set([
   "getRandomValues",
   "randomFill",
   "randomFillSync",
+  "read",
   "readSync",
+  "readv",
+  "readvSync",
 ]);
+/** What such a function is handed, each thing by itself where several come in a list or by name. */
+function handedIn(given: Node): Node[] {
+  const one = bare(given);
+  return one.type === "ArrayExpression"
+    ? childrenOf(one).flatMap(handedIn)
+    : one.type === "ObjectExpression"
+      ? childrenOf(one).flatMap(({ value }) => (isNode(value) ? handedIn(value) : []))
+      : [one];
+}
 
 /** What an assignment writes to: a member itself, or each one a pattern takes apart into. */
 function writtenIn(target: Node): Node[] {
@@ -145,6 +157,31 @@ const loadsOurOwn = (awaited: Node | undefined): boolean =>
   awaited.source.type === "Literal" &&
   String(awaited.source.value).startsWith(".");
 
+/** Values that are bytes, by what makes one. */
+const BYTES =
+  /^(?:Buffer|DataView|(?:Shared)?ArrayBuffer|(?:Big)?(?:Uint|Int|Float)\d+(?:Clamped)?Array)$/;
+/**
+ * Whether bytes are made by their length alone, and not of a content that stands there. They are
+ * made to be filled, as a `Set` made empty is, however it is done: a list of the ways to write
+ * to them is never whole. What is no list, no text and no call is a length, or may be one.
+ */
+function isMadeByLength(made: Node): boolean {
+  const callee = isNode(made.callee) ? bare(made.callee) : undefined;
+  if (made.type === "CallExpression") {
+    return (
+      callee !== undefined &&
+      rootOf(callee) === "Buffer" &&
+      /^alloc/.test(memberOf(callee) ?? "alloc")
+    );
+  }
+  const [first] = (made.arguments as unknown[]).filter(isNode).map(bare);
+  return (
+    BYTES.test(named(callee) ?? "") &&
+    !["ArrayExpression", "CallExpression", "TemplateLiteral"].includes(first?.type ?? "") &&
+    typeof first?.value !== "string"
+  );
+}
+
 /** Functions: what stands in one is made anew by each call. */
 const FUNCTIONS = ["FunctionExpression", "ArrowFunctionExpression", "FunctionDeclaration"];
 
@@ -154,6 +191,9 @@ function keptBy(value: Node | undefined): string | undefined {
     return undefined;
   }
   const one = bare(value);
+  if (["NewExpression", "CallExpression"].includes(one.type) && isMadeByLength(one)) {
+    return "bytes made by their length, to be filled";
+  }
   switch (one.type) {
     case "NewExpression": {
       const made = isNode(one.callee) ? (named(one.callee) ?? "something") : "something";
@@ -223,7 +263,8 @@ function namesIn(pattern: Node): string[] {
  * made empty, a value of a class, what a function answers, a table something in the module
  * writes to, its own or one it was given by another, a pattern that moves, and what is said to a
  * module that is somebody else's. That a value is written to is said beside what made it, so that
- * no maker of constants hides it: bytes are made once and filled by each request in one line more.
+ * no maker of constants hides it, and bytes made by their length are said to be made to be filled,
+ * whoever made them: once, and filled by each request in one line more.
  * A name written to inside a function that has one of its own by that name is said too: whoever
  * reads the module once sees that it is another. What is not seen is a table that goes by a second
  * name or as a parameter's default, or that is handed to a function of these sources which fills
@@ -248,6 +289,19 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
     }
   };
   const asked = new Set<string>();
+  // A function of the source's own may be called as one of the platform's is: `read(FILE)`.
+  const own = new Set<string>();
+  const declares = (node: Node): void => {
+    const given = node.type === "VariableDeclarator" && isNode(node.init) ? bare(node.init) : node;
+    const name = FUNCTIONS.includes(given.type) ? named(node.id) : undefined;
+    if (name !== undefined) {
+      own.add(name);
+    }
+    for (const child of childrenOf(node)) {
+      declares(child);
+    }
+  };
+  declares(tree);
   let sets = false;
   const walk = (node: Node): void => {
     // The words that are the compiler's alone change nothing, and are half of a source.
@@ -288,11 +342,13 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
           asked.add(root);
         }
       }
-      if (FILLING.has(member ?? named(callee) ?? "")) {
-        for (const handed of (node.arguments as unknown[]).filter(isNode)) {
+      const called = named(callee) ?? "";
+      const fills = member ?? (own.has(called) ? "" : called);
+      if (FILLING.has(fills)) {
+        for (const handed of (node.arguments as unknown[]).filter(isNode).flatMap(handedIn)) {
           const filled = rootOf(handed);
           if (filled !== undefined) {
-            change(filled, `is written to by ${member ?? named(callee)}`, handed);
+            change(filled, `is written to by ${fills}`, handed);
           }
         }
       }
