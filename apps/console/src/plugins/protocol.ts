@@ -108,11 +108,12 @@ export type LoadReply =
   | { readonly ok: false; readonly error: string; readonly problems: readonly string[] };
 
 /**
- * Why a plugin's thread is over, in the console's own words: it held more memory than it may, it
- * ran past the time of a call, it worked on with no call running, or it stopped by itself. The
- * host names one and the parent takes nothing else: what a thread says of its end is for the log.
+ * Why a plugin's thread is over, in the console's own words: it held more in its heap than it may,
+ * or more in all with its bytes, it ran past the time of a call, it worked on with no call running,
+ * or it stopped by itself. The host names one and the parent takes nothing else: what a thread says
+ * of its end is for the log.
  */
-export const THREAD_ENDS = ["memory", "time", "stray", "itself"] as const;
+export const THREAD_ENDS = ["memory", "bytes", "time", "stray", "itself"] as const;
 
 export type ThreadEnd = (typeof THREAD_ENDS)[number];
 
@@ -121,6 +122,15 @@ export type ThreadEnd = (typeof THREAD_ENDS)[number];
  * {@link THREAD_ENDS}. What it wrote last is lost where its parent had much of it left to read.
  */
 export const THREAD_ENDED_EXIT = 64;
+
+/** What a thread may hold in all beyond its heap's bound, its bytes among it, in mebibytes. */
+export const MEMORY_BESIDE_MB = 256;
+
+/**
+ * How long a thread may work on with no call running in it before it is ended: what a plugin
+ * begins in a call is over with it, and what goes on takes the machine from everybody else.
+ */
+export const STRAY_MS = 30_000;
 
 /**
  * What the host sends the parent. Nothing in it names a plugin: a host holds one plugin, and the
@@ -281,12 +291,12 @@ export function tooLarge(
   return undefined;
 }
 
-export const UNAVAILABLE: WireError = {
+export const UNAVAILABLE: WireError & { readonly code: "plugin.unavailable" } = {
   code: "plugin.unavailable",
   message: "the plugin is not available right now",
 };
 
-export const TIMEOUT: WireError = {
+export const TIMEOUT: WireError & { readonly code: "plugin.timeout" } = {
   code: "plugin.timeout",
   message: "the plugin's code ran past its time",
 };

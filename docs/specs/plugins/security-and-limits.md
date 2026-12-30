@@ -88,10 +88,10 @@ An `api` call between plugins is a line there too, with the plugin called, the n
 |---|---|---|
 | 404 | `plugin.not_found` | no plugin has the key |
 | 409 | `plugin.disabled` | the plugin is installed and not enabled |
-| 503 | `plugin.unavailable` | the plugin failed to load, its host is away, or this deployment lacks what it needs |
+| 503 | `plugin.unavailable` | the plugin failed to load, its host is away, or this deployment lacks what it needs; or it was ended while the call ran, and `error.ended` says why |
 | 403 | `plugin.forbidden` | the caller lacks the role, the plugin lacks the capability, or the item is another's |
 | 400 | `plugin.invalid_args` | the words or the arguments do not fit the definition; the message names the first at fault |
-| 504 | `plugin.timeout` | the plugin's code ran past its bound |
+| 504 | `plugin.timeout` | the plugin's code ran past its bound, by its number in `error.ended` |
 | 409 | `plugin.too_many` | a quota of the plugin is reached, a thousand calls on `ctx` waiting among them |
 | 409 | `plugin.conflict` | the record moved on since `baseVersion`, or since the update read it |
 | 409 | `plugin.secret_unset` | a call that uses a secret with no value to use: never set, forgotten, past its expiry, or sealed under a key this deployment no longer has; `data.secret` is the setting's name |

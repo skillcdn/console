@@ -82,6 +82,7 @@ export async function startPlugins(input: {
     allowRead: await allowedReadRoots(root),
     env: hostEnvironment(env),
     logger,
+    onThreadEnded: (...end) => holder.current?.threadEnded(...end),
     onContext: (call) =>
       holder.current === undefined
         ? Promise.reject(new Error("not started"))

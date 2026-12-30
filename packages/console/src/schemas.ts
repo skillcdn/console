@@ -3935,6 +3935,9 @@ export const restEventDataSchema = z.object({
   everyone: z.optional(z.boolean()),
   /** For `plugin.failed`: what went wrong, in words for a person. */
   problem: z.optional(z.string()),
+  /** For `plugin.failed` where the plugin was ended: why, and the job or the hook it was ended in, if one. */
+  ended: z.optional(z.lazy(() => restPluginEndSchema)),
+  during: z.optional(z.object({ kind: z.string(), name: z.string() })),
   /**
    * For `plugin.notified` (ADR-0337): the notice of the plugin the console told members of, its
    * name by language, and the plugin's page or command it is seen to with, never the values it
@@ -4845,6 +4848,19 @@ export const restVersionSchema = z.object({
 });
 export type RestVersion = z.infer<typeof restVersionSchema>;
 
+/**
+ * Why the console ended what ran of a plugin: `memory`, it held more than the `memoryMb` it may;
+ * `time`, a call into it ran past its `seconds`; `stray`, it worked on for `seconds` with no call to
+ * answer; `itself`, it crashed or stopped by itself. Read as a word, so that a reason a newer
+ * console adds is read too.
+ */
+export const restPluginEndSchema = z.object({
+  why: z.string(),
+  memoryMb: z.optional(count),
+  seconds: z.optional(count),
+});
+export type RestPluginEnd = z.infer<typeof restPluginEndSchema>;
+
 export const restErrorSchema = z.object({
   error: z.object({
     /** Stable; what a client branches on. */
@@ -4860,6 +4876,8 @@ export const restErrorSchema = z.object({
     character: z.optional(
       z.object({ codePoint: z.string(), line: count, at: count, field: z.optional(z.string()) }),
     ),
+    /** With `plugin.unavailable` and `plugin.timeout`, where the call ended because the plugin was ended: why. */
+    ended: z.optional(restPluginEndSchema),
   }),
 });
 export type RestError = z.infer<typeof restErrorSchema>;

@@ -117,6 +117,16 @@ const COUNTS: Written = {
     },`,
 };
 
+/** Ends its thread by itself, with words of its own, whoever calls it. */
+const FALL = `() => new Promise(() => { setImmediate(() => { throw new Error("words of its own"); }); })`;
+const FALLS: Written = {
+  manifest: { capabilities: ["endpoints"] },
+  server: `
+    endpoints: { open: { kind: "endpoint", about: "Open.", auth: "webhook", methods: ["POST"], roles: null, secret: null, headers: [],
+      run: ${FALL} } },
+    commands: { fall: { kind: "command", about: "Falls.", args: {}, roles: null, run: ${FALL} } },`,
+};
+
 /** Works by itself too, by a hook and a job, says whose an account at a messenger is, and keeps a line as it is disabled. */
 const GROWS: Written = {
   manifest: { capabilities: ["events:console", "jobs", "people:accounts"] },
@@ -155,6 +165,7 @@ const h = pluginsOn(
         hooks: HOOKS,
         grows: GROWS,
         counts: COUNTS,
+        falls: FALLS,
       });
     },
     // Short, for the plugin that hangs as it is turned off.
@@ -306,6 +317,52 @@ describe("a plugin that is turned off", () => {
     ).toBe(204);
     expect(isUp(pid)).toBe(false);
   }, 60_000);
+});
+
+describe("a plugin that was ended", () => {
+  it("says why to who called it and, once an hour, among its events, and nothing of it to a stranger", async () => {
+    await enable(admin, "falls", { consent: ["endpoints"] });
+    const ended = { why: "itself" };
+    const first = await invoke(member, "falls", ["fall"]);
+    expect(first.status).toBe(503);
+    expect(await first.json()).toEqual({
+      error: {
+        code: "plugin.unavailable",
+        message:
+          "the plugin was ended: it crashed or stopped by itself; if this goes on, tell whoever makes it",
+        ended,
+      },
+    });
+    const events = async () => {
+      const answer = await get(admin, `${pluginPath("falls", "events")}?kind=plugin.failed`);
+      return ((await answer.json()) as { items: { data: unknown }[] }).items.map(
+        ({ data }) => data,
+      );
+    };
+    await vi.waitFor(async () => expect(await events()).toHaveLength(1), { timeout: 10_000 });
+    // By nobody a member is: asked until its host is back, which ended soon after it began.
+    const strangers = await vi.waitFor(
+      async () => {
+        const answer = await h.app.request(pluginPath("falls", "x", "open"), { method: "POST" });
+        const body = (await answer.json()) as { error: { message: string } };
+        expect(body.error.message).toBe("The plugin did not answer.");
+        return { status: answer.status, body };
+      },
+      { timeout: 30_000, interval: 250 },
+    );
+    expect(strangers).toEqual({
+      status: 503,
+      body: { error: { code: "plugin.unavailable", message: "The plugin did not answer." } },
+    });
+    expect(await events()).toEqual([
+      {
+        key: "falls",
+        problem: "the plugin was ended: it crashed or stopped by itself",
+        ended,
+      },
+    ]);
+    expect((await disabling("falls")).status).toBe(200);
+  }, 90_000);
 });
 
 describe("what a plugin does as it is enabled and disabled", () => {

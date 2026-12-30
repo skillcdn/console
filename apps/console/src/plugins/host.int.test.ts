@@ -24,6 +24,7 @@ import {
   writePluginsDir,
 } from "../testing/plugins.js";
 import { discoverPlugins } from "./discovery.js";
+import type { PluginEnd, Running } from "./ended.js";
 import { encodeFrame, FRAME_BYTES_AT_MOST } from "./frames.js";
 import { type ContextCall, HOST_GONE, HOST_STARTED, PluginHost, restartWait } from "./host.js";
 import { WORK_ENDED } from "./host-room.js";
@@ -68,6 +69,8 @@ const holding = {
 let held: Promise<void> = Promise.resolve();
 /** The threads that ended, by the plugin and the console's own word for why. */
 const threadsEnded: string[] = [];
+/** Why each was, and what ran in it. */
+const ends: { end: PluginEnd; during: readonly Running[] }[] = [];
 
 const INFO: PluginInfo = {
   key: "evil",
@@ -142,7 +145,10 @@ beforeAll(async () => {
       { write: (line: string) => logs.push(JSON.parse(line) as Record<string, unknown>) },
     ),
     onReloaded: (plugin) => reloaded.push(plugin),
-    onThreadEnded: (plugin, why) => threadsEnded.push(`${plugin}: ${why}`),
+    onThreadEnded: (plugin, end, during) => {
+      threadsEnded.push(`${plugin}: ${end.why}`);
+      ends.push({ end, during });
+    },
     strayMs: 1_500,
     contextCallsAtOnce: 6,
     restartMs: 50,
@@ -287,8 +293,19 @@ describe("the plugin host", () => {
 
   it("ends a call that runs past its time, and answers the next", async () => {
     const before = started().length;
+    const beside = evil("slow", 30_000);
     const result = await evil("loop", 1_000);
-    expect(result).toMatchObject({ ok: false, error: { code: "plugin.timeout" } });
+    // Told by the console why, with the bound it met; what ran beside it too.
+    const end = { why: "time", seconds: 1 };
+    expect(result).toMatchObject({ ok: false, error: { code: "plugin.timeout", end } });
+    expect(await beside).toMatchObject({ ok: false, error: { code: "plugin.unavailable", end } });
+    expect(ends.at(-1)).toEqual({
+      end,
+      during: [
+        { kind: "command", name: "slow" },
+        { kind: "command", name: "loop" },
+      ],
+    });
     // Its host was up for longer than one that fails: the next is started at once, and whoever
     // asks meanwhile waits for it.
     expect(await Promise.all([evil("ok"), evil("ok")])).toMatchObject([{ ok: true }, { ok: true }]);
@@ -320,8 +337,26 @@ describe("the plugin host", () => {
 
   it("ends a thread that grows past its memory, and starts it afresh", async () => {
     const result = await evil("memory", 20_000);
-    expect(result).toMatchObject({ ok: false, error: { code: "plugin.unavailable" } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "plugin.unavailable",
+        message:
+          "the plugin was ended: it held more than the 64 MB of memory it may; if this goes on, tell whoever makes it",
+        end: { why: "memory", memoryMb: 64 },
+      },
+    });
     expect(threadsEnded.at(-1)).toBe("evil: memory");
+    // The setting is for whoever reads the log, and for nobody else.
+    const line = logs.findLast(
+      ({ msg }) => msg === "a plugin's thread ended, and its host with it",
+    );
+    expect(line).toMatchObject({
+      why: "memory",
+      memoryMb: 64,
+      setting: "PLUGIN_MEMORY_MB_AT_MOST",
+    });
+    expect(JSON.stringify(result)).not.toContain("PLUGIN_MEMORY");
     await evilAgain();
   }, 90_000);
 
@@ -332,7 +367,11 @@ describe("the plugin host", () => {
     async (kb) => {
       const before = { ended: threadsEnded.length, started: started().length };
       const result = await evil("bytes", 20_000, { kb, mb: 700 });
-      expect(result).toMatchObject({ ok: false, error: { code: "plugin.unavailable" } });
+      // With its bytes it may hold 256 MB more than its heap.
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "plugin.unavailable", end: { why: "memory", memoryMb: 320 } },
+      });
       expect(threadsEnded.slice(before.ended)).toEqual(["evil: memory"]);
       await evilAgain();
       // Looked at three times and more since: the next host begins with nothing of the last one's.
@@ -369,6 +408,7 @@ describe("the plugin host", () => {
     await expect
       .poll(() => threadsEnded.slice(before), { timeout: 20_000 })
       .toEqual(["evil: stray"]);
+    expect(ends.at(-1)).toEqual({ end: { why: "stray", seconds: 2 }, during: [] });
     await evilAgain();
   }, 90_000);
 
@@ -379,7 +419,10 @@ describe("the plugin host", () => {
 
   it("survives a thread that ends itself", async () => {
     const result = await evil("exit");
-    expect(result).toMatchObject({ ok: false, error: { code: "plugin.unavailable" } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "plugin.unavailable", end: { why: "itself" } },
+    });
     expect(threadsEnded.at(-1)).toBe("evil: itself");
     await evilAgain();
   }, 90_000);
@@ -505,7 +548,7 @@ describe("the plugin host", () => {
         call: callOf("command", "handOver", { mb: 8, times: 100 }, 120_000),
       });
       const [code] = (await gone) as [number | null];
-      expect(code).toBe(THREAD_ENDED_EXIT + THREAD_ENDS.indexOf("memory"));
+      expect(code).toBe(THREAD_ENDED_EXIT + THREAD_ENDS.indexOf("bytes"));
     } finally {
       child.kill("SIGKILL");
     }
@@ -539,7 +582,7 @@ out.write(encodeFrame({ t: "ready" }));
       allowRead: await allowedReadRoots(root),
       env: hostEnvironment(process.env),
       logger: pino({ level: "silent" }),
-      onThreadEnded: (plugin, why) => ends.push(`${plugin}: ${why}`),
+      onThreadEnded: (plugin, { why }) => ends.push(`${plugin}: ${why}`),
       onContext: () => Promise.reject(new Error("nothing is asked here")),
     });
     try {

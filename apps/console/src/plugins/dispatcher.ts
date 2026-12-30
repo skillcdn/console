@@ -20,6 +20,7 @@ import { findProjectBrief } from "../db/queries/plugins.js";
 import type { WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { type EndedDuring, failureOf } from "./ended.js";
 import { hadNoTurn } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
@@ -95,7 +96,12 @@ export interface DispatchTarget {
 export interface Dispatching {
   hookTargets(): Promise<DispatchTarget[]>;
   runHook(key: string, name: string, event: PluginHookEvent): Promise<CallResult>;
-  recordFailure(key: string, projectId: string | undefined, problem: string): Promise<void>;
+  recordFailure(
+    key: string,
+    projectId: string | undefined,
+    problem: string,
+    ended?: EndedDuring | undefined,
+  ): Promise<void>;
 }
 
 export interface PluginDispatcherOptions {
@@ -407,10 +413,12 @@ export class PluginDispatcher {
       "a plugin's hook failed",
     );
     if (attempts >= retries) {
+      const { words, ended } = failureOf(result.error, { kind: "hook", name: hook });
       await this.options.plugins.recordFailure(
         target.key,
         projectId,
-        `the hook ${hook} failed ${attempts} times on ${what} (${result.error.code}); the event was skipped`,
+        `the hook ${hook} failed ${attempts} times on ${what} (${result.error.code}); the event was skipped${words}`,
+        ended,
       );
       return "delivered";
     }

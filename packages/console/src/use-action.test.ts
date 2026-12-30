@@ -38,6 +38,28 @@ describe("what a failure says to a person", () => {
     );
   });
 
+  it("says why a plugin was ended with the call, and its code alone for a reason it has no words for", () => {
+    const refused = (ended: { why: string; memoryMb?: number; seconds?: number }) =>
+      new ApiError(503, "plugin.unavailable", SERVER_WORDS, undefined, undefined, ended);
+    expect(errorWords(refused({ why: "memory", memoryMb: 512 }))).toBe(
+      "The plugin was ended: it held more than the 512 MB of memory it may. If this goes on, tell whoever makes the plugin.",
+    );
+    expect(errorWords(refused({ why: "time", seconds: 30 }), "fallback", ko)).toBe(
+      "플러그인이 종료되었습니다. 실행 제한 시간 30초를 넘겼습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요.",
+    );
+    expect(errorWords(refused({ why: "stray", seconds: 30 }), "fallback", ko)).toContain(
+      "처리할 요청이 없는데도 30초 동안",
+    );
+    for (const pack of [en, ko]) {
+      expect(errorWords(refused({ why: "another" }), "fallback", pack)).toBe(
+        pack.errors["plugin.unavailable"],
+      );
+      for (const why of ["memory", "time", "stray", "itself"]) {
+        expect(errorWords(refused({ why }), "fallback", pack)).not.toMatch(/undefined|fallback/);
+      }
+    }
+  });
+
   it("names the field such a character is in by the word the pages call it, and never by its path", () => {
     const refused = (field: string | undefined) =>
       new ApiError(400, "request.invalid", `${field}: holds a character that does not show`, {

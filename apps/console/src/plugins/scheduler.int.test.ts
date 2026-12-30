@@ -8,6 +8,7 @@ import { readJobs } from "../db/queries/plugin-board.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { pluginJobs } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { EndedWithThread } from "./ended.js";
 import { NO_PLACE, WORK_ENDED } from "./host-room.js";
 import { failsRepeatedly, PluginScheduler, type Scheduling } from "./scheduler.js";
 
@@ -263,6 +264,40 @@ describe("the scheduler", () => {
     expect(ran).toBe(1);
     expect((await row())?.lastOutcome).toBe("ok");
     expect(failures).toEqual([]);
+  });
+
+  it("tells of a job that ended with its plugin's thread why it was ended", async () => {
+    const said: unknown[][] = [];
+    let at = new Date("2026-11-12T02:00:00.000Z");
+    const scheduler = new PluginScheduler({
+      database: testDatabase.database,
+      workspace: async () => workspace,
+      plugins: {
+        jobTargets: async () => [
+          { key: "greedy", boardProjectId: undefined, jobs: { sync: { every: "PT5M", at: null } } },
+        ],
+        runJob: async () => ({
+          ok: false,
+          error: new EndedWithThread("plugin.unavailable", { why: "memory", memoryMb: 64 }),
+        }),
+        recordFailure: async (...failure) => {
+          said.push(failure);
+        },
+      },
+      clock: { now: () => at },
+      logger: pino({ level: "silent" }),
+    });
+    await scheduler.tick();
+    at = new Date(at.getTime() + 5 * 60_000);
+    await scheduler.tick();
+    expect(said).toEqual([
+      [
+        "greedy",
+        undefined,
+        "the job sync failed (plugin.unavailable): the plugin was ended, it held more than the 64 MB of memory it may",
+        { ended: { why: "memory", memoryMb: 64 }, during: { kind: "job", name: "sync" } },
+      ],
+    ]);
   });
 
   it("keeps since when a job has failed, run after run, and forgets it when the job goes well (ADR-0128)", async () => {

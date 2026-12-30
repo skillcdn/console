@@ -990,6 +990,7 @@ entry ./api
 ./api type RestPluginConsentPatch
 ./api type RestPluginDetail
 ./api type RestPluginEnableInput
+./api type RestPluginEnd
 ./api type RestPluginEvent
 ./api type RestPluginEvents
 ./api type RestPluginFileHandle

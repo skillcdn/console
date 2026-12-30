@@ -74,6 +74,23 @@ export const ko: Messages = {
     somethingWentWrong: "문제가 생겼습니다. 다시 시도하세요.",
     unseenCharacter: (codePoint, line, at, field) =>
       `보이지 않는 문자(${codePoint})가 ${field === undefined ? "" : `${field}의 `}${line === 1 ? "" : `${line}번째 줄 `}${at}번째 글자에 있습니다. 지우고 다시 시도하세요.`,
+    pluginEnd: {
+      memory: (mb) =>
+        mb === undefined
+          ? "쓸 수 있는 메모리를 넘겼습니다"
+          : `쓸 수 있는 메모리 ${mb}MB를 넘겼습니다`,
+      time: (seconds) =>
+        seconds === undefined
+          ? "실행 제한 시간을 넘겼습니다"
+          : `실행 제한 시간 ${seconds < 120 ? `${seconds}초를` : `${Math.round(seconds / 60)}분을`} 넘겼습니다`,
+      stray: (seconds) =>
+        seconds === undefined
+          ? "처리할 요청이 없는데도 계속 실행되었습니다"
+          : `처리할 요청이 없는데도 ${seconds}초 동안 계속 실행되었습니다`,
+      itself: "오류가 났거나 스스로 멈췄습니다",
+    },
+    pluginEnded: (why) =>
+      `플러그인이 종료되었습니다. ${why}. 계속되면 플러그인을 만든 쪽에 알려 주세요.`,
     fields: {
       title: "제목",
       jobTitle: "직함",
@@ -2021,6 +2038,8 @@ export const ko: Messages = {
       pluginPurged: (plugin) => `플러그인 ${asObject(plugin)} 완전히 지웠습니다`,
       pluginRecovered: (plugin) => `플러그인 ${asSubject(plugin)} 다시 작동합니다`,
       pluginFailed: (plugin, problem) => `플러그인 ${asSubject(plugin)} 실패했습니다: ${problem}`,
+      pluginEnded: (plugin, why, during) =>
+        `플러그인 ${asSubject(plugin)} ${during?.kind === "job" ? `예약 실행 ${during.name} 중에 ` : ""}종료되었습니다${during?.kind === "hook" ? `. 처리하던 이벤트(${during.name})는 건너뛰었습니다` : ""}: ${why}. 계속되면 플러그인을 만든 쪽에 알려 주세요`,
       unknown: (kind) => `이 화면이 아직 모르는 일을 했습니다: ${kind}`,
     },
   },

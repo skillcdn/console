@@ -114,6 +114,26 @@ export const en = {
     /** What a text was refused for: a character nobody sees, by its code point, and where it is, counted from one, in the field `fields` names, if any. */
     unseenCharacter: (codePoint: string, line: number, at: number, field: string | undefined) =>
       `There is a character that does not show (${codePoint}) ${field === undefined ? "" : `in ${field}, `}at character ${at}${line === 1 ? "" : ` of line ${line}`}. Remove it and try again.`,
+    /** Why the console ended what ran of a plugin, within `pluginEnded` here and that of the feed. */
+    pluginEnd: {
+      memory: (mb: number | undefined) =>
+        mb === undefined
+          ? "it held more memory than it may"
+          : `it held more than the ${mb} MB of memory it may`,
+      time: (seconds: number | undefined) =>
+        seconds === undefined
+          ? "a call ran past its time"
+          : seconds < 120
+            ? `a call ran past its ${seconds} seconds`
+            : `a call ran past its ${Math.round(seconds / 60)} minutes`,
+      stray: (seconds: number | undefined) =>
+        seconds === undefined
+          ? "it worked on with nothing to answer"
+          : `it worked on for ${seconds} seconds with nothing to answer`,
+      itself: "it crashed or stopped by itself",
+    },
+    pluginEnded: (why: string) =>
+      `The plugin was ended: ${why}. If this goes on, tell whoever makes the plugin.`,
     /** What a page calls a field people write, by its path in what is sent, within the sentence above. */
     fields: {
       title: "the title",
@@ -2181,6 +2201,13 @@ export const en = {
       pluginPurged: (plugin: string) => `purged the plugin ${plugin}: everything it kept is gone`,
       pluginRecovered: (plugin: string) => `the plugin ${plugin} works again`,
       pluginFailed: (plugin: string, problem: string) => `the plugin ${plugin} failed: ${problem}`,
+      /** A plugin was ended: why, in the words of `common.pluginEnd`, and the job it was in, or the hook, whose event is skipped then. */
+      pluginEnded: (
+        plugin: string,
+        why: string,
+        during: { readonly kind: string; readonly name: string } | undefined,
+      ) =>
+        `the plugin ${plugin} was ended${during?.kind === "job" ? ` in its job ${during.name}` : during?.kind === "hook" ? `, and an event (${during.name}) was skipped` : ""}: ${why}. If this goes on, tell whoever makes the plugin`,
       /** An event of a kind this page has no words for: the console is newer. */
       unknown: (kind: string) => `did something this page has no words for yet: ${kind}`,
     },

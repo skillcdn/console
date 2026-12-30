@@ -6,6 +6,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   `events.plugin` names the plugin on every event a plugin caused, its own kinds and the board's.
   `plugin.configured` names the fields that changed and, for a secret, its `source`: `administrator`, or the host of the answer the console sealed it from.
   `plugin.notified` says that members were told of a notice of the plugin's, which one and how many, and names none of them ([Notices](notices.md)).
+  `plugin.failed` says what went wrong in `problem` and, where the plugin was ended, why in `ended` and in which job or hook in `during` ([The host](host-and-lifecycle.md)).
   `plugin.recovered` follows a `plugin.failed` that said why the plugin could not run, its module or its schema, once nothing keeps it from that any more.
   `plugin.granted` and `plugin.revoked` name a `grantee` where the role went to a plugin.
   An event a plugin caused for a person names the person as its actor and that plugin as `via`, beside `plugin` ([ADR-0072](../../adr/plugin-permissions.md)).

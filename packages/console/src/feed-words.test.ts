@@ -278,6 +278,38 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     "플러그인 leave의 알림을 구성원에게 알렸습니다: 계정 연결하기",
   ],
   ["plugin.failed", { problem: "no manifest" }, "the plugin leave failed: no manifest"],
+  [
+    "plugin.failed",
+    { problem: "for programs", ended: { why: "memory", memoryMb: 512 } },
+    "the plugin leave was ended: it held more than the 512 MB of memory it may. If this goes on, tell whoever makes the plugin",
+    "플러그인 leave가 종료되었습니다: 쓸 수 있는 메모리 512MB를 넘겼습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요",
+  ],
+  [
+    "plugin.failed",
+    {
+      problem: "for programs",
+      ended: { why: "time", seconds: 300 },
+      during: { kind: "job", name: "match" },
+    },
+    "the plugin leave was ended in its job match: a call ran past its 5 minutes. If this goes on, tell whoever makes the plugin",
+    "플러그인 leave가 예약 실행 match 중에 종료되었습니다: 실행 제한 시간 5분을 넘겼습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요",
+  ],
+  [
+    "plugin.failed",
+    {
+      problem: "for programs",
+      ended: { why: "itself" },
+      during: { kind: "hook", name: "console:task.moved" },
+    },
+    "the plugin leave was ended, and an event (console:task.moved) was skipped: it crashed or stopped by itself. If this goes on, tell whoever makes the plugin",
+    "플러그인 leave가 종료되었습니다. 처리하던 이벤트(console:task.moved)는 건너뛰었습니다: 오류가 났거나 스스로 멈췄습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요",
+  ],
+  // For a reason of a console newer than the page, the console's own words.
+  [
+    "plugin.failed",
+    { problem: "the plugin was ended: it slept", ended: { why: "sleep" } },
+    "the plugin leave failed: the plugin was ended: it slept",
+  ],
   ["plugin.recovered", {}, "the plugin leave works again", "플러그인 leave가 다시 작동합니다"],
   ["plugin.purged", {}, "purged the plugin leave: everything it kept is gone"],
 ];

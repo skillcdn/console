@@ -135,6 +135,7 @@ import {
   type RestPluginCommandInput,
   type RestPluginDetail,
   type RestPluginEnableInput,
+  type RestPluginEnd,
   type RestPluginEvents,
   type RestPluginFileHandle,
   type RestPluginGrant,
@@ -417,6 +418,8 @@ export class ApiError extends Error {
    * many (`429`, its `retry-after`); nothing where it named no time.
    */
   readonly retryAfter: number | undefined;
+  /** Why the plugin the call was made into was ended, and the call with it. */
+  readonly ended: RestPluginEnd | undefined;
 
   constructor(
     status: number,
@@ -424,6 +427,7 @@ export class ApiError extends Error {
     message: string,
     character?: TextProblem | undefined,
     retryAfter?: number | undefined,
+    ended?: RestPluginEnd | undefined,
   ) {
     super(message);
     this.name = "ApiError";
@@ -431,6 +435,7 @@ export class ApiError extends Error {
     this.code = code;
     this.character = character;
     this.retryAfter = retryAfter;
+    this.ended = ended;
   }
 }
 
@@ -1530,8 +1535,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     if (!parsed.success) {
       return new ApiError(status, "invalid_response", INVALID, undefined, after);
     }
-    const { code, message, character } = parsed.data.error;
-    return new ApiError(status, code, message, character, after);
+    const { code, message, character, ended } = parsed.data.error;
+    return new ApiError(status, code, message, character, after, ended);
   };
   /** What a response holds as JSON; nothing where that is not what it holds. */
   const bodyOf = (response: Response): Promise<unknown> => response.json().catch(() => undefined);

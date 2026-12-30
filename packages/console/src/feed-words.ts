@@ -1,5 +1,6 @@
 import { usageWindowName } from "./agent-usage.js";
 import { en, type Messages } from "./i18n/en.js";
+import { wordsForPluginEnd } from "./plugin-end.js";
 import type { RestEvent } from "./schemas.js";
 import {
   type AgentState,
@@ -288,8 +289,12 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       return feed.event.pluginNotified(plugin, data.notice?.name ?? {});
     case "plugin.purged":
       return feed.event.pluginPurged(plugin);
-    case "plugin.failed":
-      return feed.event.pluginFailed(plugin, data.problem ?? feed.something);
+    case "plugin.failed": {
+      const why = data.ended === undefined ? undefined : wordsForPluginEnd(data.ended, words);
+      return why === undefined
+        ? feed.event.pluginFailed(plugin, data.problem ?? feed.something)
+        : feed.event.pluginEnded(plugin, why, data.during);
+    }
     case "plugin.recovered":
       return feed.event.pluginRecovered(plugin);
     default:

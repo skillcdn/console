@@ -14,6 +14,7 @@ import { people, pluginEvents, projects } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import type { Logger } from "../logger.js";
 import { type Dispatching, type DispatchTarget, PluginDispatcher } from "./dispatcher.js";
+import { EndedWithThread } from "./ended.js";
 import { NO_PLACE, WORK_ENDED } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import { PluginScheduler } from "./scheduler.js";
@@ -253,6 +254,50 @@ describe("the order of the streams the dispatcher reads (ADR-0125)", () => {
       ),
     ]);
     expect(warnings().filter((line) => line === "a hook could not be called")).toHaveLength(2);
+  });
+});
+
+describe("a hook that ended with its plugin's thread", () => {
+  it("is told of with why the thread was ended, once its event is skipped", async () => {
+    const said: unknown[][] = [];
+    const { logger } = capture();
+    const dispatcher = new PluginDispatcher({
+      database: testDatabase.database,
+      workspace: async () => workspace,
+      plugins: {
+        hookTargets: async () => [target("greedy-listener", "greedy-source")],
+        runHook: async () => ({
+          ok: false,
+          error: new EndedWithThread("plugin.timeout", { why: "time", seconds: 30 }),
+        }),
+        recordFailure: async (_key, _projectId, ...failure) => {
+          said.push(failure);
+        },
+      },
+      clock,
+      logger,
+      retries: 1,
+    });
+    await dispatcher.dispatch();
+    await emitPluginEvent(testDatabase.database, {
+      workspaceId: workspace.id,
+      key: "greedy-source",
+      kind: "ping",
+      data: "too much",
+      now: new Date(),
+    });
+    await dispatcher.dispatch();
+    expect(said).toEqual([
+      [
+        expect.stringMatching(
+          /^the hook plugin:greedy-source:ping failed 1 times on plugin event \d+ \(plugin\.timeout\); the event was skipped: the plugin was ended, a call into it ran past its 30 seconds$/,
+        ),
+        {
+          ended: { why: "time", seconds: 30 },
+          during: { kind: "hook", name: "plugin:greedy-source:ping" },
+        },
+      ],
+    ]);
   });
 });
 

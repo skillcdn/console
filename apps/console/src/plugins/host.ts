@@ -13,6 +13,7 @@ import type { Readable } from "node:stream";
 import { isPluginRefusal, PLUGIN_LOG_LINES_PER_MINUTE } from "@skillcdn/console/plugin";
 import type { Logger } from "../logger.js";
 import { ContextGate, contextCallsAtOnceFor, GateRefusal } from "./context-gate.js";
+import { EndedWithThread, type PluginEnd, pluginEnd, type Running } from "./ended.js";
 import {
   encodeFrame,
   FRAME_BYTES_AT_MOST,
@@ -37,6 +38,7 @@ import type {
 } from "./protocol.js";
 import {
   MESSAGE_BYTES_AT_MOST,
+  STRAY_MS,
   THREAD_ENDED_EXIT,
   THREAD_ENDS,
   TIMEOUT,
@@ -79,7 +81,9 @@ export interface PluginHostOptions {
   readonly logger: Logger;
   readonly onContext: ContextHandler;
   /** A plugin's thread ended and its host with it, or its module loaded in the next one. */
-  readonly onThreadEnded?: ((plugin: string, why: ThreadEnd, reason: string) => void) | undefined;
+  readonly onThreadEnded?:
+    | ((plugin: string, end: PluginEnd, during: readonly Running[]) => void)
+    | undefined;
   readonly onReloaded?: ((plugin: string, reply: LoadReply) => void) | undefined;
   /**
    * How many calls on `ctx` the plugins run at once together (ADR-0239): half the database's
@@ -389,7 +393,7 @@ class HostProcess {
     }
     this.told = true;
     this.up = false;
-    this.tell(why, reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST));
+    const end = this.tell(why, reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST), late);
     this.leaving = new Promise((resolve) => {
       const timer = setTimeout(() => child.kill("SIGKILL"), LEAVE_MS);
       child.once("close", () => {
@@ -398,16 +402,37 @@ class HostProcess {
       });
     });
     if (late !== undefined) {
-      this.settle(late, { ok: false, error: TIMEOUT });
+      this.settle(late, { ok: false, error: new EndedWithThread(TIMEOUT.code, end) });
     }
-    this.failEverything();
+    this.failEverything(new EndedWithThread(UNAVAILABLE.code, end));
   }
 
-  /** Says why the thread is over: the console's own line, once a host, and none of those the plugin may log a minute. */
-  private tell(why: ThreadEnd, reason: string): void {
-    const { logger, onThreadEnded } = this.side.options;
-    logger.warn({ plugin: this.key, why, reason }, "a plugin's thread ended, and its host with it");
-    onThreadEnded?.(this.key, why, reason);
+  /**
+   * Says why the thread is over, before what ran in it is told: the console's own line, once a
+   * host, and none of those the plugin may log a minute. The setting is the operator's to know of.
+   */
+  private tell(why: ThreadEnd, reason: string, late?: string): PluginEnd {
+    const { logger, onThreadEnded, strayMs } = this.side.options;
+    const end = pluginEnd(why, {
+      memoryMb: this.plugin.memoryMb,
+      strayMs: strayMs ?? STRAY_MS,
+      calledForMs: late === undefined ? undefined : this.calls.get(late)?.call.timeoutMs,
+    });
+    logger.warn(
+      {
+        plugin: this.key,
+        ...end,
+        reason,
+        ...(end.why === "memory" ? { setting: "PLUGIN_MEMORY_MB_AT_MOST" } : {}),
+      },
+      "a plugin's thread ended, and its host with it",
+    );
+    onThreadEnded?.(
+      this.key,
+      end,
+      [...this.calls.values()].map(({ call: { kind, name } }) => ({ kind, name })),
+    );
+    return end;
   }
 
   /** The host's process is gone, and nobody here ended it. */
@@ -415,15 +440,16 @@ class HostProcess {
     const { logger, onDemand } = this.side.options;
     this.child = undefined;
     this.up = false;
-    this.failEverything();
+    // What it said last is lost where much was left to read before it; its exit says why too.
+    const why = THREAD_ENDS[(code ?? 0) - THREAD_ENDED_EXIT];
+    const end = this.told || this.stopping || why === undefined ? undefined : this.tell(why, "");
+    this.failEverything(
+      end === undefined ? UNAVAILABLE : new EndedWithThread(UNAVAILABLE.code, end),
+    );
     if (this.stopping) {
       return;
     }
-    // What it said last is lost where much was left to read before it; its exit says why too.
-    const why = THREAD_ENDS[(code ?? 0) - THREAD_ENDED_EXIT];
-    if (!this.told && why !== undefined) {
-      this.tell(why, "");
-    } else if (!this.told) {
+    if (!this.told && end === undefined) {
       logger.error(
         { plugin: this.key, code, signal },
         "the plugin's host ended; the plugin is unavailable until it is back",

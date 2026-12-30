@@ -169,6 +169,19 @@ describe("createClient", () => {
     expect(calls.at(-1)?.url).toBe("https://console.test/api/v1/me/token");
   });
 
+  it("carries why a plugin was ended with the error of the call that ended with it", async () => {
+    const ended = { why: "memory", memoryMb: 256 };
+    const { send } = fakeFetch({
+      "GET /api/v1/projects/web/tasks?state=done": {
+        status: 503,
+        body: { error: { code: "plugin.unavailable", message: "the plugin was ended", ended } },
+      },
+    });
+    await expect(
+      createClient({ fetch: send }).project("web").tasks({ state: "done" }),
+    ).rejects.toMatchObject({ code: "plugin.unavailable", ended });
+  });
+
   it("turns an error body into an ApiError with its code", async () => {
     const { send } = fakeFetch({
       "GET /api/v1/projects/web/tasks?state=done": {

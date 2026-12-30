@@ -1138,6 +1138,7 @@ export async function buildPlugins(
             described: shared.catalogue.described,
             waitMs: shared.placeWaitMs,
           },
+    onThreadEnded: (...end) => holder.current?.threadEnded(...end),
     onContext: (call) =>
       holder.current === undefined
         ? Promise.reject(new Error("the plugins are not started"))

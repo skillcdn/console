@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api.js";
 import { en, type Messages } from "./i18n/en.js";
 import { useWords } from "./i18n/index.js";
+import { wordsForPluginEnd } from "./plugin-end.js";
 
 // A change a page makes: run it, keep what went wrong for the page, and say while it is busy.
 // Shared by the compositions, so that every page says the same thing the same way.
@@ -25,6 +26,10 @@ export function wordsForFailure(error: unknown, pack: Messages): string | undefi
   if (error.character !== undefined) {
     const { codePoint, line, at, field } = error.character;
     return pack.common.unseenCharacter(codePoint, line, at, wordsForField(field, pack.common));
+  }
+  const why = error.ended === undefined ? undefined : wordsForPluginEnd(error.ended, pack);
+  if (why !== undefined) {
+    return pack.common.pluginEnded(why);
   }
   if (!Object.hasOwn(pack.errors, error.code)) {
     return undefined;

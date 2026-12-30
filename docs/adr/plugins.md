@@ -46,11 +46,12 @@ Parent and host speak in frames of V8's serialization over descriptors of the ho
 A frame's bound follows the longest answer the console hands a plugin whole and the bytes a call carries, counted as bytes and held to the package's bounds by a test; neither side writes a longer one: what no frame holds is refused with a code, and the host stays up.
 The parent runs `CONTEXT_CALLS_AT_ONCE` of a plugin's calls on `ctx` at once, the rest waiting in order, and the plugins of a process hold at most half its database pool.
 A host has one thread in its life and ends with it, whatever ended the thread; one that was well is started again at once, one that ended soon after a wait that doubles.
+Why it ended is said in the console's words alone, of a fixed set.
 A plugin that is off has none, in any process, and begins with nothing in memory as it is enabled again.
 Why: a thread writes to its process's open descriptors, so plugins in one host can speak as one another, and Node reads its own channel in the parent before any check; calls without a bound hold the pool the console's own requests use.
 A process keeps much of what a thread let go, and what a thread holds in bytes is read off its process: the next thread in it would be ended for the last one's.
-Rejected: a new thread in the process that is there, a start that is shorter by a few tenths of a second; one host that tells its plugins apart; checking what Node's channel delivers; bytes passed in parts or by a handle, which far longer answers need; refusing a call at the bound, which fails code that starts its calls together.
-Rejected too: a setting for either bound, since what an operator raises the pool has to bear, and the half follows the pool already.
+Rejected: a new thread in the process that is there, which starts sooner by a few tenths of a second; one host that tells its plugins apart; checking what Node's channel delivers; bytes passed in parts or by a handle, which far longer answers need; refusing a call at the bound, which fails code that starts its calls together.
+Rejected too: a setting for either bound, since the half follows the pool, which has to bear what is raised.
 Spec: [plugins/host-and-lifecycle.md](../specs/plugins/host-and-lifecycle.md), "The host"; [plugins/security-and-limits.md](../specs/plugins/security-and-limits.md), "Limits and refusals".
 
 ## ADR-0051: A plugin keeps its data in records the console holds, or in a schema of its own by consent

@@ -1,6 +1,7 @@
 import {
   firstOf,
   type PluginCommandOutcome,
+  type RestPluginEnd,
   withoutForbiddenCodePoints,
 } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
@@ -511,6 +512,13 @@ export async function recordPluginFailure(
     readonly key: string;
     readonly projectId?: string | undefined;
     readonly problem: string;
+    /** Why it was ended and in which of its parts, where it was. */
+    readonly ended?:
+      | {
+          readonly ended: RestPluginEnd;
+          readonly during?: { kind: string; name: string } | undefined;
+        }
+      | undefined;
     readonly now: Date;
   },
 ): Promise<void> {
@@ -529,6 +537,7 @@ export async function recordPluginFailure(
           withoutForbiddenCodePoints(input.problem, "text"),
           MAX_PLUGIN_PROBLEM_LENGTH,
         ),
+        ...input.ended,
       },
       now: input.now,
     });

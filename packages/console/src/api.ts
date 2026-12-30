@@ -652,6 +652,7 @@ export {
   type RestPersonWork,
   type RestPersonWorkBrief,
   type RestPlace,
+  type RestPluginEnd,
   type RestProject,
   type RestProjectGlance,
   type RestProjectIcon,

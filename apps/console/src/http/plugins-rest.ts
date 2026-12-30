@@ -58,6 +58,7 @@ import { ProjectError } from "../db/queries/projects.js";
 import { BoundError } from "../db/queries/usage.js";
 import type { Logger } from "../logger.js";
 import { UnreadablePictureError } from "../picture-bytes.js";
+import { PluginEndedRefusal } from "../plugins/ended.js";
 import { frameFile } from "../plugins/frame-holds.js";
 import {
   type Caller,
@@ -369,10 +370,22 @@ export function registerPluginsRest(
     }
     return invalid(c, problemOf(parsed.error?.issues));
   };
-  /** A refusal of the plugins, in the console's form, with the status its code has. */
-  const failure = (c: Context<AppEnv>, error: unknown): Response => {
+  /**
+   * A refusal of the plugins, in the console's form, with the status its code has. `stranger` is
+   * who no member is known by: what became of the plugin is not theirs to know.
+   */
+  const failure = (c: Context<AppEnv>, error: unknown, stranger = false): Response => {
     if (error instanceof RefusedValue) {
       return c.json(errorBody("plugin.invalid_args", error.problem), 400);
+    }
+    if (error instanceof PluginEndedRefusal) {
+      const { code, message, end } = error;
+      return c.json(
+        stranger
+          ? { error: { code, message: "The plugin did not answer." } }
+          : { error: { code, message, ended: end } },
+        error.status as 400,
+      );
     }
     if (error instanceof PluginRefusal) {
       // A refusal of the plugin's own words too, `plugin.<key>.<code>`, which no table has.
@@ -1193,7 +1206,7 @@ export function registerPluginsRest(
       answered.set("x-request-id", c.get("requestId"));
       return new Response(text ?? null, { status: answer.status, headers: answered });
     } catch (error) {
-      return failure(c, error);
+      return failure(c, error, nobody);
     }
   };
   app.all(`${PLUGIN}/x/:name`, endpointBodyTooLarge, endpoint);

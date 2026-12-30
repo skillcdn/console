@@ -30,6 +30,8 @@ import type {
 } from "./protocol.js";
 import {
   LOG_LINES_A_MINUTE,
+  MEMORY_BESIDE_MB,
+  STRAY_MS,
   THREAD_ENDED_EXIT,
   THREAD_ENDS,
   tooLarge,
@@ -43,12 +45,7 @@ const ABORT_GRACE_MS = 500;
 /** How long what was written gets to reach the parent before the host is gone. */
 const LEAVE_MS = 500;
 
-/**
- * How long a thread may work on with no call running in it before it is ended: what a plugin
- * begins in a call is over with it, and what goes on takes the machine from everybody else.
- */
-const STRAY_MS = 30_000;
-/** How often within that time it is looked at, each time to be found at work for most of the time since the last. */
+/** How often within the time a thread may work on with no call it is looked at, each time to be found at work for most of the time since the last. */
 const STRAY_LOOKS = 6;
 const STRAY_SHARE = 0.5;
 /** How often what the host's process holds is looked at. */
@@ -58,7 +55,7 @@ const MEMORY_LOOK_MS = 500;
  * are outside it. Twice what the longest frames, one upon another, were measured to leave with
  * the process, which gives back late what nobody holds any longer.
  */
-const MEMORY_BESIDE_BYTES = 256 * 1024 * 1024;
+const MEMORY_BESIDE_BYTES = MEMORY_BESIDE_MB * 1024 * 1024;
 /** How much the host writes to its parent before it looks at what it holds, however soon after the last look. */
 const LOOK_BYTES = 64 * 1024 * 1024;
 
@@ -301,7 +298,7 @@ class PluginThread {
   look(by = MEMORY_BESIDE_BYTES): number {
     const past = heldBeside() - this.heldAtMost;
     if (past > by) {
-      this.over("memory", "the thread grew past its memory");
+      this.over("bytes", "the thread grew past its memory");
     }
     return past;
   }

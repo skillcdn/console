@@ -188,6 +188,7 @@ import { PluginBoard } from "./board.js";
 import { FAILED_FOR_MS, hostPluginOf } from "./catalogue.js";
 import type { Discovery, InstalledPlugin } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
+import { type EndedDuring, endInWords, type PluginEnd, type Running, refusalOf } from "./ended.js";
 import { carriesConsoleCredential } from "./endpoint-headers.js";
 import { type FrameHolds, frameHoldsOf } from "./frame-holds.js";
 import type { ContextCall, PluginHost } from "./host.js";
@@ -200,7 +201,13 @@ import {
   waysOf,
 } from "./notices.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
-import { type CallResult, measure, type PluginCall, UNAVAILABLE } from "./protocol.js";
+import {
+  type CallKind,
+  type CallResult,
+  measure,
+  type PluginCall,
+  UNAVAILABLE,
+} from "./protocol.js";
 import { createRateLimiter, type RateLimiter } from "./rate.js";
 import type { RecordScope, RecordStore, Visibility, Writer } from "./records.js";
 import { type SweepTarget, sweepCollections } from "./retention.js";
@@ -212,8 +219,19 @@ import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
 
 /** How often a process tries again the plugins whose migrations another run's lock kept from it. */
 const SCHEMA_RETRY_MS = 30_000;
+/** How long the end of a plugin's thread is told once as an event before another for the same reason is written. */
+const END_EVENT_EVERY_MS = 60 * 60_000;
 /** How often a process looks for hosts of plugins that are off, whoever turned them off. */
 const OFF_LOOK_MS = 10_000;
+
+/** The kinds of a call whose own failure says why its plugin was ended. */
+const SAID_BY_ITSELF: ReadonlySet<CallKind> = new Set([
+  "hook",
+  "job",
+  "upgrade",
+  "enable",
+  "disable",
+]);
 
 /** A plugin as the registry knows it at runtime: the package read, and the module loaded or not. */
 interface Entry {
@@ -717,6 +735,8 @@ export class Plugins {
   private schemaRetry: NodeJS.Timeout | undefined;
   /** Looks for hosts of plugins that are off. */
   private offLook: NodeJS.Timeout | undefined;
+  /** When an event last told that a plugin was ended, by the plugin and why. */
+  private readonly endsTold = new Map<string, number>();
   private retrying: Promise<void> = Promise.resolve();
   /** Whether this deployment gives a plugin a schema of its own: the SQL service, and a database user that may make roles. */
   private sqlAvailable = false;
@@ -2750,7 +2770,7 @@ export class Plugins {
       });
     }
     if (!result.ok) {
-      throw new PluginRefusal(result.error.code, result.error.message, result.error.data);
+      throw refusalOf(result.error);
     }
     const board =
       install.boardProjectId === undefined
@@ -3025,7 +3045,7 @@ export class Plugins {
       "plugin call",
     );
     if (!result.ok) {
-      throw new PluginRefusal(result.error.code, result.error.message, result.error.data);
+      throw refusalOf(result.error);
     }
     return responseOf(result.value);
   }
@@ -4123,7 +4143,7 @@ export class Plugins {
       "plugin call",
     );
     if (!result.ok) {
-      throw new PluginRefusal(result.error.code, result.error.message, result.error.data);
+      throw refusalOf(result.error);
     }
     return result.value;
   }
@@ -4283,14 +4303,52 @@ export class Plugins {
   }
 
   /** Writes that the plugin failed, as a `plugin.failed` event in its board project. */
-  async recordFailure(key: string, projectId: string | undefined, problem: string): Promise<void> {
+  async recordFailure(
+    key: string,
+    projectId: string | undefined,
+    problem: string,
+    ended?: EndedDuring | undefined,
+  ): Promise<void> {
     const workspace = await this.options.workspace();
     await recordPluginFailure(this.options.database, {
       workspaceId: workspace.id,
       key,
       projectId,
       problem,
+      ended,
       now: this.options.clock.now(),
+    });
+  }
+
+  /**
+   * A plugin's thread was ended while `during` ran in it. Those who called are told by their
+   * refusals; whoever looks after the plugin by an event, once an hour for each reason. The event
+   * of a job or a hook that failed by it says it itself, and whoever turns a plugin on or off is
+   * told there.
+   */
+  threadEnded(key: string, end: PluginEnd, during: readonly Running[]): void {
+    const { logger, clock } = this.options;
+    const told = during.some(({ kind }) => SAID_BY_ITSELF.has(kind));
+    const now = clock.now().getTime();
+    const last = this.endsTold.get(`${key} ${end.why}`);
+    if (told || this.stopped || (last !== undefined && now - last < END_EVENT_EVERY_MS)) {
+      return;
+    }
+    this.endsTold.set(`${key} ${end.why}`, now);
+    const write = async () => {
+      const workspace = await this.options.workspace();
+      const install = await this.installOf(workspace.id, key);
+      if (install?.state === "enabled") {
+        await this.recordFailure(
+          key,
+          install.boardProjectId,
+          `the plugin was ended: ${endInWords(end)}`,
+          { ended: end },
+        );
+      }
+    };
+    write().catch((error: unknown) => {
+      logger.warn({ err: error, plugin: key }, "that a plugin was ended could not be written down");
     });
   }
 
