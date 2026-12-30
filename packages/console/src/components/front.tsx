@@ -262,23 +262,42 @@ const TONE_OF = {
   revoked: "neutral",
 } as const satisfies Record<OperatorInvitation["standing"], string>;
 
+/** What an invitation is known by where no row of it stands: its note or whom it is for, and when it was made. */
+export function useInvitationNamed(): (
+  one: OperatorInvitation,
+) => readonly [which: string, madeAt: string] {
+  const words = useFrontWords().invite;
+  const { tag } = useLanguage();
+  return ({ note, login, createdAt }) => [
+    note ?? (login === null ? words.anyone : words.only(login)),
+    formatInstant(createdAt, tag),
+  ];
+}
+
 /**
  * The invitations of a deployment, those that open first: what each is known by, and whom it is
  * for; of the others the workspace it made, and never who made it, which is kept nowhere; when it
  * was made and how it stands, with why somebody could not use it. Several made on one day for
- * whoever has the link differ by nothing else, and one of them is taken back: its button says which.
+ * whoever has the link differ by nothing else, and one of them is taken back: its button says which,
+ * and a press asks once more by that name. The rows move up as one is taken back, so that a second
+ * press at the same place is another's, and nothing brings one back.
  */
 export function InvitationRows(props: {
   readonly items: readonly OperatorInvitation[];
   readonly hrefOf: (slug: string) => string;
   readonly busy: boolean;
-  readonly onTakeBack: (id: string) => void;
+  readonly onTakeBack: (one: OperatorInvitation) => void;
 }) {
   const front = useFrontWords();
   const words = front.invite;
-  const { tag } = useLanguage();
+  const named = useInvitationNamed();
   const forWhom = ({ login }: OperatorInvitation): string =>
     login === null ? words.anyone : words.only(login);
+  const takeBack = (one: OperatorInvitation): void => {
+    if (window.confirm(words.takeBackAsk(...named(one)))) {
+      props.onTakeBack(one);
+    }
+  };
   if (props.items.length === 0) {
     return <p className="sc-muted">{words.none}</p>;
   }
@@ -315,11 +334,8 @@ export function InvitationRows(props: {
               <Button
                 size="sm"
                 disabled={props.busy}
-                aria-label={words.takeBackOf(
-                  one.note ?? forWhom(one),
-                  formatInstant(one.createdAt, tag),
-                )}
-                onClick={() => props.onTakeBack(one.id)}
+                aria-label={words.takeBackOf(...named(one))}
+                onClick={() => takeBack(one)}
               >
                 {words.takeBack}
               </Button>

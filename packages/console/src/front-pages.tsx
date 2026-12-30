@@ -790,7 +790,7 @@ function InvitationsPage(props: OperatorPageProps) {
                 items={items}
                 hrefOf={FRONT_PAGES.operatorWorkspace}
                 busy={taking.busy}
-                onTakeBack={(id) => {
+                onTakeBack={({ id }) => {
                   setAsked(id);
                   void taking.act(() => client.takeBack(id));
                 }}

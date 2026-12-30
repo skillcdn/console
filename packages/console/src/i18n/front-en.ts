@@ -369,6 +369,9 @@ export const frontEn = {
     takenBack: "The invitation is taken back.",
     /** What the button of one row is called, which begins as it reads: by its note or whom it is for, and when it was made. */
     takeBackOf: (which: string, madeAt: string) => `Take it back: ${which}, made ${madeAt}`,
+    /** What is asked before it is, by the same name. */
+    takeBackAsk: (which: string, madeAt: string) =>
+      `Take back this invitation?\n\n${which}, made ${madeAt}\n\nIts link stops working. This cannot be undone.`,
     standing: {
       open: "Open",
       begun: "Being used",

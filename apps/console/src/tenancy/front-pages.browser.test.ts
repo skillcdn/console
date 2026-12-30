@@ -249,6 +249,37 @@ describe("a browser at the front door", () => {
     await alice.own.close();
   }, 180_000);
 
+  it("takes back the invitation that is named and said yes to, and not the next at its place", async () => {
+    const alice = await browserOf("alice");
+    const page = await alice.open();
+    await page.goto(`${ORIGIN}${FRONT_PAGES.operator}`);
+    await signIn(page);
+    await page.getByRole("link", { name: "Invitations" }).click();
+    // The newest stands first: the orchard's, and under it the harbor's.
+    for (const note of ["Harbor team", "Orchard team"]) {
+      await page.getByLabel("Note", { exact: true }).fill(note);
+      await page.getByRole("button", { name: "Make the link" }).click();
+      await page.getByRole("listitem").filter({ hasText: note }).waitFor();
+    }
+    const rowOf = (note: string) => page.getByRole("listitem").filter({ hasText: note });
+    const asked: string[] = [];
+    const answers = [true, false];
+    page.on("dialog", async (dialog) => {
+      asked.push(dialog.message());
+      await (answers.shift() === true ? dialog.accept() : dialog.dismiss());
+    });
+    await rowOf("Orchard team").getByRole("button").click();
+    await rowOf("Orchard team").getByText("Taken back", { exact: true }).waitFor();
+    // Another stands in its place now: a press there asks by its name, and takes nothing back unasked.
+    await rowOf("Harbor team").getByRole("button").click();
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("Orchard team");
+    expect(asked[1]).toContain("Harbor team");
+    await rowOf("Harbor team").getByRole("button").waitFor();
+    await rowOf("Harbor team").getByText("Open", { exact: true }).waitFor();
+    await alice.own.close();
+  }, 120_000);
+
   it("makes a workspace from the link an operator gives, and is let in to it", async () => {
     const alice = await browserOf("alice");
     const operator = await alice.open();
@@ -265,6 +296,7 @@ describe("a browser at the front door", () => {
     await operator.getByRole("button", { name: "Make the link" }).click();
     await operator.getByRole("listitem").filter({ hasText: "Design team" }).waitFor();
     const taken = await hearing(operator);
+    operator.once("dialog", (dialog) => void dialog.accept());
     await operator.getByRole("button", { name: "Take it back: Design team" }).click();
     await vi.waitFor(async () => {
       expect(await taken()).toEqual(["The invitation is taken back."]);
