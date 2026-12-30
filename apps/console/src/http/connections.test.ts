@@ -12,6 +12,10 @@ import { type RunningServer, startServer } from "./server.js";
 const MEBIBYTE = 1024 * 1024;
 /** Much of what a system takes of answers that nobody reads. */
 const FILE = new Uint8Array(16 * MEBIBYTE).fill(120);
+/** As much as a system takes of an answer that nobody reads. */
+const TAKEN_WHOLE = FILE.subarray(0, MEBIBYTE);
+/** More of a body than Node keeps of one that nobody reads. */
+const BODY = FILE.subarray(0, 300_000);
 /** Longer than any of these stops takes, on a machine that has other work. */
 const GRACE_MS = 20_000;
 /** Longer than a server that stops gives a connection that asked nothing. */
@@ -59,6 +63,9 @@ async function serverOf(
       }
       if (path.endsWith("/file")) {
         return new Response(FILE);
+      }
+      if (path.endsWith("/piece")) {
+        return new Response(TAKEN_WHOLE);
       }
       if (path.endsWith("/stream")) {
         let sent = 0;
@@ -319,35 +326,70 @@ describe("what is asked on one connection", () => {
     await stopped.byItself();
   });
 
-  it("is not begun behind an answer that said it was the last, which still comes whole", async () => {
-    const { server, asked, release, finish, connection } = await serverOf();
-    const at = await connection();
-    at.ask("GET", "/late/halves");
-    await expect.poll(() => asked).toHaveLength(1);
-    const stopped = stop(server);
-    release();
-    await expect.poll(() => asked[0]?.env.outgoing.headersSent).toBe(true);
-    at.ask("POST", "/second", { "content-length": 0 });
-    await sleep(A_WHILE_MS);
-    finish();
-    expect((await at.reply()).text).toHaveLength(200);
-    await at.over;
-    expect(asked.map(({ path }) => path)).toEqual(["/late/halves"]);
-    at.end();
-    await stopped.byItself();
+  describe.each([
+    ["alone", new Uint8Array()],
+    ["with a body behind it", BODY],
+  ])("and sent %s", (_, body) => {
+    it("is not begun behind an answer that said it was the last, which still comes whole", async () => {
+      const { server, asked, release, finish, connection } = await serverOf();
+      const at = await connection();
+      at.ask("GET", "/late/halves");
+      await expect.poll(() => asked).toHaveLength(1);
+      const stopped = stop(server);
+      release();
+      await expect.poll(() => asked[0]?.env.outgoing.headersSent).toBe(true);
+      at.ask("POST", "/second", { "content-length": body.length });
+      const sent = at.send(body).catch(() => undefined);
+      await sleep(A_WHILE_MS);
+      finish();
+      expect((await at.reply()).text).toHaveLength(200);
+      await at.over;
+      at.end();
+      // The client's own end is heard, whatever it sent before it.
+      await stopped.byItself();
+      await sent;
+      expect(asked.map(({ path }) => path)).toEqual(["/late/halves"]);
+    });
+
+    it("is not begun on a connection that was ended, and takes nothing from the answer before it", async () => {
+      const { server, asked, connection } = await serverOf();
+      const at = await connection();
+      at.hold();
+      at.ask("GET", "/piece");
+      await expect.poll(() => asked[0]?.env.outgoing.writableFinished).toBe(true);
+      const stopped = stop(server);
+      at.ask("POST", "/second", { "content-length": body.length });
+      const sent = at.send(body).catch(() => undefined);
+      await sleep(A_WHILE_MS);
+      at.read();
+      expect((await at.reply()).text).toHaveLength(TAKEN_WHOLE.length);
+      await at.over;
+      at.end();
+      await stopped.byItself();
+      await sent;
+      expect(asked.map(({ path }) => path)).toEqual(["/piece"]);
+    });
   });
 
-  it("is not begun on a connection that was ended, and its sender is hung up on", async () => {
-    const { server, asked, connection } = await serverOf();
+  it("holds the stop no longer than an answer may take to arrive, where its body has no end", async () => {
+    const { server, connection } = await serverOf({ arrivesWithinMs: 1_000 });
     const at = await connection();
     at.ask("GET", "/first");
     await at.reply();
     const stopped = stop(server);
-    await at.over;
-    at.ask("POST", "/second", { "content-length": 0 });
-    // Sooner than a connection is waited for: whoever asks here has all that was sent before.
+    at.ask("POST", "/second", { "content-length": Number.MAX_SAFE_INTEGER });
+    let goesOn = true;
+    const sending = (async () => {
+      while (goesOn) {
+        await at.send(BODY).catch(() => {
+          goesOn = false;
+        });
+        await sleep(10);
+      }
+    })();
     await stopped.byItself();
-    expect(asked.map(({ path }) => path)).toEqual(["/first"]);
+    goesOn = false;
+    await sending;
   });
 });
 

@@ -39,8 +39,8 @@ export interface Connections {
   readonly Answer: typeof ServerResponse;
   /**
    * Whether the request of an answer is to be looked at: not where its connection has said its
-   * last, or it would be done with nobody told. Whoever sent it is hung up on, once what was asked
-   * before it is answered.
+   * last, or it would be done with nobody told. It goes by unread then, its body too, and the
+   * connection stays what it is to the answer before it.
    */
   takes(answer: ServerResponse): boolean;
   /** Told ahead of the head of an answer: while the server closes, the last on a connection says so. */
@@ -130,14 +130,13 @@ export function createConnections({
       }
     } as typeof ServerResponse,
     takes(answer) {
-      const socket = answer.req.socket;
-      const connection = kept.get(socket);
-      if (connection === undefined || !connection.last) {
+      const { req } = answer;
+      if (kept.get(req.socket)?.last !== true) {
         return true;
       }
-      if (connection.ended) {
-        socket.destroy();
-      }
+      // Left standing, its body would hide the client's own end behind it, and a connection taken
+      // down with bytes that nobody read loses what the system still holds of the answer before.
+      req.resume();
       return false;
     },
     ahead(answer) {
