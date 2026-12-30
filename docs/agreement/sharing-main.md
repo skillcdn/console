@@ -32,7 +32,7 @@ which its runner hands it after the update ([ADR-0187](../adr/runner.md)).
 - Never `git stash` where several worktrees are at work: the stash is one list for all of them.
   Keep what is not ready in a commit on the worktree's branch or in a patch file ([gotchas](gotchas.md)).
 - Hot files (`pnpm-lock.yaml`, the catalog, `docs/roadmap.md`, the root `AGENTS.md`) conflict easily: keep edits minimal and rebase before pushing.
-- When two people both add migrations, whoever pushes second rebases and regenerates their migration.
+- When two people both add migrations, whoever pushes second rebases and regenerates their migration: a new number alone is not enough, since a database passes over one its journal says was made before the last it ran (`check-migrations.mjs` refuses it).
 - A change split into several commits is checked commit by commit, each as it was committed and not as the working tree stood beside it: a file staged in parts can leave a commit that does not install.
 - Do not "fix" another task's work in passing.
   Open an issue or leave a `TODO(#issue)`.

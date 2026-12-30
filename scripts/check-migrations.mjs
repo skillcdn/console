@@ -213,18 +213,27 @@ export const findingsOf = (sql, context) => readingOf(sql, context).findings;
 /**
  * The migrations of a folder in the order they run, which its journal keeps and not their
  * names: `entries` are the journal's, `there` the files the folder holds. An error where one
- * has what the other has not, since a file the journal does not name never runs.
+ * has what the other has not, since a file the journal does not name never runs, and where one was
+ * made before the one ahead of it: the migrator runs what is later than the last it ran, by `when`,
+ * so a database that has the later of the two passes over the earlier for good, and says nothing.
  */
 export function orderOf(entries, there) {
-  const files = [...entries]
-    .sort((one, other) => one.idx - other.idx)
-    .map(({ tag }) => `${tag}.sql`);
+  const inOrder = [...entries].sort((one, other) => one.idx - other.idx);
+  const files = inOrder.map(({ tag }) => `${tag}.sql`);
   const stray = there.find((file) => !files.includes(file));
   if (stray !== undefined) {
     return { error: `holds ${stray}, which its journal does not name: it never runs` };
   }
   const gone = files.find((file) => !there.includes(file));
-  return gone === undefined ? { files } : { error: `has no ${gone}, which its journal names` };
+  if (gone !== undefined) {
+    return { error: `has no ${gone}, which its journal names` };
+  }
+  const early = inOrder.findIndex(({ when }, at) => at > 0 && !(when > inOrder[at - 1].when));
+  return early === -1
+    ? { files }
+    : {
+        error: `runs ${files[early]} after ${files[early - 1]}, and its journal says it was made no later: a database that ran the one ahead never runs it. Generate it anew behind the other`,
+      };
 }
 
 /** The record with the migrations of a release written in: the last of each folder that has one, as they run. */

@@ -727,9 +727,9 @@ test("holds a migration's breaks to the release the migration is of", () => {
 
 test("reads the migrations in the order their journal runs them", () => {
   const entries = [
-    { idx: 1, tag: "0001_b" },
-    { idx: 0, tag: "0000_a" },
-    { idx: 2, tag: "0000_late" },
+    { idx: 1, tag: "0001_b", when: 20 },
+    { idx: 0, tag: "0000_a", when: 10 },
+    { idx: 2, tag: "0000_late", when: 30 },
   ];
   assert.deepEqual(orderOf(entries, ["0000_late.sql", "0001_b.sql", "0000_a.sql"]), {
     files: ["0000_a.sql", "0001_b.sql", "0000_late.sql"],
@@ -739,6 +739,22 @@ test("reads the migrations in the order their journal runs them", () => {
     orderOf(entries, ["0000_a.sql", "0001_b.sql", "0000_late.sql", "0002_stray.sql"]).error,
     /0002_stray\.sql, which its journal does not name/,
   );
+});
+
+test("lets no migration behind one that was made later, which a database that has it would pass over", () => {
+  const journal = (...whens) => whens.map((when, idx) => ({ idx, tag: `000${idx}_m`, when }));
+  const files = ["0000_m.sql", "0001_m.sql", "0002_m.sql"];
+  assert.deepEqual(orderOf(journal(10, 20, 30), files), { files });
+  for (const whens of [
+    [10, 30, 20],
+    [10, 20, 20],
+    [10, 20, undefined],
+  ]) {
+    assert.match(
+      orderOf(journal(...whens), files).error,
+      /runs 0002_m\.sql after 0001_m\.sql, and its journal says it was made no later/,
+    );
+  }
 });
 
 test("reads nothing before the release the promise begins with, and has no record until then", () => {
