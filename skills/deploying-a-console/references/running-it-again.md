@@ -85,6 +85,7 @@ What a restore does not move back:
 - **Who was taken out or erased since the moment.**
   They are in again, by name and with their sessions.
   The instance put aside says who they are, by the ids both know them by: "Whoever was erased since" in [the guide to upgrading](/deploy/upgrading.md#whoever-was-erased-since) has the two questions to ask, before that instance is deleted, and an administrator takes them out and erases them again.
+  What was removed of someone outside since is there again too, and neither instance says of whom: the administrator who removed it does it again.
 - **The bucket.**
   A file written since the moment stays in it, named by nothing, and what the transcript of an event let go of since is not there again.
 - **The secrets.**

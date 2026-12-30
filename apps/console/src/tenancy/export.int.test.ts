@@ -21,6 +21,7 @@ import {
   testBucket,
 } from "../testing/bucket.js";
 import { allOf, readAtHost, readWork, rowsOf, type Work, workOn } from "../testing/moved.js";
+import { erasingIn } from "../testing/workspace-people.js";
 import { type Deployment, deploymentOf } from "../testing/workspaces.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { runWorkspacesRole } from "./roles.js";
@@ -415,6 +416,68 @@ describe("a workspace whose plugin keeps rows under row security", () => {
     expect((await readdir(out)).filter((name) => name.startsWith("silent"))).toEqual([]);
     await inRows.admin.query(`alter role ${databaseName} login`);
   }, 60_000);
+});
+
+describe("an export while a member is erased", () => {
+  const GOES_ON =
+    "  wait first: the erasure of a member goes on in it, and takes objects of theirs away as it goes. Say the same words again, to another file, until they no longer say this, and copy by that list; an object a list names and the store no longer has is one the erasure took";
+
+  /** What the export says, a line each. */
+  const told = async (deployment: Deployment, slug: string, file: string) => {
+    const answer = await say(deployment, "export", slug, "--to", join(out, file));
+    return "said" in answer ? answer.said.split("\n") : [];
+  };
+
+  it("says to wait for its end before the list of the objects, and says it no more once it is through", async () => {
+    const row = await inBucket.make("erasing");
+    const at = async (statement: string) => {
+      const session = new Client({ connectionString: inBucket.adminUrlOf(row.databaseName) });
+      await session.connect();
+      try {
+        await session.query(statement);
+      } finally {
+        await session.end();
+      }
+    };
+    await erasingIn(inBucket, row, "gus", (id) =>
+      at(`update people set status = 'deactivated', deactivated_at = now() where id = '${id}'`),
+    );
+    expect(await say(inBucket, "suspend", "erasing")).toMatchObject({ refused: false });
+    const lines = (file: string) => told(inBucket, "erasing", file);
+    const going = await lines("erasing-1.env");
+    expect(going[2]).toMatch(/^ {2}its files: 0 objects /);
+    expect(going[3]).toBe(GOES_ON);
+    // Waiting its hour it takes no object away any more, but for a record that is still there.
+    await at("update erasures set step = 'settling', login = null, handle = null");
+    expect(await lines("erasing-2.env")).not.toContain(GOES_ON);
+    await at(
+      `insert into transcript.sessions (id, workspace_id, person_id, month, started_at, product, resumed, machine)
+         select gen_random_uuid(), workspace_id, id, '2031-03', now(), '{}', false, '{}' from people where erased_at is not null`,
+    );
+    expect(await lines("erasing-3.env")).toContain(GOES_ON);
+    // A database that does not say it holds up no copy, and what is said is true of that too.
+    await at("alter table erasures rename to erasures_away");
+    const unread = await lines("erasing-4.env");
+    expect(unread[3]).toMatch(/^ {2}whether the erasure of a member goes on in it was not read: /);
+    expect(await readFile(join(out, "erasing-4.env.keys"), "utf8")).toBe("");
+    await at("alter table erasures_away rename to erasures");
+  }, 120_000);
+
+  it("says nothing of it where the files are rows, which a copy of the database holds as they are", async () => {
+    const row = await inRows.make("erasing-rows");
+    await erasingIn(inRows, row, "gus", async (id) => {
+      const session = new Client({ connectionString: inRows.adminUrlOf(row.databaseName) });
+      await session.connect();
+      await session
+        .query("update people set status = 'deactivated', deactivated_at = now() where id = $1", [
+          id,
+        ])
+        .finally(() => session.end());
+    });
+    const said = await told(inRows, "erasing-rows", "erasing-rows.env");
+    expect(said[2]).toBe("  its files: rows of that database, copied with it");
+    expect(said.join("\n")).not.toContain("erasure");
+  }, 120_000);
 });
 
 describe("an export that is refused", () => {

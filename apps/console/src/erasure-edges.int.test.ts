@@ -1096,11 +1096,12 @@ describe("a request under way while its member is erased", () => {
 });
 
 describe("what the workspace says to whoever is not in", () => {
-  it("is told to whoever erases where it names the member, until an administrator changes it", async () => {
-    const say = async (lines: Record<string, string | null>) => {
-      const said = await send(alice, "PATCH", REST_ROUTES.workspace, lines);
-      expect(said.status, JSON.stringify(lines)).toBe(200);
-    };
+  const say = async (lines: Record<string, string | null>) => {
+    const said = await send(alice, "PATCH", REST_ROUTES.workspace, lines);
+    expect(said.status, JSON.stringify(lines)).toBe(200);
+  };
+
+  it("is told to whoever erases where it holds a name of theirs, until an administrator changes it", async () => {
     await say({
       contact: "olive, olive@acme.example",
       signInNote: "Ask olive for an account.",
@@ -1128,6 +1129,41 @@ describe("what the workspace says to whoever is not in", () => {
     expect((await erase(id)).linesLeft).toEqual([]);
     expect((await erase(other)).linesLeft).toEqual([]);
     await say({ policyLink: null });
+  });
+
+  it("is not told of a name that a member who is in goes by too", async () => {
+    await say({
+      contact: "Kim Minji, minji-2@acme.example",
+      signInNote: "Ask minji, Sol or @pine.",
+    });
+    const agent = (login: string, handle: string, name: string) =>
+      makeAgent(alice, { login, handle, name });
+    const minji = await agent("acme-minji", "minji", "Kim Minji");
+    const stays = await agent("acme-minji-2", "minji-2", "Kim Minji");
+    await letGo(minji);
+    // The contact is whoever stays; the note says a handle nobody else has.
+    expect((await erase(minji)).linesLeft).toEqual(["signInNote"]);
+    // Any name of theirs, against any name of anybody who is in.
+    await say({ signInNote: "Ask Sol or @pine." });
+    const sol = await agent("acme-sol", "sol", "A robot");
+    const pine = await agent("pine", "acme-pine", "Another robot");
+    const shown = await agent("acme-sol-2", "sol-2", "Sol");
+    const called = await agent("acme-pine-2", "pine", "A third");
+    for (const id of [sol, pine]) {
+      await letGo(id);
+      expect((await erase(id)).linesLeft).toEqual([]);
+    }
+    // One who is out goes by it no more.
+    const minjiToo = await agent("acme-minji-3", "minji-3", "Kim Minji");
+    await letGo(stays);
+    await letGo(minjiToo);
+    expect((await erase(minjiToo)).linesLeft).toEqual(["contact"]);
+    await say({ contact: null, signInNote: null });
+    await letGo(shown);
+    await letGo(called);
+    for (const id of [stays, shown, called]) {
+      await erase(id);
+    }
   });
 });
 

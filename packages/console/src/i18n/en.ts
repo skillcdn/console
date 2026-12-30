@@ -25,6 +25,15 @@ import type {
 /** How many of something, said in words: the count and the noun, one or many. */
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * What no removal reaches, a member's (ADR-0352) or that of someone outside (ADR-0357): one list
+ * for both rows of the page of what is kept, in the order of the specification's ("What no
+ * removal reaches" in docs/specs/rest/erasing-a-member.md). `first` is what one of the two
+ * leaves besides.
+ */
+const notReached = (first: string): string =>
+  `Not reached: ${first}the months of a transcript that were moved out of the console's database, the backups and copies whoever runs this console keeps, the console's log, and what lies outside the console: the agent's own machine, the messenger and the model's provider. Where a backup is put back, what was removed since is there again until it is removed once more.`;
+
 export const en = {
   tag: "en",
   label: "English",
@@ -1290,7 +1299,7 @@ export const en = {
       removal: {
         name: "Having it removed",
         says: (days: number) =>
-          `Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For ${days} days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. Not reached: old transcripts that whoever runs this console moved out of its database, and what the agent's own machine, the messenger and the model's provider hold. For the first two ask the same contact, and for the others the messenger and the provider themselves.`,
+          `Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For ${days} days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. ${notReached("")} For what the messenger and the provider hold ask them, and for the rest the same contact.`,
       },
     },
     /** Shown in a workspace of a deployment that holds several, and nowhere else (ADR-0367, ADR-0368). */
@@ -1369,7 +1378,7 @@ export const en = {
         },
         {
           name: "Being erased",
-          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, those they linked for an agent account among them, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them names nobody once it is through, which takes a while where there is much, and the agent they acted through is no longer named; words that say only a login or a handle another member goes by too are left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, an agent account that runs on a machine of theirs keeps the machine's name and its user's, and what a plugin kept is the plugin's to remove. Not reached: the console's log, the months of a transcript that were moved out of its database, and the backups and copies whoever runs this console keeps.",
+          says: `Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, those they linked for an agent account among them, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them, in the activity and in its messages to others, names nobody once it is through, which takes a while where there is much, and the agent they acted through is no longer named; words that say only a login or a handle another member goes by too are left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, an agent account that runs on a machine of theirs keeps the machine's name and its user's, and what a plugin kept is the plugin's to remove. ${notReached("what the transcripts of other agent accounts say of them, the console's messages as those accounts were handed them among it, ")}`,
         },
       ],
     },
@@ -2801,8 +2810,8 @@ export const en = {
       namesLeft:
         "Another member goes by the same login or handle, so what the console wrote that says that name without saying whose it is was left as written.",
       linesLeft: (lines: string) =>
-        `The workspace itself still names them, where anyone can read it: ${lines}. The console does not rewrite it.`,
-      toSettings: "Change it in the settings",
+        `The same name or address stands in what the workspace tells anyone who reads it: ${lines}. See whether it means this member; the console does not change it.`,
+      toSettings: "Look at it in the settings",
     },
     leftOrganization: "Left the organization",
     source: {

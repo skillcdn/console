@@ -26,9 +26,11 @@ Until the feed is read through, a line of it from before may still show the logi
   A month detached and still in the database is reached.
   The months are kept on the anchor's row, written with the removal of the session's row, so that every later asking names them.
 - `namesLeft` is `true` where words the console wrote that say the login or the handle they carried were left as written, since another member carries that name (below).
-- `linesLeft` names the lines the workspace says to whoever is not in, `signInNote`, `signInLink`, `contact` and `policyLink` ([The workspace](workspace.md#patch-apiv1workspace)), that named the member as they were erased.
-  Anyone may read those, and the console rewrites none: an administrator does, and one that was changed since is not in the list.
-  A line names them where it says their login, their handle, their address or their name as a whole word, in any case; a name of one character is not looked for.
+- `linesLeft` names the lines the workspace says to whoever is not in, `signInNote`, `signInLink`, `contact` and `policyLink` ([The workspace](workspace.md#patch-apiv1workspace)), that held a name or the address of the member as they were erased.
+  The console finds the letters and not whom they mean, so each is for an administrator to look at: a name may be a word too, or somebody's whom the console does not know.
+  Anyone may read those lines, and the console rewrites none: an administrator does where one means the member, and one that was changed since is not in the list.
+  A line is in it where it holds their login, their handle, their address or the name they were shown by, in any case and as a whole word: with no letter, digit or mark beside it of a script that writes its words apart, Hangul aside, which puts a particle to a name.
+  A login, a handle or a name that another member who is in goes by, as any of the three, is not looked for, nor is a part of one where the whole stands (`minji` in `Kim Minji`), and neither is one of one character.
 
 A store or a database that fails there is no failure of the request: the member is erased, the answer is `200` with `stands: "going"`, and the next pass tries again.
 Asked again of a member erased already, it writes no event, goes on for its few seconds, and answers how the erasure stands then, with the same `person` and `erasedAt`.
@@ -64,9 +66,9 @@ What goes is everything that says who the member was.
 What stays is what they wrote and did: tasks, comments, reports, runs, decisions and answers, pages and their versions, files, goals and notes on skills, each under the same `id`, which is the anchor.
 A member who reported to them still names the anchor as their manager, as with a manager who is out.
 
-- A text that names them stays as written: a comment's words, a task's, a page's, a message a member sent to an agent account, what another agent account's transcript holds of a message from them, and the `excerpt` in which an event quotes the beginning of any of those.
-  The console removes no comment and searches no text for a name; the mention kept beside a comment, by id, is taken away, so that the name in the text is a word and no link.
-- What the workspace says of itself stays as an administrator wrote it, or whoever runs the console: `linesLeft` says which of its lines named them, and its own name is not read for one.
+- A text that names them stays as written: a comment's words, a task's, a page's, a message a member sent to an agent account, and the `excerpt` in which an event quotes the beginning of any of those.
+  The console removes no comment and searches no member's text for a name; the mention kept beside a comment, by id, is taken away, so that the name in the text is a word and no link.
+- What the workspace says of itself stays as an administrator wrote it, or whoever runs the console: `linesLeft` says which of its lines held the same name, and its own name is not read for one.
 - The name of a machine and of its user on it stays with every other agent account that runs or ran there, on its runner's row and its sessions: a person's own machine may be called by their name, and nothing links a machine to a person.
   It goes with that account, or, of its runner, once the account runs elsewhere.
 - Pictures they sent with a message to an agent account stay in the store, named by no row.
@@ -74,17 +76,14 @@ A member who reported to them still names the anchor as their manager, as with a
   Once they are erased that id is nobody's here, so what names it is removed as an outsider's is, by `POST /api/v1/outsiders/erase` (below), which refuses the account of a member.
 - What a plugin keeps of them is the plugin's to remove (below).
   An event a plugin told the others of says what that plugin put in it, and goes with its age, after ninety days.
-- Nothing in the console's log is rewritten.
-  It names a member by id, but for two lines: a sign-in that was refused stands there with the login the provider gave, and a request about an agent account with the account's handle in its path.
-  How long a log is kept is for whoever runs the console.
-- A backup of the database, and every copy made of a workspace or a console, holds the member as they were when it was taken; nothing here reaches it.
-  On a board restored from one they are in again and are erased again, by the id: [deploy/upgrading.md](../../../deploy/upgrading.md#whoever-was-erased-since) says how to find who.
+- What no removal reaches ([below](#what-no-removal-reaches)): the transcripts of other agent accounts, the months moved out of the database, the backups and copies, the log, and what lies outside the console.
 - An erased agent account's handle stays taken ([ADR-0353](../../adr/workspace.md)): `POST /api/v1/agents` with it answers `agent.handle_taken`.
   A person's login is free: the same account signing in again is a new member with a new `id`, let in by whatever lets anyone in, a domain, an organization or a new listing, and nothing says they were taken out before.
 
 ### What the console itself wrote of them
 
-The feed's lines and what the console told other accounts are the console's words, and name nobody afterwards.
+The feed's lines and the messages the console sent to other accounts are the console's words, and name nobody afterwards where the console keeps them, on the feed and on those accounts' record.
+What such an account's agent was handed of a message stands in its transcript too, and stays there ([below](#what-no-removal-reaches)).
 
 - An event says whom it is about by id, beside the login it shows: `personId` with `login` (`memberId` for a member of a project), `managerId` with `manager`, and `deciderIds` in the order of `deciders`.
   A line that says the erased member's id is rewritten: `login`, `manager` or their place in `deciders` says `removed member`, and a `handle` or a messenger's `account` beside it is taken out.
@@ -178,8 +177,24 @@ What stays:
 - A wake a runner was raising as it was told, where its account's part was read by then: asked again some minutes later, the removal finds it.
   One that waits in a runner for its agent's next turn already is read by the agent as it was raised, and its events are found the same way.
 - What an agent said that does not name them, an answer in its own words say.
-- A month of the transcript whose tables are no longer in the database, moved elsewhere by whoever keeps it.
-  Every answer names each such month in which an agent account of the workspace had a session (`monthsAway`), as of a member erased: what it holds of the writer, if anything, is removed where it is kept.
-- What is not the console's to reach: on the agent's machine the product's own record of the conversation and a file the agent saved, and what the messenger and the model's provider hold.
+- What no removal reaches ([below](#what-no-removal-reaches)): the months moved out of the database, the backups and copies, the log, and what lies outside the console.
 
 Nothing is written to the feed, which would keep the id again; what they write afterwards is taken as anyone's is.
+
+## What no removal reaches
+
+One list for both, a member who is erased and someone outside whose words are removed.
+The page of what the console keeps, `/kept`, says it in both of its rows, and [deploy/upgrading.md](../../../deploy/upgrading.md#whoever-was-erased-since) and [deploy/moving.md](../../../deploy/moving.md#what-a-copy-does-not-hold) say what whoever runs the console does about it.
+
+- **The transcripts of other agent accounts.**
+  Nobody else's session is written for a member who is erased, since each holds to the chain of its events: what another account was told of them stays there as it was handed over, by the member, by somebody else and by the console itself (`The agent account @<handle>, which reports to you, failed`), and so does what its agent read, did and said of them.
+  Of someone outside, what holds their id is sealed in every account's transcript, and what does not hold it stays.
+- **The months of a transcript that were moved out of the database**, by whoever keeps them.
+  The answer names each of them (`monthsAway`) in which an erased agent account had a session, or, of someone outside, any agent account of the workspace: what it holds is removed where it is kept.
+- **The backups and the copies**, of the database, of a workspace or a console that was moved, and of the bucket.
+  Each holds what there was when it was taken. On a board that comes from one a member is in again, and is taken out and erased again, by the id; what was removed of someone outside is there again, and no board says of whom.
+- **The console's log.**
+  Nothing in it is rewritten, and how long it is kept is for whoever runs the console.
+  It names a member by id, but for two lines: a sign-in that was refused stands there with the login the provider gave, and a request about an agent account with the account's handle in its path.
+  Of a removal of someone outside it holds the counts and who removed it, and never of whom.
+- **What lies outside the console**: on an agent's machine the product's own record of a conversation and a file the agent saved, and what the messenger, the model's provider, the git host and whoever else was written to hold.

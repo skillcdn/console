@@ -12,7 +12,8 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 
 1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`, and wait two minutes, within which every process has heard of it and has ended what an agent account was at here.
    Whoever is in it reads on; its agent accounts wait.
-   An erasure of a member that was begun goes on there all the same, and in the copy too, from where the copy has it: nothing waits for it.
+   An erasure of a member that was begun goes on there all the same, and in the copy too, from where the copy has it.
+   Only the files of a bucket wait for its end, since it takes some away: the next step says whether one goes on.
 2. **Ask what of it is where**, with a file for its secret:
 
    ```sh
@@ -24,6 +25,7 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    The secret is said nowhere else, and is refused while a rotation of it lasts.
    Where the deployment keeps files in a bucket, it writes which of its objects are the workspace's beside that file, to `console-backup-acme.env.keys`, one key to a line.
    Where a plugin keeps its rows under row security, which a copy or its restore stops at, it says the statements to run before the copy, and those to run on what is restored.
+   Where the erasure of a member goes on in it, it says so: wait, and say the same words to another file until they no longer do, and go on with that one.
 3. **Copy its database** as a role made for that alone.
    What was left in a database may run for whoever opens a session in it, so that nobody opens this one with more rights than the workspace's own role has: no superuser, and not the server's first user.
    As the server's first user, connected to any database but the workspace's:
@@ -56,6 +58,8 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it.
    Otherwise copy the objects the list of the second step names, by the store's own means, each under the rest of its key after the prefix the words said.
    Copy no other, and never everything under that prefix: it may be the deployment's own, as it is for a console that was taken in, and then every other workspace's files are under it.
+   An object the list names and the store no longer has, where an erasure went on after the list was written, is one the erasure took away, and no loss: the copy of the database names it still, and an erasure goes on there too.
+   One that is not there and no erasure went on was lost before.
 5. **Hand over the three**, the file of the secret apart from the copy of the database: who holds both opens everything that was sealed.
    The statements for what is restored go along, where there are any.
 
@@ -110,7 +114,7 @@ One that stays is served again with `admin workspace resume acme`, and its secre
 - **What was sealed**, without the file of its secret: the pack tokens, the plugins' secrets, the agent accounts' secrets, the secrets offered to them and the sign-ins to the products they work with at the console are in the copy, and open under that secret alone.
   A console started without it answers as before, and each value is entered again by whoever holds it: a plugin's by an administrator, on the plugin's page, and until then what the plugin asks of a service with it is refused.
 - **What is written after it**, which is why the workspace is suspended first.
-- **Who was taken out or erased after it.** They are in the copy as they were, and are taken out and erased there again, as on a board that was restored ([upgrading.md](upgrading.md#whoever-was-erased-since)).
+- **Who was taken out or erased after it, and what was removed of someone outside.** They are in the copy as they were, and are taken out and erased there again, as on a board that was restored; the same goes for the words of someone outside ([upgrading.md](upgrading.md#whoever-was-erased-since)).
 
 ## A console of its own becomes a workspace
 

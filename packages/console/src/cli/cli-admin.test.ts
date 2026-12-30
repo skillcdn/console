@@ -200,10 +200,10 @@ describe("configuring, as the person", () => {
     );
     expect(again.out()).toContain("Another member carries the same login or handle");
     expect(again.out()).not.toContain("console workspace public");
-    // The workspace's own lines that name them, with the command that changes just those.
+    // The workspace's own lines that hold the same name, with the command that changes just those.
     const lines = await cli(`person erase ${BOB.id} --for-good`);
     expect(lines.out()).toBe(
-      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nWhat the workspace itself says to anyone who reads it still names them, and the console does not rewrite it. Change it: console workspace public --sign-in-note <line|none> --policy-link <https address|none>\n`,
+      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nThe same name or address stands in what the workspace says to anyone who reads it, and the console does not rewrite it. See whether it means them, and change it where it does: console workspace public --sign-in-note <line|none> --policy-link <https address|none>\n`,
     );
     // A member who is in is refused by the console, and the command says what to do first.
     const refused = await cli("person erase erin --for-good", { exit: EXIT.failed });

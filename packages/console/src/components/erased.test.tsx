@@ -211,14 +211,14 @@ describe("what the page says once a member was erased", () => {
     expect(lines).not.toContain("still to be removed");
   });
 
-  it("says which of the workspace's own lines name them, as the settings call each, with the way there", () => {
+  it("says which of the workspace's own lines hold the same name, as the settings call each, with the way there", () => {
     const named = erased({ linesLeft: ["signInNote", "contact"] });
     const left = note({ erased: named, settingsHref: "/settings" });
     expect(left).toContain('class="sc-callout sc-callout-warning"');
     expect(textOf(left)).toContain(
-      `The workspace itself still names them, where anyone can read it: ${ENGLISH.messages.settings.workspace.signInNote}, ${ENGLISH.messages.settings.workspace.contact}.`,
+      `The same name or address stands in what the workspace tells anyone who reads it: ${ENGLISH.messages.settings.workspace.signInNote}, ${ENGLISH.messages.settings.workspace.contact}. See whether it means this member`,
     );
-    expect(left).toContain('<a href="/settings">Change it in the settings</a>');
+    expect(left).toContain('<a href="/settings">Look at it in the settings</a>');
     expect(textOf(left)).not.toContain("Not everything is gone yet");
     // A console of one's own that has no such page says it with no link.
     expect(note({ erased: named })).not.toContain("<a ");

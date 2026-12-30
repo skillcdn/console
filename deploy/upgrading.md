@@ -220,6 +220,13 @@ The first names everyone who was out, and the second who of them the restored bo
 An administrator takes each of those out again on the People page, and erases again whoever was erased ([Erasing a member](../docs/specs/rest/erasing-a-member.md)).
 The backup holds them still, and so does the board put aside of whoever is erased from now on: let go of both when you no longer need them.
 
+An empty board put aside, as on [a new host](#a-new-host), knows nobody: that the first question answers no row says nothing there.
+The old host's log says it, where you kept that elsewhere: a line `a member was erased`, and a line `person changed` with the `status` `deactivated`, each have the member's id as `subject`, for the second question.
+Without a log the administrators know: ask them before anybody signs in.
+
+**What was removed of someone outside since** (`console person erase --writer`) is there again too, and neither a board nor a log says of whom, since that would keep the id.
+The log's line `what someone outside the workspace wrote was removed` has the id of the administrator who removed it as `person`: they know, or whoever asked for it asks again, and it is removed by the same words ([Someone outside](../docs/specs/rest/erasing-a-member.md#post-apiv1outsiderserase)).
+
 ### A secret that was replaced since
 
 A backup taken before `AUTH_SECRET` was replaced opens with the secret of then: it is given as `AUTH_SECRET_PREVIOUS` beside the one of now, and sealed again as [Rotating the secret](README.md#rotating-the-secret) says from its second step.
@@ -232,7 +239,7 @@ A bucket is restored by the store's own means; objects written after the backup 
 3. Run the script as the installation was first made, with `--offline` from a bundle and `--image` for an image of the organization's own.
    The console that answers is empty.
 4. [Restore the backup](#restoring-a-backup): `./restore.sh <the folder of the backup>`, with `--offline` where the script of step 3 was given it.
-   What it puts aside here is the empty board.
+   What it puts aside here is the empty board, which says nothing of who was taken out or erased since the backup: [Whoever was erased since](#whoever-was-erased-since) says where else that stands.
 5. Where the origin people use is the same, nothing is registered again; where it changed, the provider is given the new callback and `--url` the new origin ([Signing in](README.md#signing-in)).
 
 Without the settings of the old host the same steps end in a console that holds the whole board and opens nothing that was sealed, with signing in registered anew: see `AUTH_SECRET` [above](#what-an-installation-holds).

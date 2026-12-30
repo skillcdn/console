@@ -24,7 +24,7 @@ What was kept for them goes, and an agent account's secrets, signals, machines a
 What the console itself wrote names nobody afterwards: the feed's lines, rewritten this once, what it told other accounts, and the agent they acted through.
 An erasure is a job of short steps, each its own transaction, that can always be asked again and always gets further: the first marks the member and keeps their names for the steps alone, the request goes on for seconds and the worker until all is done, and nobody else waits.
 A name goes by the id beside it, a line's or a message's to an agent account, and a run's agent by whose run it was; by its text only in what is older than the ids and while no other member carries it, or else it stays and the answer says so.
-Words of somebody else that a message carries stay as written; so do the workspace's own lines, and the answer says which name them.
+Words of somebody else that a message carries stay as written; so do the workspace's own lines, and the answer says which hold the name.
 What writes for a member asks again whether they are in, under a lock on their row; a plugin acting of itself goes on without whoever enabled it.
 A member who is in is refused, since taking out is where the last administrator is kept; nobody erases themselves or whoever supervises them.
 Why: people from outside come in and ask to be forgotten, and what they wrote is the team's work; a login is the provider's to give again, so only an id says whose a line is.

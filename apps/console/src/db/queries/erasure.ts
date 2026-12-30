@@ -274,29 +274,50 @@ const literally = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, 
 /** A name as the console's own messages write it after `@`: without spaces or brackets. */
 const spoken = (name: string): string => name.replaceAll(/[\s[\]]+/g, "");
 
-/** What a login is written with, for the edge of one: a script that ends no word with a space is no part of it. */
-const OF_A_NAME = /[A-Za-z0-9_-]/;
+/**
+ * A letter, a mark or a digit of a script that writes its words apart: what stands beside a word
+ * and makes a longer one of it. One of a script that does not is none, and neither is Hangul,
+ * which puts a particle to a name of any script.
+ */
+const OF_A_WORD =
+  "[[\\p{L}\\p{M}\\p{N}]--[\\p{sc=Hangul}\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}]]";
+/** What a login or a handle is written with besides. */
+const OF_A_NAME = new RegExp(`${OF_A_WORD}|[_\\-]`, "v");
 
 /**
- * Which of the workspace's own lines say one of `names`, in any case and as a whole word: with
- * nothing of a login, a handle or an address of the same letters before or after it. What a name
- * of another script stands beside is not asked, since Korean puts a particle to it. A name of one
- * character is in too many words to tell anything.
+ * Which of the workspace's own lines hold one of `names`, in any case and as a whole word: with
+ * nothing of a longer word, a login, a handle or an address of the same letters before or after
+ * it. A name that begins or ends in a script that writes no word apart has no edge there to ask
+ * for. A name of one character is in too many words to tell anything. What stands inside a name
+ * of `shared`, which a member who is in goes by too, is a part of that and none of theirs:
+ * `minji` in "Kim Minji".
+ *
+ * It finds letters and no person: a name that is a word too, or that somebody else has whom the
+ * console does not know, is found the same, so what is said of a line is to look at it.
  */
 export function linesNaming(
   lines: Readonly<Partial<Record<WorkspaceLine, string | null>>>,
   names: readonly (string | null | undefined)[],
+  shared: readonly (string | null | undefined)[] = [],
 ): WorkspaceLine[] {
-  const said = names.flatMap((name) => {
+  const placesOf = (name: string | null | undefined, text: string) => {
     const whole = name?.trim() ?? "";
     if ([...whole].length < 2) {
       return [];
     }
-    const before = OF_A_NAME.test(whole.slice(0, 1)) ? "(?<![A-Za-z0-9_.@-])@?" : "";
-    const after = OF_A_NAME.test(whole.slice(-1)) ? "(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])" : "";
-    return [new RegExp(`${before}${literally(whole)}${after}`, "iu")];
+    const [first = "", last = ""] = [[...whole][0], [...whole].at(-1)];
+    const before = OF_A_NAME.test(first) ? `(?<!${OF_A_WORD}|[_.@\\-])@?` : "";
+    const after = OF_A_NAME.test(last) ? `(?!${OF_A_WORD}|[_\\-]|\\.${OF_A_WORD})` : "";
+    const found = text.matchAll(new RegExp(`${before}${literally(whole)}${after}`, "giv"));
+    return [...found].map((one) => ({ from: one.index, to: one.index + one[0].length }));
+  };
+  return WORKSPACE_LINES.filter((line) => {
+    const text = lines[line] ?? "";
+    const others = shared.flatMap((name) => placesOf(name, text));
+    return names
+      .flatMap((name) => placesOf(name, text))
+      .some((one) => !others.some((other) => other.from <= one.from && one.to <= other.to));
   });
-  return WORKSPACE_LINES.filter((line) => said.some((name) => name.test(lines[line] ?? "")));
 }
 
 /** An erasure as its row has it, for the step that holds it. */
@@ -918,7 +939,27 @@ export async function erasePerson(
       );
 
     // What the workspace says to whoever is not in is an administrator's to write: which of it
-    // names them is asked while their names are there, and answered to whoever erases.
+    // holds a name of theirs is asked while their names are there, and answered to whoever
+    // erases. One that a member who is in goes by too, as a login, a handle or the name they are
+    // shown by, is not looked for: such a line may as well be theirs.
+    const goesBy = (name: string | null): SQL<boolean> =>
+      name === null
+        ? sql<boolean>`false`
+        : sql<boolean>`coalesce(bool_or(${said(sql`${name}::text`)} in (${said(sql`${people.login}`)}, ${said(sql`${people.handle}`)}, ${said(sql`${people.name}`)})), false)`;
+    const [among] = await tx
+      .select({
+        login: goesBy(person.login),
+        handle: goesBy(handle),
+        name: goesBy(person.name ?? null),
+      })
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          ne(people.id, personId),
+          eq(people.status, "active"),
+        ),
+      );
     const [lines] = await tx
       .select({
         signInNote: workspaces.signInNote,
@@ -928,7 +969,13 @@ export async function erasePerson(
       })
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId));
-    const linesLeft = linesNaming(lines ?? {}, [person.login, handle, person.email, person.name]);
+    const called = [person.login, handle, person.name];
+    const shared = [among?.login, among?.handle, among?.name];
+    const linesLeft = linesNaming(
+      lines ?? {},
+      [...called.filter((_, at) => shared[at] !== true), person.email],
+      called.filter((_, at) => shared[at] === true),
+    );
 
     const [row] = await tx
       .update(people)
@@ -1007,10 +1054,25 @@ export interface ErasureStanding {
   readonly monthsAway: readonly string[];
   /** Whether words of the console's that say their login or handle were left as written, since another member carries that name. */
   readonly namesLeft: boolean;
-  /** The lines the workspace says to whoever is not in that said a name of theirs, and were not changed since. */
+  /** The lines the workspace says to whoever is not in that held a name of theirs alone, and were not changed since. */
   readonly linesLeft: readonly WorkspaceLine[];
   /** How many sessions of the account are still to be removed. */
   readonly sessionsLeft: number;
+}
+
+/**
+ * Whether anybody's erasure goes on in this workspace: something of theirs is still to be
+ * removed, the bytes of an agent account's sessions in the store among it.
+ */
+export async function anyErasureGoing(database: Database): Promise<boolean> {
+  const { rows } = await drizzleOf(database).execute<{ going: boolean }>(sql`
+    select exists (select 1 from ${erasures} where ${inArray(erasures.step, [...UNDER_WAY])})
+      or exists (
+        select 1 from ${transcriptSessions}
+        join ${people} on ${people.id} = ${transcriptSessions.personId}
+        where ${people.erasedAt} is not null
+      ) as going`);
+  return rows[0]?.going === true;
 }
 
 /** How the erasure of a member stands, or nothing for one who was not erased. */

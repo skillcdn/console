@@ -551,6 +551,7 @@ Locally, `deploy/compose.dev.yaml` runs a store with the S3 API on `127.0.0.1:70
 ## The transcript of a month that is past
 
 An agent account's sessions leave a transcript that the console keeps for good, and deletes only with an account an administrator erased ([ADR-0086](../docs/adr/transcript-and-usage.md), [ADR-0352](../docs/adr/workspace.md)).
+What neither that nor the removal of what someone outside wrote reaches is one list: [What no removal reaches](../docs/specs/rest/erasing-a-member.md#what-no-removal-reaches).
 Of a month put away whose tables are no longer in the database the erasure removes the session's row alone and names the month in its answer (`monthsAway`), and whoever keeps the month removes the rest.
 The removal of what someone outside the workspace wrote ([ADR-0357](../docs/adr/workspace.md)) names such months the same way: it seals what names them in every month whose tables are in the database, put away or not.
 It grows with the work, and what becomes of the old part is yours: the console lays it out so that a month is moved alone, with the database's and the bucket's own tools, and keeps working while a month is away.
@@ -915,7 +916,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   With files in a bucket it lists beside that file, in `<file>.keys`, which objects are the workspace's: those are copied and no other, since other workspaces' files may lie under the same prefix.
   [moving.md](moving.md) has the steps in order, and what a copy does not hold.
   Where a plugin keeps rows there under row security, it says the statements a copy needs before it and after it.
-  It changes nothing, reads nothing the workspace holds but the names of its files and what its database's catalogue says of such tables, and works on a suspended one.
+  Where the files are objects and the erasure of a member goes on, which takes some of them away, it says to wait for its end.
+  It changes nothing, reads nothing the workspace holds but the names of its files, whether such an erasure goes on and what its database's catalogue says of such tables, and works on a suspended one.
   A file is there once it is whole, and none is written over; a run that failed leaves nothing in the way of the next.
 - **`admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]`** takes a single console in as a workspace, its database where it is, at the control database's server, and its files where they lie ([ADR-0370](../docs/adr/workspaces.md)).
   Whoever is in it stays in and signed in, the tokens and the agent accounts' sign-ins go on, and what it keeps sealed is sealed again under a secret of its own.

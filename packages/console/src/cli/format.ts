@@ -271,7 +271,7 @@ export const WORKSPACE_PUBLIC = {
  * A member erased (ADR-0352): the id what they wrote stays under and when, never who they were;
  * then how what is left stands, the same at every asking: what the console is still at, the
  * months of records the erasure did not reach, the words it left, and the workspace's own
- * lines that name them.
+ * lines that hold the same name.
  */
 export function formatErased(erased: RestErased): string {
   const going =
@@ -294,7 +294,7 @@ export function formatErased(erased: RestErased): string {
   const lines =
     flags.length === 0
       ? ""
-      : `\nWhat the workspace itself says to anyone who reads it still names them, and the console does not rewrite it. Change it: ${lineToRun(`console workspace public${flags.join("")}`)}`;
+      : `\nThe same name or address stands in what the workspace says to anyone who reads it, and the console does not rewrite it. See whether it means them, and change it where it does: ${lineToRun(`console workspace public${flags.join("")}`)}`;
   return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${names}${lines}`;
 }
 

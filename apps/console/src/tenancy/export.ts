@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
 import { createBucketStore } from "../adapters/bucket.js";
 import type { WorkspacesConfig } from "../config/config.js";
-import { CONNECT_MS, createDatabase } from "../db/client.js";
+import { CONNECT_MS, createDatabase, type Database } from "../db/client.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { plainly } from "../db/control/cluster.js";
+import { anyErasureGoing } from "../db/queries/erasure.js";
 import { type AroundACopy, aroundACopy } from "../db/queries/row-security.js";
 import type { Logger } from "../logger.js";
 import { BlobStoreError } from "../ports/blob-store.js";
@@ -18,8 +19,9 @@ import { Unwritten, type Writing, writeOut } from "./written-out.js";
 // it is where, how each part is copied, and writes the one part no copy carries, the secret its
 // sealed values open under, to a file its owner alone reads. A single console on the copy is
 // given that secret as the one before its own, and seals the values again. Nothing the workspace
-// holds is read here, and nothing of it is changed: of its database the catalogue alone is asked,
-// as its own role, for what a copy would stop at.
+// holds is read here but the names of its files and, where those are objects, whether an erasure
+// goes on that takes some of them away (ADR-0352), and nothing of it is changed: of its database
+// the catalogue alone is asked beside that, as its own role, for what a copy would stop at.
 //
 // Its files in a bucket are said one by one, in a list beside that file, and never as a prefix:
 // the files of a console that was taken in lie at the prefix it had, which may be the
@@ -35,6 +37,27 @@ export interface ExportOptions {
   readonly logger: Logger;
   readonly now: Date;
 }
+
+/**
+ * Whether the erasure of a member goes on in the workspace, asked of its own database;
+ * `undefined` where that did not say, which holds up no copy.
+ */
+async function erasureGoesOn(database: Database, logger: Logger): Promise<boolean | undefined> {
+  try {
+    return await anyErasureGoing(database);
+  } catch (error) {
+    logger.warn({ err: error }, "whether an erasure goes on in a workspace was not read");
+    return undefined;
+  }
+}
+
+/** What is said of an erasure beside the list of the files: it takes objects away while they are copied. */
+const ERASING = {
+  goesOn:
+    "  wait first: the erasure of a member goes on in it, and takes objects of theirs away as it goes. Say the same words again, to another file, until they no longer say this, and copy by that list; an object a list names and the store no longer has is one the erasure took",
+  unread:
+    "  whether the erasure of a member goes on in it was not read: one takes objects away as it goes, so an object the list names and the store no longer has may be one it took",
+} as const;
 
 /**
  * `admin workspace export <slug> --to <file>`. Refused while a rotation of the workspace's
@@ -75,7 +98,9 @@ export async function exportWorkspace(
       row.id,
     );
   }
+  const { bucket } = config.blobs;
   let around: AroundACopy;
+  let erasing: boolean | undefined = false;
   const database = createDatabase({
     connectionString: keys.databaseUrl,
     ca: config.database.ca,
@@ -85,6 +110,10 @@ export async function exportWorkspace(
   });
   try {
     around = await aroundACopy(database);
+    if (bucket !== undefined) {
+      // Before the list is read: one that ends meanwhile took objects the list may name.
+      erasing = await erasureGoesOn(database, logger);
+    }
   } catch (error) {
     return refused(
       `what a copy of ${slug}'s database would stop at was not read, and nothing was written: ${wordsOf(error)}`,
@@ -95,7 +124,6 @@ export async function exportWorkspace(
   }
   const file = resolve(to);
   const list = `${file}.keys`;
-  const { bucket } = config.blobs;
   const from = bucket === undefined ? "" : `${bucket.keyPrefix}${row.blobPrefix}`;
   let objects = 0;
   async function* lines(pages: AsyncIterable<readonly string[]>): AsyncGenerator<string> {
@@ -165,6 +193,7 @@ export async function exportWorkspace(
       bucket === undefined
         ? "  its files: rows of that database, copied with it"
         : `  its files: ${objects} ${objects === 1 ? "object" : "objects"} of the bucket ${bucket.bucket}, whose keys are written to ${list}, one to a line: those and no other, since what lies beside them may be another workspace's; by the store's own means, each under ${from === "" ? "its key" : `the rest of its key after ${from}`}`,
+      ...(erasing === false ? [] : [erasing === true ? ERASING.goesOn : ERASING.unread]),
       `  its secret: written to ${file}, which its owner alone reads: one line, for the settings of the console on the copy until migrate reseal has run there`,
       `${PAGE}, says the steps in order, and what a copy does not hold`,
     ].join("\n"),

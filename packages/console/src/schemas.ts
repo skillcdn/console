@@ -1230,10 +1230,11 @@ export const restErasedSchema = z.object({
    */
   namesLeft: z.boolean(),
   /**
-   * Which of the lines the workspace says to whoever is not in, by their fields, said the login,
-   * the handle, the address or the name they had when they were erased. An administrator wrote
-   * them and changes them, `PATCH /api/v1/workspace`: a line that was changed since is not
-   * among them. Left out by a console that does not look.
+   * Which of the lines the workspace says to whoever is not in, by their fields, held the login,
+   * the handle, the address or the name they had when they were erased, where no other member who
+   * was in went by it: the same letters, which may mean somebody else or be a word. An
+   * administrator wrote them, looks at them and changes them, `PATCH /api/v1/workspace`: a line
+   * that was changed since is not among them. Left out by a console that does not look.
    */
   linesLeft: z.optional(z.array(z.enum(WORKSPACE_LINES))),
 });

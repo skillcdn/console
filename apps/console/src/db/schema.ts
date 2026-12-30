@@ -302,9 +302,10 @@ export const people = pgTable(
     erasedFeedLeft: boolean(),
     /**
      * For an erased member: which of the lines the workspace says to whoever is not in, by their
-     * fields (`WORKSPACE_LINES`), said a name of theirs when they were erased and were not
-     * changed since (ADR-0352). An administrator wrote those and changes them: the console says
-     * which, and rewrites none. Null where none did.
+     * fields (`WORKSPACE_LINES`), held a name of theirs that no other member who was in went by
+     * when they were erased, and were not changed since (ADR-0352). An administrator wrote those,
+     * looks whether they mean them and changes them: the console says which, and rewrites none.
+     * Null where none did.
      */
     erasedLinesLeft: text().array(),
     createdAt: createdAt(),

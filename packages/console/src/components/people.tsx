@@ -204,7 +204,7 @@ function QuietField(props: {
  */
 export function ErasedNote(props: {
   readonly erased: RestErased;
-  /** Where the workspace's own lines are changed: one that names them is said with the way there. */
+  /** Where the workspace's own lines are changed: one that holds the same name is said with the way there. */
   readonly settingsHref?: string | undefined;
   /** Called when whoever reads it has read it. */
   readonly onDone: () => void;

@@ -48,7 +48,7 @@ An emoji joined from several is not taken; a plain one is.
 An address is one over `https` of up to `MAX_URL_LENGTH`: `https://`, two slashes and no more, then a host written in letters, digits, combining marks, hyphens and dots, with a port where it has one, then the rest.
 Refused in it: a space, a backslash, a character a reader does not see, a user or a password before the host, which anyone would be shown, and in the host a `%` and every other sign or punctuation.
 Letters of any script are taken, a letter that looks like a slash or like another letter among them: the rule tells no look-alike, and an administrator is the one who vouches for the address.
-One that names a member who is erased is said to whoever erases them, until it is changed ([Erasing a member](erasing-a-member.md)).
+One that holds a name of a member who is erased is said to whoever erases them, to look at, until it is changed ([Erasing a member](erasing-a-member.md)).
 `null` takes a line or an address away, and an empty text is refused (`request.invalid`); the settings' form and `console workspace public` send `null` for a blank.
 Two functions of the package say what is taken and what the pages show (`outsideHref` and `publicWordsProblem` in `workspace-lines.ts`), which the schema of this request, the settings' form and `console workspace public` all ask, so that the three cannot differ and no address is kept that no page shows.
 One that does not read is `request.invalid`, with a message that names the field, and nothing of the patch is kept.
