@@ -410,7 +410,9 @@ describe("console agent listen, for another console of the account's (ADR-0394)"
       "Your runner asks the console at console.example_8443 nothing more: what waits for you there wakes you no longer, and stays in your notifications there. Your runner takes it with its next heartbeat, within half a minute.\nHave it asked again: console agent listen consoles:console.example_8443\n",
     );
     const on = await cli("agent listen consoles:console.example_8443");
-    expect(on.out()).toContain("a review or a decision wakes you soon, the rest gathered.");
+    expect(on.out()).toContain(
+      "a review or a decision wakes you soon, the rest gathered. In the cloud it asks no other console.",
+    );
     expect(on.out()).toContain(
       "Have it asked nothing: console agent listen consoles:console.example_8443 --off\n",
     );

@@ -106,6 +106,7 @@ Of whoever it knows nobody for, the runner asks the others the account is a memb
 `console agent messages` and `console agent say` ask the same way, and first what the account has turned off, at its own console: where that cannot be read, they ask no other.
 
 - **Whom its own console knows, by any workspace asked of, no other is asked of**, and nothing waits for one: at Discord, where an account has one id in every server, a supervisor is one in the other console's server too.
+  A look at more than a hundred accounts at once asks in parts, and each part goes by what is asked of in it.
 - **A console is asked of a workspace first**, by no account anybody has, and who writes there only where it is told of that workspace: it learns of no other who writes to the account.
   What it said of a workspace is gone by for an hour, or for ten minutes where it is told nothing of it.
 - **It speaks for that workspace alone.**

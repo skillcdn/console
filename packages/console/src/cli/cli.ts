@@ -9627,7 +9627,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, found, () =>
       off
         ? `Your runner asks the console at ${where.place} nothing more: what waits for you there wakes you no longer, and stays in your notifications there. ${taken}\nHave it asked again: ${lineToRun(`console agent listen ${key}`)}`
-        : `Your runner asks the console at ${where.place} what it has for you, for as long as you are signed in there on its machine: a review or a decision wakes you soon, the rest gathered. ${taken}\nHave it asked nothing: ${lineToRun(`console agent listen ${key} --off`)}`,
+        : `Your runner asks the console at ${where.place} what it has for you, for as long as you are signed in there on its machine: a review or a decision wakes you soon, the rest gathered. In the cloud it asks no other console. ${taken}\nHave it asked nothing: ${lineToRun(`console agent listen ${key} --off`)}`,
     );
     return EXIT.ok;
   }
