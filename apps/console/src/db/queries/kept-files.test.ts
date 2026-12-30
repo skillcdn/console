@@ -81,6 +81,7 @@ const DOCUMENTS = new Set<string>([
   "public.plugin_records.data",
   "public.plugin_record_versions.data",
   "public.plugin_events.data",
+  "public.plugin_cursors.ends",
 ]);
 
 describe("the list of the places that name bytes", () => {

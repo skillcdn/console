@@ -21,4 +21,17 @@ describe("what a board was told of its plugins", () => {
     expect(told.over("north evil")).toBe(false);
     expect(told.first("north evil", "it did not load")).toBe(true);
   });
+
+  it("is an end once an hour for each reason, of each plugin by itself", () => {
+    const told = new Told();
+    const at = Date.parse("2026-11-14T09:00:00.000Z");
+    expect(told.endDue("north evil", "memory", at)).toBe(true);
+    // Asked is not told: what could not be written is due still.
+    expect(told.endDue("north evil", "memory", at)).toBe(true);
+    told.endTold("north evil", "memory", at);
+    expect(told.endDue("north evil", "memory", at + 60 * 60_000 - 1)).toBe(false);
+    expect(told.endDue("north evil", "time", at)).toBe(true);
+    expect(told.endDue("south evil", "memory", at)).toBe(true);
+    expect(told.endDue("north evil", "memory", at + 60 * 60_000)).toBe(true);
+  });
 });

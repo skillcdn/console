@@ -67,6 +67,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { PluginEnd } from "../plugins/ended.js";
 import type { SessionWork } from "../transcript-work.js";
 
 /**
@@ -2893,7 +2894,9 @@ export const pluginEvents = pgTable(
  * Where a plugin's hooks are in the two streams, the console's events and the plugins' events
  * (docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and jobs"): the number of the last
  * event delivered of each, and how the event at the head has gone so far, for the retries with
- * backoff. One row per plugin, written by the one dispatcher that holds the lock.
+ * backoff. `ends` is how the plugin was ended at the tries so far, which is told once the event is
+ * over, whichever process makes the last of them. One row per plugin, written by the one dispatcher
+ * that holds the lock.
  */
 export const pluginCursors = pgTable(
   "plugin_cursors",
@@ -2906,6 +2909,7 @@ export const pluginCursors = pgTable(
     pluginAfter: bigint({ mode: "number" }).notNull().default(0),
     attempts: integer().notNull().default(0),
     nextAttemptAt: instant(),
+    ends: jsonb().$type<readonly PluginEnd[]>(),
     updatedAt: updatedAt(),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.pluginKey] })],

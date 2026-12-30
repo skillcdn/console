@@ -44,7 +44,7 @@ export interface Scheduling {
     ended?: EndedDuring | undefined,
   ): Promise<void>;
   /** Tells of an end that no event of a failure says. */
-  tellEnd(key: string, end: PluginEnd): void;
+  tellEnd(key: string, end: PluginEnd): Promise<void>;
 }
 
 export interface PluginSchedulerOptions {
@@ -330,7 +330,7 @@ export class PluginScheduler {
           ended,
         );
       } else if (ended !== undefined) {
-        this.options.plugins.tellEnd(target.key, ended.ended);
+        await this.options.plugins.tellEnd(target.key, ended.ended);
       }
       await writeJob(database, {
         workspaceId: workspace.id,

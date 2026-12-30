@@ -219,8 +219,6 @@ import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
 
 /** How often a process tries again the plugins whose migrations another run's lock kept from it. */
 const SCHEMA_RETRY_MS = 30_000;
-/** How long the end of a plugin's thread is told once as an event before another for the same reason is written. */
-const END_EVENT_EVERY_MS = 60 * 60_000;
 /** How often a process looks for hosts of plugins that are off, whoever turned them off. */
 const OFF_LOOK_MS = 10_000;
 
@@ -735,9 +733,9 @@ export class Plugins {
   private schemaRetry: NodeJS.Timeout | undefined;
   /** Looks for hosts of plugins that are off. */
   private offLook: NodeJS.Timeout | undefined;
-  /** When an event last told that a plugin was ended, by the plugin and why. */
-  private readonly endsTold = new Map<string, number>();
   private retrying: Promise<void> = Promise.resolve();
+  /** The events of ends that are being written, one after another. */
+  private telling: Promise<void> = Promise.resolve();
   /** Whether this deployment gives a plugin a schema of its own: the SQL service, and a database user that may make roles. */
   private sqlAvailable = false;
   /** The webhook requests each plugin took this minute. */
@@ -1141,6 +1139,7 @@ export class Plugins {
     // A try of the migrations that is under way ends by this, and else in minutes.
     await this.options.sql?.stop();
     await this.retrying;
+    await this.telling;
     await hosts;
   }
 
@@ -4318,19 +4317,20 @@ export class Plugins {
     problem: string,
     ended?: EndedDuring | undefined,
   ): Promise<void> {
-    if (ended !== undefined) {
-      // Told with it: no other event for the same reason is due for a while.
-      this.endsTold.set(`${key} ${ended.ended.why}`, this.options.clock.now().getTime());
-    }
     const workspace = await this.options.workspace();
+    const now = this.options.clock.now();
     await recordPluginFailure(this.options.database, {
       workspaceId: workspace.id,
       key,
       projectId,
       problem,
       ended,
-      now: this.options.clock.now(),
+      now,
     });
+    if (ended !== undefined) {
+      // Told with it: no other event for the same reason is due for a while.
+      this.told.by.endTold(this.told.as(key), ended.ended.why, now.getTime());
+    }
   }
 
   /**
@@ -4340,35 +4340,37 @@ export class Plugins {
    * plugin on or off is told there.
    */
   threadEnded(key: string, end: PluginEnd, during: readonly Running[]): void {
-    if (!during.some(({ kind }) => SAID_BY_ITSELF.has(kind))) {
-      this.tellEnd(key, end);
+    if (!this.stopped && !during.some(({ kind }) => SAID_BY_ITSELF.has(kind))) {
+      void this.tellEnd(key, end);
     }
   }
 
-  /** Writes that a plugin was ended as an event, once an hour for each reason, whichever event told it last. */
-  tellEnd(key: string, end: PluginEnd): void {
-    const { logger, clock } = this.options;
-    const now = clock.now().getTime();
-    const last = this.endsTold.get(`${key} ${end.why}`);
-    if (this.stopped || (last !== undefined && now - last < END_EVENT_EVERY_MS)) {
-      return;
-    }
-    this.endsTold.set(`${key} ${end.why}`, now);
+  /**
+   * Writes that a plugin was ended as an event, once an hour for each reason, whichever event told
+   * it last. Resolves once it is written, and all the same where it could not be: the log says so,
+   * and the hook or the job whose end it was goes on.
+   */
+  tellEnd(key: string, end: PluginEnd): Promise<void> {
     const write = async () => {
+      const now = this.options.clock.now().getTime();
+      if (!this.told.by.endDue(this.told.as(key), end.why, now)) {
+        return;
+      }
       const workspace = await this.options.workspace();
       const install = await this.installOf(workspace.id, key);
       if (install?.state === "enabled") {
-        await this.recordFailure(
-          key,
-          install.boardProjectId,
-          `the plugin was ended: ${endInWords(end)}`,
-          { ended: end },
-        );
+        const problem = `the plugin was ended: ${endInWords(end)}`;
+        await this.recordFailure(key, install.boardProjectId, problem, { ended: end });
       }
     };
-    write().catch((error: unknown) => {
-      logger.warn({ err: error, plugin: key }, "that a plugin was ended could not be written down");
+    // One after another: the second of two for one reason finds the first one told.
+    this.telling = this.telling.then(write).catch((error: unknown) => {
+      this.options.logger.warn(
+        { err: error, plugin: key },
+        "that a plugin was ended could not be written down",
+      );
     });
+    return this.telling;
   }
 
   /** A page of the events the plugin emitted, after number `after`: for its frames and its tests. */

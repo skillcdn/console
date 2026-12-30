@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
+import type { PluginEnd } from "../../plugins/ended.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { pluginCursors, pluginEvents, pluginJobs, pluginLinks, projects } from "../schema.js";
 import { tellPlugin } from "./changes.js";
@@ -300,6 +301,8 @@ export interface PluginCursor {
   readonly pluginAfter: number;
   readonly attempts: number;
   readonly nextAttemptAt: Date | undefined;
+  /** How the plugin was ended at the tries of that event so far: told once it is over. */
+  readonly ends: readonly PluginEnd[];
 }
 
 export async function readCursor(
@@ -319,8 +322,11 @@ export async function readCursor(
         pluginAfter: row.pluginAfter,
         attempts: row.attempts,
         nextAttemptAt: row.nextAttemptAt ?? undefined,
+        ends: row.ends ?? [],
       };
 }
+
+const endsKept = (ends: readonly PluginEnd[]) => (ends.length === 0 ? null : ends);
 
 export async function writeCursor(
   database: Database,
@@ -335,6 +341,7 @@ export async function writeCursor(
       pluginAfter: input.pluginAfter,
       attempts: input.attempts,
       nextAttemptAt: input.nextAttemptAt ?? null,
+      ends: endsKept(input.ends),
       updatedAt: input.now,
     })
     .onConflictDoUpdate({
@@ -344,6 +351,7 @@ export async function writeCursor(
         pluginAfter: input.pluginAfter,
         attempts: input.attempts,
         nextAttemptAt: input.nextAttemptAt ?? null,
+        ends: endsKept(input.ends),
         updatedAt: input.now,
       },
     });
@@ -382,6 +390,7 @@ export async function beginCursor(
         pluginAfter: input.pluginAfter,
         attempts: 0,
         nextAttemptAt: null,
+        ends: null,
         updatedAt: input.now,
       },
     });

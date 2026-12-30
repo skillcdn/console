@@ -792,6 +792,13 @@
       "when": 1798632865146,
       "tag": "0112_board_line_closed",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1798636053783,
+      "tag": "0113_plugin_cursor_ends",
+      "breakpoints": true
     }
   ]
 }

@@ -183,7 +183,9 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.plugin_uploads": { rows: [PLUGINS] },
   "public.plugin_links": { rows: [PLUGINS] },
   "public.plugin_events": { rows: [PLUGINS] },
-  "public.plugin_cursors": { none: "how far a plugin has read the feed, a number" },
+  "public.plugin_cursors": {
+    none: "how far a plugin has read the feed, a number, and which of its bounds it met there",
+  },
   "public.plugin_jobs": { rows: [PLUGINS] },
   // The console's own bookkeeping.
   "drizzle.__drizzle_migrations": { none: "the record of the migrations that ran" },

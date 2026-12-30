@@ -68,7 +68,7 @@ describe("the scheduler", () => {
           return { ok: true, value: null };
         },
         recordFailure: async () => {},
-        tellEnd: () => {},
+        tellEnd: async () => {},
       };
       const warnings: string[] = [];
       const logger = pino(
@@ -141,7 +141,7 @@ describe("the scheduler", () => {
           return { ok: true, value: null };
         },
         recordFailure: async () => {},
-        tellEnd: () => {},
+        tellEnd: async () => {},
       };
       let at = new Date("2026-11-16T09:00:00.000Z");
       const clock = { now: () => at };
@@ -192,7 +192,7 @@ describe("the scheduler", () => {
         return { ok: true, value: null };
       },
       recordFailure: async () => {},
-      tellEnd: () => {},
+      tellEnd: async () => {},
     };
     const scheduler = new PluginScheduler({
       database: testDatabase.database,
@@ -238,7 +238,7 @@ describe("the scheduler", () => {
       recordFailure: async (_key, _projectId, problem) => {
         failures.push(problem);
       },
-      tellEnd: () => {},
+      tellEnd: async () => {},
     };
     let at = new Date("2026-11-14T09:00:00.000Z");
     const scheduler = new PluginScheduler({
@@ -288,7 +288,7 @@ describe("the scheduler", () => {
         recordFailure: async (...failure) => {
           said.push(failure);
         },
-        tellEnd: (...end) => {
+        tellEnd: async (...end) => {
           told.push(end);
         },
       },
@@ -328,7 +328,7 @@ describe("the scheduler", () => {
           ? { ok: true, value: null }
           : { ok: false, error: { code: "plugin.failed", message: "it failed" } },
       recordFailure: async () => {},
-      tellEnd: () => {},
+      tellEnd: async () => {},
     };
     let at = new Date("2026-11-10T02:00:00.000Z");
     const scheduler = new PluginScheduler({
@@ -394,7 +394,7 @@ describe("the scheduler", () => {
           ? { ok: true, value: null }
           : { ok: false, error: { code: "plugin.failed", message: "it failed" } },
       recordFailure: async () => {},
-      tellEnd: () => {},
+      tellEnd: async () => {},
     };
     let at = new Date("2026-11-12T02:00:00.000Z");
     const scheduler = new PluginScheduler({

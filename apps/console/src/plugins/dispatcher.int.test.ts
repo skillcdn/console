@@ -58,7 +58,7 @@ function plugins(
     hookTargets: async () => [...targets],
     runHook: (key, _name, event) => hook(key, event),
     recordFailure: async () => {},
-    tellEnd: () => {},
+    tellEnd: async () => {},
   };
 }
 
@@ -228,7 +228,7 @@ describe("the order of the streams the dispatcher reads (ADR-0125)", () => {
         recordFailure: async (_key, _projectId, problem) => {
           failures.push(problem);
         },
-        tellEnd: () => {},
+        tellEnd: async () => {},
       },
       clock,
       logger,
@@ -275,7 +275,7 @@ describe("a hook that ended with its plugin's thread", () => {
         recordFailure: async (_key, _projectId, ...failure) => {
           said.push(failure);
         },
-        tellEnd: () => {},
+        tellEnd: async () => {},
       },
       clock,
       logger,
@@ -303,7 +303,7 @@ describe("a hook that ended with its plugin's thread", () => {
     ]);
   });
 
-  it("is told of as any other end once its event is over, where a later try goes well, and not before", async () => {
+  it("is told of as any other end once its event is over, where a later try goes well, whoever makes that, and not before", async () => {
     const memory = { why: "memory", memoryMb: 64 } as const;
     const tries: CallResult[] = [
       { ok: false, error: new EndedWithThread("plugin.unavailable", memory) },
@@ -314,7 +314,7 @@ describe("a hook that ended with its plugin's thread", () => {
     const told: unknown[][] = [];
     const failures: string[] = [];
     const { logger } = capture();
-    const dispatcher = new PluginDispatcher({
+    const options = {
       database: testDatabase.database,
       workspace: async () => workspace,
       plugins: {
@@ -323,24 +323,26 @@ describe("a hook that ended with its plugin's thread", () => {
         recordFailure: async (_key, _projectId, problem) => {
           failures.push(problem);
         },
-        tellEnd: (...end) => {
+        tellEnd: async (...end) => {
           told.push(end);
         },
-      },
+      } satisfies Dispatching,
       clock,
       logger,
       backoffMs: () => 0,
-    });
-    await dispatcher.dispatch();
+    };
+    // Each by a process of its own, which knows of the tries before what stands in the database.
+    const pass = () => new PluginDispatcher(options).dispatch();
+    await pass();
     await ping("mending-source");
-    await dispatcher.dispatch();
-    await dispatcher.dispatch();
+    await pass();
+    await pass();
     expect([tries.length, told]).toEqual([2, []]);
-    await dispatcher.dispatch();
+    await pass();
     expect(told).toEqual([["mending-listener", memory]]);
     // Once: the next event goes well by itself.
     await ping("mending-source");
-    await dispatcher.dispatch();
+    await pass();
     expect([tries.length, told.length, failures]).toEqual([0, 1, []]);
   });
 });
@@ -368,7 +370,7 @@ describe("a hook that had no turn (ADR-0372)", () => {
         recordFailure: async (_key, _projectId, problem) => {
           failures.push(problem);
         },
-        tellEnd: () => {},
+        tellEnd: async () => {},
       },
       clock,
       logger,
@@ -536,7 +538,7 @@ describe("the dispatcher", () => {
           return delivered;
         },
         recordFailure: async () => {},
-        tellEnd: () => {},
+        tellEnd: async () => {},
       },
       clock: { now: () => at },
       logger,

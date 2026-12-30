@@ -15,6 +15,8 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { Plugins } from "../plugins/registry.js";
+import { PluginScheduler } from "../plugins/scheduler.js";
+import { Told } from "../plugins/told.js";
 import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { createHarness, type Harness } from "../testing/harness.js";
@@ -142,6 +144,19 @@ const TRIPS: Written = {
     } },`,
 };
 
+/** Has a job whose first run fails, and each after it ends its thread. */
+const OFTEN: Written = {
+  manifest: { capabilities: ["jobs"] },
+  server: `
+    collections: [${LINES}],
+    jobs: { sweep: { about: "Sweeps.", every: "PT5M", run: async (ctx) => {
+      const { items } = await ctx.records("lines").list();
+      await ctx.records("lines").create({ line: "run" });
+      if (items.length === 0) throw new Error("words of its own");
+      await (${FALL})();
+    } } },`,
+};
+
 /** Works by itself too, by a hook and a job, says whose an account at a messenger is, and keeps a line as it is disabled. */
 const GROWS: Written = {
   manifest: { capabilities: ["events:console", "jobs", "people:accounts"] },
@@ -183,6 +198,7 @@ const h = pluginsOn(
         falls: FALLS,
         late: {},
         trips: TRIPS,
+        often: OFTEN,
       });
     },
     // Short, for the plugin that hangs as it is turned off.
@@ -432,65 +448,91 @@ describe("a plugin that was ended", () => {
     ]);
     expect((await disabling("falls")).status).toBe(200);
   }, 90_000);
+});
 
-  it("says it among its events where a hook ended with it whose next try goes well, and never beside an event that says it", async () => {
+describe("a plugin that was ended in a workspace that is used now and then", () => {
+  // A deployment of several workspaces makes all of it for one look and lets go of it: what the
+  // process keeps of its workspaces is beside them, and the rest stands in the database.
+  const told = new Told();
+  const looksAt = async (plugins: Readonly<Record<string, Written>>) => {
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    sources.push(root);
+    await install(root, plugins);
+    return async (now = new Date()) => {
+      const clock = { now: () => now };
+      const logger = pino({ level: "silent" });
+      const made = await startPlugins({
+        database: h.database,
+        workspace: h.workspace,
+        root,
+        env: process.env,
+        clock,
+        logger,
+        with: { timeouts: LONG, told: { by: told, as: (key) => `north ${key}` } },
+      });
+      try {
+        const common = {
+          database: h.database,
+          workspace: async () => h.workspace,
+          plugins: made.plugins,
+          clock,
+          logger,
+        };
+        await new PluginDispatcher({ ...common, backoffMs: () => 0 }).dispatch();
+        await new PluginScheduler(common).tick();
+      } finally {
+        await made.plugins.stop();
+      }
+    };
+  };
+  const itemsOf = async (as: string, path: string) =>
+    ((await (await get(as, path)).json()) as { items: { data: object }[] }).items;
+  const failed = async (key: string) =>
+    (await itemsOf(admin, `${pluginPath(key, "events")}?kind=plugin.failed`)).map(
+      ({ data }) => data,
+    );
+  const ended = { why: "itself" };
+  const end = { problem: "the plugin was ended: it crashed or stopped by itself", ended };
+
+  it("says so among its events once its hook goes well at a later look, and not before", async () => {
     const { key: project } = await h.project(admin, { key: "trips-board", name: "Trips" });
     await enable(admin, "trips", { consent: ["events:console"] });
-    const dispatcher = new PluginDispatcher({
-      database: h.database,
-      workspace: async () => h.workspace,
-      plugins: h.plugins,
-      clock: { now: () => new Date() },
-      logger: pino({ level: "silent" }),
-      // Tries are refused while its host is let be, which ended soon after it began.
-      retries: 1_000,
-      backoffMs: () => 0,
-    });
-    const failed = async () => {
-      const answer = await get(admin, `${pluginPath("trips", "events")}?kind=plugin.failed`);
-      return ((await answer.json()) as { items: { data: object }[] }).items.map(({ data }) => data);
-    };
-    await dispatcher.dispatch();
-    expect(
-      (await send(admin, "POST", projectPath(project, "tasks"), { title: "Draw the page" })).status,
-    ).toBe(201);
+    const look = await looksAt({ trips: TRIPS });
+    await look();
+    const task = await send(admin, "POST", projectPath(project, "tasks"), { title: "A page" });
+    expect(task.status).toBe(201);
     const tries = async () =>
-      (
-        (await (await get(member, pluginPath("trips", "records", "lines"))).json()) as {
-          items: unknown[];
-        }
-      ).items.length;
-    await dispatcher.dispatch();
-    expect([await tries(), await failed()]).toEqual([1, []]);
-    await vi.waitFor(
-      async () => {
-        await dispatcher.dispatch();
-        expect(await tries()).toBe(2);
-      },
-      { timeout: 60_000, interval: 250 },
-    );
-    const told = {
-      key: "trips",
-      problem: "the plugin was ended: it crashed or stopped by itself",
-      ended: { why: "itself" },
-    };
-    await vi.waitFor(async () => expect(await failed()).toEqual([told]), { timeout: 10_000 });
-
-    // A job's own event says why: no other does for that reason, and one for another does.
-    const time = { why: "time", seconds: 30 } as const;
-    const during = { kind: "job", name: "sweep" } as const;
-    await h.plugins.recordFailure("trips", undefined, "its job failed", { ended: time, during });
-    h.plugins.tellEnd("trips", time);
-    h.plugins.tellEnd("trips", { why: "stray", seconds: 30 });
-    await vi.waitFor(async () => expect((await failed()).length).toBeGreaterThan(2), {
-      timeout: 10_000,
-    });
-    expect(await failed()).toEqual([
-      expect.objectContaining({ ended: { why: "stray", seconds: 30 } }),
-      expect.objectContaining({ ended: time, during }),
-      told,
-    ]);
+      (await itemsOf(member, pluginPath("trips", "records", "lines"))).length;
+    await look();
+    expect([await tries(), await failed("trips")]).toEqual([1, []]);
+    await look();
+    expect([await tries(), await failed("trips")]).toEqual([2, [{ key: "trips", ...end }]]);
     expect((await disabling("trips")).status).toBe(200);
+  }, 120_000);
+
+  it("says so of its job once an hour, by the job's own event or where none is due by another", async () => {
+    await enable(admin, "often", { consent: ["jobs"] });
+    const look = await looksAt({ often: OFTEN });
+    let at = Date.now();
+    const after = async (minutes: number) => {
+      at += minutes * 60_000;
+      await look(new Date(at));
+      return failed("often");
+    };
+    await after(0);
+    // Its first run fails by itself, and that is the job's event of this hour.
+    const [own, ...none] = await after(6);
+    expect([own, none]).toEqual([{ key: "often", problem: expect.any(String) }, []]);
+    // Each run after it ends the plugin.
+    const both = [{ key: "often", ...end }, own];
+    for (const minutes of [6, 6, 6]) {
+      expect(await after(minutes)).toEqual(both);
+    }
+    const during = { kind: "job", name: "sweep" };
+    const [again, ...before] = await after(60);
+    expect([again, before]).toEqual([expect.objectContaining({ ended, during }), both]);
+    expect(await after(6)).toEqual([again, ...both]);
+    expect((await disabling("often")).status).toBe(200);
   }, 120_000);
 });
 
