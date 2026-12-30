@@ -1314,20 +1314,25 @@ describe("what a console's database holds as it is taken in", () => {
 
   it("is handed over whole or not at all: a kind of thing nothing here knows of is said by the server's own list, on one line", async () => {
     const single = await copyOf("unknown");
-    // A right on the language a routine is written in is none of what is looked through by name.
     const strange = `console_test_${inRows.run}_odd\u001b[2J`;
     await inRows.admin.query(`create role ${inRows.admin.escapeIdentifier(strange)}`);
     inRows.dropLater("role", strange);
-    await inDatabase(
-      inRows,
-      single.database,
-      `grant usage on language plpgsql to ${inRows.admin.escapeIdentifier(strange)}`,
-    );
-    const stopped = await adopt(inRows, single, { slug: "unknown" });
+    const odd = "text search dictionary public.odd";
+    const stopped = await adopt(inRows, single, { slug: "unknown" }, async (step) => {
+      if (step === "role") {
+        // Made once the look is over, which knows this kind by its name as the hand-over does not.
+        await inDatabase(
+          inRows,
+          single.database,
+          `create ${odd} (template = pg_catalog.simple)`,
+          `alter ${odd} owner to ${inRows.admin.escapeIdentifier(strange)}`,
+        );
+      }
+    });
     expect(stopped).toMatchObject({
       refused: true,
       said: expect.stringContaining(
-        `it stopped at its objects: language plpgsql is still granted by or to "${strange.replace("\u001b", "?")}". Run the same words again`,
+        `it stopped at its objects: ${odd} is still "${strange.replace("\u001b", "?")}"'s. Run the same words again`,
       ),
     });
     const owners = await inDatabase(
@@ -1336,13 +1341,47 @@ describe("what a console's database holds as it is taken in", () => {
       "select distinct pg_get_userbyid(relowner)::text as role from pg_class where relnamespace = 'public'::regnamespace",
     );
     expect(owners).toEqual([{ role: owner.role }]);
+    await inDatabase(inRows, single.database, `drop ${odd}`);
+    await adopted(inRows, single, { slug: "unknown" });
+    await heldApart(inRows, "unknown");
+  }, 120_000);
+
+  it("is taken in with what the server's own people granted on the server's own things, which is nobody's to take back here, and names nobody for it", async () => {
+    const single = await copyOf("managed");
+    const [service, late] = ["service", "late"].map((one) => `console_test_${inRows.run}_${one}`);
+    for (const role of [service, late]) {
+      await inRows.admin.query(`create role ${role}`);
+      inRows.dropLater("role", role ?? "");
+    }
+    // As a managed server has them in every database: on a routine, on a column of a view, and on
+    // the language and the schema that came with it.
     await inDatabase(
       inRows,
       single.database,
-      `revoke usage on language plpgsql from ${inRows.admin.escapeIdentifier(strange)}`,
+      `grant execute on function pg_catalog.pg_ls_waldir() to ${service}`,
+      `grant select (name) on pg_catalog.pg_config to ${service}`,
+      `grant usage on language plpgsql to ${service}`,
+      `grant usage on schema public to ${service}`,
     );
-    await adopted(inRows, single, { slug: "unknown" });
-    await heldApart(inRows, "unknown");
+    const taken = await adopted(inRows, single, { slug: "managed" }, async (step) => {
+      if (step === "schema") {
+        const { databaseName } = await rowNamed(inRows, "managed");
+        await inDatabase(inRows, databaseName, `grant usage on schema public to ${late}`);
+      }
+    });
+    expect(taken.said).not.toContain(service);
+    // The schema everything of the console lies in is no such thing, whatever its number is.
+    expect(taken.said).toContain(`the role "${late}" is named in it still, by schema public: `);
+    const { databaseName } = await rowNamed(inRows, "managed");
+    expect(
+      await inDatabase(
+        inRows,
+        databaseName,
+        `select has_function_privilege('${service}', 'pg_ls_waldir()', 'execute') as stays, exists (select 1 from pg_namespace n, aclexplode(n.nspacl) a where n.nspname = 'public' and a.grantee = '${service}'::regrole) as named`,
+      ),
+    ).toEqual([{ stays: true, named: false }]);
+    await inDatabase(inRows, databaseName, `revoke usage on schema public from ${late}`);
+    await heldApart(inRows, "managed");
   }, 120_000);
 
   it("opens it with no address that signs in as more, not to ask who that is: a trigger there may wait for a sign-in", async () => {

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { answeredWithin, CONNECT_MS, sslOf } from "../client.js";
+import { MADE_THERE } from "../made-there.js";
 import { routineStatement } from "../migrate.js";
 import { NAMING_POLICIES, type NamingPolicy, turnedTo } from "../policies.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
@@ -162,16 +163,16 @@ const DEFAULTS = `
     from pg_catalog.pg_default_acl d left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace`;
 
 /**
- * What in the database is still another role's than `$1`, or granted to one, whatever kind of
- * thing it is: the server's own list of what is in the way of dropping a role, and so the last
- * word, for a kind that nothing above knows. The extension every database is made with is the
- * server's own, whoever made it anew.
+ * What was made in the database and is still another role's than `$1`, or granted to one,
+ * whatever kind of thing it is: the server's own list of what is in the way of dropping a role,
+ * and so the last word, for a kind that nothing above knows. The extension every database is
+ * made with is the server's own, whoever made it anew.
  */
 const STILL_ANOTHERS = `
   select pg_catalog.pg_describe_object(s.classid, s.objid, s.objsubid) || ' is still ' || case s.deptype when 'o' then pg_catalog.quote_ident(r.rolname) || '''s' else 'granted by or to ' || pg_catalog.quote_ident(r.rolname) end as name
     from pg_catalog.pg_shdepend s join pg_catalog.pg_roles r on r.oid = s.refobjid
    where s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass and s.deptype in ('o', 'a', 'i') and r.rolname <> $1
-     and s.dbid = (select d.oid from pg_catalog.pg_database d where d.datname = pg_catalog.current_database())
+     and s.dbid = (select d.oid from pg_catalog.pg_database d where d.datname = pg_catalog.current_database()) and ${MADE_THERE}
      and not exists (select 1 from pg_catalog.pg_extension e where s.classid = 'pg_catalog.pg_extension'::pg_catalog.regclass and s.objid = e.oid and e.extname = 'plpgsql')`;
 
 /** Whether the schema whose row a statement calls `row` is the console's own. */

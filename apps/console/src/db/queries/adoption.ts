@@ -1,6 +1,7 @@
 import { hasLogin } from "@skillcdn/console/api";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
+import { MADE_THERE } from "../made-there.js";
 import { listings, people, pluginInstalls, workspaces } from "../schema.js";
 import { sameLogin } from "./people.js";
 import { DEFAULT_WORKSPACE_KEY } from "./workspaces.js";
@@ -30,9 +31,9 @@ export async function pluginsEnabled(database: Database): Promise<boolean> {
 }
 
 /**
- * Every role beside its own and its plugins' that something in a workspace's database names
- * still, with what does, as the server lists what is in the way of dropping one: whatever kind
- * of thing that is, one of a later server's among them.
+ * Every role beside its own and its plugins' that something made in a workspace's database
+ * names still, with what does, as the server lists what is in the way of dropping one: whatever
+ * kind of thing that is, one of a later server's among them.
  */
 export async function stillNamed(
   database: Database,
@@ -42,6 +43,7 @@ export async function stillNamed(
       from pg_shdepend s join pg_roles r on r.oid = s.refobjid
       where s.refclassid = 'pg_authid'::regclass and s.dbid = (select oid from pg_database where datname = current_database())
         and r.rolname <> current_user and not starts_with(r.rolname::text, current_user::text || '_p_')
+        and ${sql.raw(MADE_THERE)}
       order by 1, 2`,
   );
   return rows;
