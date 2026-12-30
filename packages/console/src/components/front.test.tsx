@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OperatorInvitation } from "../front-door.js";
+import type { OperatorAct, OperatorInvitation } from "../front-door.js";
 import { matchFrontPage } from "../front-pages.js";
 import { frontEn } from "../i18n/front-en.js";
 import { frontKo } from "../i18n/front-ko.js";
@@ -147,6 +147,7 @@ describe("an operator's invitations", () => {
             act: "workspace new",
             operator: null,
             workspace: "north",
+            stands: true,
             outcome: "done",
             detail: [
               { name: "invited", value: "true" },
@@ -162,6 +163,26 @@ describe("an operator's invitations", () => {
     expect(html).not.toContain("true");
   });
 
+  it("are led to from the record while the workspace is there, and one taken away is named alone", () => {
+    const act: OperatorAct = {
+      id: "1",
+      at: NOW,
+      act: "workspace suspend",
+      operator: "alice",
+      workspace: "north",
+      stands: true,
+      outcome: "done",
+      detail: [],
+    };
+    const rows = (acts: readonly OperatorAct[]) =>
+      drawn(<OperatorRecordRows acts={acts} hrefOf={(slug) => `/operator/w/${slug}`} />);
+    expect(rows([act])).toContain('<a href="/operator/w/north">north</a>');
+    // Its short name may be another's by now, which this was not done to.
+    const gone = rows([{ ...act, stands: false }]);
+    expect(gone).toContain("north");
+    expect(gone).not.toContain("<a ");
+  });
+
   it("are in the record in the reader's words: no name of a field, no time as a machine writes it", () => {
     const html = drawn(
       <OperatorRecordRows
@@ -172,6 +193,7 @@ describe("an operator's invitations", () => {
             act: "workspace limits",
             operator: "alice",
             workspace: "north",
+            stands: true,
             outcome: "done",
             detail: [
               { name: "set", value: "large" },
@@ -190,6 +212,7 @@ describe("an operator's invitations", () => {
             act: "workspace delete",
             operator: null,
             workspace: "south",
+            stands: true,
             outcome: "failed",
             detail: [
               { name: "step", value: "files" },
@@ -203,6 +226,7 @@ describe("an operator's invitations", () => {
             act: "workspace new",
             operator: null,
             workspace: "south",
+            stands: true,
             outcome: "failed",
             detail: [{ name: "step", value: "schema" }],
           },

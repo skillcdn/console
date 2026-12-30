@@ -562,21 +562,23 @@ describe("what an operator changes", () => {
 
   it("leaves a console that is taken in to the words at the server, and gives it up when asked", async () => {
     const { control } = deployment;
-    const id = await newWorkspaceId(control);
     // Its database is not at the server, as before anything of it was handed over.
-    const inserted = await insertWorkspaceRow(control, {
-      id,
-      slug: "dogwood",
-      name: "Dogwood",
-      host: "dogwood.example.org",
-      databaseName: `cw_${randomBytes(8).toString("hex")}`,
-      databasePasswordSealed: "v1.fixture",
-      secretSealed: "v1.fixture",
-      blobPrefix: `w/${id}/`,
-      adopted: { from: "a_console_of_its_own", secretPreviousSealed: "v1.fixture" },
-      now: new Date(),
-    });
-    expect(inserted).toBe("inserted");
+    const dogwood = async () => {
+      const id = await newWorkspaceId(control);
+      return {
+        id,
+        slug: "dogwood",
+        name: "Dogwood",
+        host: "dogwood.example.org",
+        databaseName: `cw_${randomBytes(8).toString("hex")}`,
+        databasePasswordSealed: "v1.fixture",
+        secretSealed: "v1.fixture",
+        blobPrefix: `w/${id}/`,
+        adopted: { from: "a_console_of_its_own", secretPreviousSealed: "v1.fixture" },
+        now: new Date(),
+      };
+    };
+    expect(await insertWorkspaceRow(control, await dogwood())).toBe("inserted");
     const one = operatorOneWorkspaceSchema.parse(
       (await alice.get(operatorWorkspacePath("dogwood"))).json(),
     ).workspace;
@@ -592,10 +594,28 @@ describe("what an operator changes", () => {
       administrator: "alice",
     });
     expect(codeOf(made)).toBe("workspace.not_made");
-    const removal = operatorWorkspacePath("dogwood", "removal");
-    const gone = await alice.post(removal, { confirm: "dogwood" });
-    expect(gone.status, gone.text).toBe(204);
-    expect((await alice.get(operatorWorkspacePath("dogwood"))).status).toBe(404);
+    const giveUp = async () => {
+      const removal = operatorWorkspacePath("dogwood", "removal");
+      const gone = await alice.post(removal, { confirm: "dogwood" });
+      expect(gone.status, gone.text).toBe(204);
+      expect((await alice.get(operatorWorkspacePath("dogwood"))).status).toBe(404);
+    };
+    await giveUp();
+
+    // What was done to it is said of it still, and of no other that is called so afterwards.
+    const ofDogwood = async () =>
+      operatorRecordSchema
+        .parse((await alice.get(OPERATOR_ROUTES.record)).json())
+        .items.filter((act) => act.workspace === "dogwood")
+        .map((act) => [act.act, act.stands]);
+    const acts = [
+      ["workspace delete", false],
+      ["workspace new", false],
+    ];
+    expect(await ofDogwood()).toEqual(acts);
+    expect(await insertWorkspaceRow(control, await dogwood())).toBe("inserted");
+    expect(await ofDogwood()).toEqual(acts);
+    await giveUp();
   }, 60_000);
 
   it("says where a taking away stopped, and goes on with it when asked again", async () => {

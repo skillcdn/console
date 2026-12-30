@@ -266,6 +266,11 @@ export const operatorActSchema = z.object({
   act: z.string(),
   /** The workspace's short name, where the act was about one. */
   workspace: z.nullable(z.string()),
+  /**
+   * Whether that workspace is there still, and has a page. One that was taken away since, and one
+   * that never came to be, shares its name with whichever is called so by now.
+   */
+  stands: z.boolean(),
   outcome: z.enum(["done", "refused", "failed"]),
   detail: z.array(z.object({ name: z.string(), value: z.string() })),
 });

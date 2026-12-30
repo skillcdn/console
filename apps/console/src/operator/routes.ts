@@ -113,6 +113,7 @@ const actOf = (act: ActRead): OperatorAct => ({
   act: act.act,
   // One that was taken away is still said by the name the act was written with.
   workspace: act.workspace ?? (typeof act.detail.slug === "string" ? act.detail.slug : null),
+  stands: act.workspace !== null,
   outcome: act.outcome,
   detail: Object.entries(act.detail)
     .filter(([name]) => name !== "slug")

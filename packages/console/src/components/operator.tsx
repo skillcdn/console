@@ -861,7 +861,11 @@ export function OperatorRecordRows(props: {
               {props.hrefOf !== undefined && act.workspace !== null && (
                 <>
                   {" · "}
-                  <a href={props.hrefOf(act.workspace)}>{act.workspace}</a>
+                  {act.stands ? (
+                    <a href={props.hrefOf(act.workspace)}>{act.workspace}</a>
+                  ) : (
+                    act.workspace
+                  )}
                 </>
               )}
             </span>
