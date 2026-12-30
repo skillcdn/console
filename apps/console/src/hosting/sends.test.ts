@@ -22,6 +22,7 @@ import {
   signInsInMemory,
   whoseSignIn,
 } from "../testing/hosted.js";
+import { seeded } from "../testing/picture-pixels.js";
 import { createPlaces } from "./places.js";
 import { CALL_ENVIRONMENT, createSends, HOMES, type SendAccount } from "./sends.js";
 
@@ -105,11 +106,8 @@ async function endOf(child: Child, message = "hello") {
 describe("a call at the console", () => {
   it("is handed its own account's sign-in and nothing of another's, whatever goes on beside it and however it ends", async () => {
     const dir = folderOf();
-    let seed = 7;
-    const draw = (upTo: number): number => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % upTo;
-    };
+    const next = seeded(7);
+    const draw = (upTo: number): number => Math.floor(next() * upTo);
     const at = sendsAt(
       dir,
       (_handed, child) => {
@@ -151,6 +149,10 @@ describe("a call at the console", () => {
     // Nothing of a call is left once its process ended and it was put away.
     await at.sends.close();
     expect(at.calls.length).toBeGreaterThan(36);
+    const worked = at.calls.map(
+      (handed) => JSON.parse(handed.files["whose.json"] ?? "{}").personId,
+    );
+    expect(new Set(worked)).toEqual(new Set(ACCOUNTS.map((account) => account.personId)));
     for (const handed of at.calls) {
       const driver = "CODEX_HOME" in handed.env ? "codex-cloud" : "claude-cloud";
       const whose = JSON.parse(handed.files["whose.json"] ?? "{}") as SendAccount;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lineDiff } from "./line-diff.js";
+import { seeded } from "./testing/picture-pixels.js";
 
 const WIDE = { length: 1_000_000, line: 1_000_000 };
 
@@ -156,11 +157,8 @@ describe("what changed between two texts, by line", () => {
 
   it("puts back to the text after, for any two texts, where no bound cut it", () => {
     // A generator with a seed, so that a failure is the same failure every time.
-    let seed = 20_261_214;
-    const random = (below: number) => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % below;
-    };
+    const next = seeded(20_261_214);
+    const random = (below: number) => Math.floor(next() * below);
     const text = () =>
       Array.from({ length: random(12) }, () => ["a", "b", "c", "", "d"][random(5)]).join("\n");
     for (let round = 0; round < 500; round += 1) {
