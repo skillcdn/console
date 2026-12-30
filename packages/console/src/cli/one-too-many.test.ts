@@ -140,6 +140,38 @@ describe("a wait for a decision", () => {
     expect(times(calls, key(20))).toBe(1);
     expect(time.stood()).toBe(20);
   });
+
+  // A workspace whose agents only wait gives its place to another where a process holds many
+  // (ADR-0360): the wait goes on, or an agent would take the refusal for the decision's.
+  const AWAY: Answer = {
+    ...refusalOf(503, "workspace.unavailable", "This workspace cannot be reached for now."),
+    headers: { "retry-after": "5", "console-version": "0.9.0" },
+  };
+
+  it("asks again where the workspace cannot be reached for a moment, as often as that is so", async () => {
+    const time = clock();
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION },
+      [key(50)]: [{ body: DECISION }, AWAY, AWAY, { body: ANSWERED }],
+    });
+    const h = await cli(`decision ${DECISION.id} --wait 100`, time.io);
+    expect(h.out()).toContain("Answered: 2) Change it, by bob");
+    expect(h.err()).toBe("");
+    expect(times(calls, key(50))).toBe(4);
+    expect(time.slept).toEqual([500, 5_000, 5_000]);
+  });
+
+  it("says that it waits still where the workspace cannot be reached for the whole of its time", async () => {
+    const time = clock();
+    const { cli } = fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION },
+      [key(7)]: AWAY,
+      [key(2)]: AWAY,
+    });
+    const h = await cli(`decision ${DECISION.id} --wait 7`, { ...time.io, exit: EXIT.waiting });
+    expect(h.out()).toContain("still waits for a person");
+    expect(time.stood()).toBe(7);
+  });
 });
 
 describe("a command that is part of the way through", () => {

@@ -378,6 +378,8 @@ const DAY_MS = 86_400_000;
 const WAIT_STEP_SECONDS = 50;
 /** A breath between two such requests, should the console answer at once. */
 const WAIT_PAUSE_MS = 500;
+/** The same where the console cannot answer just then (`503`), about what it says itself. */
+const AWAY_PAUSE_MS = 5_000;
 /** How long `ask` waits when nothing is said: within what an agent's shell gives a command. */
 const DEFAULT_ASK_WAIT_SECONDS = 60;
 /** The longest wait a person may ask for: a day. */
@@ -1344,12 +1346,15 @@ async function waitForAnswer(
         Math.max(1, Math.min(Math.ceil(left / 1000), WAIT_STEP_SECONDS)),
       );
     } catch (error) {
-      if (!wasOneTooMany(error)) {
+      const away = error instanceof ApiError && error.status === 503;
+      if (!away && !wasOneTooMany(error)) {
         throw error;
       }
       // Nothing of the decision: it is asked again when the console said, or is said to wait
-      // still where the wait is over before then.
-      await io.sleep(Math.min(left, Math.max(WAIT_PAUSE_MS, (error.retryAfter ?? 0) * 1000)));
+      // still where the wait is over before then. A workspace that only waits gives its place to
+      // one that is used where a process holds many, and has one again a moment later.
+      const pause = away ? AWAY_PAUSE_MS : (error.retryAfter ?? 0) * 1000;
+      await io.sleep(Math.min(deadline - io.now(), Math.max(WAIT_PAUSE_MS, pause)));
       continue;
     }
     if (current.answer === null) {
