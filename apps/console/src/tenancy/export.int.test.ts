@@ -5,7 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBucketStore } from "../adapters/bucket.js";
 import { type Config, loadConfig } from "../config/config.js";
 import { listOperatorActs } from "../db/control/audit.js";
@@ -25,6 +25,13 @@ import { type Deployment, deploymentOf } from "../testing/workspaces.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { runWorkspacesRole } from "./roles.js";
 import { workspaceConfigOf } from "./unit-config.js";
+import { writeOut } from "./written-out.js";
+
+// The files are written as they are, and who is asked to write them says in which order.
+vi.mock("./written-out.js", async (original) => {
+  const real = await original<typeof import("./written-out.js")>();
+  return { ...real, writeOut: vi.fn(real.writeOut) };
+});
 
 // A workspace that leaves with everything (ADR-0370): work put in it through the API, copied out
 // as `admin workspace export` says, and a single console started on the copy by the steps of
@@ -168,6 +175,11 @@ describe("a workspace that leaves with everything", () => {
     });
     const secret = secretOf(inBucket, row);
     expect(await readFile(file, "utf8")).toBe(`AUTH_SECRET_PREVIOUS=${secret}\n`);
+    // Put there in this order, so that a run that was killed leaves no secret without its list.
+    expect(vi.mocked(writeOut).mock.lastCall?.[0].map((one) => one.file)).toEqual([
+      `${file}.keys`,
+      file,
+    ]);
     if (process.platform !== "win32") {
       expect((await stat(file)).mode & 0o777).toBe(0o600);
     }
@@ -299,6 +311,112 @@ describe("a workspace that leaves with everything", () => {
   }, 120_000);
 });
 
+describe("a workspace whose plugin keeps rows under row security", () => {
+  it("is copied and restored once the statements the words say were run, and is as it was after the last of them", async () => {
+    const row = await inRows.make("shielded");
+    const { databaseName: name } = row;
+    const { admin, controlRole } = inRows;
+    const [plugin, reader, copier] = [
+      `${name}_p_notes`,
+      `console_test_${inRows.run}_reads`,
+      `console_test_${inRows.run}_shielded_copy`,
+    ];
+    await admin.query(`set role ${controlRole}`);
+    await admin.query(`create role ${plugin} nologin noinherit`);
+    await admin.query(`grant ${plugin} to ${name} with inherit true, set false`);
+    await admin.query("reset role");
+    await admin.query(`create role ${reader}`);
+    inRows.dropLater("role", reader);
+    await admin.query(`create role ${copier} login password 'fixture'`);
+    inRows.dropLater("role", copier);
+    await admin.query(`grant ${name} to ${copier} with inherit true, set false`);
+    const within = async (url: string, ...statements: string[]) => {
+      const session = new Client({ connectionString: url });
+      await session.connect();
+      try {
+        let rows: unknown[] = [];
+        for (const statement of statements) {
+          ({ rows } = await session.query(statement));
+        }
+        return rows;
+      } finally {
+        await session.end();
+      }
+    };
+    const asAdmin = (...statements: string[]) => within(inRows.adminUrlOf(name), ...statements);
+    const asCopier = (...statements: string[]) =>
+      within(inRows.urlOf(name, copier, "fixture"), ...statements);
+    await asAdmin(
+      `create schema plugin_notes authorization ${plugin}`,
+      `set role ${plugin}`,
+      "create table plugin_notes.pages (id int)",
+      "insert into plugin_notes.pages values (1)",
+      'create table plugin_notes."Its own" (id int)',
+      `create policy own on plugin_notes.pages to ${plugin} using (true)`,
+      `create policy "Of both" on plugin_notes.pages for select to ${plugin}, ${reader} using (true)`,
+      `create policy ours on plugin_notes.pages for select to ${name} using (true)`,
+      `create policy theirs on plugin_notes.pages for select to ${reader} using (true)`,
+      "create policy everyones on plugin_notes.pages for select using (true)",
+      "alter table plugin_notes.pages enable row level security",
+      "alter table plugin_notes.pages force row level security",
+      // Not held to it, or not to be asked: neither is in the way.
+      'alter table plugin_notes."Its own" enable row level security',
+      "create table plugin_notes.quiet (id int)",
+      "alter table plugin_notes.quiet force row level security",
+    );
+    const state = async () => ({
+      policies: await asAdmin(
+        "select p.polname::text as policy, array(select r.rolname::text from pg_roles r where r.oid = any(p.polroles)) as roles from pg_policy p order by 1",
+      ),
+      forced: await asAdmin(
+        "select relname::text as table from pg_class where relforcerowsecurity order by 1",
+      ),
+    });
+    // What the copy asks of each table, and is refused.
+    const copying = ["set row_security = off", "select id from plugin_notes.pages"];
+    await expect(asCopier(...copying)).rejects.toThrow(/would be affected by row-level security/);
+
+    const said = await say(inRows, "export", "shielded", "--to", join(out, "shielded.env"));
+    const before = [
+      'alter policy "Of both" on plugin_notes.pages to public;',
+      "alter policy ours on plugin_notes.pages to public;",
+      "alter policy own on plugin_notes.pages to public;",
+      "drop policy theirs on plugin_notes.pages;",
+      "alter table plugin_notes.pages no force row level security;",
+    ].join(" ");
+    const after = "alter table plugin_notes.pages force row level security;";
+    expect("said" in said && said.said.split("\n").slice(2, 4)).toEqual([
+      `  before that, as the same role in the same database, since a plugin keeps rows there under row security, which the copy or its restore would stop at: ${before}`,
+      `  once it is restored, in the copy, and here too where shielded stays: ${after}`,
+    ]);
+    await asCopier(before);
+    expect(await asCopier(...copying)).toEqual([{ id: 1 }]);
+    const open = ["Of both", "everyones", "ours", "own"].map((policy) => ({ policy, roles: [] }));
+    expect(await state()).toEqual({ policies: open, forced: [{ table: "quiet" }] });
+    // Asked again it has nothing more to say.
+    const again = await say(inRows, "export", "shielded", "--to", join(out, "shielded-2.env"));
+    expect("said" in again && again.said).not.toContain("before that");
+    expect("said" in again && again.said).not.toContain("once it is restored");
+    await asCopier(after);
+    expect(await state()).toEqual({
+      policies: open,
+      forced: [{ table: "pages" }, { table: "quiet" }],
+    });
+  }, 120_000);
+
+  it("is said nothing of, and no secret is handed out, where its database does not answer", async () => {
+    const { databaseName } = await inRows.make("silent");
+    await inRows.admin.query(`alter role ${databaseName} nologin`);
+    const file = join(out, "silent.env");
+    expect(await say(inRows, "export", "silent", "--to", file)).toEqual({
+      refused: true,
+      said: `what a copy of silent's database would stop at was not read, and nothing was written: 28000, role "${databaseName}" is not permitted to log in`,
+    });
+    expect((await readdir(out)).filter((name) => name.startsWith("silent"))).toEqual([]);
+    await inRows.admin.query(`alter role ${databaseName} login`);
+  }, 60_000);
+});
+
 describe("an export that is refused", () => {
   it("hands out no secret where which files are the workspace's cannot be read, nor writes over a list that is there", async () => {
     await inBucket.make("unread");
@@ -369,7 +487,8 @@ describe("an export that is refused", () => {
     expect(
       (await listOperatorActs(inRows.control))
         .filter((act) => act.act === "workspace export" && act.outcome === "refused")
-        .map((act) => act.detail),
+        .map((act) => act.detail)
+        .filter((detail) => /^(kept|nobody)$/.test(String(detail.slug))),
     ).toEqual([{ slug: "kept" }, { slug: "nobody" }, { slug: "kept" }, { slug: "kept" }]);
   }, 120_000);
 });

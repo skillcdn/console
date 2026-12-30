@@ -1,12 +1,16 @@
 import { resolve } from "node:path";
 import { createBucketStore } from "../adapters/bucket.js";
 import type { WorkspacesConfig } from "../config/config.js";
+import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
+import { plainly } from "../db/control/cluster.js";
+import { type AroundACopy, aroundACopy } from "../db/queries/row-security.js";
 import type { Logger } from "../logger.js";
 import { BlobStoreError } from "../ports/blob-store.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { openWorkspaceKeys } from "./keys.js";
+import { wordsOf } from "./provision.js";
 import { workspaceNamed } from "./unit-config.js";
 import { Unwritten, type Writing, writeOut } from "./written-out.js";
 
@@ -14,7 +18,8 @@ import { Unwritten, type Writing, writeOut } from "./written-out.js";
 // it is where, how each part is copied, and writes the one part no copy carries, the secret its
 // sealed values open under, to a file its owner alone reads. A single console on the copy is
 // given that secret as the one before its own, and seals the values again. Nothing the workspace
-// holds is read here, and nothing of it is changed.
+// holds is read here, and nothing of it is changed: of its database the catalogue alone is asked,
+// as its own role, for what a copy would stop at.
 //
 // Its files in a bucket are said one by one, in a list beside that file, and never as a prefix:
 // the files of a console that was taken in lie at the prefix it had, which may be the
@@ -69,6 +74,24 @@ export async function exportWorkspace(
       `${slug} keeps a secret before its own, and what it sealed opens under two: migrate reseal --workspace ${slug}, then admin workspace rotate ${slug} --forget, end that first`,
       row.id,
     );
+  }
+  let around: AroundACopy;
+  const database = createDatabase({
+    connectionString: keys.databaseUrl,
+    ca: config.database.ca,
+    maxConnections: 1,
+    connectTimeoutMs: CONNECT_MS,
+    applicationName: `${APP_NAME}-admin`,
+  });
+  try {
+    around = await aroundACopy(database);
+  } catch (error) {
+    return refused(
+      `what a copy of ${slug}'s database would stop at was not read, and nothing was written: ${wordsOf(error)}`,
+      row.id,
+    );
+  } finally {
+    await database.close();
   }
   const file = resolve(to);
   const list = `${file}.keys`;
@@ -129,6 +152,16 @@ export async function exportWorkspace(
       `  its rows: the database ${row.databaseName}${
         row.databaseUrlSealed === null ? "" : ", at the server its row names"
       }: pg_dump --format=custom --no-owner --no-privileges --username=${slug.replaceAll("-", "_")}_copy --dbname=${row.databaseName} > console-backup-${slug}.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
+      ...(around.before.length === 0
+        ? []
+        : [
+            `  before that, as the same role in the same database, since a plugin keeps rows there under row security, which the copy or its restore would stop at: ${plainly(around.before.join(" "))}`,
+          ]),
+      ...(around.after.length === 0
+        ? []
+        : [
+            `  once it is restored, in the copy, and here too where ${slug} stays: ${plainly(around.after.join(" "))}`,
+          ]),
       bucket === undefined
         ? "  its files: rows of that database, copied with it"
         : `  its files: ${objects} ${objects === 1 ? "object" : "objects"} of the bucket ${bucket.bucket}, whose keys are written to ${list}, one to a line: those and no other, since what lies beside them may be another workspace's; by the store's own means, each under ${from === "" ? "its key" : `the rest of its key after ${from}`}`,

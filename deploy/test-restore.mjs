@@ -312,7 +312,9 @@ async function begin() {
      create table rig.first_part partition of rig.parts for values from (0) to (10);
      insert into rig.parts select generate_series(0, 9);
      create role rig_plugin login; create schema rig_plugin authorization rig_plugin;
-     set role rig_plugin; create table rig_plugin.kept (value text); insert into rig_plugin.kept values ('a plugin''s');`,
+     set role rig_plugin; create table rig_plugin.kept (value text); insert into rig_plugin.kept values ('a plugin''s');
+     alter table rig_plugin.kept enable row level security, force row level security;
+     create policy own on rig_plugin.kept to rig_plugin using (true);`,
   );
   must(commandsOf("upgrading.md", "\n## A backup\n"), "the guide's commands took no backup");
   must('mkdir "$RIG/backup" && mv console-backup* "$RIG/backup/"', "the backup did not move");
@@ -418,10 +420,19 @@ function refuses() {
   expect(runs(), "the console does not run after what is refused");
 }
 
-/** A workspace's copy becomes the board of an installation that never knew the workspace's role. */
+/** What a page's command says in a shell of the database's own, where the server is this one. */
+const inBox = (command) => `docker exec -i "$RIG_BOX" ${command.trim()}`;
+
+/**
+ * A workspace's copy becomes the board of an installation that never knew the workspace's role,
+ * nor the one its plugin works by; and an installation's backup is restored as a plain role.
+ */
 function copy() {
+  plainCopy();
   const step = "**Copy its database**";
-  const taking = commandsOf("moving.md", step);
+  const first = "Where the second step said statements to run before the copy";
+  const freeing = commandsOf("moving.md", first);
+  const taking = commandsOf("moving.md", "Then the command it says, in a shell");
   const name = /--dbname=(cw_[0-9a-f]{16}) /u.exec(taking)?.[1];
   expect(name !== undefined, `moving.md copies no workspace's database: ${taking}`);
   // The board as it was at the backup, in a database that is the workspace's own role's, which is
@@ -435,19 +446,31 @@ function copy() {
   );
   ask(
     "postgres",
-    `alter role ${name} nosuperuser; create role console_control createrole; grant ${name} to console_control with admin true, inherit false, set false`,
+    `alter role ${name} nosuperuser; create role console_control createrole; grant ${name} to console_control with admin true, inherit false, set false;
+     create role ${name}_p_notes; grant ${name}_p_notes to ${name} with inherit true, set false`,
+  );
+  // A plugin's rows, which its policy names it for, and which their owner reads by that alone.
+  ask(
+    name,
+    `create schema plugin_notes authorization ${name}_p_notes; set role ${name}_p_notes;
+     create table plugin_notes.pages (value text); insert into plugin_notes.pages values ('a page');
+     alter table plugin_notes.pages enable row level security, force row level security;
+     create policy own on plugin_notes.pages to ${name}_p_notes using (true)`,
   );
   // As the page has it: a role made for the copy, the copy, and the role dropped again.
   ask("postgres", commandsOf("moving.md", step, "sql"));
-  must(
-    `docker exec -i "$RIG_BOX" ${taking.trim()}`,
-    "the guide's command took no copy of a workspace",
+  const early = shell(inBox(taking));
+  expect(
+    early.status !== 0 && /row-level security policy for table "pages"/u.test(early.said),
+    `a copy is made of what a plugin keeps under row security as it is:\n${early.said}`,
   );
+  must(inBox(freeing), "the guide's statements before a copy do not run");
+  must(inBox(taking), "the guide's command took no copy of a workspace");
   const dropping = /`(DROP ROLE [a-z_]+;)`/u.exec(pageFrom("moving.md", step))?.[1];
   expect(dropping !== undefined, "moving.md does not say how the copy's role is dropped");
   ask("postgres", dropping);
   must(
-    `docker exec -i "$RIG_BOX" psql -X -q -U console -d postgres -v ON_ERROR_STOP=1 -c "drop database ${name}" -c "drop role ${name}, console_control"`,
+    `docker exec -i "$RIG_BOX" psql -X -q -U console -d postgres -v ON_ERROR_STOP=1 -c "drop database ${name}" -c "drop role ${name}_p_notes, ${name}, console_control"`,
     "the workspace was not removed",
   );
   refused(
@@ -468,9 +491,62 @@ function copy() {
     ) === "console",
     "what was the workspace's role's is not the console's",
   );
+  must(
+    commandsOf("moving.md", "Where statements for what is restored came along").trim(),
+    "the guide's statement on what is restored does not run",
+  );
+  expect(
+    ask(
+      "console",
+      "select value || ' ' || relrowsecurity || relforcerowsecurity || polroles::text from plugin_notes.pages, pg_class join pg_policy on polrelid = pg_class.oid where pg_class.oid = 'plugin_notes.pages'::regclass",
+    ) === "a page truetrue{0}",
+    "what a plugin kept is not under its row security again",
+  );
   restores("--undo", "the undo of a workspace's copy");
   stands("before", "after the undo of a workspace's copy");
   removeUndone();
+}
+
+/**
+ * The backup of an installation, restored as the plain role a deployment that takes the console
+ * in asks for, at a server that has no role of its plugin's.
+ */
+function plainCopy() {
+  const step = "### A copy under a plain role";
+  const making = commandsOf("moving.md", step, "sql");
+  const role = /CREATE ROLE ([a-z_]+) LOGIN/u.exec(making)?.[1];
+  expect(role !== undefined, `moving.md makes no role for the copy: ${making}`);
+  const restoring = commandsOf("moving.md", "Then, as `acme_before` itself")
+    .replace("@<server>/", "@127.0.0.1/")
+    .replace("console-backup-acme.dump", '"$RIG/backup/console-backup.dump"');
+  const roles = must(
+    commandsOf("moving.md", "The console's own database says which roles"),
+    "the guide's question for the roles that policies name was not answered",
+  ).trim();
+  expect(roles === "CREATE ROLE rig_plugin NOLOGIN;", `the roles that policies name: ${roles}`);
+  // As at a server that never had the plugin's role.
+  ask("postgres", "alter role rig_plugin rename to rig_elsewhere");
+  // The databases are made one statement at a time: none is made in a transaction.
+  ask("postgres", making);
+  const early = shell(inBox(restoring));
+  expect(
+    early.status !== 0 && /role "rig_plugin" does not exist/u.test(early.said),
+    `a backup whose policies name a role is restored without it:\n${early.said}`,
+  );
+  ask("postgres", `drop database ${role}; create database ${role} owner ${role}`);
+  ask("postgres", roles);
+  must(inBox(restoring), "the guide's command restored no backup as a plain role");
+  expect(
+    ask(
+      role,
+      "select pg_get_userbyid(relowner) || ' ' || relforcerowsecurity || ' ' || polroles[1]::regrole from pg_class join pg_policy on polrelid = pg_class.oid where pg_class.oid = 'rig_plugin.kept'::regclass",
+    ) === `${role} true rig_plugin`,
+    "a plugin's table is not the plain role's, with its policy",
+  );
+  ask(
+    "postgres",
+    `drop database ${role}; drop role ${role}; drop role rig_plugin; alter role rig_elsewhere rename to rig_plugin`,
+  );
 }
 
 /** Ended by a signal after each step that changes something: nothing was changed, or all of it. */

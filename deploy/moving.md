@@ -23,6 +23,7 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    It names the workspace's database, and writes the secret what it keeps sealed opens under to the file, which must not be there yet.
    The secret is said nowhere else, and is refused while a rotation of it lasts.
    Where the deployment keeps files in a bucket, it writes which of its objects are the workspace's beside that file, to `console-backup-acme.env.keys`, one key to a line.
+   Where a plugin keeps its rows under row security, which a copy or its restore stops at, it says the statements to run before the copy, and those to run on what is restored.
 3. **Copy its database** as a role made for that alone.
    What was left in a database may run for whoever opens a session in it, so that nobody opens this one with more rights than the workspace's own role has: no superuser, and not the server's first user.
    As the server's first user, connected to any database but the workspace's:
@@ -36,18 +37,27 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    REVOKE console_control FROM CURRENT_USER;
    ```
 
+   Where the second step said statements to run before the copy, run them now, as that role in the workspace's database, for instance:
+
+   ```sh
+   psql --username=acme_copy --dbname=cw_0123456789abcdef --command='alter policy own on plugin_notes.pages to public; alter table plugin_notes.pages no force row level security;'
+   ```
+
+   The workspace works on with them, since nobody but its own roles comes to those tables.
    Then the command it says, in a shell whose files their owner alone reads (`umask 077`):
 
    ```sh
    pg_dump --format=custom --no-owner --no-privileges --username=acme_copy --dbname=cw_0123456789abcdef > console-backup-acme.dump
    ```
 
+   Where the workspace stays, the statements for what is restored are run here too, as the same role.
    And at once, as the first user again: `DROP ROLE acme_copy;`.
    Until it is dropped the workspace is not held apart from that role: `admin workspace check` says so, the console serves this one to nobody new, and no other is made.
 4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it.
    Otherwise copy the objects the list of the second step names, by the store's own means, each under the rest of its key after the prefix the words said.
    Copy no other, and never everything under that prefix: it may be the deployment's own, as it is for a console that was taken in, and then every other workspace's files are under it.
 5. **Hand over the three**, the file of the secret apart from the copy of the database: who holds both opens everything that was sealed.
+   The statements for what is restored go along, where there are any.
 
 ### What whoever takes it along does
 
@@ -65,6 +75,11 @@ On the smallest install ([README.md](README.md#the-smallest-install-and-a-closed
 
    The board that was live is kept, as after every restore ([upgrading.md](upgrading.md#restoring-a-backup)), and all of the copy belongs to this console, whichever role it was read as.
    A plugin goes on with what it kept once your image carries it ([Plugins in the image](README.md#plugins-in-the-image)): one with a schema of its own is given what the copy holds of it as the console starts.
+   Where statements for what is restored came along, run them now, for instance:
+
+   ```sh
+   docker compose exec -T postgres psql -U console -d console --command='alter table plugin_notes.pages force row level security;'
+   ```
 
 3. **Give the console the workspace's secret** as the one before its own, and seal everything again under its own:
 
@@ -126,7 +141,22 @@ CREATE DATABASE acme_before OWNER acme_before;
 REVOKE acme_before FROM CURRENT_USER;
 ```
 
-And as `acme_before` itself, so that restoring it runs with no more than that role holds either:
+A plugin's row policies may name the role it works by, and where the deployment's server has none of that name the restore stops: `role "plugin_notes" does not exist`.
+The console's own database says which roles those are, on the smallest install so:
+
+```sh
+docker compose exec -T postgres psql -U console -d console -At <<'END'
+select distinct format('CREATE ROLE %I NOLOGIN;', rolname) from pg_policy join pg_roles on pg_roles.oid = any(polroles) order by 1;
+END
+```
+
+Run what it answers, if anything, as the first user of the deployment's server; a role that is there already stays as it is.
+The adoption turns those policies to the role the plugin works by there, and each role you made for them is dropped once the workspace answers.
+
+A backup taken as a plain role stops at a table whose row security holds for its owner too: `query would be affected by row-level security policy for table "pages"`.
+Run `ALTER TABLE plugin_notes.pages NO FORCE ROW LEVEL SECURITY;` as that role before the backup, and the same with `FORCE` in the restored copy.
+
+Then, as `acme_before` itself, so that restoring it runs with no more than that role holds either:
 
 ```sh
 pg_restore --exit-on-error --no-owner --no-privileges --dbname='postgres://acme_before:<password>@<server>/acme_before' < console-backup-acme.dump

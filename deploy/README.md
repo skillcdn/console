@@ -914,7 +914,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`admin workspace export <slug> --to <file>`** says how a workspace is copied out, so that whoever leaves runs it as a console of their own with everything in it, and writes its secret, which no copy carries and nothing else says, to a file only its owner reads.
   With files in a bucket it lists beside that file, in `<file>.keys`, which objects are the workspace's: those are copied and no other, since other workspaces' files may lie under the same prefix.
   [moving.md](moving.md) has the steps in order, and what a copy does not hold.
-  It changes nothing, reads nothing the workspace holds but the names of its files, and works on a suspended one.
+  Where a plugin keeps rows there under row security, it says the statements a copy needs before it and after it.
+  It changes nothing, reads nothing the workspace holds but the names of its files and what its database's catalogue says of such tables, and works on a suspended one.
   A file is there once it is whole, and none is written over; a run that failed leaves nothing in the way of the next.
 - **`admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]`** takes a single console in as a workspace, its database where it is, at the control database's server, and its files where they lie ([ADR-0370](../docs/adr/workspaces.md)).
   Whoever is in it stays in and signed in, the tokens and the agent accounts' sign-ins go on, and what it keeps sealed is sealed again under a secret of its own.
@@ -1210,7 +1211,7 @@ The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrad
 
 [`test-restore.mjs`](test-restore.mjs) makes an installation of its own from the files of the checkout, takes its backup with the commands of [upgrading.md](upgrading.md#a-backup), read out of that page, writes to the board after it, and runs [`restore.sh`](restore.sh).
 It runs it where it must refuse: a backup cut short or spoiled, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, one that opens another database, a database put aside by hand.
-It restores a workspace's copy with the commands of [moving.md](moving.md).
+It restores a workspace's copy with the commands of [moving.md](moving.md), and a backup as the plain role an adoption asks for, both with what a plugin keeps under row security.
 It stops the script after every step that changes something, by a signal and by a kill, and runs it again; and it undoes it, stopped after each step the same way, over a board that was itself restored.
 It restores a backup a second time with `--no-start`, over a board that a later release has migrated since too, and asks docker whether the console is stopped.
 It runs a second restore, and an undo, while the first waits for the console to stop.
