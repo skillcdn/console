@@ -55,6 +55,11 @@ Codex takes a message while a turn runs, as Claude Code does: seen with a signed
 Behind the `acp` driver a message waits for the turn's end, so several tasks are worked there in short turns with a wake of your own between them ([several tasks at once](several-tasks.md)), which was written from the driver and not seen run.
 Not seen: any product behind the `acp` driver but the adapters of Codex and Claude Code and OpenCode, and Codex at a usage limit of a real account; behind `acp` its limit was seen with a model that was played.
 
+## With no machine: an account in its product's cloud
+
+**No real account was seen at work there.**
+What was run is said below, and everything of [an account in the cloud](in-the-cloud.md) ships outside what a version of 0.9 promises to keep.
+
 On 2026-12-28 the `codex-cloud` driver was run against Codex 0.180.0-alpha.5.1, signed in, on Windows, the driver alone with no runner and no console: a thread begun and gone on with on the provider's machines, a message held while a turn ran there and taken once it was over,
 a turn that went on after the call that began it was ended, a picture, and a conversation the provider did not know, begun anew.
 A picture the product does not take was refused to its command alone, and what the driver then does is held by tests.
@@ -74,6 +79,17 @@ Not seen: somebody outside at a real messenger, another model of either product,
 **An account at the console** ([at the console](/docs/specs/runner/at-the-console.md)) was run in tests alone, over a real database, with stand-ins of both products' commands.
 On 2026-12-28 and, on Linux, 2026-12-30 the real commands were asked for a sign-in up to where a person would type, and no further.
 Not seen: a sign-in at a product's page to its end, and a turn of a real account there; the page takes the file as the other way.
+
+**Its setting up on one page** ([ADR-0393](/docs/adr/agent-accounts.md)) was gone through in tests and in a browser, with stand-ins in the place of the products.
+What a person meets at GitHub's and the products' pages was read in their documentation on 2026-12-29 and not seen:
+
+- GitHub: the form for a new repository filled in from its address, and the desk's files dropped onto the repository's page, the two whose names begin with a dot among them.
+- Codex: the page of its environments at the address the console opens, where an environment shows its id, and whether its page's address holds it; that a variable of the environment reaches the agent's programs, and that it has to be published first.
+- Claude Code: the environment made under the box one writes in, the desk's repository chosen there, and the address of a session begun so.
+- The two together: the `console` command installed by the environment's script, signed in by the two variables, reaching a console from there; and so a first word answered.
+
+**A move between a machine and the cloud** ([ADR-0392](/docs/adr/runner-service.md)) was run in tests over a real database, both ways while messages came, with the package's own runner and stand-ins of the products.
+Not seen: one with a real product at either end, and what an agent finds of its machine with `--check` in a desk it worked in for weeks.
 
 ## Your browser, and a secret in it
 

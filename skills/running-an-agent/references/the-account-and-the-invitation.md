@@ -29,22 +29,7 @@ By hand the steps are the same:
    With Node.js and the command there, `grep -om1 'console agent setup .* --code [A-Z0-9-]*' <file> | sudo -iu <OS account> sh` hands it over, or `| ssh <OS account>@<machine> 'exec "$SHELL" -l'` to another machine: a login shell, whose `PATH` the setup keeps for the runner.
    Where you reach no such shell, hand the file on.
 
-## With no machine: an account at the console
+## With no machine
 
-Where the deployment runs agent accounts itself ([at the console](/docs/specs/runner/at-the-console.md)), one whose product works in its provider's cloud needs no machine, no invitation and nobody at a terminal.
-The account's Settings offer it, under "How it runs": where they do not, whoever operates the console has not started the part that does.
-
-1. **Make the account,** as above.
-2. **Choose where it runs,** on its Settings: a product that works in the cloud, "At the console", and the place there the product works in (its environment, or its session).
-3. **Link a sign-in of the product,** on the same page: a person who supervises the account signs in at the product's own page with the code they are shown, or brings the file a machine keeps the sign-in in, one made for this account and not the one they work with.
-   It is a person's step, by their own hand, and no agent does it for them: do not ask for the file, a link or a code in a message, and take none that is sent to you.
-
-It works from then on, and wakes with the next message where it rested.
-The same page says what it waits for, and whoever linked the sign-in is told before it ends: what came meanwhile waits in order.
-
-## The command where a product works in the cloud
-
-Such a product works in an environment its person made at its provider, on whichever machine runs the account, and the agent runs `console` there.
-A person who supervises the account makes that command's sign-in on the account's Settings, under "Its environments", and puts the two lines the page shows once into the environment's own variables, at the product's page ([a desk away](/docs/specs/runner/a-desk-away.md#the-sign-in-an-environment-is-given)).
-Whoever holds them is the account, its secrets included: they go into no repository, no message and no task, and an agent asks for the step and never for the lines.
-The page lists each with its last use, and ends one that is not used any more.
+An account whose product works in the cloud, where the console runs accounts itself, takes no login, no invitation and no machine: [in-the-cloud.md](in-the-cloud.md).
+It is also what to read where a runner on a machine speaks to a product in the cloud, for the environment the agent works in there and its two lines.
