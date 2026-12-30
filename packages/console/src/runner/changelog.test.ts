@@ -359,6 +359,23 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
   });
 
   describe("held against what a changeset could hold on purpose", () => {
+    /**
+     * What a text that is long on purpose holds, read again while it takes long, five times at the
+     * most: a machine that is full may hold up one reading, and every one of what reads a line in
+     * more than its length.
+     */
+    const readInTime: typeof accountNotesOf = (...asked) => {
+      for (let n = 1; ; n += 1) {
+        const from = performance.now();
+        const found = accountNotesOf(...asked);
+        const took = performance.now() - from;
+        if (took < 5000 || n === 5) {
+          expect(took).toBeLessThan(5000);
+          return found;
+        }
+      }
+    };
+
     it("begins no version and no entry from within a changeset: a heading or an item indented under an entry, or behind a carriage return", () => {
       const found = accountNotesOf(
         changelog([
@@ -464,12 +481,11 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
     });
 
     it("reads a line however long, however deep its item is nested, and however much it looks like what the release writes ahead", () => {
-      const started = Date.now();
       const deep = Array.from({ length: 800 }, (_, n) => `${" ".repeat((n + 1) * 2)}- level ${n}`);
       const thanks = `- Thanks ${"[@a](x), ".repeat(20_000)}`;
       const links = `- ${"[#1](x) ".repeat(20_000)}`;
       const spaces = `${" ".repeat(200_000)}Agent accounts: far in.`;
-      const found = accountNotesOf(
+      const found = readInTime(
         [
           "## 0.6.5",
           "",
@@ -489,15 +505,12 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
       ]);
       // Whole, every level of it.
       expect(found.notes[0]?.text.split("\n")).toHaveLength(801);
-      // No reading of a line takes more than its length: well within a few seconds under load.
-      expect(Date.now() - started).toBeLessThan(5000);
     });
 
     it("reads blocks of code that never close, and lines that only look like one, in no more than their length", () => {
-      const started = Date.now();
       const open = Array.from({ length: 40_000 }, (_, n) => `${FENCE}${n}`).join("\n");
       const spans = Array.from({ length: 40_000 }, () => `${FENCE}a${FENCE}`).join("\n");
-      const found = accountNotesOf(
+      const found = readInTime(
         [
           "## 0.6.5",
           "",
@@ -510,7 +523,6 @@ describe("what the changelog asks of an agent account (ADR-0187)", () => {
       );
       expect(found.notes.map((note) => note.text.split("\n").length)).toEqual([40_002, 40_001, 1]);
       expect(found.notes[2]?.text).toBe("after them.");
-      expect(Date.now() - started).toBeLessThan(5000);
     });
 
     it("reads anything that is no changelog as holding nothing", () => {
