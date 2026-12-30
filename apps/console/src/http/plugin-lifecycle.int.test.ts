@@ -254,7 +254,8 @@ describe("a plugin that does not load", () => {
     const first = begun();
     await vi.waitFor(() => expect(starts).toHaveBeenCalled(), { timeout: 10_000 });
     await rest(500);
-    await starts.mock.contexts[0]?.stop();
+    const [starting] = starts.mock.contexts as Plugins[];
+    await starting?.stop();
     starts.mockRestore();
     await first;
     expect(await failed()).toEqual([]);
