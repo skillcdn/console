@@ -304,6 +304,7 @@ export const frontKo: FrontWords = {
     administratorHint:
       "깃 호스트의 로그인 아이디 또는 Google 이메일 주소입니다. 이 사람이 로그인해 다른 사람을 추가합니다.",
     submit: "워크스페이스 만들기",
+    seeIt: "워크스페이스 보기",
   },
 
   invite: {

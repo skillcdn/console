@@ -551,6 +551,8 @@ export function NewWorkspaceForm(props: {
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly onSubmit: (asked: OperatorNewWorkspace) => void;
+  /** A way on from what it was refused with, where asking again comes to the same. */
+  readonly children?: ReactNode;
 }) {
   const words = useFrontWords().make;
   const { from = {} } = props;
@@ -646,7 +648,9 @@ export function NewWorkspaceForm(props: {
           />
         )}
       </Field>
-      <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
+      <FormEnd busy={props.busy} error={props.error} submit={words.submit}>
+        {props.children}
+      </FormEnd>
     </form>
   );
 }

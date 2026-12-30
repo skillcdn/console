@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import process from "node:process";
@@ -7,6 +8,7 @@ import { FRONT_PAGES, FRONT_ROUTES } from "@skillcdn/console/front-door/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { listOpenInvitations, revokeInvitation } from "../db/control/invitations.js";
+import { findWorkspaceRow } from "../db/control/workspaces.js";
 import { freePort } from "../testing/browser-console.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { deploymentOf } from "../testing/workspaces.js";
@@ -292,6 +294,32 @@ describe("a browser at the front door", () => {
       .filter({ hasText: "this invitation was used or taken back already" })
       .waitFor();
     await rowOf("Harbor team").getByText("Taken back", { exact: true }).waitFor();
+    await alice.own.close();
+  }, 120_000);
+
+  it("leads on from a workspace that is half made no more, to it or to the list", async () => {
+    const alice = await browserOf("alice");
+    const page = await alice.open();
+    await page.goto(`${ORIGIN}${FRONT_PAGES.operator}`);
+    await signIn(page);
+    await heading(page, "Workspaces").waitFor();
+    // Drawn while it was half made: made since, by a colleague, and one that is gone.
+    const goOnWith = async (slug: string, id: string) => {
+      const from = new URLSearchParams({ workspace: id, slug, name: "Acme Orchards" });
+      await page.goto(`${ORIGIN}${FRONT_PAGES.operatorNew}?${from}`);
+      const form = page.getByRole("form", { name: "New workspace" });
+      await form.getByLabel("First administrator").fill("alice");
+      await form.getByRole("button", { name: "Make the workspace" }).click();
+      await form.getByRole("alert").filter({ hasText: "It was changed meanwhile." }).waitFor();
+      return form;
+    };
+    const acme = await findWorkspaceRow(deployment.control, { slug: "acme" });
+    const made = await goOnWith("acme", acme?.id ?? "");
+    await made.getByRole("link", { name: "See the workspace" }).click();
+    await heading(page, "Acme Orchards").waitFor();
+    const gone = await goOnWith("gone", randomUUID());
+    await gone.getByRole("link", { name: "All workspaces" }).click();
+    await page.waitForURL(`${ORIGIN}${FRONT_PAGES.operator}`);
     await alice.own.close();
   }, 120_000);
 

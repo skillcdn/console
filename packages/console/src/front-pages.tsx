@@ -57,6 +57,7 @@ import {
   type OperatorFigures,
   type OperatorInvitation,
   type OperatorMadeInvitation,
+  type OperatorNewWorkspace,
   type OperatorRecord,
   type OperatorWorkspace,
 } from "./front-door.js";
@@ -345,7 +346,7 @@ function NewWorkspacePage(
 ) {
   const words = useFrontWords().make;
   const { client, keeper, go } = props;
-  const { busy, error, act } = useAction();
+  const { busy, error, code, act } = useAction();
   // What a new host is made of comes with the list, the one read that says it.
   const read = useCallback((signal: AbortSignal) => client.workspaces({}, signal), [client]);
   const list = useRead(keeper, read);
@@ -359,6 +360,20 @@ function NewWorkspacePage(
       host: of("host"),
     };
   }, [props.search]);
+  const { goesOnWith, slug } = from;
+  /** Whether the one this page goes on with is still there, once it is half made no more. */
+  const [there, setThere] = useState(false);
+  const make = async (asked: OperatorNewWorkspace) => {
+    try {
+      return await client.make(asked);
+    } catch (failure) {
+      if (goesOnWith !== undefined && slug !== undefined) {
+        const now = await client.workspace(slug).catch(() => undefined);
+        setThere(now?.workspace.id === goesOnWith);
+      }
+      throw failure;
+    }
+  };
   return (
     <>
       <div className="sc-page-head">
@@ -374,14 +389,21 @@ function NewWorkspacePage(
               error={error}
               onSubmit={(asked) =>
                 void act(
-                  () => client.make(asked),
+                  () => make(asked),
                   ({ workspace }) => {
                     props.onBegun(workspace.slug);
                     go(FRONT_PAGES.operatorWorkspace(workspace.slug));
                   },
                 )
               }
-            />
+            >
+              {code === "workspace.changed_meanwhile" &&
+                (there && slug !== undefined ? (
+                  <LinkButton href={FRONT_PAGES.operatorWorkspace(slug)}>{words.seeIt}</LinkButton>
+                ) : (
+                  <ToTheList />
+                ))}
+            </NewWorkspaceForm>
           </section>
         )}
       </Answered>

@@ -320,6 +320,8 @@ export const frontEn = {
     administratorHint:
       "A login at the git host, or an address at Google. They sign in, and let the others in.",
     submit: "Make the workspace",
+    /** Beside a refusal, to the workspace this page goes on with, which is half made no more. */
+    seeIt: "See the workspace",
   },
 
   invite: {
