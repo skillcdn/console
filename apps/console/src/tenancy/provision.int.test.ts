@@ -1147,6 +1147,17 @@ async function checked(): Promise<{
   return { refused: answered.refused, lines: answered.said.split("\n"), log };
 }
 
+/** Waits until the server has ended these sessions, which it does after it answered that it will. */
+async function gone(...pids: (number | undefined)[]): Promise<void> {
+  const left = async (): Promise<unknown[]> =>
+    (
+      await deployment.admin.query("select pid from pg_stat_activity where pid = any($1::int[])", [
+        pids,
+      ])
+    ).rows;
+  await expect.poll(left, { timeout: 20_000, interval: 50 }).toEqual([]);
+}
+
 /** The first two workspaces of this file, and the address the first one's role signs in with. */
 async function twoWorkspaces() {
   const { config, control } = deployment;
@@ -1312,7 +1323,10 @@ describe("a workspace's role at the door of a database that is not its own", () 
       expect("said" in beside ? beside.said : "").toMatch(/^[0-9]+ (?:workspaces?: each|of what)/);
       expect("said" in beside ? beside.said : "").not.toContain(acme.databaseName);
       await mendBy(line);
-      expect(await dropping).toBe("57P01");
+      // Both are ended. The one that holds the lock may be ended first, and then the drop has it a
+      // moment before its own end comes, and is refused as what is not its role's to do.
+      expect(["57P01", "42501"]).toContain(await dropping);
+      await gone(...sessions.map(({ pid }) => pid));
       expect((await checked()).lines[0]).toMatch(/^[0-9]+ workspaces: each one's database lets in/);
       // What it lent itself for that, it has given back.
       expect(
@@ -1375,6 +1389,7 @@ describe("a workspace's role at the door of a database that is not its own", () 
         `  acme (${acme.databaseName}), globex (${globex.databaseName}): not signed in to while locks on their databases are held or waited for, as is said above: whether their roles get in, and how far their schemas are, the check says once that has ended`,
       );
       await mendBy(line);
+      await gone(pids.stranger);
       await ours.query("rollback");
       expect(await checked()).toMatchObject({ refused: false });
     } finally {
