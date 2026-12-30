@@ -174,6 +174,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     const told = last?.outcome === "failed" ? last.detail.said : undefined;
     const why = typeof told === "string" ? told : null;
     return {
+      id: row.id,
       slug: row.slug,
       name: row.name,
       host: row.host,
@@ -374,9 +375,16 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if ("refused" in host) {
       return host.refused;
     }
+    const slugTaken = (): Response =>
+      refuse(c, "workspace.slug_taken", "A workspace has that short name already.");
+    const { goesOnWith } = asked;
     const called = await findWorkspaceRow(control, { slug: slug.data });
-    if (called !== undefined && called.state !== "making") {
-      return refuse(c, "workspace.slug_taken", "A workspace has that short name already.");
+    if (goesOnWith === undefined) {
+      if (called !== undefined) {
+        return slugTaken();
+      }
+    } else if (called?.id !== goesOnWith || called.state !== "making") {
+      return changedMeanwhile(c);
     }
     const there = await findWorkspaceRow(control, { host: host.host });
     if (there !== undefined && there.slug !== slug.data) {
@@ -387,9 +395,19 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       name: name.data,
       host: host.host,
       administrator,
+      goesOnWith: goesOnWith ?? null,
     });
     if ("refused" in begun) {
-      return refuse(c, "workspace.not_made", begun.refused);
+      switch (begun.why) {
+        case "slug_taken":
+          return slugTaken();
+        case "host_taken":
+          return refuse(c, "workspace.host_taken", "Another workspace answers at that host.");
+        case "changed":
+          return changedMeanwhile(c);
+        default:
+          return refuse(c, "workspace.not_made", begun.refused);
+      }
     }
     return c.json(
       { workspace: await workspaceOf(begun.begun, true), sets } satisfies OperatorOneWorkspace,
@@ -455,21 +473,28 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return nothing(c);
     }
     const body = operatorNameSchema.safeParse(await bodyOf(c));
-    const name = nameSchema.safeParse(body.success ? body.data.name : "");
+    if (!body.success) {
+      return invalid(c, "A new name comes with the workspace it is for and the name it has.");
+    }
+    const { workspace, from } = body.data;
+    const name = nameSchema.safeParse(body.data.name);
     if (!name.success) {
       return invalid(c, nameProblem(name.error));
+    }
+    if (row.id !== workspace) {
+      return changedMeanwhile(c);
     }
     if (
       name.data !== row.name &&
       !(await changeWorkspaceName(
         theirs(c),
         row.id,
-        { from: row.name, to: name.data },
+        { from, to: name.data },
         {
           act: "workspace name",
           workspaceId: row.id,
           outcome: "done",
-          detail: { slug: row.slug, before: row.name, after: name.data },
+          detail: { slug: row.slug, before: from, after: name.data },
           now: clock.now(),
         },
       ))
@@ -486,22 +511,29 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     }
     const body = operatorHostSchema.safeParse(await bodyOf(c));
     if (!body.success) {
-      return invalid(c, "Name the host the workspace is to answer at.");
+      return invalid(
+        c,
+        "A new host comes with the workspace it is for and the host it answers at.",
+      );
     }
+    const { workspace, from } = body.data;
     const host = hostOf(c, body.data.host);
     if ("refused" in host) {
       return host.refused;
+    }
+    if (row.id !== workspace) {
+      return changedMeanwhile(c);
     }
     if (host.host !== row.host) {
       const outcome = await changeWorkspaceHost(
         theirs(c),
         row.id,
-        { from: row.host, to: host.host },
+        { from, to: host.host },
         {
           act: "workspace host",
           workspaceId: row.id,
           outcome: "done",
-          detail: { slug: row.slug, before: row.host, after: host.host },
+          detail: { slug: row.slug, before: from, after: host.host },
           now: clock.now(),
         },
       );
@@ -524,10 +556,14 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (!body.success) {
       return invalid(c, "A workspace is active or suspended.");
     }
+    if (row.id !== body.data.workspace) {
+      return changedMeanwhile(c);
+    }
     const { refused } = await changeStanding(
       { control: theirs(c), now: clock.now() },
       body.data.state === "suspended" ? "suspend" : "resume",
       row.slug,
+      row.id,
     );
     return refused ? changedMeanwhile(c) : answerOne(c, row.slug);
   });
@@ -540,12 +576,25 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return nothing(c);
     }
     const body = operatorRemovalSchema.safeParse(await bodyOf(c));
-    if (!body.success || body.data.confirm !== row.slug) {
+    if (!body.success) {
+      return invalid(c, "A deletion names the workspace, how it stood, and its short name again.");
+    }
+    if (body.data.confirm !== row.slug) {
       return refuse(c, "workspace.not_confirmed", "Type the workspace's short name to delete it.");
     }
-    const begun = await ports.remove(c.get("operator").operator.id, row.slug);
+    const { workspace, from } = body.data;
+    if (row.id !== workspace) {
+      return changedMeanwhile(c);
+    }
+    // Compared once more where nothing can come between, under the lock of its taking away.
+    const begun = await ports.remove(c.get("operator").operator.id, row.slug, {
+      id: workspace,
+      state: from,
+    });
     if ("refused" in begun) {
-      return refuse(c, "workspace.not_deleted", begun.refused);
+      return begun.changed
+        ? changedMeanwhile(c)
+        : refuse(c, "workspace.not_deleted", begun.refused);
     }
     // Nothing of it is answered: it may be gone already.
     return c.body(null, 204);
@@ -557,13 +606,19 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return nothing(c);
     }
     const body = operatorAdministratorSchema.safeParse(await bodyOf(c));
-    const login = body.success ? body.data.administrator.trim() : "";
+    if (!body.success) {
+      return invalid(c, "An administrator is named with the workspace they are for.");
+    }
+    const login = body.data.administrator.trim();
     if (!isLoginAt(hostOfLogin(login), login)) {
       return refuse(
         c,
         "workspace.login_invalid",
         "An administrator is a login at the git host, or an address at Google.",
       );
+    }
+    if (row.id !== body.data.workspace) {
+      return changedMeanwhile(c);
     }
     if (row.state !== "active") {
       return refuse(

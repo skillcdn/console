@@ -29,11 +29,24 @@ export interface MakingAsked {
   readonly name: string;
   readonly host: string;
   readonly administrator: string;
+  /** The half-made workspace it goes on with, by its id; `null` for a new one, which goes on with none. */
+  readonly goesOnWith: string | null;
 }
+
+/**
+ * Why none was begun, where there is more to say of it than that the server refused:
+ * the short name or the host is another workspace's; or the workspace it was to go on with is
+ * another by now, or stands otherwise.
+ */
+export type NotBegun = "slug_taken" | "host_taken" | "changed";
 
 /** A making that began, and goes on whoever watches it; or why none did, in the server's words, and at which step. */
 export type MakingBegun =
-  { readonly begun: WorkspaceRow } | { readonly refused: string; readonly step: string };
+  | { readonly begun: WorkspaceRow }
+  | { readonly refused: string; readonly step: string; readonly why?: NotBegun | undefined };
+
+/** A workspace as whoever asks to have it taken away saw it: which one it was, and how it stood. */
+export type WorkspaceSeen = Pick<WorkspaceRow, "id" | "state">;
 
 /** What the operator's pages do that is done outside the control database, each in an operator's name. */
 export interface OperatorPorts {
@@ -43,12 +56,14 @@ export interface OperatorPorts {
   readonly make: (operatorId: string, asked: MakingAsked) => Promise<MakingBegun>;
   /**
    * Begins to take a workspace away for good, or goes on with one that stopped half-way; or says
-   * why nothing was begun, in the server's words.
+   * why nothing was begun, in the server's words, and whether it is because the workspace is not
+   * the one that was seen, or stands otherwise since.
    */
   readonly remove: (
     operatorId: string,
     slug: string,
-  ) => Promise<{ readonly begun: true } | { readonly refused: string }>;
+    seen: WorkspaceSeen,
+  ) => Promise<{ readonly begun: true } | { readonly refused: string; readonly changed: boolean }>;
   /**
    * Makes a login an administrator of a workspace: at once where it is in already, else at its
    * first sign-in. Answers whether it is so, and never whether the login was known there.

@@ -24,7 +24,7 @@ export function operatorPorts(options: {
   return {
     figures,
     make: (operatorId, asked) => makings.begin(operatorId, asked),
-    remove: (operatorId, slug) => makings.remove(operatorId, slug),
+    remove: (operatorId, slug, seen) => makings.remove(operatorId, slug, seen),
     nameAdministrator: async (operatorId, workspace, login) => {
       const unit = workspaceConfigOf(config, workspace);
       const answered =

@@ -140,6 +140,8 @@ export type MakingStep = (typeof MAKING_STEPS)[number];
 
 /** A workspace as its operator reads one: what the registry has of it, and nothing it holds. */
 export const operatorWorkspaceSchema = z.object({
+  /** Which one it is: its short name is another's once it is gone, and a change says which it means by this. */
+  id: z.uuid(),
   slug: z.string(),
   name: z.string(),
   host: z.string(),
@@ -305,7 +307,15 @@ const TYPED_AT_MOST = 300;
 const typed = z.string().check(z.minLength(1), z.maxLength(TYPED_AT_MOST));
 const login = z.string().check(z.minLength(1), z.maxLength(MAX_LOGIN_LENGTH));
 
+/**
+ * Which workspace a change is meant for, as the page that asks for it showed one: the server
+ * changes that one or none, since its short name may be another's by then.
+ */
+const shown = { workspace: z.uuid() };
+
 export const operatorNewWorkspaceSchema = z.object({
+  /** The half-made workspace it goes on with, as the page showed it; left out, it makes a new one and goes on with none. */
+  goesOnWith: z.optional(z.uuid()),
   slug: typed,
   name: z.optional(typed),
   /** Left out, the host the deployment's pattern makes of the short name. */
@@ -334,10 +344,21 @@ export const operatorLimitsSchema = z.object({
 });
 export type OperatorLimits = z.infer<typeof operatorLimitsSchema>;
 
-export const operatorStandingSchema = z.object({ state: z.enum(["active", "suspended"]) });
+export const operatorStandingSchema = z.object({
+  ...shown,
+  state: z.enum(["active", "suspended"]),
+});
 export type OperatorStanding = z.infer<typeof operatorStandingSchema>;
-/** Takes a workspace away for good: its short name, typed again by whoever means it. */
-export const operatorRemovalSchema = z.object({ confirm: typed });
-export const operatorHostSchema = z.object({ host: typed });
-export const operatorNameSchema = z.object({ name: typed });
-export const operatorAdministratorSchema = z.object({ administrator: login });
+/**
+ * Takes a workspace away for good: its short name, typed again by whoever means it, and how it
+ * stood on the page they read, so that one half made there is not deleted once people are in it.
+ */
+export const operatorRemovalSchema = z.object({
+  ...shown,
+  from: z.enum(WORKSPACE_STANDINGS),
+  confirm: typed,
+});
+/** Another host or another name, with the one the page showed: what somebody else changed since is not written over. */
+export const operatorHostSchema = z.object({ ...shown, from: typed, host: typed });
+export const operatorNameSchema = z.object({ ...shown, from: typed, name: typed });
+export const operatorAdministratorSchema = z.object({ ...shown, administrator: login });

@@ -724,6 +724,10 @@ export function NewWorkspaceForm(props: {
     event.preventDefault();
     if (SLUG.test(short)) {
       props.onSubmit({
+        // Under another short name it is another workspace, and goes on with none.
+        ...(from.goesOnWith === undefined || short !== from.slug
+          ? {}
+          : { goesOnWith: from.goesOnWith }),
         slug: short,
         ...(name.trim() === "" ? {} : { name: name.trim() }),
         ...(host.trim() === "" ? {} : { host: host.trim() }),

@@ -351,7 +351,12 @@ function NewWorkspacePage(
   const from = useMemo(() => {
     const asked = new URLSearchParams(props.search);
     const of = (name: string) => asked.get(name) ?? undefined;
-    return { slug: of("slug"), name: of("name"), host: of("host") };
+    return {
+      goesOnWith: of("workspace"),
+      slug: of("slug"),
+      name: of("name"),
+      host: of("host"),
+    };
   }, [props.search]);
   return (
     <>
@@ -456,9 +461,9 @@ function WorkspacePage(
   const wasGoing = useRef(false);
   const gone = saysGone(one.failed);
   const { go, onGone } = props;
-  const remove = (confirm: string): void =>
+  const remove = (workspace: OperatorWorkspace, confirm: string): void =>
     void removal.act(
-      () => client.remove(slug, confirm),
+      () => client.remove(workspace, confirm),
       () => {
         wasGoing.current = true;
       },
@@ -523,7 +528,8 @@ function WorkspacePage(
                 </div>
               )}
             </div>
-            <div className="sc-operator-panes">
+            {/* What was typed for one workspace is not left standing for the next of its short name. */}
+            <div key={workspace.id} className="sc-operator-panes">
               {workspace.making !== null && (
                 <MakingSteps
                   heading={heading}
@@ -533,6 +539,7 @@ function WorkspacePage(
                     <LinkButton
                       variant="primary"
                       href={`${FRONT_PAGES.operatorNew}?${new URLSearchParams({
+                        workspace: workspace.id,
                         slug: workspace.slug,
                         name: workspace.name,
                         host: workspace.host,
@@ -550,7 +557,7 @@ function WorkspacePage(
                   removing={workspace.removing}
                   busy={removal.busy}
                   error={removal.error}
-                  onGoOn={() => remove(slug)}
+                  onGoOn={() => remove(workspace, slug)}
                 />
               )}
               <OperatorFacts workspace={workspace} />
@@ -564,7 +571,7 @@ function WorkspacePage(
                   saved={saidOf("limits", limits.error) !== undefined}
                   onSubmit={(asked) =>
                     void limits.act(
-                      () => client.setLimits(slug, asked),
+                      () => client.setLimits(workspace, asked),
                       () => setDone({ of: "limits", said: words.limits.saved }),
                     )
                   }
@@ -582,7 +589,7 @@ function WorkspacePage(
                   done={saidOf("administrator", administrator.error)}
                   onSubmit={(login) =>
                     void administrator.act(
-                      () => client.nameAdministrator(slug, login),
+                      () => client.nameAdministrator(workspace, login),
                       () => setDone({ of: "administrator", said: words.administrator.done(login) }),
                     )
                   }
@@ -601,7 +608,7 @@ function WorkspacePage(
                   done={saidOf("name", name.error)}
                   onSubmit={(typed) =>
                     void name.act(
-                      () => client.setName(slug, typed),
+                      () => client.setName(workspace, typed),
                       () => setDone({ of: "name", said: words.name.done }),
                     )
                   }
@@ -620,7 +627,7 @@ function WorkspacePage(
                   done={saidOf("host", host.error)}
                   onSubmit={(typed) =>
                     void host.act(
-                      () => client.setHost(slug, typed),
+                      () => client.setHost(workspace, typed),
                       () => setDone({ of: "host", said: words.host.done }),
                     )
                   }
@@ -634,7 +641,7 @@ function WorkspacePage(
                   error={standing.error}
                   onSubmit={(asked) =>
                     void standing.act(
-                      () => client.setStanding(slug, asked),
+                      () => client.setStanding(workspace, asked),
                       () => setDone({ of: "standing", said: front.state[asked] }),
                     )
                   }
@@ -642,10 +649,12 @@ function WorkspacePage(
               )}
               {(served || workspace.making?.stopped === true) && (
                 <RemovalForm
+                  // Nor is what was typed for one half made left standing once people are in it.
+                  key={workspace.state}
                   slug={slug}
                   busy={removal.busy}
                   error={removal.error}
-                  onSubmit={remove}
+                  onSubmit={(typed) => remove(workspace, typed)}
                 />
               )}
               <Pane

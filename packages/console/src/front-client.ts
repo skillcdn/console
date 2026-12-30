@@ -20,6 +20,7 @@ import {
   type OperatorPart,
   type OperatorRecord,
   type OperatorStanding,
+  type OperatorWorkspace,
   type OperatorWorkspaces,
   operatorFiguresSchema,
   operatorInvitationsSchema,
@@ -59,6 +60,12 @@ export interface FrontClientOptions {
   readonly wrote?: ((path: string) => void) | undefined;
 }
 
+/** Of a workspace as a page showed it, what a change of it is sent with. */
+type Shown<Part extends keyof OperatorWorkspace = never> = Pick<
+  OperatorWorkspace,
+  "id" | "slug" | Part
+>;
+
 export interface FrontClient {
   me(signal?: AbortSignal): Promise<FrontMe>;
   /** The workspaces of the account that is here (ADR-0368). */
@@ -80,14 +87,18 @@ export interface FrontClient {
   workspace(slug: string, signal?: AbortSignal): Promise<OperatorOneWorkspace>;
   figures(slug: string, signal?: AbortSignal): Promise<OperatorFigures>;
   make(input: OperatorNewWorkspace): Promise<OperatorOneWorkspace>;
-  setLimits(slug: string, input: OperatorLimits): Promise<OperatorOneWorkspace>;
-  setHost(slug: string, host: string): Promise<OperatorOneWorkspace>;
-  setName(slug: string, name: string): Promise<OperatorOneWorkspace>;
+  /**
+   * Each change is of the workspace as the page showed it, which is sent with it: one that is
+   * another by then, or that somebody changed since, is refused with `workspace.changed_meanwhile`.
+   */
+  setLimits(of: Shown, limits: Omit<OperatorLimits, "workspace">): Promise<OperatorOneWorkspace>;
+  setHost(of: Shown<"host">, host: string): Promise<OperatorOneWorkspace>;
+  setName(of: Shown<"name">, name: string): Promise<OperatorOneWorkspace>;
   /** Suspends a workspace, or serves it again. */
-  setStanding(slug: string, state: OperatorStanding["state"]): Promise<OperatorOneWorkspace>;
+  setStanding(of: Shown, state: OperatorStanding["state"]): Promise<OperatorOneWorkspace>;
   /** Begins to take a workspace away for good, or goes on with it. */
-  remove(slug: string, confirm: string): Promise<void>;
-  nameAdministrator(slug: string, login: string): Promise<void>;
+  remove(of: Shown<"state">, confirm: string): Promise<void>;
+  nameAdministrator(of: Shown, login: string): Promise<void>;
   record(
     asked: { readonly workspace?: string | undefined; readonly before?: string | undefined },
     signal?: AbortSignal,
@@ -210,14 +221,22 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
         signal,
       ),
     make: (input) => request("POST", OPERATOR_ROUTES.workspaces, operatorOneWorkspaceSchema, input),
-    setLimits: (slug, input) => change("PUT", slug, "limits", input),
-    setHost: (slug, host) => change("PUT", slug, "host", { host }),
-    setName: (slug, name) => change("PUT", slug, "name", { name }),
-    setStanding: (slug, state) => change("PUT", slug, "standing", { state }),
-    remove: (slug, confirm) =>
-      request("POST", operatorWorkspacePath(slug, "removal"), undefined, { confirm }),
-    nameAdministrator: (slug, login) =>
+    setLimits: ({ id, slug }, limits) =>
+      change("PUT", slug, "limits", { workspace: id, ...limits }),
+    setHost: ({ id, slug, host: from }, host) =>
+      change("PUT", slug, "host", { workspace: id, from, host }),
+    setName: ({ id, slug, name: from }, name) =>
+      change("PUT", slug, "name", { workspace: id, from, name }),
+    setStanding: ({ id, slug }, state) => change("PUT", slug, "standing", { workspace: id, state }),
+    remove: ({ id, slug, state: from }, confirm) =>
+      request("POST", operatorWorkspacePath(slug, "removal"), undefined, {
+        workspace: id,
+        from,
+        confirm,
+      }),
+    nameAdministrator: ({ id, slug }, login) =>
       request("POST", operatorWorkspacePath(slug, "administrators"), undefined, {
+        workspace: id,
         administrator: login,
       }),
     record: ({ workspace, before }, signal) =>

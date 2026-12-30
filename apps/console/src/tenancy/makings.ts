@@ -2,7 +2,7 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { type ControlDatabase, controlAs } from "../db/control/client.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
-import type { MakingBegun } from "../operator/ports.js";
+import type { MakingBegun, OperatorPorts } from "../operator/ports.js";
 import type { Clock } from "../ports/clock.js";
 import type { Stop } from "../stop.js";
 import { type NewWorkspace, type Provisioned, provisionWorkspace } from "./provision.js";
@@ -31,10 +31,7 @@ export interface Makings {
    * Begins to take a workspace away in the name of an operator, or goes on with one that stopped
    * half-way: resolves once it is served to nobody, or with why nothing was begun.
    */
-  remove(
-    operatorId: string,
-    slug: string,
-  ): Promise<{ readonly begun: true } | { readonly refused: string }>;
+  readonly remove: OperatorPorts["remove"];
   /** Resolves once the makings under way have ended, of themselves or cut off at the end of the process's grace. */
   close(): Promise<void>;
 }
@@ -81,7 +78,7 @@ export function createMakings(options: {
                 { slug: asked.slug, step: made.step, said: made.said },
                 "a workspace was not begun",
               );
-              resolve({ refused: made.said, step: made.step });
+              resolve({ refused: made.said, step: made.step, why: made.why });
             } else if (made.outcome === "failed") {
               logger.warn(
                 { workspace: made.workspaceId, step: made.step },
@@ -101,7 +98,7 @@ export function createMakings(options: {
         underWay.add(making);
       });
     },
-    remove(operatorId, slug) {
+    remove(operatorId, slug, seen) {
       return new Promise((resolve, reject) => {
         const removal = removeWorkspace(
           {
@@ -118,12 +115,13 @@ export function createMakings(options: {
             },
           },
           slug,
+          seen,
         )
-          .then(({ said, refused }) => {
+          .then(({ said, refused, changed = false }) => {
             if (refused) {
               logger.warn({ said }, "a workspace was not taken away");
               // Where it has begun already this says nothing: the row stays as it stood.
-              resolve({ refused: said });
+              resolve({ refused: said, changed });
             } else {
               logger.info("a workspace is taken away");
               // One whose taking in stopped before anything was handed over is given up in one

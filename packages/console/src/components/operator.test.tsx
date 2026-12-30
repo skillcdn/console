@@ -25,6 +25,7 @@ import {
 
 const NOW = "2031-05-01T08:00:00.000Z";
 const workspaceOf = (over: Partial<OperatorWorkspace> = {}): OperatorWorkspace => ({
+  id: "0193f2a0-0000-7000-8000-0000000000aa",
   slug: "acme",
   name: "Acme Orchards",
   host: "acme.console.example.com",

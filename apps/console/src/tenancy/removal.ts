@@ -26,6 +26,7 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
+import type { WorkspaceSeen } from "../operator/ports.js";
 import type { Stop } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands } from "./adopt.js";
@@ -171,16 +172,30 @@ async function sweep(
   }
 }
 
+/** What came of a taking away: `changed` where nothing was touched because it is not what was asked for any more. */
+export interface Removed {
+  readonly said: string;
+  readonly refused: boolean;
+  readonly changed?: true | undefined;
+}
+
 /**
  * `admin workspace delete <slug> --confirm <slug>`. A workspace whose database is kept at
  * another server is not this one's to take away, and is refused before anything is changed.
+ *
+ * What is taken away is the workspace that was meant, `seen` on a page or, of the words at the
+ * server, the one that is called so as they are run, and as it stood then: a short name is free
+ * the moment its workspace is gone, and while this waits for the lock another may be made under
+ * it, or people come into one that was half made.
  */
 export async function removeWorkspace(
   options: RemovalOptions,
   slug: string,
-): Promise<{ readonly said: string; readonly refused: boolean }> {
+  seen?: WorkspaceSeen,
+): Promise<Removed> {
   const { config, control, now } = options;
   const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
+  const meant = seen ?? (await findWorkspaceRow(control, { slug }));
   const refused = async (
     said: string,
     workspaceId?: string,
@@ -214,6 +229,21 @@ export async function removeWorkspace(
   });
   try {
     const row = await findWorkspaceRow(control, { slug });
+    if (row === undefined && meant !== undefined) {
+      return { said: `${slug} is gone already: another run took it away`, refused: false };
+    }
+    if (
+      row !== undefined &&
+      !(row.id === meant?.id && (row.state === meant.state || row.state === "deleting"))
+    ) {
+      const { said } = await refused(
+        row.id === meant?.id
+          ? `${slug} was ${meant.state} when this was asked and is ${row.state} now: look at it, and run the same words again if it is still to go`
+          : `${slug} is another workspace than when this was asked: look at it, and run the same words again if it is to go`,
+        row.id,
+      );
+      return { said, refused: true, changed: true };
+    }
     if (row === undefined) {
       const { dropped = 0, held = [], rows = [] } = (await sweep(options, server)) ?? {};
       return await refused(

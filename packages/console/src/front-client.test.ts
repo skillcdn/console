@@ -6,12 +6,14 @@ import { AnsweredInPlaceError, createFrontClient } from "./front-client.js";
 // told that a session ended or that something was changed.
 
 const NOW = "2031-05-01T08:00:00.000Z";
+const ID = "0193f2a0-0000-7000-8000-0000000000aa";
 const workspace = {
+  id: ID,
   slug: "acme",
   name: "Acme",
   host: "acme.console.example.com",
   url: "https://acme.console.example.com",
-  state: "active",
+  state: "active" as const,
   making: null,
   takingIn: null,
   removing: null,
@@ -62,19 +64,23 @@ describe("the front door's client", () => {
     }
   });
 
-  it("asks for a workspace by its short name, and sends a change whole", async () => {
+  it("asks for a workspace by its short name, and sends a change whole, with which it was shown", async () => {
     const { client, asked, told } = asking(() => ({ body: { workspace, sets: [] } }));
     await client.workspace("acme");
     const limits = { set: "large", bounds: { people: 80 }, until: null };
-    await client.setLimits("acme", limits);
-    await client.setHost("acme", "team.example.org");
+    await client.setLimits(workspace, limits);
+    await client.setHost(workspace, "team.example.org");
     expect(asked).toEqual([
       { method: "GET", path: "/operator/v1/workspaces/acme", body: undefined },
-      { method: "PUT", path: "/operator/v1/workspaces/acme/limits", body: limits },
+      {
+        method: "PUT",
+        path: "/operator/v1/workspaces/acme/limits",
+        body: { workspace: ID, ...limits },
+      },
       {
         method: "PUT",
         path: "/operator/v1/workspaces/acme/host",
-        body: { host: "team.example.org" },
+        body: { workspace: ID, from: "acme.console.example.com", host: "team.example.org" },
       },
     ]);
     // A read changes nothing, so nothing is read again after it.
@@ -84,32 +90,38 @@ describe("the front door's client", () => {
     ]);
   });
 
-  it("names a workspace by a request of its own", async () => {
+  it("names a workspace, and an administrator of it, by requests of their own", async () => {
     const { client, asked } = asking(() => ({ body: { workspace, sets: [] } }));
-    await client.setName("acme", "Acme Orchards");
+    await client.setName(workspace, "Acme Orchards");
+    await client.nameAdministrator(workspace, "carol");
     expect(asked).toEqual([
       {
         method: "PUT",
         path: "/operator/v1/workspaces/acme/name",
-        body: { name: "Acme Orchards" },
+        body: { workspace: ID, from: "Acme", name: "Acme Orchards" },
+      },
+      {
+        method: "POST",
+        path: "/operator/v1/workspaces/acme/administrators",
+        body: { workspace: ID, administrator: "carol" },
       },
     ]);
   });
 
   it("suspends a workspace and takes it away by requests of their own", async () => {
     const { client, asked } = asking(() => ({ body: { workspace, sets: [] } }));
-    await client.setStanding("acme", "suspended");
-    await client.remove("acme", "acme");
+    await client.setStanding(workspace, "suspended");
+    await client.remove(workspace, "acme");
     expect(asked).toEqual([
       {
         method: "PUT",
         path: "/operator/v1/workspaces/acme/standing",
-        body: { state: "suspended" },
+        body: { workspace: ID, state: "suspended" },
       },
       {
         method: "POST",
         path: "/operator/v1/workspaces/acme/removal",
-        body: { confirm: "acme" },
+        body: { workspace: ID, from: "active", confirm: "acme" },
       },
     ]);
   });

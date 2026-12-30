@@ -5,12 +5,16 @@ import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "pg";
 import { pino } from "pino";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createBucketStore } from "../adapters/bucket.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { readDatabases, readRoles } from "../db/control/cluster.js";
-import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
+import {
+  findWorkspaceRow,
+  setWorkspaceState,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
 import { bucketEnvironment, ensureBucket, keysUnder, testBucket } from "../testing/bucket.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { drawWorkspaceName } from "./provision.js";
@@ -36,7 +40,11 @@ beforeAll(() => ensureBucket(at));
 const say = (...words: string[]) =>
   runWorkspacesRole(deployment.config, logger, "admin", ["workspace", ...words]);
 
-const remove = (slug: string, over: Partial<RemovalOptions> = {}) =>
+const remove = (
+  slug: string,
+  over: Partial<RemovalOptions> = {},
+  seen?: Parameters<typeof removeWorkspace>[2],
+) =>
   removeWorkspace(
     {
       config: deployment.config,
@@ -47,6 +55,7 @@ const remove = (slug: string, over: Partial<RemovalOptions> = {}) =>
       ...over,
     },
     slug,
+    seen,
   );
 
 const rowOf = async (slug: string): Promise<WorkspaceRow> => {
@@ -712,4 +721,71 @@ describe("taking a workspace away", () => {
     expect(refused, said).toBe(false);
     expect((await readDatabases(deployment.control)).has(databaseName)).toBe(false);
   }, 300_000);
+
+  it("takes away the workspace that was meant, and none that came to its short name while it waited", async () => {
+    const plum = await deployment.make("plum");
+    // Its row goes at the end, and with it what says that these are to be dropped.
+    deployment.dropLater("database", plum.databaseName);
+    deployment.dropLater("role", plum.databaseName);
+    const registry = new Client({
+      connectionString: deployment.adminUrlOf(deployment.controlDatabase),
+    });
+    await registry.connect();
+    /** What is answered to a deletion asked for now, where `meanwhile` happened as it waited for the lock. */
+    const whileItWaits = async (
+      asked: () => ReturnType<typeof removeWorkspace>,
+      meanwhile: () => Promise<unknown>,
+    ) => {
+      const holder = new Client({ connectionString: deployment.config.control.url });
+      await holder.connect();
+      try {
+        await holder.query("select pg_advisory_lock(5434004)");
+        const removed = asked();
+        await vi.waitFor(async () => {
+          const { rows } = await registry.query(
+            "select from pg_stat_activity where datname = current_database() and application_name = 'console-admin'",
+          );
+          expect(rows).toHaveLength(1);
+        }, 20_000);
+        await meanwhile();
+        await holder.end();
+        return await removed;
+      } finally {
+        await holder.end().catch(() => {});
+      }
+    };
+    try {
+      // Another is made under its short name: every word of the row is that one's but the name.
+      const another = await whileItWaits(
+        () => remove("plum"),
+        () => registry.query("update workspaces set id = uuidv7() where id = $1", [plum.id]),
+      );
+      expect(another).toMatchObject({ refused: true, changed: true });
+      expect(another.said).toMatch(/^plum is another workspace than when this was asked/);
+      const seen = await remove("plum", {}, { id: plum.id, state: "active" });
+      expect(seen).toMatchObject({ refused: true, changed: true });
+      const { id } = await rowOf("plum");
+
+      // One that was half made is finished, and people come into it.
+      await setWorkspaceState(deployment.control, id, "making");
+      const finished = await whileItWaits(
+        () => remove("plum"),
+        () => setWorkspaceState(deployment.control, id, "active"),
+      );
+      expect(finished).toMatchObject({ refused: true, changed: true });
+      expect(finished.said).toMatch(/^plum was making when this was asked and is active now/);
+      expect((await rowOf("plum")).state).toBe("active");
+      expect(await found(plum)).toContain(`database ${plum.databaseName}`);
+
+      // And where another run took it away meanwhile, what was asked for is so.
+      expect(
+        await whileItWaits(
+          () => remove("plum", {}, { id, state: "active" }),
+          () => registry.query("delete from workspaces where id = $1", [id]),
+        ),
+      ).toEqual({ said: "plum is gone already: another run took it away", refused: false });
+    } finally {
+      await registry.end();
+    }
+  }, 120_000);
 });

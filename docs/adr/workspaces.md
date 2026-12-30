@@ -95,25 +95,26 @@ Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a works
 
 ## ADR-0367: An operator signs in at the front door, is a member of no workspace, and is shown numbers
 
-Whoever operates a deployment of several workspaces does so at `/operator` of its own origin, by a grant the image's word `admin operator grant` gives a login and no page gives.
+An operator of a deployment of several workspaces works at `/operator` of its own origin, by a grant that `admin operator grant` gives a login and no page gives.
 Their session is the control database's: twelve hours, ended at once with the grant, in a cookie no workspace's host is sent; no token opens the operator's routes, and a write asks for the front door's own origin.
 A grant is bound to the account that first signs in with its login, so that a login given up and taken by another operates nothing.
 A workspace is made, renamed, moved to another host, held to other limits, given an administrator, suspended and deleted there, the last by its short name typed again; each is a line of the record with who, what it was before and after.
-What a page shows of a workspace has its limit in the code, which is handed `WorkspaceFigures` and imports no query of a board: the registry's row, counts against bounds, the runners' versions, and kinds of trouble with how many.
-Looking wakes nothing: one short connection of the workspace's own role reads the numbers, and is not a use of it.
+Each names the workspace the page showed by its id, and what is changed of it, compared again under the lock: a short name is another's the moment its workspace is gone, and what a colleague changed since is refused.
+What a page shows of a workspace has its limit in the code, which is handed `WorkspaceFigures` and imports no query of a board: the registry's row and numbers.
+Looking wakes nothing, and is not a use of it.
 Why: an operator can read a database with their own hands, and that is theirs to answer for; a page that could show a title would be a door into every workspace behind one browser.
 Rejected: an operator as an administrator of every workspace, a member nobody in it invited; entering a workspace in somebody's place; granting operators from a page, where one stolen session makes another.
 Spec: [deploy/README.md](../../deploy/README.md), "The operator's pages"; [security.md](../architecture/security.md).
 
 ## ADR-0368: The front door has pages of its own, lists somebody's workspaces, and makes one by an invitation
 
-A sign-in that ends at the front door ends on one of its pages, with what to do next: one that is over, a workspace nobody serves, a provider the deployment has not, a failure on the way.
-A browser holds a cookie for each sign-in it is in, named after its state and five at most, the oldest let go: two tabs that sign in to two workspaces each arrive at their own.
-A browser at a host no workspace answers is shown the same pages, with the refusal's own status and the way to that list; a program gets the refusal.
+A sign-in that ends at the front door ends on one of its pages, with what to do next.
+A browser holds a cookie for each sign-in it is in, five at most: two tabs that sign in to two workspaces each arrive at their own.
+A browser at a host no workspace answers is shown those pages too, with the refusal's own status and the way to that list.
 Somebody there who asks for their workspaces, or follows an invitation, signs in to nothing: the provider says which account theirs is, and their browser keeps that, sealed, for half an hour.
-The list is `workspace_identities`, a provider and its own id for an account beside a workspace, written after an admission and brought every few minutes to what the workspace says of its members; it opens nothing.
+The list is `workspace_identities`, a provider's own id for an account beside a workspace, brought every few minutes to what the workspace says of its members; it opens nothing.
 An invitation is a code kept as its hash, on a set of limits an operator names, spent in the transaction that writes the row of the workspace it makes; whoever spent it alone goes on with a making that stopped.
-An operator's note on it, theirs alone to read, goes with it, and no line of their record repeats it.
+An operator's note on it, theirs alone to read, goes with it and stands in no record.
 Every code that opens nothing for somebody is answered the same.
 Why: people in several workspaces had no place to find them from; and a team starts without the operator at a terminal, while who may start one stays the operator's word.
 Rejected: one cookie that holds every attempt, which two answers at once write over each other; a session at the front door, one more thing to take; asking every workspace who is in it, which wakes them all; making a workspace for whoever comes.

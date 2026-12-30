@@ -1,6 +1,10 @@
 import { recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
-import { findWorkspaceRow, moveWorkspaceState } from "../db/control/workspaces.js";
+import {
+  findWorkspaceRow,
+  moveWorkspaceState,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
 import { halfMade } from "./half-made.js";
 
 // How a workspace stands, as its operator says it (ADR-0370): `admin workspace suspend` keeps one
@@ -33,19 +37,24 @@ const WORDS = {
 /**
  * `admin workspace suspend <slug>` and `resume <slug>`. One that stands so already is said so,
  * and refuses nothing: what was asked is so. One half made or being taken away is neither
- * suspended nor served by a word.
+ * suspended nor served by a word. `meant` is which workspace a page asked it of: another of the
+ * same short name is left as it is.
  */
 export async function changeStanding(
   options: StandingOptions,
   word: keyof typeof WORDS,
   slug: string,
+  meant?: string,
 ): Promise<{ readonly said: string; readonly refused: boolean }> {
   const { control, now } = options;
   const words = WORDS[word];
   const act = `workspace ${word}`;
+  const isMeant = (one: WorkspaceRow | undefined): one is WorkspaceRow =>
+    one !== undefined && (meant === undefined || one.id === meant);
   const row = await findWorkspaceRow(control, { slug });
   if (
-    row?.state === words.from &&
+    isMeant(row) &&
+    row.state === words.from &&
     (await moveWorkspaceState(
       control,
       row.id,
@@ -60,14 +69,16 @@ export async function changeStanding(
   const said =
     stands === undefined
       ? `no workspace is called ${slug}: admin workspace list says which there are`
-      : stands.state === words.to
-        ? words.already(slug)
-        : stands.state === "making"
-          ? `${halfMade(stands)}, or take it away with admin workspace delete ${slug} --confirm ${slug}`
-          : stands.state === "deleting"
-            ? `${slug} is being taken away: admin workspace delete ${slug} --confirm ${slug} goes on with it`
-            : `${slug} was changed meanwhile: run the same words again`;
-  const asked = stands?.state === words.to;
+      : !isMeant(stands)
+        ? `${slug} is another workspace by now`
+        : stands.state === words.to
+          ? words.already(slug)
+          : stands.state === "making"
+            ? `${halfMade(stands)}, or take it away with admin workspace delete ${slug} --confirm ${slug}`
+            : stands.state === "deleting"
+              ? `${slug} is being taken away: admin workspace delete ${slug} --confirm ${slug} goes on with it`
+              : `${slug} was changed meanwhile: run the same words again`;
+  const asked = isMeant(stands) && stands.state === words.to;
   await recordOperatorAct(control, {
     act,
     workspaceId: stands?.id,

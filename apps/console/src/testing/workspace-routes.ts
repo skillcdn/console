@@ -163,6 +163,8 @@ const STREAM = { stream: true } as const;
 const NO_BODY = { body: "none" } as const;
 const OPEN_PAGE = "the workspace says who it is and how to come in";
 const THE_MACHINES = "the machine's pack, which every workspace reads";
+/** A workspace as an operator's page showed it, by an id: these are asked by nobody who operates anything. */
+const SHOWN = { workspace: "00000000-0000-4000-8000-000000000000" } as const;
 const NO_CODE = "whether a code is out: a pack of the machine is read with none";
 
 /** The arguments of the routes that need any, by method and path. */
@@ -206,15 +208,27 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: () => ({ slug: "later", name: "Later", administrator: "ada" }),
   },
   "PUT /operator/v1/workspaces/:slug/limits": {
-    body: () => ({ set: "default", bounds: { projects: 1 }, until: null }),
+    body: () => ({ ...SHOWN, set: "default", bounds: { projects: 1 }, until: null }),
   },
-  "PUT /operator/v1/workspaces/:slug/name": { body: () => ({ name: "Later" }) },
+  "PUT /operator/v1/workspaces/:slug/name": {
+    body: () => ({ ...SHOWN, from: "acme", name: "Later" }),
+  },
   "PUT /operator/v1/workspaces/:slug/host": {
-    body: () => ({ host: "later.console.example.com" }),
+    body: () => ({
+      ...SHOWN,
+      from: "acme.console.example.com",
+      host: "later.console.example.com",
+    }),
   },
-  "PUT /operator/v1/workspaces/:slug/standing": { body: () => ({ state: "suspended" }) },
-  "POST /operator/v1/workspaces/:slug/removal": { body: () => ({ confirm: "acme" }) },
-  "POST /operator/v1/workspaces/:slug/administrators": { body: () => ({ login: "bob" }) },
+  "PUT /operator/v1/workspaces/:slug/standing": {
+    body: () => ({ ...SHOWN, state: "suspended" }),
+  },
+  "POST /operator/v1/workspaces/:slug/removal": {
+    body: () => ({ ...SHOWN, from: "active", confirm: "acme" }),
+  },
+  "POST /operator/v1/workspaces/:slug/administrators": {
+    body: () => ({ ...SHOWN, administrator: "bob" }),
+  },
   "POST /operator/v1/invitations": { body: () => ({ set: "default", days: 7 }) },
   "DELETE /operator/v1/invitations/:id": NO_BODY,
   "POST /operator/v1/*": NO_BODY,

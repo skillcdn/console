@@ -50,6 +50,7 @@ import {
 import { migrateDatabase, shippedMigrations } from "../db/migrate.js";
 import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
+import type { NotBegun } from "../operator/ports.js";
 import { scramVerifier } from "../plugins/sql.js";
 import type { Clock } from "../ports/clock.js";
 import type { Stop } from "../stop.js";
@@ -86,6 +87,12 @@ export interface NewWorkspace {
   /** Its first administrator: a login at the git host, or an address at Google. */
   readonly administrator: string;
   /**
+   * The half-made workspace it goes on with, by its id, and no other; `null` for a new one alone,
+   * which goes on with none. Left out, as the words at the server leave it, it goes on with
+   * whichever is half made under that short name.
+   */
+  readonly goesOnWith?: string | null | undefined;
+  /**
    * The invitation that makes it (ADR-0368), with the set of limits the operator named for it.
    * It makes one workspace, and goes on with that one alone: a workspace somebody else left half
    * made under the same name is not its own to finish.
@@ -117,7 +124,12 @@ export type Provisioned =
       readonly unlisted: readonly string[];
     }
   /** Nothing was made or changed: what was asked cannot be, or the server is not one to make it at. */
-  | { readonly outcome: "refused"; readonly step: ProvisionStep; readonly said: string }
+  | {
+      readonly outcome: "refused";
+      readonly step: ProvisionStep;
+      readonly said: string;
+      readonly why?: NotBegun | undefined;
+    }
   /** It stopped at a step, and the workspace is `making`: the same words, run again, go on from there. */
   | {
       readonly outcome: "failed";
@@ -882,10 +894,15 @@ async function makeWorkspace(
     },
     now,
   });
-  const refused = async (step: ProvisionStep, said: string): Promise<Provisioned> => {
+  const refused = async (
+    step: ProvisionStep,
+    said: string,
+    why?: NotBegun,
+  ): Promise<Provisioned> => {
     await recordOperatorAct(control, actOf("refused", undefined, { step }));
-    return { outcome: "refused", step, said };
+    return { outcome: "refused", step, said, why };
   };
+  const calledAlready = `a workspace is called ${asked.slug} already`;
 
   const server = await readControlServer(control);
   const amiss = await deploymentAmiss(options, server, asked.host);
@@ -896,6 +913,18 @@ async function makeWorkspace(
   // Its row: found half made, or written now, before anything is made at the server, so that
   // what a run leaves behind always has a row that says whose it is.
   let row = await findWorkspaceRow(control, { slug: asked.slug });
+  if (typeof asked.goesOnWith === "string" && row?.id !== asked.goesOnWith) {
+    return refused(
+      "row",
+      row === undefined
+        ? `${asked.slug}, which was half made, is there no more`
+        : `${asked.slug} is another workspace than the one that was half made`,
+      "changed",
+    );
+  }
+  if (asked.goesOnWith === null && row !== undefined) {
+    return refused("row", calledAlready, "slug_taken");
+  }
   const resumed = row !== undefined;
   let password: string | undefined;
   if (row === undefined) {
@@ -921,10 +950,11 @@ async function makeWorkspace(
       return refused(
         "row",
         inserted === "slug_taken"
-          ? `a workspace is called ${asked.slug} already`
+          ? calledAlready
           : inserted === "host_taken"
             ? `${asked.host} is another workspace's host`
             : "the invitation it was asked with makes no workspace any more",
+        inserted === "invitation_spent" ? undefined : inserted,
       );
     }
     password = keys.databasePassword;
@@ -933,9 +963,13 @@ async function makeWorkspace(
     asked.invitation !== undefined &&
     !(await isMadeByInvitation(control, asked.invitation.id, row.id))
   ) {
-    return refused("row", `a workspace is called ${asked.slug} already`);
+    return refused("row", calledAlready, "slug_taken");
   } else if (row.state !== "making") {
-    return refused("row", `a workspace is called ${asked.slug} already, and it is ${row.state}`);
+    return refused(
+      "row",
+      `${calledAlready}, and it is ${row.state}`,
+      asked.goesOnWith === undefined ? "slug_taken" : "changed",
+    );
   } else if (row.adoptedFrom !== null) {
     return refused("row", halfMade(row));
   } else if (row.name !== asked.name || row.host !== asked.host) {
@@ -946,9 +980,8 @@ async function makeWorkspace(
     if (revised !== "revised") {
       return refused(
         "row",
-        revised === "host_taken"
-          ? `${asked.host} is another workspace's host`
-          : `a workspace is called ${asked.slug} already`,
+        revised === "host_taken" ? `${asked.host} is another workspace's host` : calledAlready,
+        revised === "host_taken" ? "host_taken" : "changed",
       );
     }
     row = await findWorkspaceRow(control, { id: row.id });
