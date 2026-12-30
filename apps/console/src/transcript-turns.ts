@@ -21,6 +21,11 @@ export interface TurnSession {
   readonly ended: boolean;
   /** What its driver knows of its product's tool calls, where it does not say each as it comes (ADR-0391). */
   readonly toolCalls?: ToolCallsSaid | undefined;
+  /**
+   * Whether its product works where its runner does not (ADR-0391): a turn goes on there past
+   * the end of its session, and past its runner, and nobody here heard how it ended.
+   */
+  readonly away?: boolean | undefined;
 }
 
 /** A signal as an event of the transcript names it, beside its words, which are not read. */
@@ -76,7 +81,7 @@ export interface ReadTurn {
   readonly begun: Date;
   last: Date;
   readonly received: Date;
-  /** `unheard` where the turn was let go with nobody having heard how it ended (ADR-0391). */
+  /** `unheard` where the turn was let go, or went on past its session, with nobody having heard how it ended (ADR-0391). */
   how: TurnEnd | "unheard";
   readonly woke: TurnSignal[];
   /** The calls that were heard of; `known` says whether each is all there were (ADR-0391). */
@@ -253,6 +258,8 @@ export function readTurns(
   for (const [index, { session, events, after, beyond }] of sessions.entries()) {
     let open: ReadTurn | undefined;
     const first = turns.length;
+    /** How a turn ended that was under way as its session, or its runner, went away. */
+    const endedWith = session.away === true ? "unheard" : "ended";
     // An error of the product's own under way: a turn that says no completion ends with it.
     let failed = false;
     // The turn each tool call was made in, by its id: a sub-agent's calls are counted to it.
@@ -350,10 +357,11 @@ export function readTurns(
       }
       ranOn(event);
       if (event.cut !== undefined && open !== undefined) {
-        if (!failed) {
+        const over = failed ? "failed" : endedWith;
+        if (over === "ended") {
           open.last = cutEnd(event.cut.at, open.last, event.at);
         }
-        open.how = failed ? "failed" : "ended";
+        open.how = over;
         ended = open;
         open = undefined;
         failed = false;
@@ -418,7 +426,7 @@ export function readTurns(
       }
     }
     if (open !== undefined) {
-      open.how = failed ? "failed" : session.ended ? "ended" : "under_way";
+      open.how = failed ? "failed" : session.ended ? endedWith : "under_way";
     } else {
       for (const event of beyond ?? []) {
         ranOn(event);

@@ -6,6 +6,7 @@ import {
   type ToolCallsSaid,
   TURN_UNHEARD_LINES,
   type TurnEnd,
+  worksInCloud,
 } from "@skillcdn/console/api";
 import { and, asc, type Column, eq, gt, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
@@ -114,6 +115,7 @@ interface Listed {
   readonly events: number;
   readonly lastEventAt: Date | null;
   readonly toolCalls: string | null;
+  readonly driver: string | null;
 }
 
 /** A place in the sessions read, in the order they began: after the event `n` of the one at `index`. */
@@ -205,6 +207,9 @@ const costOf = (row: {
 
 /** The line of a cut of the session's own (ADR-0321), and not that the agent is brought back to it. */
 const cut = sql`${kind} = 'status' and ${data}->>'parent' is null and coalesce(jsonb_typeof(${data}->'cut') = 'string' and ${data}->>'cut' <> 'back', false)`;
+
+/** The driver of a session, by which its product works where its runner is, or away from it (ADR-0391). */
+const DRIVER = sql<string | null>`${transcriptSessions.product}->>'driver'`;
 
 /** Milliseconds, as a moment is made from: the driver reads a moment a hundred times slower. */
 const msOf = (moment: Column) => sql`(extract(epoch from ${moment}) * 1000)::float8`;
@@ -451,6 +456,7 @@ export async function readAccountTurns(
             events: transcriptSessions.events,
             lastEventAt: transcriptSessions.lastEventAt,
             toolCalls: sql<string | null>`${transcriptSessions.product}->>'tools'`,
+            driver: DRIVER,
           })
           .from(transcriptSessions)
           .where(
@@ -613,6 +619,7 @@ async function turnsAsked(
           id: session.id,
           ended: session.endedAt !== null,
           toolCalls: toolCallsOf(session.toolCalls),
+          away: worksInCloud(session.driver ?? undefined),
         },
         events: eventsOf.get(session.id) ?? [],
         ...(session === last ? past : {}),
@@ -845,6 +852,7 @@ export async function howTurnWent(
         month: transcriptSessions.month,
         startedAt: transcriptSessions.startedAt,
         endedAt: transcriptSessions.endedAt,
+        driver: DRIVER,
       })
       .from(transcriptSessions)
       .where(
@@ -869,7 +877,14 @@ export async function howTurnWent(
       return "ended";
     }
     const [turn, next] = readTurns([
-      { session: { id: session.id, ended: session.endedAt !== null }, events },
+      {
+        session: {
+          id: session.id,
+          ended: session.endedAt !== null,
+          away: worksInCloud(session.driver ?? undefined),
+        },
+        events,
+      },
     ]);
     const same =
       again === 0 ||

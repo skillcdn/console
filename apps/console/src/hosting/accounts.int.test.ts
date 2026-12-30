@@ -957,10 +957,9 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
     // The settings are a machine's as they were, and it goes on from where it was.
     for (let again = 0; again < 2; again += 1) {
       expect(await beat(sent - 1)).toMatchObject({ delivered: sent, elsewhere: true });
-      const stream = await h.request(
-        `${agentPath("me", "signals", "stream")}?after=${sent - 1}`,
-        { headers: bearer(command) },
-      );
+      const stream = await h.request(`${agentPath("me", "signals", "stream")}?after=${sent - 1}`, {
+        headers: bearer(command),
+      });
       expect(await stream.text()).not.toContain("Answered while the machine slept.");
     }
     expect((await agentOf("remy")).runner?.machine).toEqual(HOSTED_MACHINE);

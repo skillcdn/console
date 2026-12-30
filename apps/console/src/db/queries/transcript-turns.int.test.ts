@@ -57,6 +57,7 @@ async function session(
     readonly kind?: SQL;
     readonly data?: SQL;
     readonly received?: SQL;
+    readonly driver?: string;
   } = {},
 ): Promise<Session> {
   const id = randomUUID();
@@ -81,7 +82,7 @@ async function session(
   const endedAt = new Date(startedAt.getTime() + (events + 1) * SECOND);
   await run(sql`
     insert into transcript.sessions (id, workspace_id, person_id, month, started_at, product, resumed, machine, events, last_event_at, ended_at, ended)
-    values (${id}, ${workspaceId}, ${personId}, ${month}, ${startedAt}, '{}', ${options.resumed ?? false}, '{}', ${events}, ${endedAt}, ${endedAt}, 'stopped')`);
+    values (${id}, ${workspaceId}, ${personId}, ${month}, ${startedAt}, ${JSON.stringify(options.driver === undefined ? {} : { driver: options.driver })}::jsonb, ${options.resumed ?? false}, '{}', ${events}, ${endedAt}, ${endedAt}, 'stopped')`);
   return { id, month, personId, startedAt, events };
 }
 
@@ -388,6 +389,19 @@ describe("a page of turns that are not like others", () => {
         ]),
       );
     }
+  });
+
+  it("knows the end of a turn its session ended in, but where the product went on without it (ADR-0391)", async () => {
+    const howOf = async (driver: string) => {
+      const of = await session(await account(), daysAgo(6), 3, {
+        driver,
+        kind: sql`case n when 1 then 'wake' else 'assistant' end`,
+        data: sql`'{}'`,
+      });
+      return (await read(of.personId, { since: of.startedAt })).turns.map((turn) => turn.how);
+    };
+    expect(await howOf("codex")).toEqual(["ended"]);
+    expect(await howOf("codex-cloud")).toEqual(["unheard"]);
   });
 
   it("counts to a turn what its sub-agents called long after it, and what those they started did", async () => {

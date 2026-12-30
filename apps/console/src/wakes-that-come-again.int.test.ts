@@ -68,6 +68,7 @@ const delivered = (number: number) =>
 const session = async (
   events: readonly (readonly [string, string, Record<string, unknown>?])[],
   resumed = false,
+  driver = "claude",
 ) => {
   // One session begins after another, never at once.
   now = new Date(now.getTime() + 1000);
@@ -77,7 +78,7 @@ const session = async (
     "POST",
     agentPath("me", "sessions"),
     {
-      product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+      product: { driver, name: "Claude Code", version: "2.1.0", tried: true },
       model: "opus",
       effort: null,
       resumed,
@@ -466,6 +467,14 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect((await raised("drafts")).at(-1)?.text).toContain(
       "Last time: 2026-12-22 13:00. To end it",
     );
+    // Nor of one that went on at its product's as its session ended here.
+    const next = (await raised("drafts")).at(-1)?.number ?? 0;
+    await delivered(next);
+    const away = [["wake", "The drafts.", { ...handed(next), key: "drafts" }]] as const;
+    const left = await session(away, false, "codex-cloud");
+    expect((await one("drafts"))?.last?.how).toBe("under_way");
+    await left.end();
+    expect((await one("drafts"))?.last).toMatchObject({ signal: next, how: null });
     expect((await send(mira, "DELETE", agentPath("me", "wakes", "drafts"))).status).toBe(200);
   });
 

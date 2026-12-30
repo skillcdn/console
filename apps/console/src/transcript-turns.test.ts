@@ -170,6 +170,24 @@ describe("an account's turns", () => {
       ]);
     });
 
+    it("knows no end of a turn that goes on at its product's past its session or its runner", () => {
+      const of = (more: Partial<TurnSession>, ...last: Parameters<typeof events>) =>
+        readTurns([
+          { session: session("s1", { ended: true, ...more }), events: events(...last) },
+        ]).map((turn) => [turn.how, turn.last.getTime(), turn.known.tools]);
+      const under = [["wake"], ["assistant"]] as const;
+      const cut = ["status", { cut: { at: at(300) }, at: at(400) }] as const;
+      expect(of({}, ...under)).toEqual([["ended", at(1).getTime(), true]]);
+      expect(of({ away: true }, ...under)).toEqual([["unheard", at(1).getTime(), false]]);
+      // Its runner was cut hours later: that is no word of when the turn ended.
+      expect(of({}, ...under, cut)).toEqual([["ended", at(300).getTime(), true]]);
+      expect(of({ away: true }, ...under, cut)).toEqual([["unheard", at(1).getTime(), false]]);
+      // One that its session still waits for is under way, and one that failed is over.
+      expect(of({ away: true, ended: false }, ...under)[0]?.[0]).toBe("under_way");
+      expect(of({ away: true }, ...under, ["error"])[0]?.[0]).toBe("failed");
+      expect(of({ away: true }, ...under, done())[0]?.[0]).toBe("completed");
+    });
+
     it("takes a word of nobody having heard where no turn is under way for none", () => {
       const turns = readTurns([
         {
