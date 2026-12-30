@@ -146,6 +146,7 @@ import {
   TASK_VERDICTS,
   TRANSCRIPT_KINDS,
   TURN_ENDS,
+  UNKNOWN_WRITERS,
   WAKE_SOURCE_STATES,
   WEEK_STARTS,
   WRITER_HOWS,
@@ -1626,17 +1627,25 @@ export const restListensInputSchema = z.object({
    * What the account says of a writer at a messenger (ADR-0355), by the account that
    * messenger gives them: how it takes what they say to it from now on. `now` wakes it at
    * once, `gathered` has it handed over at an interval, `off` leaves it with a count, and
-   * `default` takes the word back, so that who they are decides again. One of the two lists
-   * is sent at the least.
+   * `default` takes the word back, so that who they are decides again. `*` in a writer's
+   * place is everyone there the console can say nothing of (`UNKNOWN_WRITERS`), whom no word
+   * leaves. One of the two lists is sent at the least.
    */
   writers: z.optional(
     z
       .array(
-        z.object({
-          source: listenSource,
-          writer: writerAccount,
-          how: z.enum([...WRITER_HOWS, "default"]),
-        }),
+        z
+          .object({
+            source: listenSource,
+            writer: z.union([writerAccount, z.literal(UNKNOWN_WRITERS)]),
+            how: z.enum([...WRITER_HOWS, "default"]),
+          })
+          .check(
+            z.refine(({ writer, how }) => writer !== UNKNOWN_WRITERS || how !== "off", {
+              path: ["how"],
+              error: "Whoever the console can say nothing of is never left: say now or gathered.",
+            }),
+          ),
       )
       .check(z.minLength(1), z.maxLength(MAX_AGENT_WRITERS)),
   ),
@@ -1665,8 +1674,8 @@ export const restListensSchema = z.object({
   items: z.array(restListenSchema),
   revision: z.int().check(z.gte(0)),
   /**
-   * What the account said of writers (ADR-0355), by source and account: how it takes each, and
-   * when it said so. How is read as a word, so that one a newer console keeps is shown as it
+   * What the account said of writers (ADR-0355), by source and account, or `*` for everyone
+   * there the console can say nothing of: how it takes each, and when it said so. How is read as a word, so that one a newer console keeps is shown as it
    * came. Left out by a console of before these words.
    */
   writers: z.optional(

@@ -185,6 +185,7 @@ import {
   type TaskPriority,
   type TaskState,
   type TaskVerdict,
+  UNKNOWN_WRITERS,
   WEEK_STARTS,
 } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
@@ -8906,7 +8907,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
 };
 
 const AGENT_HEAR_USAGE =
-  "Name the writer by the account a wake names them by: console agent hear [<source>:<account>] [--now | --gathered | --off | --default]";
+  "Name the writer by the account a wake names them by, or a messenger alone for whoever the console can say nothing of there: console agent hear [<source>[:<account>]] [--now | --gathered | --off | --default]";
 
 // How an agent account takes what a writer at a messenger says to it is its own to say
 // (ADR-0355): at once, gathered, left with a count, or by who they are again. Kept with the
@@ -8951,9 +8952,37 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
     );
     return EXIT.ok;
   }
+  const { wakeSources } = ownRunnerModules({ user: "" });
+  const taken = "Your runner takes it with its next heartbeat, within half a minute.";
+  const everyone = wakeSources.get(key);
+  if (everyone?.writer !== undefined) {
+    // Whoever the console can say nothing of at that messenger, all together.
+    const at = everyone.name;
+    if (how === "off") {
+      throw misuse(
+        `Whoever the console can say nothing of at ${at} is never left: one of them may be your supervisor. Say --gathered, or name whom you leave: console agent hear ${at}:<account> --off`,
+      );
+    }
+    const session = await open(io, values);
+    const found = await session.client.listen({
+      writers: [{ source: at, writer: UNKNOWN_WRITERS, how }],
+    });
+    const line = (rest: string): string => lineToRun(`console agent hear ${rest}`, whereOf(values));
+    answer(
+      io,
+      session,
+      own("console agent hear", { writers: found.writers ?? [], revision: found.revision }),
+      () =>
+        how === "gathered"
+          ? `First name your supervisors and colleagues at ${at}, each by their account: the console cannot tell them from anyone there, so what they say is gathered too until you do: ${line(`${at}:<account> --now`)}\nWhoever the console can say nothing of at ${at} is taken as someone outside it: what they say to you is handed to you gathered, and wakes you at once for an hour where you answered. ${taken}\nAt once again: ${line(`${at} --default`)}`
+          : how === "now"
+            ? `Whoever the console can say nothing of at ${at} wakes you at once, as they do where you said nothing. ${taken}\nGathered instead: ${line(`${at} --gathered`)}`
+            : `Your word of whoever the console can say nothing of at ${at} is taken back: they wake you at once. ${taken}`,
+    );
+    return EXIT.ok;
+  }
   const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
-  const source =
-    named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
+  const source = named?.[1] === undefined ? undefined : wakeSources.get(named[1]);
   if (named?.[2] === undefined || source?.writer === undefined) {
     throw misuse(
       `No wake source of this command takes a writer ${key.includes(":") ? `as ${key.slice(0, key.indexOf(":"))} names one` : "so"}. ${AGENT_HEAR_USAGE}`,
@@ -8967,7 +8996,6 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   }
   const session = await open(io, values);
   const found = await session.client.listen({ writers: [{ source: source.name, writer, how }] });
-  const taken = "Your runner takes it with its next heartbeat, within half a minute.";
   const whom = `${source.name}:${writer}`;
   const again = lineToRun(`console agent hear ${whom} --default`, whereOf(values));
   const heard = own("console agent hear", {

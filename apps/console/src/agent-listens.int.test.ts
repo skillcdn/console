@@ -9,6 +9,7 @@ import {
   restListensSchema,
   restRunnerHeartbeatSchema,
   restTokenCreatedSchema,
+  UNKNOWN_WRITERS,
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -535,6 +536,25 @@ describe("how an agent account takes a writer at a messenger by its own word (AD
     expect(wordsOf(both)).toEqual(["discord:600000000000000042 off"]);
     expect(placesOf(both)).toEqual(placesOf(before));
     expect(both.revision).toBe(back.revision + 1);
+  });
+
+  it("keeps one word a messenger of whoever the console can say nothing of there, and never that they are left", async () => {
+    const before = await kept(bearer(command));
+    const unknown = (how: string, source = "discord") => ({
+      writers: [{ source, writer: UNKNOWN_WRITERS, how }],
+    });
+    const first = await said(unknown("gathered"));
+    expect(wordsOf(first)).toEqual([`discord:${UNKNOWN_WRITERS} gathered`, ...wordsOf(before)]);
+    // Each messenger is one of its own, and a second word takes the place of the first.
+    const second = await said(unknown("now"));
+    expect(wordsOf(second)).toEqual([`discord:${UNKNOWN_WRITERS} now`, ...wordsOf(before)]);
+    expect(second.revision).toBe(first.revision + 1);
+    // A supervisor nobody named may be among them: none of them is left.
+    const refused = await say(bearer(command), unknown("off"));
+    expect(refused.status).toBe(400);
+    expect(await errorOf(refused)).toBe("request.invalid");
+    expect(await kept(bearer(command))).toEqual(second);
+    expect(wordsOf(await said(unknown("default")))).toEqual(wordsOf(before));
   });
 
   it("is read by the account and its supervisors, and said by the account alone", async () => {

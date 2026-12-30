@@ -10,6 +10,7 @@ import {
   type RestWorkspaceServices,
   readAgentSettings,
   restAgentSettingsInputSchema,
+  UNKNOWN_WRITERS,
   WAKE_SOURCE_REASONS,
 } from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
@@ -783,6 +784,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // A row of a writer opens nothing and changes nothing: no link, no button.
     expect(group).not.toContain("<a ");
     expect(group).not.toContain("<button");
+    // Its word of whoever the console can say nothing of names the messenger and nobody.
+    const unknown = drawn(
+      <AgentListenList
+        listens={[]}
+        writers={[{ source: "discord", writer: UNKNOWN_WRITERS, how: "gathered", at: WHEN }]}
+      />,
+    );
+    expect(textOf(unknown)).toMatch(/discord\s*Anyone the console does not know · Gathered/);
+    expect(unknown).not.toContain(UNKNOWN_WRITERS);
     // An account that listens nowhere by its word and said one of a writer shows the writer.
     const alone = drawn(<AgentListenList listens={[]} writers={writers.slice(0, 1)} />);
     expect(alone).not.toContain("Nowhere by its own word.");

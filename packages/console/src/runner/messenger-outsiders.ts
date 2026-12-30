@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
+import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { wakeTextOf } from "./message.js";
 import { gapReading, gapsHeard } from "./messenger-gap.js";
 import { GATHER_MARGIN } from "./messenger-gather.js";
@@ -983,7 +984,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         return taken("wake");
       }
       const how = word(writer);
-      const outsider = stands === "outsider";
+      // Whoever the console can say nothing of is taken as someone outside it where the account
+      // said so of its messenger (ADR-0355), and of them by no word of their own.
+      const outsider =
+        stands === "outsider" ||
+        (stands === "unknown" && how === undefined && word(UNKNOWN_WRITERS) === "gathered");
       const beside = written.beside === true && stands === "unanswered";
       if (how === undefined && !outsider && !beside) {
         return taken("wake");

@@ -26,6 +26,7 @@ import {
   type AgentStateReason,
   type RunnerLine,
   type TranscriptKind,
+  UNKNOWN_WRITERS,
   WAKE_SOURCE_REASONS,
   type WakeSourceReason,
   WRITER_HOWS,
@@ -5613,7 +5614,12 @@ export function createRunner(options: RunnerOptions): Runner {
       return handed.words;
     }
     const words: readonly WakeWriterWord[] = (listens?.writers ?? []).flatMap((item) => {
-      const writer = item.source === source.name ? source.writer?.(item.writer) : undefined;
+      const writer =
+        item.source !== source.name
+          ? undefined
+          : item.writer === UNKNOWN_WRITERS
+            ? item.writer
+            : source.writer?.(item.writer);
       // A way of taking a writer this version does not know is no word: who wrote decides.
       const how = WRITER_HOWS.find((one) => one === item.how);
       const at = Date.parse(item.at);

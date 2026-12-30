@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../client.js";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { restRunnerWakeSchema } from "../schemas.js";
+import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { wakeTextOf } from "./message.js";
 import { GAP_MARGIN_MS, gapReading, gapWatch, KEPT_BEHIND } from "./messenger-gap.js";
 import {
@@ -238,6 +239,50 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
       }
       expect(t.take("W1", "P1", stands), `${stands} ${how ?? "no word"}`).toBe(taken);
     }
+  });
+
+  it("takes whoever the console can say nothing of as the account says of its messenger, after its word of the writer (ADR-0355)", async () => {
+    // Each row: how the writer stands, the account's word of them, and how the message is taken
+    // where the account has everyone nothing is known of gathered.
+    const table: [WriterStands, WriterHow | undefined, OutsiderTaken][] = [
+      ["unknown", undefined, "held"],
+      // Whom it named itself, its supervisors there say, it takes as it said, within no bound
+      // of an outsider's and waiting for no writer to be done.
+      ["unknown", "now", "wake"],
+      ["unknown", "off", "left"],
+      // It is a word of nobody the console does say something of, or did not answer for.
+      ["supervisor", undefined, "wake"],
+      ["member", undefined, "wake"],
+      ["colleague", undefined, "wake"],
+      ["unanswered", undefined, "wake"],
+      ["outsider", undefined, "held"],
+    ];
+    for (const [stands, how, taken] of table) {
+      const t = desk();
+      t.says(UNKNOWN_WRITERS, "gathered");
+      if (how !== undefined) {
+        t.says("W1", how);
+      }
+      expect(t.take("W1", "P1", stands), `${stands} ${how ?? "no word"}`).toBe(taken);
+    }
+    // At once, said, is as it is unsaid.
+    const now = desk();
+    now.says(UNKNOWN_WRITERS, "now");
+    expect(now.take("W1", "P1", "unknown")).toBe("wake");
+    expect(now.take("W1", "P1", "outsider")).toBe("held");
+  });
+
+  it("has a place live once the account answered there for a writer it knows nothing of too, within an outsider's bound (ADR-0355)", async () => {
+    const t = desk({ bounds: { hour: 1 } });
+    t.says(UNKNOWN_WRITERS, "gathered");
+    expect(t.take("W1", "P1", "unknown")).toBe("held");
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(1);
+    t.outside.own("P1", t.now());
+    expect(t.take("W1", "P1", "unknown")).toBe("settle");
+    expect(t.take("W1", "P1", "unknown")).toBe("held");
+    // The hand-over is one wake, and the message that woke at once another.
+    expect(t.outside.counts()).toMatchObject({ messages: 3, wakes: 2 });
   });
 
   it("lets what is said to others in a thread the account follows wait as it did, at no turn of its own, so many an hour of one outsider", async () => {

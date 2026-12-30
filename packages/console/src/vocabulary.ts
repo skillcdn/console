@@ -274,6 +274,14 @@ export const WRITER_HOWS = ["now", "gathered", "off"] as const;
 export type WriterHow = (typeof WRITER_HOWS)[number];
 
 /**
+ * What stands where a writer does in an account's word of everyone at a messenger the console
+ * can say nothing of (ADR-0355), each of them it said no word of by name: no account of a
+ * messenger is spelled so. Such a word is `now` or `gathered`, never `off`, since a supervisor
+ * nobody named may be among them.
+ */
+export const UNKNOWN_WRITERS = "*";
+
+/**
  * Why a wake source does not listen, by the names the account's page has words for in its reader's
  * language: `no_token`, the account's store keeps none for it; `not_a_token`, what it keeps is
  * none by its shape; `token_refused`, the messenger does not take the one kept; `intent_off`, the app may not be sent what messages say;

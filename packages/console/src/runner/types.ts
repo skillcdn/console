@@ -715,7 +715,10 @@ export interface WakeListen {
  */
 export type { WriterHow };
 
-/** What an account said of a writer, as the console keeps it for a wake source: the account as the source spells one. */
+/**
+ * What an account said of a writer, as the console keeps it for a wake source: the account as
+ * the source spells one, or `UNKNOWN_WRITERS` for everyone there the console can say nothing of.
+ */
 export interface WakeWriterWord {
   readonly writer: string;
   readonly how: WriterHow;

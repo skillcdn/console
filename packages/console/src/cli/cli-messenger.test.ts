@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { type CliIo, EXIT } from "./cli.js";
 import { WHEN } from "./testing/board.js";
 import {
@@ -876,6 +877,44 @@ describe("configuring, as the person", () => {
       // The console's answer whole, for a script.
       const json = await cli("agent hear slack:U0GUEST --now --json");
       expect(JSON.parse(json.out())).toEqual({ writers: [word("U0GUEST", "now")], revision: 8 });
+    });
+
+    it("says how it takes whoever the console can say nothing of at a messenger, and has it name its supervisors there first", async () => {
+      const of = (how: string) => ({
+        body: { items: [], revision: 8, writers: [word(UNKNOWN_WRITERS, how, "discord")] },
+      });
+      const { calls, cli, refuses } = asked(of("gathered"), of("now"), of("now"));
+      const gathered = await cli("agent hear discord --gathered");
+      expect(gathered.out()).toBe(
+        "First name your supervisors and colleagues at discord, each by their account: the console cannot tell them from anyone there, so what they say is gathered too until you do: console agent hear discord:<account> --now\nWhoever the console can say nothing of at discord is taken as someone outside it: what they say to you is handed to you gathered, and wakes you at once for an hour where you answered. Your runner takes it with its next heartbeat, within half a minute.\nAt once again: console agent hear discord --default\n",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        writers: [{ source: "discord", writer: UNKNOWN_WRITERS, how: "gathered" }],
+      });
+      const now = await cli("agent hear discord --now");
+      expect(now.out()).toBe(
+        "Whoever the console can say nothing of at discord wakes you at once, as they do where you said nothing. Your runner takes it with its next heartbeat, within half a minute.\nGathered instead: console agent hear discord --gathered\n",
+      );
+      const back = await cli("agent hear discord --default");
+      expect(back.out()).toBe(
+        "Your word of whoever the console can say nothing of at discord is taken back: they wake you at once. Your runner takes it with its next heartbeat, within half a minute.\n",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        writers: [{ source: "discord", writer: UNKNOWN_WRITERS, how: "default" }],
+      });
+      // Left altogether, a supervisor nobody named would be left too, unseen.
+      const asks = calls.length;
+      await refuses("agent hear discord --off", "one of them may be your supervisor");
+      await refuses("agent hear mail --gathered", "console agent hear");
+      expect(calls).toHaveLength(asks);
+      // Listed as what it is, not as an account.
+      const listed = fakeConsole({
+        "GET /api/v1/agents/me": { body: ACCOUNT },
+        "GET /api/v1/agents/me/listens": of("gathered"),
+      });
+      expect((await listed.cli("agent hear")).out()).toBe(
+        `discord, whoever the console can say nothing of there  handed to you gathered, since ${WHEN}\n`,
+      );
     });
 
     it("lists what the account said, a line each, and says what is so where it said nothing", async () => {

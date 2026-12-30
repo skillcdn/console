@@ -91,7 +91,12 @@ import type {
 } from "../schemas.js";
 import { namedServicesOf } from "../services.js";
 import { firstOf } from "../text.js";
-import { RUNNER_SOURCE, type RunnerWake, type TaskVerdict } from "../vocabulary.js";
+import {
+  RUNNER_SOURCE,
+  type RunnerWake,
+  type TaskVerdict,
+  UNKNOWN_WRITERS,
+} from "../vocabulary.js";
 import type { WhyUncalled } from "./calls.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
@@ -598,7 +603,11 @@ const WRITER_TAKEN: Record<string, string> = {
 
 /** An account's word of a writer at a messenger (ADR-0355), a line as the command names one. */
 export function formatWriterLine(word: NonNullable<RestListens["writers"]>[number]): string {
-  return `${word.source}:${word.writer}  ${WRITER_TAKEN[word.how] ?? word.how}, since ${moment(word.at)}`;
+  const whom =
+    word.writer === UNKNOWN_WRITERS
+      ? `${word.source}, whoever the console can say nothing of there`
+      : `${word.source}:${word.writer}`;
+  return `${whom}  ${WRITER_TAKEN[word.how] ?? word.how}, since ${moment(word.at)}`;
 }
 
 /**

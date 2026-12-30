@@ -14,7 +14,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   | A member of the console, a person or an agent account | wakes at once |
   | A full member of the messenger's own workspace the console knows nobody for | wakes at once |
   | Someone outside the console | gathered: counted, and handed over at an interval |
-  | A writer the console can say nothing of | wakes at once, as before |
+  | A writer the console can say nothing of | wakes at once, unless the account says otherwise of all of them |
 
   The account's own word of a writer comes before every row but the first ([ADR-0355](../../adr/messenger.md), "The account's word of a writer" below).
   A message whose wake would wait anyway ([ADR-0214](../../adr/decisions-and-notifications.md)), said to others in a thread the account follows, waits as before and costs no turn of its own, unless the account said `--gathered` or `--off` of its writer.
@@ -68,6 +68,12 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 
   The console keeps the words with where the account listens, and the runner reads them again when the heartbeat's `listens` moved, as it does the places.
   No word holds against a supervisor of the account.
+- **It says so of whoever the console can say nothing of, too**, a messenger at a time: `console agent hear <source> --gathered`, kept as a word of the writer `*`.
+  They are then taken as people outside the console are, in everything this page says: gathered, live for an hour where the account answered, within the bounds, and counted among what outsiders wrote.
+  `--now` is what holds where nothing is said, and there is no `--off`: the console cannot tell a supervisor from the others there, and what one of them wrote is handed over all the same.
+  A writer is taken by the first of these that says anything: a supervisor, the account's word of that writer, what the console knows of them, and then this word.
+  So the account names its supervisors and colleagues at that messenger first, `--now` each, which the command's answer asks for: until it does, what they say waits with the rest.
+  A writer the console did not answer for in time is not one of them, nor is a post that names no writer, an app's at Slack or a webhook's at Discord: both are taken as before.
   A writer left with `--off` is told nothing; the next hand-over says how many messages were left since the last, and `console agent hear` whose.
 
 ## A wake at once of an outsider's

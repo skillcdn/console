@@ -79,9 +79,12 @@ Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "
 An agent account says of a writer at a messenger, by the account the messenger gives them, that what they say to it wakes it at once, is handed over gathered, or is not taken, which keeps a count alone; a word taken back leaves the writer to who they are (ADR-0354).
 It says so with its own command, the console keeps the word with where it listens (ADR-0190), its supervisors read it, and its runner takes it as it takes the places.
 No word holds against a supervisor of the account: who is one is asked as each message arrives.
+It says so too of everybody the console can say nothing of at a messenger, together: at once, as where nothing is said, or gathered as people outside the console are (ADR-0354), after its word of one writer and what the console knows of them.
 A writer not taken is told nothing, and how many of their messages were left is counted where the account and its supervisors read it.
 Why: who is worth a turn is known to whoever does the work and changes with it; a word kept on the machine is lost with it and read by nobody who answers for the account.
-Rejected: the word among the settings its supervisors say, for whom each new contact would be a step; an answer that tells a writer they are not taken, which judges a stranger aloud; a rule over names or domains, which a messenger does not give an app for every writer.
+An account at a server open to everyone, whose accounts no plugin has told the console of, was woken by each stranger there, and no word of one writer ends that.
+Rejected: gathering whoever the console can say nothing of unasked, which hides a supervisor nobody named yet; leaving all of them, which hides one for good;
+the word among the settings its supervisors say, for whom each new contact would be a step; an answer that tells a writer they are not taken, which judges a stranger aloud; a rule over names or domains, which a messenger does not give an app for every writer.
 Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "The account's word of a writer"; [cli/agent-signals.md](../specs/cli/agent-signals.md); [rest/agent-runner.md](../specs/rest/agent-runner.md), "A messenger: who wrote, and where the account listens".
 
 ## ADR-0325: What was written at a messenger while nothing listened is brought once its source listens again

@@ -2,6 +2,7 @@ import { getEventListeners, once } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import { type RestSignal, restRunnerWakeSchema } from "../schemas.js";
+import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { type OutsiderShape, outsidersOf, writerDigest } from "./messenger-outsiders.js";
 import type { KeptBySource } from "./runner.js";
 import {
@@ -817,6 +818,43 @@ describe.concurrent("the runner", () => {
     expect(first.atWork?.()).toBe(false);
     expect(first.holds?.("chat:outside")).toBe(false);
     expect(first.writerWords?.()).toEqual([]);
+
+    // What the account said of writers, those of this source alone, as it spells an account:
+    // its word of whoever the console can say nothing of among them (ADR-0355).
+    const worded = listening();
+    const source: WakeSource = {
+      ...worded.source,
+      writer: (named) => (/^W[0-9]+$/.test(named) ? named : undefined),
+    };
+    const word = (writer: string, how: string, of = "chat") => ({
+      source: of,
+      writer,
+      how,
+      at: WHEN,
+    });
+    setup({
+      sources: [source],
+      before: (made) => {
+        made.says.listens = {
+          revision: 3,
+          items: [],
+          writers: [
+            word(UNKNOWN_WRITERS, "gathered"),
+            word(UNKNOWN_WRITERS, "now", "mail"),
+            word("W1", "now"),
+            word("Tom", "off"),
+            word("W2", "quietly"),
+          ],
+        };
+      },
+    });
+    const host = await worded.host();
+    await until("the account's words", () => (host.writerWords?.() ?? []).length > 0);
+    const at = Date.parse(WHEN);
+    expect(host.writerWords?.()).toEqual([
+      { writer: UNKNOWN_WRITERS, how: "gathered", at },
+      { writer: "W1", how: "now", at },
+    ]);
 
     const said = listening();
     setup({

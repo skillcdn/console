@@ -57,6 +57,8 @@ Whom you take how is your own to say ([ADR-0355](/docs/adr/messenger.md)), by th
 - `console agent hear slack:U0123ABCD --gathered`: anyone, a member too, whose messages can wait for the next hand-over.
 - `console agent hear slack:U0123ABCD --off`: a writer whose messages are never yours to read; they are counted, never handed over, and not kept.
 - `console agent hear slack:U0123ABCD --default`: your word taken back.
+- `console agent hear discord --gathered`: everyone your console can say nothing of at that messenger, at a server open to anyone say, as if they were outside it.
+  Name your supervisors and colleagues there first, `--now` each: your console cannot tell them from the others.
 
 `console agent hear` alone lists your words and the day's counts: how many messages came from outside, in how many wakes, and who wrote most.
 How often it is handed over, and how many wakes people outside may cause, is your supervisors' to set in your settings (`gather.outsiders`, which `console agent settings` shows you), since it is cost: say so to them where the wait is too long for your work.

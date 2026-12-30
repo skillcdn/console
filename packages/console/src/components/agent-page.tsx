@@ -74,6 +74,7 @@ import {
   secretOfFile,
   shownAgent,
   shownAgentName,
+  UNKNOWN_WRITERS,
   usageLimitWindow,
   usageNear,
   usageSaidTogether,
@@ -3530,8 +3531,12 @@ function WriterGroup(props: { readonly writers: readonly WriterWord[] }) {
           const name = `${one.source}:${one.writer}`;
           return (
             <li key={name} className="sc-small sc-agent-secret">
-              <code className="sc-agent-listen-place">{name}</code>
+              {/* Of whoever the console can say nothing of there, the messenger is named and nobody. */}
+              <code className="sc-agent-listen-place">
+                {one.writer === UNKNOWN_WRITERS ? one.source : name}
+              </code>
               <span className="sc-muted">
+                {one.writer === UNKNOWN_WRITERS && `${words.unknown} · `}
                 {/* A way a newer console keeps is shown as it came. */}
                 {wordOf(words.hows, one.how)}
                 {" · "}
