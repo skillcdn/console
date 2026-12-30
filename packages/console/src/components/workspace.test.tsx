@@ -995,6 +995,15 @@ describe("the workspace's settings", () => {
     }
   });
 
+  it("says what the workspace is called and who changes it, where it is read and where the rest is changed", () => {
+    const { name, nameBy } = ENGLISH.messages.settings.workspace;
+    const read = drawn(<WorkspaceSettingsView workspace={{ ...workspace, name: "<b>Harbor" }} />);
+    expect(read).toContain(`<dt>${name}</dt><dd>&lt;b&gt;Harbor<`);
+    expect(read).toContain(nameBy);
+    const form = drawn(<WorkspaceSettingsForm workspace={workspace} onSubmit={nothing} />);
+    expect(form).toContain(nameBy);
+  });
+
   it("shows the settings as rows, the zone with its offset and the device's beside it", () => {
     const html = drawn(<WorkspaceSettingsView workspace={workspace} />);
     expect(html).toContain("sc-settings-item");

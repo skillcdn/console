@@ -63,7 +63,7 @@ export const frontEn = {
         `It is over, was used, or is for another account than ${login}. Ask whoever sent it for a new one.`,
     },
     name: "Name",
-    nameHint: "What its people see, on every page.",
+    nameHint: "What its people see, on every page. Whoever runs the console can change it later.",
     label: "Address",
     labelHint: "Lowercase letters, digits and hyphens. You cannot change it later.",
     labelMakes: (host: string) => `Your workspace is at ${host}. You cannot change it later.`,

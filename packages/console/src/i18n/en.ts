@@ -505,8 +505,11 @@ export const en = {
     },
     settings: {
       title: "Plugins",
-      empty: { title: "No plugins", body: "None is installed in this console's image." },
-      none: "The console has no plugins directory: none can be installed.",
+      empty: {
+        title: "No plugins",
+        body: "None is installed. Whoever runs the console installs them: ask them for the one you need.",
+      },
+      none: "Plugins cannot be installed yet: whoever runs the console names no directory for them.",
       about: "About",
       problems: "Why it cannot run",
       problemsRunning: "Problems",
@@ -769,8 +772,8 @@ export const en = {
       skillsAddressPlaceholder: "/gh/<owner>/<repo>",
       skillsAddressHint: (address: string | null) =>
         address === null
-          ? "Left empty, the project has no skills: the console names no address for the organization's."
-          : `Left empty, the organization's: ${address}`,
+          ? "Left empty, the project has no skills: the console has no default."
+          : `Left empty, the console's default: ${address}`,
       /** Said right under an address that is none, and under a mark that will not do. */
       skillsAddressProblem:
         "The address begins with a slash and names an owner and a repository: /gh/<owner>/<repo>.",
@@ -812,7 +815,7 @@ export const en = {
     packToken: {
       aria: "The SkillCDN token",
       intro:
-        "A private pack is read with a SkillCDN token for its repository; a public one needs none. Connect it with a code approved at SkillCDN, or paste a token made there by hand. The console keeps the token sealed and shows it to nobody. A project that reads the organization's pack may leave this to the workspace's token, on the Settings page.",
+        "A private pack is read with a SkillCDN token for its repository; a public one needs none. Connect it with a code approved at SkillCDN, or paste a token made there by hand. The console keeps the token sealed and shows it to nobody. A project that reads the default skills may leave this to the workspace's token, on the Settings page.",
       connectTitle: "With a code approved at SkillCDN",
       pasteTitle: "With a token made by hand",
       pasteAria: "Paste a token",
@@ -843,8 +846,8 @@ export const en = {
       title: "Settings",
       aria: "Project settings",
       edit: "Edit the project",
-      organizationsSkills: (address: string) => `The organization's: ${address}`,
-      noSkills: "None: the console names no address for the organization's.",
+      organizationsSkills: (address: string) => `The console's default: ${address}`,
+      noSkills: "None: the console has no default.",
       packToken: "SkillCDN token",
       packTokenNone: "None",
       packTokenSet: "Set",
@@ -1130,7 +1133,7 @@ export const en = {
           "What a plugin has to say to you: an account to link before you use it, or something of it that needs you. You are told once of each.",
         membership: "You were put in a project, as its member or its owner.",
         skills:
-          "For a person who keeps the organization's skills: notes on them wait. Told once a day at most, at the hour the settings of the skills keep.",
+          "For a person who keeps the default skills: notes on them wait. Told once a day at most, at the hour the settings of the skills keep.",
         workspace:
           "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
       },
@@ -1168,7 +1171,7 @@ export const en = {
         },
         {
           name: "What you are here",
-          says: "Your role, your title, whom you report to and your teams, and whether you keep the organization's skills, as an administrator sets them; the projects you are in; and how you were let in and whether you are still in, with since when where you are not.",
+          says: "Your role, your title, whom you report to and your teams, and whether you keep the skills, as an administrator sets them; the projects you are in; and how you were let in and whether you are still in, with since when where you are not.",
         },
         {
           name: "What you write",
@@ -1694,10 +1697,10 @@ export const en = {
     manageCategories: "Manage the categories",
     skills: "Skills",
     skillsSource: "Served by SkillCDN at",
-    skillsAddress: "The organization's skills",
+    skillsAddress: "Default skills",
     noSkillsAddress: "No address: each project names its own, or has none.",
     skillsFromConfiguration:
-      "Set by whoever runs the console, in its configuration: the deployment the skills are read through, and the organization's address.",
+      "The default is for every project that names no address of its own, which its settings take. Whoever runs the console sets the default, and where the skills are read from.",
     usage: {
       title: "What the workspace holds",
       intro:
@@ -1783,7 +1786,7 @@ export const en = {
       aria: "Who keeps the skills",
       keeper: "Kept by",
       keeperHint:
-        "The member who reads and closes everyone's notes on the organization's skills, a person or an agent account. With nobody named, the administrators read them.",
+        "The member who reads and closes everyone's notes on the skills, a person or an agent account. With nobody named, the administrators read them.",
       nobody: "Nobody",
       nobodyReads: "Nobody: the administrators read the notes.",
       unseen: "A member",
@@ -1798,7 +1801,7 @@ export const en = {
     },
     skillsToken: "SkillCDN token",
     skillsTokenIntro:
-      "Every project that names no address of its own, and holds no token of its own, reads the organization's pack with this token; a public pack needs none. Connect it with a code approved at SkillCDN, or paste a token made there by hand. The console keeps the token sealed and shows it to nobody.",
+      "Every project that names no address of its own, and holds no token of its own, reads the default skills with this token; a public pack needs none. Connect it with a code approved at SkillCDN, or paste a token made there by hand. The console keeps the token sealed and shows it to nobody.",
     services: {
       title: "Services",
       aria: "The services agents work with",
@@ -1892,6 +1895,8 @@ export const en = {
     workspace: {
       title: "Workspace",
       aria: "Workspace settings",
+      name: "Name",
+      nameBy: "Whoever runs the console can change it.",
       consoleVersion: "Console version",
       consoleTakes: (range: string) => `Takes the console command ${range}`,
       language: "Default language",
@@ -2346,7 +2351,7 @@ export const en = {
     list: "Skills",
     noAddress: {
       title: "No skills address yet",
-      body: "This console has no address for the organization's skills. Whoever runs it names a repository served by SkillCDN in its configuration.",
+      body: "A project names a repository served by SkillCDN in its settings. Whoever runs the console can name one for every project that names none.",
     },
     servedBy: "Served by",
     at: "at",
@@ -2770,7 +2775,8 @@ export const en = {
     source: {
       organization: "Of the organization",
       domain: "Of the domain",
-      listed: "Added by an administrator",
+      /** Written down by a login, by an administrator or as a workspace was made: its first administrator too. */
+      listed: "Added by their login",
     } satisfies Record<MembershipSource, string>,
     /** A person the organization let in, by the organization's name: never read as their own. */
     ofOrganization: (name: string) => `Member of ${name}`,

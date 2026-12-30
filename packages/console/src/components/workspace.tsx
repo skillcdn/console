@@ -224,6 +224,13 @@ export function WorkspaceSettingsView(props: WorkspaceSettingsViewProps) {
   };
   return (
     <dl className="sc-settings-list">
+      <div className="sc-settings-item">
+        <dt>{settings.name}</dt>
+        <dd>
+          {props.workspace.name}
+          <span className="sc-settings-note">{settings.nameBy}</span>
+        </dd>
+      </div>
       {props.console !== undefined && (
         <div className="sc-settings-item">
           <dt>{settings.consoleVersion}</dt>
@@ -412,6 +419,13 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   };
   return (
     <form className="sc-form sc-settings-form" aria-label={settings.aria} onSubmit={submit}>
+      <div className="sc-settings-row">
+        <div>
+          <p className="sc-settings-label">{settings.name}</p>
+          <p className="sc-settings-hint">{settings.nameBy}</p>
+        </div>
+        <p className="sc-settings-control">{props.workspace.name}</p>
+      </div>
       <div className="sc-settings-row">
         <div>
           <label className="sc-settings-label" htmlFor={ids.people}>

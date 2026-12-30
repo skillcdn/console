@@ -61,6 +61,32 @@ describe("the language packs", () => {
     expect(ko.board.decisions(2)).toBe("결정 2건");
   });
 
+  it("say nothing of an installation its reader did not make: whose the default skills are, whom to ask for a plugin, who let the first administrator in", () => {
+    for (const { label, messages } of DEFAULT_LANGUAGES) {
+      const { projects, settings, skills, plugins, people, notifications } = messages;
+      // One address for every workspace of a deployment is no organization's own.
+      const ofTheDefault = [
+        projects.form.skillsAddressHint(null),
+        projects.form.skillsAddressHint("/gh/acme/skills"),
+        projects.packToken.intro,
+        projects.settings.organizationsSkills("/gh/acme/skills"),
+        projects.settings.noSkills,
+        settings.skillsAddress,
+        settings.skillsFromConfiguration,
+        settings.skillsKeeper.keeperHint,
+        settings.skillsTokenIntro,
+        skills.noAddress.body,
+        notifications.settings.hints.skills,
+      ];
+      expect(
+        ofTheDefault.filter((text) => /organization|조직/i.test(text)),
+        label,
+      ).toEqual([]);
+      expect(plugins.settings.empty.body, label).not.toMatch(/image|이미지/i);
+      expect(people.source.listed, label).not.toMatch(/administrator|관리자/i);
+    }
+  });
+
   it("tells an agent plainly what to do, in the Korean words a reader pastes to it", () => {
     const { agents, connect, desk } = ko;
     const at = { origin: "https://console.test", install: "npm i", login: "console login" };

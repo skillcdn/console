@@ -446,8 +446,11 @@ export const ko: Messages = {
     },
     settings: {
       title: "플러그인",
-      empty: { title: "플러그인 없음", body: "이 콘솔의 이미지에 설치된 플러그인이 없습니다." },
-      none: "콘솔에 플러그인 디렉터리가 없어 설치할 수 없습니다.",
+      empty: {
+        title: "플러그인 없음",
+        body: "설치된 플러그인이 없습니다. 플러그인은 콘솔 운영자가 설치하니, 필요한 것이 있으면 요청하세요.",
+      },
+      none: "아직 플러그인을 설치할 수 없습니다. 콘솔 운영자가 플러그인 디렉터리를 설정하지 않았습니다.",
       about: "개요",
       problems: "실행할 수 없는 이유",
       problemsRunning: "문제",
@@ -684,8 +687,8 @@ export const ko: Messages = {
       skillsAddressPlaceholder: "/gh/<owner>/<repo>",
       skillsAddressHint: (address) =>
         address === null
-          ? "비우면 이 프로젝트에 스킬이 없습니다. 콘솔에 조직의 주소가 없습니다."
-          : `비우면 조직의 스킬: ${address}`,
+          ? "비우면 이 프로젝트에 스킬이 없습니다. 콘솔에 기본 스킬이 없습니다."
+          : `비우면 콘솔의 기본 스킬: ${address}`,
       skillsAddressProblem: "주소는 /로 시작하고 소유자와 저장소를 적습니다: /gh/<owner>/<repo>.",
       symbol: "마크",
       symbolProblem: "마크에는 띄어쓰기를 넣을 수 없습니다.",
@@ -723,7 +726,7 @@ export const ko: Messages = {
     packToken: {
       aria: "SkillCDN 토큰",
       intro:
-        "비공개 팩은 저장소에 대한 SkillCDN 토큰으로 읽습니다. 공개 팩에는 필요 없습니다. SkillCDN에서 승인한 코드로 연결하거나, 거기서 직접 만든 토큰을 붙여 넣으세요. 콘솔은 토큰을 암호화해 보관하고 누구에게도 보여 주지 않습니다. 조직의 팩을 읽는 프로젝트는 워크스페이스 설정의 토큰을 그대로 쓸 수 있습니다.",
+        "비공개 팩은 저장소에 대한 SkillCDN 토큰으로 읽습니다. 공개 팩에는 필요 없습니다. SkillCDN에서 승인한 코드로 연결하거나, 거기서 직접 만든 토큰을 붙여 넣으세요. 콘솔은 토큰을 암호화해 보관하고 누구에게도 보여 주지 않습니다. 기본 스킬을 읽는 프로젝트는 워크스페이스 설정의 토큰을 그대로 쓸 수 있습니다.",
       connectTitle: "SkillCDN에서 승인한 코드로",
       pasteTitle: "직접 만든 토큰으로",
       pasteAria: "토큰 붙여넣기",
@@ -754,8 +757,8 @@ export const ko: Messages = {
       title: "설정",
       aria: "프로젝트 설정",
       edit: "프로젝트 편집",
-      organizationsSkills: (address) => `조직의 스킬: ${address}`,
-      noSkills: "없음: 콘솔에 조직의 주소가 없습니다.",
+      organizationsSkills: (address) => `콘솔의 기본 스킬: ${address}`,
+      noSkills: "없음: 콘솔에 기본 스킬이 없습니다.",
       packToken: "SkillCDN 토큰",
       packTokenNone: "없음",
       packTokenSet: "설정됨",
@@ -1024,7 +1027,7 @@ export const ko: Messages = {
           "플러그인이 나에게 전할 것이 있을 때입니다. 쓰기 전에 연결할 계정이 있거나, 내가 살펴볼 일이 생겼을 때이며, 일마다 한 번만 알립니다.",
         membership: "프로젝트에 멤버나 소유자로 추가되었을 때입니다.",
         skills:
-          "조직의 스킬을 담당하는 사람에게만 옵니다. 스킬에 열린 메모가 있으면 스킬 설정의 점검 시각에 하루 한 번만 알립니다.",
+          "기본 스킬을 담당하는 사람에게만 옵니다. 스킬에 열린 메모가 있으면 스킬 설정의 점검 시각에 하루 한 번만 알립니다.",
         workspace:
           "관리자에게만 옵니다. GitHub 조직이나 Google Workspace 디렉터리를 몇 시간째 읽지 못했거나 연결되지 않아, 누가 들어올 수 있는지 다시 확인할 수 없을 때입니다.",
       },
@@ -1554,10 +1557,10 @@ export const ko: Messages = {
     manageCategories: "카테고리 관리",
     skills: "스킬",
     skillsSource: "SkillCDN 제공 주소",
-    skillsAddress: "조직의 스킬",
+    skillsAddress: "기본 스킬",
     noSkillsAddress: "주소 없음: 프로젝트마다 자기 주소를 두거나, 두지 않습니다.",
     skillsFromConfiguration:
-      "콘솔을 운영하는 쪽이 설정으로 정합니다. 스킬을 읽어 오는 배포와 조직의 주소.",
+      "기본 스킬은 자기 주소를 적지 않은 프로젝트가 씁니다. 프로젝트의 주소는 그 프로젝트의 설정에서 적습니다. 기본 스킬과 스킬을 읽어 오는 곳은 콘솔 운영자가 정합니다.",
     usage: {
       title: "워크스페이스 사용량",
       intro:
@@ -1641,7 +1644,7 @@ export const ko: Messages = {
       aria: "스킬 관리",
       keeper: "스킬 담당자",
       keeperHint:
-        "조직의 스킬에 남은 모든 메모를 읽고 닫는 구성원입니다. 사람이나 에이전트 계정을 지정할 수 있습니다. 지정하지 않으면 관리자가 메모를 읽습니다.",
+        "스킬에 남은 모든 메모를 읽고 닫는 구성원입니다. 사람이나 에이전트 계정을 지정할 수 있습니다. 지정하지 않으면 관리자가 메모를 읽습니다.",
       nobody: "없음",
       nobodyReads: "없음: 관리자가 메모를 읽습니다.",
       unseen: "구성원 한 명",
@@ -1656,7 +1659,7 @@ export const ko: Messages = {
     },
     skillsToken: "SkillCDN 토큰",
     skillsTokenIntro:
-      "자기 주소도 자기 토큰도 없는 모든 프로젝트가 이 토큰으로 조직의 팩을 읽습니다. 공개 팩에는 필요 없습니다. SkillCDN에서 승인한 코드로 연결하거나, 거기서 직접 만든 토큰을 붙여 넣으세요. 콘솔은 토큰을 암호화해 보관하고 누구에게도 보여 주지 않습니다.",
+      "자기 주소도 자기 토큰도 없는 모든 프로젝트가 이 토큰으로 기본 스킬을 읽습니다. 공개 팩에는 필요 없습니다. SkillCDN에서 승인한 코드로 연결하거나, 거기서 직접 만든 토큰을 붙여 넣으세요. 콘솔은 토큰을 암호화해 보관하고 누구에게도 보여 주지 않습니다.",
     services: {
       title: "서비스",
       aria: "에이전트가 쓰는 서비스",
@@ -1744,6 +1747,8 @@ export const ko: Messages = {
     workspace: {
       title: "워크스페이스",
       aria: "워크스페이스 설정",
+      name: "이름",
+      nameBy: "콘솔 운영자가 바꿀 수 있습니다.",
       consoleVersion: "콘솔 버전",
       consoleTakes: (range) => `받는 console 명령: ${range}`,
       language: "기본 언어",
@@ -2180,7 +2185,7 @@ export const ko: Messages = {
     list: "스킬",
     noAddress: {
       title: "아직 스킬 주소가 없습니다",
-      body: "이 콘솔에는 조직의 스킬 주소가 없습니다. 운영자가 설정에서 SkillCDN이 제공하는 저장소를 지정합니다.",
+      body: "프로젝트 설정에서 SkillCDN이 제공하는 저장소를 지정합니다. 따로 지정하지 않은 모든 프로젝트가 쓸 저장소는 콘솔 운영자가 정할 수 있습니다.",
     },
     servedBy: "제공:",
     at: "주소:",
@@ -2585,7 +2590,7 @@ export const ko: Messages = {
     source: {
       organization: "조직의 구성원",
       domain: "도메인의 계정",
-      listed: "관리자가 추가함",
+      listed: "로그인 아이디로 추가됨",
     },
     ofOrganization: (name) => `${name} 조직의 구성원`,
     ofDomain: (domain) => `${domain} 도메인의 계정`,
