@@ -6,7 +6,7 @@ import {
   LIMIT_SETS_AT_MOST,
   LIMIT_SETS_CHARACTERS_AT_MOST,
   limitsOf,
-  ownBoundsOf,
+  ownBoundsRead,
   parseLimitSets,
 } from "./limit-sets.js";
 
@@ -247,14 +247,35 @@ describe("parseLimitSets", () => {
   });
 });
 
-describe("ownBoundsOf", () => {
-  it("reads what a row keeps, and gives nothing for what does not read", () => {
-    expect(ownBoundsOf({ people: 12, storedBytes: 5 })).toEqual({ people: 12, storedBytes: 5 });
-    for (const kept of [null, undefined, {}, [], "people=3", 3, { seats: 3 }, { people: -1 }]) {
-      expect(ownBoundsOf(kept), JSON.stringify(kept)).toBeUndefined();
+describe("ownBoundsRead", () => {
+  it("reads what a row keeps, and gives nothing where it keeps none", () => {
+    expect(ownBoundsRead({ people: 12, storedBytes: 5 })).toEqual({
+      quotas: { people: 12, storedBytes: 5 },
+      unread: [],
+    });
+    for (const kept of [null, undefined, {}]) {
+      expect(ownBoundsRead(kept), JSON.stringify(kept)).toEqual({ quotas: undefined, unread: [] });
     }
-    // One bound that does not read spoils the row's own bounds whole: it was not written here.
-    expect(ownBoundsOf({ people: 12, plugins: "many" })).toBeUndefined();
+  });
+
+  it("names what does not read, which takes nothing of the others away", () => {
+    // Written by a later image, or while the package let more of it be.
+    const over = DEFAULT_QUOTAS.projectsPerWorkspace + 1;
+    expect(
+      ownBoundsRead({ people: 80, laterBound: 3, projectsPerWorkspace: over, plugins: "many" }),
+    ).toEqual({
+      quotas: { people: 80 },
+      unread: ["laterBound", "projectsPerWorkspace", "plugins"],
+    });
+    expect(ownBoundsRead({ seats: 3 })).toEqual({ quotas: undefined, unread: ["seats"] });
+    // A name that is no short word is not repeated, nor what is no object at all.
+    expect(ownBoundsRead({ "<script>": 3 })).toEqual({ quotas: undefined, unread: ["one"] });
+    for (const kept of [[], "people=3", 3]) {
+      expect(ownBoundsRead(kept), JSON.stringify(kept)).toEqual({
+        quotas: undefined,
+        unread: ["one"],
+      });
+    }
   });
 });
 
@@ -301,6 +322,7 @@ describe("limitsOf", () => {
       own: undefined,
       protect: undefined,
       unknownSet: undefined,
+      unread: [],
     });
   });
 
@@ -310,6 +332,7 @@ describe("limitsOf", () => {
       own: undefined,
       protect: { pointsPerMinute: 600, burst: 600, atOnce: 8, busyMsPerMinute: 30_000 },
       unknownSet: undefined,
+      unread: [],
     });
   });
 
@@ -322,6 +345,7 @@ describe("limitsOf", () => {
       own: { quotas: { people: 80 }, until },
       protect: { pointsPerMinute: 600, burst: 600, atOnce: 8, busyMsPerMinute: 30_000 },
       unknownSet: undefined,
+      unread: [],
     });
     expect(limitsOf(sets, { ...row, limits: { people: 80 } }).own).toEqual({
       quotas: { people: 80 },
@@ -335,6 +359,7 @@ describe("limitsOf", () => {
       own: undefined,
       protect: undefined,
       unknownSet: "gone",
+      unread: [],
     });
   });
 
@@ -344,6 +369,7 @@ describe("limitsOf", () => {
       own: undefined,
       protect: undefined,
       unknownSet: undefined,
+      unread: [],
     });
     expect(limitsOf(new Map(), { ...row, limitSet: "large" }).unknownSet).toBe("large");
   });

@@ -74,7 +74,7 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 
 `WORKSPACE_LIMIT_SETS` names sets of bounds: the people, the agent accounts, the bytes of the files and the plugins turned on that a workspace holds as a whole, beside the package's own bounds, which a set narrows and never widens.
 The code knows one name, `default`, for a workspace that names no set and for a console over its one database; any other is the operator's and means its numbers alone.
-A workspace is held to the package's bounds, then its set's, then what its own row says beyond them, until a moment or without end; a row naming a set the setting holds no more is served by `default`, and the operator's check says so.
+A workspace is held to the package's bounds, then its set's, then what its own row says beyond them, until a moment or without end; a row naming a set that is gone is served by `default`, one with a bound this image does not read is held to the others, and the operator's check says both.
 At a bound only the request that would add one more is refused; at four fifths its administrators are told, once a crossing.
 Every file it keeps is counted, in one place, with what is on its way: a process passes the bound by nothing, several by what the others write at that moment.
 Why: numbers under a name the code never reads keep what a set is sold as out of the code; refusing only the one more keeps a narrowed bound from being an outage.

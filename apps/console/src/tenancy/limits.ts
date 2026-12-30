@@ -4,7 +4,7 @@ import {
   DEFAULT_LIMIT_SET,
   eachOf,
   limitsOf,
-  ownBoundsOf,
+  ownBoundsRead,
   type ProtectFigures,
 } from "../config/limit-sets.js";
 import { recordOperatorAct } from "../db/control/audit.js";
@@ -61,6 +61,18 @@ const boundLines = (quotas: Partial<Quotas>, indent: string): string[] =>
     quotas[bound] === undefined ? [] : [`${indent}${bound}: ${quotas[bound]}`],
   );
 
+/** Whether the row's own bounds ended: they are kept as they were said, and hold no more. */
+const endedAt = (row: WorkspaceRow, now: Date): boolean =>
+  row.limitsUntil !== null && row.limitsUntil.getTime() <= now.getTime();
+
+/** What there is to know of bounds a row keeps and this build does not read; nothing where it reads them all. */
+const unreadSaid = (row: WorkspaceRow, unread: readonly string[]): string[] =>
+  unread.length === 0
+    ? []
+    : [
+        `${row.slug} keeps bounds of its own that this image does not read, and is not held to them: ${unread.join(", ")}`,
+      ];
+
 /** What a workspace is held to, in the words the operator reads. */
 export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Date): string {
   const held = limitsOf(config.limits.sets, row);
@@ -80,7 +92,7 @@ export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Dat
     );
   }
   if (held.own !== undefined) {
-    const ended = held.own.until !== undefined && held.own.until.getTime() <= now.getTime();
+    const ended = endedAt(row, now);
     lines.push(
       held.own.until === undefined
         ? "bounds of its own, without end:"
@@ -90,6 +102,7 @@ export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Dat
       ...boundLines(held.own.quotas, "  "),
     );
   }
+  lines.push(...unreadSaid(row, held.unread));
   return lines.join("\n");
 }
 
@@ -105,7 +118,7 @@ export type LimitsRefusal = "gone" | "no_sets" | "unknown_set" | "nothing_to_end
 
 /** What a workspace is held to, as the record says it: the set's name and its own bounds, each as it is typed. */
 function limitsRecorded(row: WorkspaceRow): string {
-  const own = ownBoundsOf(row.limits);
+  const { quotas: own } = ownBoundsRead(row.limits);
   return [
     row.limitSet ?? DEFAULT_LIMIT_SET,
     ...BOUND_NAMES.flatMap((bound) =>
@@ -158,7 +171,10 @@ export async function runWorkspaceLimits(
  * Changes what one workspace is held to, and writes the act to the operator's record with what
  * it was held to before and is from now on, and never a number of anybody's use. A set must be
  * one the setting holds, so that a typing mistake is said here and not found as a workspace held
- * to nothing; an end without bounds of its own to end is refused.
+ * to nothing; an end without bounds of its own to end is refused. Bounds that ended are over: one
+ * given after their end stands alone, and without an end where none is said, so that it holds.
+ * A bound that this image does not read stays as it is, for the image that wrote it, until the
+ * row's own bounds are cleared.
  */
 export async function changeWorkspaceLimits(
   context: LimitsContext,
@@ -187,13 +203,19 @@ export async function changeWorkspaceLimits(
         : `WORKSPACE_LIMIT_SETS names no set called ${asked.set}: it names ${names.join(", ")}`,
     );
   }
-  const before = asked.clear ? undefined : ownBoundsOf(row.limits);
-  const own: Partial<Quotas> = { ...before, ...asked.bounds };
+  const ended = endedAt(row, now);
+  const own: Readonly<Record<string, number>> = {
+    ...(asked.clear || ended ? {} : row.limits),
+    ...asked.bounds,
+  };
   const none = Object.keys(own).length === 0;
-  if (none && asked.until !== undefined && asked.until !== null) {
+  const revives = ended && !asked.clear && asked.until === null;
+  if (none && ((asked.until !== undefined && asked.until !== null) || revives)) {
     return refuse(
       "nothing_to_end",
-      "an end needs bounds of its own to end: say them with --limit <bound>=<number>",
+      ended && !asked.clear
+        ? `its own bounds ended ${row.limitsUntil?.toISOString()}: say those it is to have again with --limit <bound>=<number>`
+        : "an end needs bounds of its own to end: say them with --limit <bound>=<number>",
     );
   }
   if (asked.until instanceof Date && asked.until.getTime() <= now.getTime()) {
@@ -201,12 +223,15 @@ export async function changeWorkspaceLimits(
   }
   const changed = await setWorkspaceLimits(control, row.id, {
     ...(asked.set === undefined ? {} : { limitSet: asked.set }),
-    ...(asked.bounds === undefined && !asked.clear ? {} : { limits: none ? null : own }),
+    ...(asked.bounds === undefined && !asked.clear && !ended ? {} : { limits: none ? null : own }),
     // Cleared, or left with none, an end has nothing to end; said, it is kept as said.
+    // Bounds given after the end of those before have the end that was said with them, or none.
     ...(none
       ? { limitsUntil: null }
       : asked.until === undefined
-        ? {}
+        ? ended
+          ? { limitsUntil: null }
+          : {}
         : { limitsUntil: asked.until }),
   });
   if (changed === undefined) {
@@ -234,22 +259,25 @@ export async function changeWorkspaceLimits(
 
 /** What `admin workspace list` adds to a workspace's line of what it is held to; nothing where it is `default` and no more. */
 export function limitsNoted(row: WorkspaceRow, now: Date): string {
-  const own = ownBoundsOf(row.limits);
-  const ended = row.limitsUntil !== null && row.limitsUntil.getTime() <= now.getTime();
+  const { quotas: own, unread } = ownBoundsRead(row.limits);
   return [
     row.limitSet === null ? "" : `, set ${row.limitSet}`,
-    own === undefined || ended ? "" : ", bounds of its own",
+    own === undefined || endedAt(row, now) ? "" : ", bounds of its own",
+    unread.length === 0 ? "" : ", bounds of its own that do not read",
   ].join("");
 }
 
-/** What `admin workspace check` says there is to know of the workspaces' limits: a set a row names that the setting does not hold. */
+/** What `admin workspace check` says there is to know of the workspaces' limits: a set a row names that the setting does not hold, and bounds of a row's own that do not read. */
 export function limitsToKnow(config: WorkspacesConfig, rows: readonly WorkspaceRow[]): string[] {
   return rows.flatMap((row) => {
-    const { unknownSet } = limitsOf(config.limits.sets, row);
-    return unknownSet === undefined
-      ? []
-      : [
-          `${row.slug} names the set ${unknownSet}, which WORKSPACE_LIMIT_SETS does not hold: it is held to ${DEFAULT_LIMIT_SET}`,
-        ];
+    const { unknownSet, unread } = limitsOf(config.limits.sets, row);
+    return [
+      ...(unknownSet === undefined
+        ? []
+        : [
+            `${row.slug} names the set ${unknownSet}, which WORKSPACE_LIMIT_SETS does not hold: it is held to ${DEFAULT_LIMIT_SET}`,
+          ]),
+      ...unreadSaid(row, unread),
+    ];
   });
 }

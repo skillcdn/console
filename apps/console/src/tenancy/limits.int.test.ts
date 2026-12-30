@@ -1,7 +1,11 @@
 import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { listOperatorActs } from "../db/control/audit.js";
-import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
+import {
+  findWorkspaceRow,
+  setWorkspaceLimits,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
 import { DEFAULT_QUOTAS, quotasOf } from "../quotas.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
@@ -210,6 +214,93 @@ describe("admin workspace limits", () => {
     await limits("acme", "--clear", "--limit", "plugins=1");
     expect((await rowOf("acme")).limits).toEqual({ plugins: 1 });
     await limits("acme", "--clear");
+  });
+});
+
+describe("a workspace whose own bounds ended", () => {
+  const later = new Date("2031-06-01T12:00:00.000Z");
+  const then = (...words: string[]) =>
+    runWorkspaceAdmin(deployment.config, ["workspace", "limits", "acme", ...words], {
+      control: deployment.control,
+      clock: { now: () => later },
+    });
+
+  it("is held to one given after that, without an end where none is said, and to none of those that ended", async () => {
+    await limits("acme", "--limit", "people=80", "--until", "2031-03-31");
+    expect(await then("--limit", "plugins=4")).toEqual({
+      refused: false,
+      said: [
+        "acme is held to the set default",
+        "  projectsPerWorkspace: 10",
+        "  people: 5",
+        "bounds of its own, without end:",
+        "  plugins: 4",
+      ].join("\n"),
+    });
+    expect(await rowOf("acme")).toMatchObject({ limits: { plugins: 4 }, limitsUntil: null });
+    expect(await quotasAt("acme", later)).toMatchObject({ people: 5, plugins: 4 });
+  });
+
+  it("is given another until a day, and what ended before stays ended", async () => {
+    await limits("acme", "--clear", "--limit", "people=80", "--until", "2031-03-31");
+    await then("--limit", "plugins=4", "--until", "2031-06-30");
+    expect(await rowOf("acme")).toMatchObject({
+      limits: { plugins: 4 },
+      limitsUntil: new Date("2031-07-01T00:00:00.000Z"),
+    });
+    expect(await quotasAt("acme", later)).toMatchObject({ people: 5, plugins: 4 });
+  });
+
+  it("is told that they ended where only another end is said: which it is to have again is the operator's to say", async () => {
+    await limits("acme", "--clear", "--limit", "people=80", "--until", "2031-03-31");
+    for (const end of ["2031-06-30", "none"]) {
+      expect(await then("--until", end), end).toEqual({
+        refused: true,
+        said: "its own bounds ended 2031-04-01T00:00:00.000Z: say those it is to have again with --limit <bound>=<number>",
+      });
+    }
+    expect(await rowOf("acme")).toMatchObject({ limits: { people: 80 } });
+    // Put in a set, it is held to that set, and what ended does not come back without an end.
+    await then("--set", "large");
+    expect(await quotasAt("acme", later)).toMatchObject({ people: 50 });
+    expect(await rowOf("acme")).toMatchObject({ limits: null, limitsUntil: null });
+    await then("--set", "none");
+  });
+});
+
+describe("a workspace whose row keeps a bound this image does not read", () => {
+  it("is held to those it reads, and every word of the operator's names the others", async () => {
+    // As a later image writes it, one that knows a bound this one does not.
+    const row = await rowOf("acme");
+    const kept = { people: 80, laterBound: 3 };
+    await setWorkspaceLimits(deployment.control, row.id, { limits: kept, limitsUntil: null });
+    expect(await quotasAt("acme", NOW)).toMatchObject({ people: 80 });
+    const named =
+      "acme keeps bounds of its own that this image does not read, and is not held to them: laterBound";
+    expect(await limits("acme")).toEqual({
+      refused: false,
+      said: [
+        "acme is held to the set default",
+        "  projectsPerWorkspace: 10",
+        "  people: 5",
+        "bounds of its own, without end:",
+        "  people: 80",
+        named,
+      ].join("\n"),
+    });
+    const options = { control: deployment.control, clock };
+    const listed = await runWorkspaceAdmin(deployment.config, ["workspace", "list"], options);
+    expect("said" in listed ? listed.said : "").toContain(
+      ", bounds of its own, bounds of its own that do not read",
+    );
+    const checked = await runWorkspaceAdmin(deployment.config, ["workspace", "check"], options);
+    expect("said" in checked ? checked.said.split("\n") : []).toContain(`  ${named}`);
+    expect(checked).toMatchObject({ refused: false });
+    // Another bound given leaves it as it is, for the image that reads it; cleared, it is gone.
+    await limits("acme", "--limit", "plugins=2");
+    expect((await rowOf("acme")).limits).toEqual({ ...kept, plugins: 2 });
+    await limits("acme", "--clear");
+    expect((await rowOf("acme")).limits).toBeNull();
   });
 });
 

@@ -878,6 +878,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   `--set <name>` puts it in a set the setting names, `none` for `default`; a name the setting does not hold is refused, with the names it holds.
   `--limit <bound>=<number>`, once for each bound, gives it bounds of its own over its set's, and adds to those it has; `--clear` takes them away first.
   `--until <day>` ends them at the end of that day by the universal clock, as `2027-03-31`, or at a moment as ISO 8601 writes one; `none` holds them without end, which is how they are held unless said.
+  Bounds that ended are over: one given after their end stands alone, and without an end where none is said with it.
+  A bound the row keeps and this image does not read, one a later image wrote or one over what the package allows, holds nothing and leaves the others as they are; `limits`, `list` and `check` name it.
   A process reads a change within a minute, as it reads every change of the registry; bounds of its own that end, end by the clock in a process that never reads the row again.
   A workspace whose row names a set the setting holds no more is held to `default` and never refused: `admin workspace check` says it under `to know:`, and `admin workspace list` names the set of a workspace that is in one.
   Each change is written to the operator's record with what the workspace was held to before, and what after.

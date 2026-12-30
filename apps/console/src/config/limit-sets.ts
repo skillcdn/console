@@ -204,20 +204,38 @@ export function parseLimitSets(
   return problems.length > 0 ? { problems } : { sets };
 }
 
+/** The bounds a workspace's own row says beyond its set, and the names there that give none. */
+export interface OwnBounds {
+  /** Nothing where the row says no bound that reads. */
+  readonly quotas: Partial<Quotas> | undefined;
+  /** What the row keeps and this build reads no bound of, by a name that may be repeated. */
+  readonly unread: readonly string[];
+}
+
 /**
- * The bounds a workspace's own row says beyond its set, as the control database keeps them, or
- * nothing where it keeps none or what it keeps does not read: a row is written through the
- * operator's words, which hold it to this very rule, so one that does not read was written by
- * something else and gives nothing.
+ * The bounds a workspace's own row says beyond its set, as the control database keeps them. A row
+ * is written through the operator's words, which hold it to the rule of a set; one written by a
+ * later build, or under a wider bound of the package than this build's, says some this one does
+ * not read: each gives nothing, takes nothing of the others away, and is named to the operator.
  */
-export function ownBoundsOf(value: unknown): Partial<Quotas> | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
+export function ownBoundsRead(value: unknown): OwnBounds {
+  if (value === null || value === undefined) {
+    return { quotas: undefined, unread: [] };
   }
-  const parsed = boundsOf(value as Record<string, unknown>, "limits");
-  return "problems" in parsed || Object.keys(parsed.quotas).length === 0
-    ? undefined
-    : parsed.quotas;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    return { quotas: undefined, unread: ["one"] };
+  }
+  const quotas: Partial<Record<keyof Quotas, number>> = {};
+  const unread: string[] = [];
+  for (const [key, given] of Object.entries(value)) {
+    const parsed = boundsOf({ [key]: given }, "limits");
+    if ("problems" in parsed) {
+      unread.push(sayable(key));
+    } else {
+      Object.assign(quotas, parsed.quotas);
+    }
+  }
+  return { quotas: Object.keys(quotas).length === 0 ? undefined : quotas, unread };
 }
 
 /** One bound as an operator types it, `<name>=<number>`, or why it does not read. */
@@ -243,9 +261,9 @@ export function boundTyped(
 
 /**
  * What one workspace is held to (ADR-0365): the bounds of the set its row names, or of `default`
- * where it names none; what the row says of its own beyond them, with the moment that ends; what
- * the set lets it take of a process; and the name of a set the row names that the deployment
- * does not hold. Such a workspace is served by `default` and not refused: a set taken out of
+ * where it names none; what the row says of its own beyond them, with the moment that ends, and
+ * the names there that this build reads no bound of; what the set lets it take of a process; and
+ * the name of a set the row names that the deployment does not hold. Such a workspace is served by `default` and not refused: a set taken out of
  * the setting must not be an outage for whoever was in it, and `admin workspace check` says it.
  */
 export function limitsOf(
@@ -260,15 +278,17 @@ export function limitsOf(
   readonly own: { readonly quotas: Partial<Quotas>; readonly until: Date | undefined } | undefined;
   readonly protect: Protect | undefined;
   readonly unknownSet: string | undefined;
+  readonly unread: readonly string[];
 } {
   const named = row.limitSet ?? DEFAULT_LIMIT_SET;
   const found = sets.get(named);
   const set = found ?? sets.get(DEFAULT_LIMIT_SET);
-  const own = ownBoundsOf(row.limits);
+  const { quotas: own, unread } = ownBoundsRead(row.limits);
   return {
     quotas: set?.quotas ?? {},
     own: own === undefined ? undefined : { quotas: own, until: row.limitsUntil ?? undefined },
     protect: set?.protect,
     unknownSet: found === undefined && row.limitSet !== null ? row.limitSet : undefined,
+    unread,
   };
 }
