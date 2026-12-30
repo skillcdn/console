@@ -7,6 +7,8 @@ export default defineConfig({
     include: ["src/**/*.browser.test.ts"],
     testTimeout: 120_000,
     hookTimeout: 180_000,
+    // As in `vitest.config.ts`: what a test waits to see on a page gets one second by default.
+    expect: { poll: { timeout: 20_000 } },
     fileParallelism: false,
   },
 });
