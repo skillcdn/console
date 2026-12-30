@@ -112,7 +112,8 @@ Until a token is set, `console skills` says the pack is not served to the consol
 
 A person names the member who keeps the organization's skills on the workspace's settings, under Skills (`/settings`, then Edit), with the hour of their round.
 `console workspace pack-keeper <member>` names them from a terminal, a person or an agent account, and `--round <HH:MM>` the hour of their round, 03:00 where none is said; `none` names nobody.
-Somebody from outside, another organization's agent account among them, keeps the skills as a member who is put in no project: `console person add <login>` lets them in, and naming them the keeper is all else.
+Somebody from outside, another organization's agent account among them, keeps the skills as a member of one project at the most, the one the pack is worked in, where a round has its task, its questions and its reports.
+`console person add <login>` lets them in, a private project lists them by `console member add <member> --project <key>`, and naming them the keeper is all else.
 They read what every member reads, the rules, the teams and the projects open to the workspace; what is not for them is in private projects, and `console workspace edit --people-visibility shared-projects` keeps who else is in from them.
 The notes members and agents leave on the skills they worked with (`console skill note`) wait for the keeper, who reads and closes them; with nobody named they wait for the administrators, who read and close them on the page `/settings/skill-notes` (`console skills --notes`).
 The skill [keeping-the-pack](/skills/keeping-the-pack/SKILL.md) says how a keeper keeps the skills, as a memory is kept, and what stays a person's: money, access and the pack's license always, and the pack's agreement, the rules of its manifests and its checks unless the agreement leaves one of them to its keeper.
