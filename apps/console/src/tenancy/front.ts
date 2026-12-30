@@ -179,6 +179,11 @@ const STILL_AFTER_MS = 60_000;
  * for `stillAfterMs`; nothing where there is none to ask. The second is Node's own clock of a
  * connection, begun again by every byte: with someone to tell, it cuts nothing, and the server
  * sets it anew behind each answer.
+ *
+ * Node tells it to the answer it is sending and to no other. What was asked behind that one, on
+ * the same connection, is taken up as soon as it came and has nothing go over until its turn,
+ * whatever goes for those before it: it is timed here while it waits, or one connection that asks
+ * something of every workspace at once would keep every place for as long as it stands.
  */
 function followed(
   env: unknown,
@@ -203,6 +208,15 @@ function followed(
   outgoing.once("close", leave);
   if ("setTimeout" in outgoing && typeof outgoing.setTimeout === "function") {
     outgoing.setTimeout(stillAfterMs, still);
+  }
+  if ("socket" in outgoing && outgoing.socket === null) {
+    const waits = setTimeout(() => {
+      // One whose turn has come has Node's clock from there on.
+      if (outgoing.socket === null) {
+        still();
+      }
+    }, stillAfterMs);
+    outgoing.once("close", () => clearTimeout(waits));
   }
   return true;
 }

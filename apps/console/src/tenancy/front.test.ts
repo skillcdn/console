@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { AUTH_ROUTES } from "@skillcdn/console/api";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { ApiUnit } from "../roles/api.js";
 import { createFront, hostOfRequest, refusedWhileSuspended } from "./front.js";
@@ -170,6 +170,7 @@ function frontOf(
   const entered: string[] = [];
   const left: string[] = [];
   const streams: string[] = [];
+  const stood: string[] = [];
   const units: Units = {
     enter:
       over.enter ??
@@ -185,7 +186,7 @@ function frontOf(
         return {
           unit,
           streams: () => void streams.push(found.id),
-          still: () => undefined,
+          still: () => void stood.push(found.id),
           leave: () => void left.push(found.id),
         };
       }),
@@ -220,7 +221,7 @@ function frontOf(
         headers: { host, ...(accept === undefined ? {} : { accept }) },
       }),
     );
-  return { front, ask, entered, left, streams };
+  return { front, ask, entered, left, streams, stood };
 }
 
 const NOTHING = { error: { code: "not_found", message: "There is nothing at this path." } };
@@ -366,6 +367,50 @@ describe("routing by host", () => {
     // unit that waited for it would be held for as long as the process runs.
     await ask(Object.assign(new EventEmitter(), { closed: true }));
     expect(left).toEqual([acme.id, acme.id]);
+  });
+
+  it("times what was asked behind another on its connection by itself, and by the connection from its turn on", async () => {
+    vi.useFakeTimers();
+    try {
+      const { front, stood } = frontOf([acme]);
+      /** An answer as Node hands one over: with no socket while the connection is another answer's. */
+      const answering = () =>
+        Object.assign(new EventEmitter(), {
+          closed: false,
+          socket: null as object | null,
+          timed: [] as (() => void)[],
+          setTimeout(_ms: number, still: () => void) {
+            this.timed.push(still);
+          },
+        });
+      const ask = async (outgoing: ReturnType<typeof answering>) => {
+        const asked = new Request("https://sent.example.com/x", { headers: { host: acme.host } });
+        await front.fetch(asked, { outgoing });
+        return outgoing;
+      };
+      await ask(answering());
+      vi.advanceTimersByTime(59_000);
+      expect(stood).toEqual([]);
+      vi.advanceTimersByTime(1_000);
+      expect(stood).toEqual([acme.id]);
+
+      // Its turn came: from there on nothing but the connection's own clock says so.
+      const taken = await ask(answering());
+      vi.advanceTimersByTime(59_000);
+      taken.socket = {};
+      vi.advanceTimersByTime(600_000);
+      expect(stood).toEqual([acme.id]);
+      taken.timed[0]?.();
+      expect(stood).toEqual([acme.id, acme.id]);
+
+      // Gone before its turn: nothing is kept of it.
+      const gone = await ask(answering());
+      expect(vi.getTimerCount()).toBe(1);
+      gone.emit("close");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lets what a unit throws through, having let the request go", async () => {

@@ -1083,26 +1083,53 @@ describe("a workspace whose streams were cut for another", () => {
   });
 });
 
-describe("the one place of a process, held by a request whose answer has no end", () => {
-  /** Asks acme for a file without end, over a real connection, and what `reads` does with it; then globex, for a word. */
+describe("every place of a process, held by what one connection asked and has no answer of yet", () => {
+  /** What a unit answers here: a file without end, a stream that says something ten times a second, else a word. */
+  const answerOf = (request: Request): Response => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/file") {
+      return new Response(
+        new ReadableStream({
+          pull: (controller) => controller.enqueue(new Uint8Array(64 * 1024)),
+        }),
+        { headers: { "content-type": "application/octet-stream" } },
+      );
+    }
+    if (pathname === "/stream") {
+      let beat: NodeJS.Timeout | undefined;
+      return new Response(
+        new ReadableStream({
+          start: (controller) => {
+            beat = setInterval(
+              () => controller.enqueue(new TextEncoder().encode(": beat\n\n")),
+              100,
+            );
+          },
+          cancel: () => clearInterval(beat),
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }
+    return new Response("a word");
+  };
+
+  /**
+   * Asks everything of `held`, a workspace and a path each, at once over one real connection, and
+   * what `reads` does with it; then initech, for a word, in a process that keeps as many as `held`
+   * names. What initech was answered, and what became of each unit of the others by then.
+   */
   async function asked(
     { stillAfterMs, placeWaitedMs }: { stillAfterMs: number; placeWaitedMs: number },
     reads: (socket: Socket) => void,
-  ): Promise<{ readonly globex: string; readonly acme: readonly string[] }> {
+    held: readonly (readonly [slug: string, path: string])[] = [["acme", "/file"]],
+  ): Promise<{ readonly initech: string } & Readonly<Record<string, unknown>>> {
+    const slugs = [...new Set(held.map(([slug]) => slug))];
     const { units, builds } = unitsOf({
-      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: String(slugs.length) }),
       placeWaitedMs,
-      fetch: (request) =>
-        request.headers.get("host") === "acme.console.example.com"
-          ? new Response(
-              new ReadableStream({
-                pull: (controller) => controller.enqueue(new Uint8Array(64 * 1024)),
-              }),
-              { headers: { "content-type": "application/octet-stream" } },
-            )
-          : new Response("a word"),
+      fetch: answerOf,
     });
-    const rows = [rowOf("acme"), rowOf("globex")];
+    const rows = [...slugs, "initech"].map((slug) => rowOf(slug));
     const front = createFront({
       host: "console.example.com",
       workspaceOf: async (host) => rows.find((row) => row.host === host),
@@ -1118,24 +1145,40 @@ describe("the one place of a process, held by a request whose answer has no end"
       requestTimeoutMs: 60_000,
       logger: pino({ level: "silent" }),
     });
-    const ask = (host: string): Socket => {
+    const ask = (asks: typeof held, last = ""): Socket => {
       const socket = connect({ host: "127.0.0.1", port: server.port });
       socket.on("error", () => undefined);
-      socket.write(`GET /file HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+      socket.write(
+        asks
+          .map(
+            ([slug, path]) =>
+              `GET ${path} HTTP/1.1\r\nHost: ${slug}.console.example.com\r\n${last}\r\n`,
+          )
+          .join(""),
+      );
       return socket;
     };
-    const file = ask("acme.console.example.com");
+    const holder = ask(held);
     try {
-      await new Promise((resolve) => file.once("readable", resolve));
-      reads(file);
-      const word = ask("globex.console.example.com");
-      let globex = "";
+      await new Promise((resolve) => holder.once("readable", resolve));
+      await vi.waitFor(() => expect(builds).toHaveLength(slugs.length));
+      reads(holder);
+      const word = ask([["initech", "/word"]], "Connection: close\r\n");
+      let initech = "";
       for await (const chunk of word) {
-        globex += String(chunk);
+        initech += String(chunk);
       }
-      return { globex: globex.slice(0, globex.indexOf("\r\n")), acme: [...(builds[0]?.did ?? [])] };
+      return {
+        initech: initech.slice(0, initech.indexOf("\r\n")),
+        ...Object.fromEntries(
+          slugs.map((slug) => [
+            slug,
+            [...(builds.find(({ config: of }) => of.workspace.name === slug)?.did ?? [])],
+          ]),
+        ),
+      };
     } finally {
-      file.destroy();
+      holder.destroy();
       units.drain();
       await units.close();
       await server.close(AbortSignal.abort());
@@ -1144,9 +1187,31 @@ describe("the one place of a process, held by a request whose answer has no end"
 
   it("is given to another workspace once nobody reads the answer", async () => {
     expect(await asked({ stillAfterMs: 200, placeWaitedMs: 30_000 }, () => undefined)).toEqual({
-      globex: "HTTP/1.1 200 OK",
+      initech: "HTTP/1.1 200 OK",
       acme: ["drain", "close"],
     });
+  });
+
+  it("is given to another though more was asked on the connection, behind an answer nobody reads", async () => {
+    // Node says of a connection that it stands still to the answer it is sending, and to none behind it.
+    const held = [
+      ["acme", "/file"],
+      ["acme", "/word"],
+    ] as const;
+    expect(
+      await asked({ stillAfterMs: 200, placeWaitedMs: 30_000 }, () => undefined, held),
+    ).toEqual({ initech: "HTTP/1.1 200 OK", acme: ["drain", "close"] });
+  });
+
+  it("is given to another where it waits behind an answer that has no end and is read", async () => {
+    // The stream's own bytes keep the connection from ever standing still, and are none of the word's.
+    const held = [
+      ["acme", "/stream"],
+      ["globex", "/word"],
+    ] as const;
+    expect(
+      await asked({ stillAfterMs: 200, placeWaitedMs: 30_000 }, (socket) => socket.resume(), held),
+    ).toEqual({ initech: "HTTP/1.1 200 OK", acme: [], globex: ["drain", "close"] });
   });
 
   it("is kept from another for as long as the answer is read, slowly as it may be", async () => {
@@ -1160,7 +1225,7 @@ describe("the one place of a process, held by a request whose answer has no end"
             clearInterval(reading);
             reading = setInterval(() => socket.read(), 50);
           });
-          expect(kept).toEqual({ globex: "HTTP/1.1 503 Service Unavailable", acme: [] });
+          expect(kept).toEqual({ initech: "HTTP/1.1 503 Service Unavailable", acme: [] });
         },
         { timeout: 60_000 },
       );
