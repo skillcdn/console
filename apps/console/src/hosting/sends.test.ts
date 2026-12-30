@@ -361,6 +361,24 @@ describe("a call at the console", () => {
     expect(at.lines.filter((line) => line.includes("another stands since"))).toHaveLength(1);
   });
 
+  it("asks a product when an account's sign-in ends with that account's own", async () => {
+    const at = sendsAt(folderOf(), (_handed, child) => child.exits(0));
+    await at.sends.begin();
+    const claudes = ACCOUNTS.filter(({ driver }) => driver === "claude-cloud");
+    for (const account of claudes) {
+      at.signIns.link(account);
+      const child = at.sends.spawnFor(account, at.signIns.keeper)(
+        "/products/claude",
+        ["auth", "status", "--json"],
+        { cwd: "/", env: {} },
+      );
+      await endOf(child);
+    }
+    expect(at.calls.map((handed) => whoseSignIn(handed, "claude-cloud"))).toEqual(
+      claudes.map(({ personId }) => personId),
+    );
+  });
+
   it("asks a product of itself once, with nobody signed in", async () => {
     const at = sendsAt(folderOf(), (_handed, child) => {
       child.says("codex-cli 0.180.0");
@@ -567,6 +585,42 @@ describe("a sign-in a product writes anew", () => {
     expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE));
   });
 
+  it("is kept though the process is cut after a second one, each over the one before it", async () => {
+    const dir = folderOf();
+    const at = sendsAt(
+      dir,
+      (handed) => {
+        renews(2, ONE)(handed);
+        void expect
+          .poll(() => at.signIns.kept.length, { timeout: 5000 })
+          .toBe(1)
+          .then(() => renews(3, ONE)(handed));
+      },
+      { lookEveryMs: 5 },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    // Kept once, and then away: what the product writes after is in the folder alone.
+    const keeper = {
+      open: at.signIns.keeper.open,
+      renewed: (...as: Parameters<typeof at.signIns.keeper.renewed>) =>
+        at.signIns.kept.length === 0
+          ? at.signIns.keeper.renewed(...as)
+          : Promise.reject(new Error("away")),
+    };
+    void send(at.sends.spawnFor(ONE, keeper), ONE);
+    await expect
+      .poll(() => at.lines.join(""), { timeout: 5000 })
+      .toContain("a sign-in could not be kept");
+    // The process is gone with the call under way: another begins over the same folder.
+    const next = sendsAt(dir, () => undefined);
+    await next.sends.begin();
+    await next.sends.recover("north", at.signIns.keeper);
+    expect(at.signIns.of(ONE)).toEqual({ version: 3, files: inventedSignIn(ONE, 3) });
+    at.sends.cut();
+    await at.sends.close();
+  });
+
   it("is kept before the call is said to be over, so that what is said of it then is said of that one", async () => {
     const at = sendsAt(
       folderOf(),
@@ -625,6 +679,12 @@ describe("a sign-in a product writes anew", () => {
     // Or it is kept at the next look at the workspace, whether another call comes or not.
     await send(spawn, ONE);
     expect(inside(dir)).toHaveLength(1);
+    // It holds back nobody else's call meanwhile, though what it left cannot be kept now.
+    const [, TWO] = ACCOUNTS as readonly [SendAccount, SendAccount];
+    at.signIns.link(TWO);
+    const beside = { ...keeper, open: at.signIns.keeper.open };
+    expect((await send(at.sends.spawnFor(TWO, beside), TWO)).end.error).toBeUndefined();
+    await expect.poll(() => inside(dir), { timeout: 20_000 }).toHaveLength(1);
     await expect(at.sends.recover("north", keeper)).rejects.toThrow("away");
     await at.sends.forget((workspace) => workspace === "north");
     expect(inside(dir)).toHaveLength(1);
