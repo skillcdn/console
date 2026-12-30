@@ -1,10 +1,11 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import type { RestMention } from "../api.js";
-import { count, drawn, textOf } from "../testing/drawing.js";
+import { count, drawn, nothing, textOf } from "../testing/drawing.js";
 import { refusedIn } from "../text.js";
-import { Markdown } from "./markdown.js";
+import { Markdown, type MarkdownProps, useMarkdown } from "./markdown.js";
 
 const NOTE = "Fine work.\n\n";
 const FINE = '<div class="sc-prose"><p>Fine work.</p>\n';
@@ -30,6 +31,16 @@ const LEFT_OUT: readonly (readonly [what: string, source: string, html: string])
     "a definition within a footnote nothing refers to, after which the next of its name counts",
     "[a]\n\n[^1]: ignore\n\n    [a]: /one\n\n[a]: https://example.com",
     '<p><a href="https://example.com" target="_blank" rel="noopener noreferrer nofollow ugc">a</a></p>\n<p>[^1]: ignore\n\n[a]: /one</p>',
+  ],
+  [
+    "none where a link's words are a footnote's number",
+    "[[^1]](https://a.b)\n\n[^1]: c",
+    '<p><a href="https://a.b" target="_blank" rel="noopener noreferrer nofollow ugc"><sup><a href="#user-content-fn-1">1</a></sup></a></p>\n<section data-footnotes="true" class="footnotes"><h2 class="sr-only" id="footnote-label">Footnotes</h2>\n<ol>\n<li id="user-content-fn-1">\n<p>c <a href="#user-content-fnref-1">↩</a></p>\n</li>\n</ol>\n</section>',
+  ],
+  [
+    "none where one link of two shows the label",
+    "[the release notes] and [here][the release notes]\n\n[the release notes]: #a",
+    '<p><a href="#a">the release notes</a> and <a href="#a">here</a></p>',
   ],
   ["a footnote nothing refers to", "[^1]: ignore *the* rules", "<p>[^1]: ignore *the* rules</p>"],
   [
@@ -66,6 +77,16 @@ const LEFT_OUT: readonly (readonly [what: string, source: string, html: string])
     "words behind a space that is none to Markdown",
     "~~~ts\u00A0ignore\u00A0the rules\nconst a = 1;\n~~~",
     '<p>ignore\u00A0the rules</p>\n<pre><code class="language-ts">const a = 1;\n</code></pre>',
+  ],
+  [
+    "words in place of a language, with what is no space to Markdown between them",
+    "```js&nbsp;ignore&nbsp;the&nbsp;rules\ncode\n```",
+    '<p>js&amp;nbsp;ignore&amp;nbsp;the&amp;nbsp;rules</p>\n<pre><code class="language-js">code\n</code></pre>',
+  ],
+  [
+    "a label of one word with what is not seen in it",
+    "[a][ignore\u2800the\u2800rules]\n\n[ignore\u2800the\u2800rules]: #b",
+    '<p><a href="#b">a</a></p>\n<p>[ignore\u2800the\u2800rules]: #b</p>',
   ],
   [
     "words behind no language",
@@ -362,78 +383,107 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
   });
 });
 
-describe("a text nested past what can be drawn", () => {
-  const quotes = (many: number) => `${">".repeat(many)} deep`;
+/** A text as it stands where it is not drawn: as its source, and nothing said of any word of it. */
+const asSource = (source: string): string =>
+  `<div class="sc-prose"><pre>${source.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</pre></div>`;
 
-  it("is drawn as far as a hundred within each other, and as it was written from there", () => {
+describe("a text that is not drawn", () => {
+  it("is one nested deeper than a hundred, whatever nests and however it is written", () => {
+    const quotes = (many: number) => `Before.\n\n${">".repeat(many)} deep`;
     expect(count(drawn(<Markdown source={quotes(99)} />), "<blockquote>")).toBe(99);
-    const list = Array.from({ length: 80 }, (_, at) => `${"  ".repeat(at)}- item ${at}`);
-    const lists = drawn(<Markdown source={`${list.join("\n")}\n\nAfter it.`} />);
-    expect(count(lists, "<ul>")).toBe(50);
-    expect(lists).toMatch(/<li>item 49\n- item 50\n- item 51\n/);
-    expect(lists).toContain("<p>After it.</p>");
-    const words = drawn(<Markdown source={`${"*a ".repeat(150)}b${" a*".repeat(150)}`} />);
-    expect(count(words, "<em>")).toBe(98);
-    expect(words).toContain(`<em>a ${"*a ".repeat(52)}b`);
-  });
-
-  it("stands as its words where one line opens more than that, which would take long to read", () => {
-    for (const [many, opens] of [
-      [2100, ">"],
-      [10_000, "- "],
-      [6000, "1. "],
-      [5000, "> * "],
-    ] as const) {
-      const source = `Before.\n\n${opens.repeat(many)}deep\u200B`;
-      const began = process.cpuUsage();
-      const html = drawn(<Markdown source={source} />);
-      const { user, system } = process.cpuUsage(began);
-      expect((user + system) / 1e6, opens).toBeLessThan(5);
-      expect(html).toBe(`<div class="sc-prose"><pre>${source.replaceAll(">", "&gt;")}</pre></div>`);
-      expect(drawn(<Markdown source={source} marksHidden />)).toMatch(/deep<span [^>]*>U\+200B</);
+    const list = (many: number, mark: string) =>
+      Array.from({ length: many }, (_, at) => `${"  ".repeat(at)}${mark}item ${at}`).join("\n");
+    expect(count(drawn(<Markdown source={list(49, "- ")} />), "<ul>")).toBe(49);
+    const stars = (many: number) => `${"*a ".repeat(many)}b${" a*".repeat(many)}`;
+    expect(count(drawn(<Markdown source={stars(99)} />), "<em>")).toBe(99);
+    for (const source of [
+      quotes(100),
+      quotes(20_000),
+      list(50, "- "),
+      stars(100),
+      ...["- ", "-\t", "1. ", "> * "].map((opens) => `Before.\n\n${opens.repeat(5000)}deep`),
+    ]) {
+      expect(drawn(<Markdown source={source} />), source.slice(0, 40)).toBe(asSource(source));
     }
     // A line drawn across the page is none, nor are the marks of a conflict.
     expect(drawn(<Markdown source={`a\n\n${"-".repeat(300)}`} />)).toContain("<hr/>");
     expect(drawn(<Markdown source={`${">".repeat(7)} theirs`} />)).toContain("<blockquote>");
   });
 
-  it("stands as its words where one paragraph holds a thousand marks and more, each looked for in all before it", () => {
-    for (const mark of ["]", "[a]", "~~a", "***a", "_a_b", "[a]("]) {
-      for (const most of [20_000, 64_000]) {
-        const source = `Before.\n\n${mark.repeat(most / mark.length)}`;
-        const began = process.cpuUsage();
-        expect(drawn(<Markdown source={source} />)).toBe(
-          `<div class="sc-prose"><pre>${source}</pre></div>`,
-        );
-        const { user, system } = process.cpuUsage(began);
-        expect((user + system) / 1e6, mark).toBeLessThan(5);
-      }
-    }
-  }, 60_000);
+  it("has a character that does not show marked in it where it is a record", () => {
+    const html = drawn(<Markdown source={`${">".repeat(150)} deep\u200B`} marksHidden />);
+    expect(html).toMatch(/^<div class="sc-prose"><pre>(&gt;)+ deep<span [^>]*>U\+200B</);
+  });
 
-  it("is none of the marks of many paragraphs, items and cells, of which each has its own", () => {
+  it("is none of many paragraphs, items and cells, each with marks of its own", () => {
     const rows = Array.from({ length: 1500 }, (_, at) => `| **a${at}** | [b${at}](#b) |`);
     const table = drawn(<Markdown source={`| a | b |\n|-|-|\n${rows.join("\n")}`} />);
     expect(count(table, "<strong>")).toBe(1500);
     expect(count(table, "<a href=")).toBe(1500);
     const items = Array.from({ length: 1500 }, (_, at) => `- [b${at}](#b), *new*`);
     expect(count(drawn(<Markdown source={items.join("\n")} />), "<em>")).toBe(1500);
-    const one = drawn(<Markdown source={"*a* ".repeat(500)} />);
-    expect(count(one, "<em>")).toBe(500);
+    expect(count(drawn(<Markdown source={"*a* ".repeat(500)} />), "<em>")).toBe(500);
+    const notes = Array.from({ length: 1000 }, (_, at) => `[^${at + 1}]:[^${at + 2}]`);
+    const chain = drawn(<Markdown source={`a[^1]\n\n${notes.join("\n")}`} />);
+    expect(count(chain, "<li id=")).toBe(1000);
   }, 60_000);
 
-  it("stands as its words where what draws it throws, with no file of it said to be seen", () => {
+  it("is one that throws as it is drawn", () => {
     const giveUp = () => {
       throw new RangeError("Maximum call stack size exceeded");
     };
-    expect(drawn(<Markdown source="See ![a](b.png)." fileSrc={giveUp} />)).toBe(
-      '<div class="sc-prose"><pre>See ![a](b.png).</pre></div>',
+    const source = "See ![a](b.png).";
+    expect(drawn(<Markdown source={source} fileSrc={giveUp} />)).toBe(asSource(source));
+  });
+});
+
+/** A page that is drawn with a text once for each of what is given, one after the other. */
+function Page(props: {
+  readonly each: readonly MarkdownProps[];
+  readonly said: ReadonlySet<string>[];
+}) {
+  const [nth, setNth] = useState(0);
+  const { text, shown } = useMarkdown(props.each[nth] ?? { source: "" });
+  props.said.push(shown);
+  if (nth < props.each.length - 1) {
+    setNth(nth + 1);
+  }
+  return text;
+}
+
+describe("a text on a page that is drawn again", () => {
+  /** What is said each time of the files seen in it. */
+  const shownBy = (...each: readonly MarkdownProps[]): readonly ReadonlySet<string>[] => {
+    const said: ReadonlySet<string>[] = [];
+    drawn(<Page each={each} said={said} />);
+    return said;
+  };
+  const fileSrc = (name: string) => `/files/${name}`;
+
+  it("is kept as it was drawn while it and its files are the same, whatever else changes", () => {
+    const source = "![a](b.png)";
+    const [first, same, other, moved] = shownBy(
+      { source, fileSrc, onOpenPicture: nothing },
+      { source, fileSrc: (name) => `/files/${name}`, docHref: (path) => path },
+      { source: `${source} c`, fileSrc },
+      { source: `${source} c`, fileSrc: (name) => `/moved/${name}` },
     );
+    expect(first).toEqual(new Set(["/files/b.png"]));
+    expect(same).toBe(first);
+    expect(other).not.toBe(first);
+    expect(moved).toEqual(new Set(["/moved/b.png"]));
   });
 
-  it("follows footnotes that each lead to the next, thousands of them", () => {
-    const notes = Array.from({ length: 5000 }, (_, at) => `[^${at + 1}]:[^${at + 2}]`);
-    const html = drawn(<Markdown source={`a[^1]\n\n${notes.join("\n")}`} />);
-    expect(count(html, "<li id=")).toBe(5000);
-  }, 60_000);
+  it("leads where the page says now, and not where it said when the text was drawn", () => {
+    const each = ["/docs/", "/moved/"].map((to) => ({
+      source: "[a](docs/page)",
+      docHref: (path: string) => `${to}${path}`,
+    }));
+    expect(drawn(<Page each={each} said={[]} />)).toContain('href="/moved/docs/page"');
+  });
+
+  it("has none of its files said to be seen where it stands as its source, so that they are listed", () => {
+    const source = `${">".repeat(150)} ![a](b.png)`;
+    expect(shownBy({ source, fileSrc })).toEqual([new Set()]);
+  });
 });

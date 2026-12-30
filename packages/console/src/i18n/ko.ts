@@ -2159,6 +2159,9 @@ export const ko: Messages = {
       customer: "고객 연락처 명함",
     },
   },
+  prose: {
+    misses: "이 글에는 여기에 보이지 않는 말이 있습니다. 원문 보기",
+  },
   pictures: {
     open: (name) => `그림 ${name} 크게 보기`,
     label: (name) => `그림 ${name}, 크게`,

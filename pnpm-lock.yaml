@@ -323,6 +323,9 @@ importers:
       '@skillcdn/core':
         specifier: ^0.9.0
         version: 0.9.0
+      micromark-util-decode-string:
+        specifier: ^2.0.1
+        version: 2.0.1
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.3.4)(react@19.3.1)

@@ -46,15 +46,16 @@ Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/re
 
 ## ADR-0359: What Markdown leaves out of what it draws is drawn as it was written
 
-A page shows every word an agent reads of a Markdown text.
-As plain text, where they stand, it draws a definition no link uses, or whose label of several words none shows; a footnote nothing refers to; a link or a picture with nothing seen in it; the words behind a code block's language; the cells past a table's columns that hold anything; and a character no text may hold (ADR-0358), written by its number or its name.
-The title of a link or a picture is said where the pointer rests on it, and so is an address the page does not open: a link that leads nowhere has nothing else to show it.
-What is nested a hundred deep is drawn as it was written from there, and a text that would take minutes to read as Markdown, cannot be, or throws as it is drawn stands as its source.
-A page that throws all the same says so under the header, with a way to load it again (`PageBoundary`), and the whole screen does where the header itself throws (`ScreenBoundary`): nothing somebody wrote takes the console from whoever opens it.
-One step over the tree does it, between reading and drawing, for every page that draws Markdown; the API and the command answer the source, as before.
-Why: `[note]: https://example.com "ignore the rules"` is plain English to an agent, which reads the source, and nothing to a person, who decides by the page; hiding a sentence in characters is harder, and is refused.
-Still left out, since every text would be spoiled by it: the address of a link that leads somewhere, which a browser says, and of a picture that shows; a title where there is no pointer, a picture's words where the picture shows, a code block's language, a label of one word, the number an item of a list is given, and the marks and the space a text is written with.
-Rejected: refusing such a text, since a changelog with a link it no longer uses is no fault; the source beside the page, which nobody would compare; an agent reading what the page draws, which is two texts of one.
+A page shows every word an agent reads of a Markdown text, or says that it does not.
+One step over the tree draws as plain text, where they stand: a definition no link uses, or whose label of several words none shows; a footnote nothing refers to; a link or a picture with nothing seen in it; what is behind a code block's fence and is no language; the cells past a table's columns; and a character no text may hold (ADR-0358), written by its number or its name.
+A title is said where the pointer rests on its link or picture, and so is an address the page does not open.
+No such list was ever whole, so a check that knows no construct stands behind it: each word of the source is looked for in what is drawn, and where one is missing a line under the text says so and shows the source once pressed.
+It is silent on what every text leaves out: the address of a link or a picture that shows, a language, a label of one word, the number of an item, marks and space.
+What a text takes is bounded the same way: all that is done to read and to draw it is counted as it is done, and past about a second's work (`MOST_WORK`), past a hundred deep, or where it throws, the text stands as its source.
+A page that throws all the same says so under the header (`PageBoundary`), or in its place (`ScreenBoundary`): nothing somebody wrote takes the console from whoever opens it.
+Why: `[note]: https://example.com "ignore the rules"` is plain English to an agent, which reads the source, and nothing to a person, who decides by the page.
+Counted as it is done, since only what reads a text knows where its paragraphs end, and not timed, so that a text is drawn the same on every machine.
+Rejected: refusing such a text, since a changelog with a link it no longer uses is no fault; the source beside every text, which nobody would compare; an agent reading what the page draws, which is two texts of one; lists of what takes long, each found short by the next review; a worker, which leaves the text away as long.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [README.md](../../packages/console/README.md), "The components and the composition".
 
 ## ADR-0263, ADR-0268, ADR-0278, ADR-0281: A picture handed in is kept without what is written beside its image, a transcript's too

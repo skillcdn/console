@@ -187,6 +187,8 @@ export interface PictureThumbProps {
   readonly onOpen: (picture: Picture, opener: HTMLElement) => void;
   /** What is said where the pointer rests on it, as a text gives a picture it names. */
   readonly title?: string | undefined;
+  /** Called where the picture cannot be had, for whoever has words to put in its place. */
+  readonly onGone?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -208,6 +210,7 @@ export function PictureThumb(props: PictureThumbProps) {
         loading="lazy"
         decoding="async"
         draggable={false}
+        onError={props.onGone}
       />
     </button>
   );

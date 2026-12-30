@@ -99,7 +99,10 @@ Read the conventions below, then the page of the resource at hand.
   a definition nothing uses, or whose label is several words no link shows; a footnote nothing refers to; a link or a picture with nothing seen in it;
   the words behind the language of a block of code, above the block; the cells of a row past the columns of its table, where they hold anything, in the last of them; and a character the console takes in no text, written by its number or its name (`&#x200B;`, `&zwj;`).
   A link and a picture say their title where the pointer rests on them, and one whose address the page does not open says the address there.
-  What is nested past a hundred deep, quotes, lists or marked words within each other, is drawn as it was written from there; a text one line of which opens a hundred quotes or lists, one paragraph of which holds more than a thousand brackets, stars, underlines and tildes, or that cannot be read as Markdown at all, stands as its source.
+  A picture without words that cannot be had stands as it was written.
+  Where a word of a text is still on the page nowhere, where a link within a picture's words leads say, a line under the text says so and shows the source once pressed;
+  it says nothing of what a page may leave out: the address of a link or a picture that shows, a block of code's language, a label of one word, the number of an item, and marks of punctuation.
+  A text stands as its source where drawing it would take longer than about a second, told by what is done over it and not by the clock, so that it is the same on every machine; where quotes, lists or marked words nest deeper than a hundred; and where it cannot be read as Markdown at all.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
   Every code and when it is answered is under [The refusals](rest/refusals.md), or beside its route where one subject alone answers it: an agent account with its runner, secrets and sessions, a team, a member's address and manager, the workspace's settings, a note on the pack.
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.

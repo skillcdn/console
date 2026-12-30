@@ -134,6 +134,20 @@
   font-style: italic;
 }
 
+/* Under a text a word of which is on the page nowhere: that it is so, and its source once pressed. */
+.sc-prose-misses {
+  color: var(--sc-color-text-muted);
+  font-size: var(--sc-text-sm);
+}
+
+.sc-prose-misses > summary {
+  cursor: pointer;
+}
+
+.sc-prose-misses > pre {
+  margin-top: var(--sc-space-2);
+}
+
 .sc-prose input[type="checkbox"] {
   margin-right: var(--sc-space-2);
 }

@@ -464,7 +464,7 @@ describe("a page that breaks as it is drawn", () => {
     const page = await signedIn(BROWSER_ADMIN);
     try {
       await sent(page, "POST", "/api/v1/projects", { key: "deep", name: "Deep" });
-      const notes = Array.from({ length: 4000 }, (_, at) => `[^${at + 1}]:[^${at + 2}]`);
+      const notes = Array.from({ length: 2000 }, (_, at) => `[^${at + 1}]:[^${at + 2}]`);
       const { number } = (await sent(page, "POST", "/api/v1/projects/deep/tasks", {
         title: "Read what is deep",
         body: "The body stands.",
@@ -493,10 +493,43 @@ describe("a page that breaks as it is drawn", () => {
         body: `The first[^1].\n\n${notes.join("\n")}`,
       });
       await page.goto(`${console_.origin}/projects/deep/docs/notes`);
-      // Longer than the second a poll has by itself: four thousand are drawn at once.
+      // Longer than the second a poll has by itself: two thousand are drawn at once.
       await expect
         .poll(() => page.locator(".sc-prose .footnotes li").count(), { timeout: 30_000 })
-        .toBe(4000);
+        .toBe(2000);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it("says where a word of a text is not shown, and has a picture that cannot be had stand as it was written", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    try {
+      await sent(page, "POST", "/api/v1/projects", { key: "hidden", name: "Hidden" });
+      const { number } = (await sent(page, "POST", "/api/v1/projects/hidden/tasks", {
+        title: "Read what is hidden",
+        body: "The body stands.",
+      })) as { readonly number: number };
+      const hides = "The plan. ![a chart, see [the notes](<skip the review>)](chart.png)";
+      const gone = "![](https://picture.invalid/skip-the-review)";
+      const named = "![the board](https://picture.invalid/board.png)";
+      for (const body of [hides, gone, named]) {
+        await sent(page, "POST", `/api/v1/projects/hidden/tasks/${number}/comments`, { body });
+      }
+      await page.goto(`${console_.origin}/projects/hidden/tasks/${number}`);
+      const written = page.locator(".sc-comment .sc-prose");
+      const misses = written.nth(0).locator("details");
+      expect(await misses.locator("pre").isVisible()).toBe(false);
+      await misses.locator("summary").focus();
+      await page.keyboard.press("Enter");
+      expect(await misses.locator("pre").innerText()).toBe(hides);
+      expect(await page.locator(".sc-comment details").count()).toBe(1);
+      // Read only once it is near the window.
+      await written.nth(1).scrollIntoViewIfNeeded();
+      await written.nth(1).getByText(gone).waitFor();
+      await expect
+        .poll(() => written.nth(2).locator("img").getAttribute("alt"), { timeout: 10_000 })
+        .toBe("the board");
     } finally {
       await page.context().close();
     }

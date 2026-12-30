@@ -1,4 +1,6 @@
+import { decodeString } from "micromark-util-decode-string";
 import { hasVisibleCharacter, refusedIn } from "../text.js";
+import { behindFence, idOf, isLabel } from "./markdown-words.js";
 
 // What Markdown leaves out of what it draws, drawn as it was written (ADR-0359): an agent reads
 // the text as it is kept, and a person the page, so a sentence that only one of them is shown is
@@ -21,6 +23,9 @@ export interface TextNode {
   readonly label?: string | null;
   /** How a link or a picture refers to a definition: `full` where its words are not the label. */
   readonly referenceType?: string;
+  /** Of an item of a list, whether its box is ticked; and of either, whether it stands apart. */
+  readonly checked?: boolean | null;
+  readonly spread?: boolean | null;
   readonly data?: object | undefined;
   /** Where in the text it was read from; nothing of what was made out of another after that. */
   readonly position?:
@@ -31,37 +36,6 @@ export interface TextNode {
     | undefined;
 }
 
-/** What a definition or a footnote is found by, as what draws the tree finds it. */
-const idOf = (node: TextNode): string => String(node.identifier).toUpperCase();
-
-/** What stands behind the fence a block of code begins with: its language, and words. */
-const BEHIND_FENCE = /^(`{3,}|~{3,})([^\r\n]*)/;
-/** The words behind the language, the block's kind; one of no language has them all. */
-const BEHIND_LANGUAGE = /^\S*\s+(\S.*)$/u;
-const wordsBehind = (block: string): string | undefined =>
-  BEHIND_LANGUAGE.exec((BEHIND_FENCE.exec(block)?.[2] ?? "").replace(/^[ \t]+/, "").trimEnd())?.[1];
-
-/** The names HTML has for a character that is not shown, but for those of a sign with a selector. */
-const NAMED: Readonly<Record<string, string>> = {
-  ApplyFunction: "\u2061",
-  InvisibleComma: "\u2063",
-  InvisibleTimes: "\u2062",
-  NegativeMediumSpace: "\u200B",
-  NegativeThickSpace: "\u200B",
-  NegativeThinSpace: "\u200B",
-  NegativeVeryThinSpace: "\u200B",
-  NoBreak: "\u2060",
-  ZeroWidthSpace: "\u200B",
-  af: "\u2061",
-  ic: "\u2063",
-  it: "\u2062",
-  lrm: "\u200E",
-  rlm: "\u200F",
-  shy: "\u00AD",
-  zwj: "\u200D",
-  zwnj: "\u200C",
-};
-
 /** What is not shown, wherever it stands: what a character is found by, in the source and as drawn. */
 const UNSHOWN = "[\\p{Default_Ignorable_Code_Point}\\p{Zl}\\p{Zp}\\uFFF9-\\uFFFB]";
 const UNSHOWN_ALL = new RegExp(UNSHOWN, "gu");
@@ -70,7 +44,7 @@ const UNSHOWN_ALL = new RegExp(UNSHOWN, "gu");
  * of what follows it.
  */
 const WRITTEN = new RegExp(
-  `\\\\[!-\\/:-@\\[-\`\\{-~]|&(?:#(\\d{1,7})|#[xX]([\\da-fA-F]{1,6})|([A-Za-z]{2,31}));|${UNSHOWN}`,
+  `\\\\[!-\\/:-@\\[-\`\\{-~]|&(?:#\\d{1,7}|#[xX][\\da-fA-F]{1,6}|[A-Za-z]{2,31});|${UNSHOWN}`,
   "gu",
 );
 /** Whether any may stand in a source by its number or its name: a cheap first look. */
@@ -78,16 +52,8 @@ const REFERS = /&(?:#|[A-Za-z]{2,31};)/;
 
 /** What is not shown in a stretch of the source, in order: each character, and how it is written. */
 function* unshownIn(source: string): Generator<{ character: string; as: string }, undefined> {
-  for (const [as, decimal, hex, name] of source.matchAll(WRITTEN)) {
-    const number =
-      decimal !== undefined ? Number(decimal) : hex !== undefined ? Number.parseInt(hex, 16) : 0;
-    const character =
-      name !== undefined
-        ? Object.hasOwn(NAMED, name) && NAMED[name]
-        : number > 0
-          ? number <= 0x10ffff && String.fromCodePoint(number)
-          : as;
-    if (character) {
+  for (const [as] of source.matchAll(WRITTEN)) {
+    for (const [character] of decodeString(as).matchAll(UNSHOWN_ALL)) {
       yield { character, as };
     }
   }
@@ -108,90 +74,6 @@ function spelled(words: string, written: ReturnType<typeof unshownIn>): string {
       ? (next.value?.as ?? `&#x${character.codePointAt(0)?.toString(16).toUpperCase()};`)
       : character;
   });
-}
-
-/** How deep a text is drawn as it is nested: fifty lists within each other, or a hundred quotes. */
-const MAX_NESTING = 100;
-const NESTED_BLOCKS: ReadonlySet<string | undefined> = new Set(["blockquote", "list"]);
-const NESTED_WORDS: ReadonlySet<string | undefined> = new Set([
-  "delete",
-  "emphasis",
-  "link",
-  "linkReference",
-  "strong",
-]);
-
-/** The marks a line begins with, each of which opens a quote or a list within the one before. */
-const OPENS_DEEP = new RegExp(
-  `^(?:[ \\t]*(?:>|(?:[-+*]|\\d{1,9}[.)])(?=[ \\t]))){${MAX_NESTING}}`,
-  "mu",
-);
-
-/**
- * Whether a line of a text opens as many quotes and lists within each other as are drawn: asked
- * before the text is read as Markdown, which takes a minute over the ten thousand a comment may
- * hold, on the page of whoever opens it.
- */
-export const opensDeep = (source: string): boolean => OPENS_DEEP.test(source);
-
-/** How many brackets, or stretches of stars, underlines and tildes, are read as marks in one paragraph. */
-const MAX_MARKS = 1000;
-
-/** What reads a stretch of Markdown, as far as it is asked here: once for each paragraph, heading or cell. */
-type Reads = (this: object, effects: unknown, ok: unknown, nok: () => undefined) => () => undefined;
-
-/**
- * Gives a text up whose paragraph holds more marks than are read in a moment: each closing one is
- * looked for among all before it, and a comment of nothing but `]` took half a minute, a document
- * of them many, on the page of whoever opened it. A plugin of what reads Markdown: it is asked at
- * each such mark before the mark is, counts it, and leaves it to be read.
- */
-export function boundMarks(this: { data(): object }): void {
-  const counted = new WeakMap<object, number>();
-  const tokenize: Reads = function (_effects, _ok, nok) {
-    const count = (counted.get(this) ?? 0) + 1;
-    if (count > MAX_MARKS) {
-      throw new RangeError("a paragraph holds more marks than are read");
-    }
-    counted.set(this, count);
-    return nok;
-  };
-  const mark = { name: "countedMark", tokenize };
-  const data = this.data() as { micromarkExtensions?: unknown[] };
-  data.micromarkExtensions = [
-    ...(data.micromarkExtensions ?? []),
-    { text: Object.fromEntries([..."[]*_~"].map((sign) => [sign.charCodeAt(0), mark])) },
-  ];
-}
-
-/**
- * Has what a text nests past `MAX_NESTING` drawn as it was written, as plain text. Goes down
- * level by level and calls itself on none, so that every step after it may: what is nested
- * thousands deep, a tree that calls itself does not get to the end of.
- */
-export function boundNesting(root: TextNode, source: string): void {
-  let level: readonly TextNode[] = [root];
-  for (let depth = 1; level.length > 0; depth += 1) {
-    const next: TextNode[] = [];
-    for (const node of level) {
-      if (depth >= MAX_NESTING) {
-        node.children = node.children?.map((child) => {
-          const { type, position } = child;
-          const block = NESTED_BLOCKS.has(type);
-          if (position === undefined || !(block || NESTED_WORDS.has(type))) {
-            return child;
-          }
-          const value = source.slice(position.start.offset, position.end.offset);
-          const words: TextNode = { type: "text", value };
-          return block ? { type: "paragraph", children: [words] } : words;
-        });
-      }
-      for (const child of node.children ?? []) {
-        next.push(child);
-      }
-    }
-    level = next;
-  }
 }
 
 /**
@@ -348,8 +230,8 @@ export function drawAsWritten(
           }
           break;
         case "code": {
-          const behind = wordsBehind(written(child));
-          return behind === undefined ? [child] : [line(behind), child];
+          const behind = behindFence(written(child)).words;
+          return behind === "" ? [child] : [line(behind), child];
         }
         case "link":
         case "image":
@@ -379,7 +261,7 @@ export function drawAsWritten(
     node.children = node.children?.flatMap((child): readonly TextNode[] => {
       if (child.type === "definition") {
         const shown = used.get(idOf(child));
-        const said = shown === true || !/\s/.test((child.label ?? "").trim());
+        const said = shown === true || isLabel(child.label ?? "");
         return definitions.get(idOf(child)) !== child || shown === undefined
           ? [line(written(child))]
           : said

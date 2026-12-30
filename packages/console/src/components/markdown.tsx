@@ -1,20 +1,24 @@
-import type { ReactElement } from "react";
-import ReactMarkdown, { type Options } from "react-markdown";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+  useRef,
+  useState,
+} from "react";
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { RestMention } from "../api.js";
 import { isDocumentPath } from "../documents.js";
+import { useWords } from "../i18n/index.js";
 import { callEnd } from "../mentions.js";
 import { namesIn } from "../placed-files.js";
 import { firstOf, hasVisibleCharacter } from "../text.js";
 import { Boundary } from "./boundary.js";
 import { HiddenMark, hiddenIn, hiddenWritten, Shown } from "./hidden.js";
-import {
-  boundMarks,
-  boundNesting,
-  drawAsWritten,
-  opensDeep,
-  type TextNode,
-} from "./markdown-written.js";
+import { boundWork } from "./markdown-bound.js";
+import { lookForWords } from "./markdown-words.js";
+import { drawAsWritten, type TextNode } from "./markdown-written.js";
 import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
 import { useRemotePictureSrc } from "./remote-pictures.js";
 import { personName } from "./ui.js";
@@ -25,7 +29,8 @@ import { personName } from "./ui.js";
 // lazily and without a referrer, or, where the page says so, not read at all and left a link
 // (ADR-0141). A link whose destination is a document's path (ADR-0009) leads to the document's
 // page, when the page knows where. What Markdown leaves out of what it draws is drawn as it was
-// written (ADR-0359), so that a person sees what an agent reads.
+// written, and where a word is on the page nowhere the page says so (ADR-0359), so that a person
+// sees what an agent reads.
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 const SAFE_IMAGE = /^https:\/\//i;
@@ -193,191 +198,272 @@ function markHidden(node: TextNode): void {
   });
 }
 
-/**
- * A text drawn, and the address of every file that is seen in it, shown or led to: whoever draws
- * a text that came with files lists the rest of them after it, so that each is seen once.
- */
-export function useMarkdown(props: MarkdownProps): {
-  readonly text: ReactElement;
-  readonly shown: ReadonlySet<string>;
-} {
+/** What a link and a picture of a text ask as they are drawn: the page around it, as it is then. */
+interface Around extends MarkdownProps {
+  /** The files the text names, each by the address that stands for it in the tree. */
+  readonly files: ReadonlyMap<string, { readonly src: string; readonly name: string }>;
+}
+const AroundContext = createContext<Around>({ source: "", files: new Map() });
+
+/** A mark where a character is not shown. No Markdown makes one: it stands where `markHidden` put it. */
+function Hidden({ node }: ExtraProps) {
+  const { dataHidden, dataCount } = node?.properties ?? {};
+  return <HiddenMark codePoint={String(dataHidden)} count={Number(dataCount)} />;
+}
+
+/** Words that stand out, or whom the text names. */
+function Strong({ node, children }: ExtraProps & { readonly children?: ReactNode }) {
+  const { mentions, agentHref } = useContext(AroundContext);
+  const named = mentions?.[Number(node?.properties.dataMention ?? -1)];
+  if (named === undefined) {
+    return <strong>{children}</strong>;
+  }
+  // The name people know them by, where the text calls them by another.
+  const name = personName(named);
+  const title = name.toLowerCase() === named.as.toLowerCase() ? undefined : name;
+  return named.handle !== null && agentHref !== undefined ? (
+    <a href={agentHref(named.handle)} title={title}>
+      {children}
+    </a>
+  ) : (
+    <strong title={title}>{children}</strong>
+  );
+}
+
+interface LinkProps {
+  readonly href?: string | undefined;
+  readonly title?: string | undefined;
+  readonly children?: ReactNode;
+}
+
+function Link({ href, title, children }: LinkProps) {
+  const { files, docHref } = useContext(AroundContext);
+  if (href === undefined || href === "") {
+    return <span title={title}>{children}</span>;
+  }
+  const file = files.get(href);
+  if (file !== undefined) {
+    return (
+      <a href={file.src} title={title} rel="nofollow ugc">
+        {children}
+      </a>
+    );
+  }
+  if (href.startsWith("#")) {
+    return (
+      <a href={href} title={title}>
+        {children}
+      </a>
+    );
+  }
+  const hash = href.indexOf("#");
+  const path = hash < 0 ? href : href.slice(0, hash);
+  if (docHref !== undefined && isDocumentPath(path)) {
+    return (
+      <a href={`${docHref(path)}${hash < 0 ? "" : href.slice(hash)}`} title={title}>
+        {children}
+      </a>
+    );
+  }
+  if (SAFE_LINK.test(href)) {
+    return (
+      <a href={href} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
+        {children}
+      </a>
+    );
+  }
+  return <span title={unopened(href, title)}>{children}</span>;
+}
+
+interface PictureProps extends ExtraProps {
+  readonly src?: string | Blob | undefined;
+  readonly alt?: string | undefined;
+  readonly title?: string | undefined;
+}
+
+function PictureOf({ node, src, alt = "", title }: PictureProps) {
+  const { files, source, picturesAsLinks, onOpenPicture } = useContext(AroundContext);
   const remote = useRemotePictureSrc();
-  // Where the text leaves pictures unread, no name in it is one of a file.
-  const fileSrc = props.picturesAsLinks === true ? undefined : props.fileSrc;
-  // The files the text names, each by the address that stands for it in the tree: the one
-  // written, with every character of an address's own written out, so that none is read twice.
+  /** The address no picture came from. */
+  const [gone, setGone] = useState<string>();
+  const where = typeof src === "string" ? src : "";
+  const asWords = (words: string) => (
+    <span className="sc-prose-image-text" title={unopened(where, title)}>
+      {words}
+    </span>
+  );
+  if (picturesAsLinks === true) {
+    const words = alt === "" ? where : alt;
+    return SAFE_PICTURE_LINK.test(where) ? (
+      <a href={where} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
+        {words}
+      </a>
+    ) : (
+      asWords(words)
+    );
+  }
+  const file = files.get(where);
+  const url = file?.src ?? (SAFE_IMAGE.test(where) ? remote(where) : undefined);
+  if (url === undefined) {
+    return asWords(alt);
+  }
+  // A picture that cannot be had says its words; one with none would be a gap that says nothing.
+  if (gone === url) {
+    const { start, end } = node?.position ?? {};
+    return asWords(source.slice(start?.offset, end?.offset));
+  }
+  const onError = hasVisibleCharacter(alt) ? undefined : () => setGone(url);
+  if (file !== undefined && onOpenPicture !== undefined) {
+    return (
+      <PictureThumb
+        picture={{ ...file, thumb: thumbOf(file.src), alt }}
+        title={title}
+        onOpen={onOpenPicture}
+        onGone={onError}
+      />
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt={alt}
+      title={title}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={onError}
+    />
+  );
+}
+
+const COMPONENTS: Components = { mark: Hidden, strong: Strong, a: Link, img: PictureOf };
+
+/** What was read and drawn of a text, and what it was made of. */
+interface Drawn {
+  readonly of: string;
+  /** What the page said of each address in it: the file it names, or that it names none. */
+  readonly asked: ReadonlyMap<string, string | undefined>;
+  readonly files: Around["files"];
+  readonly shown: ReadonlySet<string>;
+  /** Nothing where the text stands as its source. */
+  readonly tree: ReactElement | undefined;
+  /** Whether a word of the text is on the page nowhere. */
+  readonly misses: boolean;
+}
+
+function draw(props: MarkdownProps, of: string): Drawn {
+  const { source, picturesAsLinks, mentions = [] } = props;
+  const asked = new Map<string, string | undefined>();
+  // Each by the address that stands for it in the tree: the one written, with every character of
+  // an address's own written out, so that none is read twice.
   const files = new Map<string, { readonly src: string; readonly name: string }>();
-  const shown = new Set<string>();
+  const fileNamed = (url: string): string | undefined => {
+    const src = fileOf(props, url);
+    asked.set(url, src);
+    return src;
+  };
   const findFiles = (node: TextNode): void => {
-    const src = node.url === undefined ? undefined : fileSrc?.(node.url);
-    if (node.url !== undefined && src !== undefined) {
-      const name = namesIn(node.url).at(-1) ?? "";
-      node.url = encodeURIComponent(node.url);
-      files.set(node.url, { src, name });
+    if (node.url !== undefined) {
+      const src = fileNamed(node.url);
+      if (src !== undefined) {
+        const name = namesIn(node.url).at(-1) ?? "";
+        node.url = encodeURIComponent(node.url);
+        files.set(node.url, { src, name });
+      }
     }
     for (const child of node.children ?? []) {
       findFiles(child);
     }
   };
-  const { mentions = [] } = props;
   const markNamed = (root: TextNode): void => {
     if (mentions.length > 0) {
-      markMentions(root, props.source, mentions);
+      markMentions(root, source, mentions);
     }
   };
   /** Whether a picture is seen where the text names it: itself, or the words that stand for it. */
   const showsPicture = (url: string, alt: string): boolean =>
-    props.picturesAsLinks === true
+    picturesAsLinks === true
       ? hasVisibleCharacter(alt === "" ? url : alt)
-      : files.has(url) || SAFE_IMAGE.test(url) || hasVisibleCharacter(alt);
-  const bound = (root: TextNode): void => boundNesting(root, props.source);
-  const drawWritten = (root: TextNode): void => drawAsWritten(root, props.source, showsPicture);
-  const options: Options = {
-    children: props.source,
-    remarkPlugins: [
-      remarkGfm,
-      boundMarks,
-      () => bound,
-      () => findFiles,
-      () => markNamed,
-      () => drawWritten,
-    ],
-    rehypePlugins: props.marksHidden === true ? [() => markHidden] : [],
-    // Everything passes through here unchanged; the components below decide what a URL may do.
-    urlTransform(url) {
-      const file = files.get(url);
-      if (file !== undefined) {
-        shown.add(file.src);
-      }
-      return url;
-    },
-    components: {
-      // No Markdown makes one: it stands where `markHidden` put it.
-      mark({ node }) {
-        const { dataHidden, dataCount } = node?.properties ?? {};
-        return <HiddenMark codePoint={String(dataHidden)} count={Number(dataCount)} />;
-      },
-      strong({ node, children }) {
-        const named = mentions[Number(node?.properties.dataMention ?? -1)];
-        if (named === undefined) {
-          return <strong>{children}</strong>;
-        }
-        // The name people know them by, where the text calls them by another.
-        const name = personName(named);
-        const title = name.toLowerCase() === named.as.toLowerCase() ? undefined : name;
-        return named.handle !== null && props.agentHref !== undefined ? (
-          <a href={props.agentHref(named.handle)} title={title}>
-            {children}
-          </a>
-        ) : (
-          <strong title={title}>{children}</strong>
-        );
-      },
-      a({ href, title, children }) {
-        if (href === undefined || href === "") {
-          return <span title={title}>{children}</span>;
-        }
-        const file = files.get(href);
-        if (file !== undefined) {
-          return (
-            <a href={file.src} title={title} rel="nofollow ugc">
-              {children}
-            </a>
-          );
-        }
-        if (href.startsWith("#")) {
-          return (
-            <a href={href} title={title}>
-              {children}
-            </a>
-          );
-        }
-        const hash = href.indexOf("#");
-        const path = hash < 0 ? href : href.slice(0, hash);
-        if (props.docHref !== undefined && isDocumentPath(path)) {
-          return (
-            <a href={`${props.docHref(path)}${hash < 0 ? "" : href.slice(hash)}`} title={title}>
-              {children}
-            </a>
-          );
-        }
-        if (SAFE_LINK.test(href)) {
-          return (
-            <a href={href} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
-              {children}
-            </a>
-          );
-        }
-        return <span title={unopened(href, title)}>{children}</span>;
-      },
-      img({ src, alt, title }) {
-        const where = typeof src === "string" ? src : "";
-        if (props.picturesAsLinks === true) {
-          const words = alt === undefined || alt.length === 0 ? where : alt;
-          return SAFE_PICTURE_LINK.test(where) ? (
-            <a href={where} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
-              {words}
-            </a>
-          ) : (
-            <span className="sc-prose-image-text" title={unopened(where, title)}>
-              {words}
-            </span>
-          );
-        }
-        const file = typeof src === "string" ? files.get(src) : undefined;
-        if (file !== undefined && props.onOpenPicture !== undefined) {
-          return (
-            <PictureThumb
-              picture={{ ...file, thumb: thumbOf(file.src), alt: alt ?? "" }}
-              title={title}
-              onOpen={props.onOpenPicture}
-            />
-          );
-        }
-        const url =
-          file?.src ?? (typeof src === "string" && SAFE_IMAGE.test(src) ? remote(src) : undefined);
-        if (url === undefined) {
-          return (
-            <span className="sc-prose-image-text" title={unopened(where, title)}>
-              {alt ?? ""}
-            </span>
-          );
-        }
-        return (
-          <img
-            src={url}
-            alt={alt ?? ""}
-            title={title}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-          />
-        );
-      },
-    },
-  };
-  // Nothing somebody wrote takes the page away from whoever opens it, or holds it up: a text
-  // nested too deep to be read as Markdown, or that what reads it gives up on, stands as its
-  // words, and so does one that throws later, as what was read of it is drawn.
-  const asWritten = (
-    <pre>{props.marksHidden === true ? <Shown text={props.source} /> : props.source}</pre>
-  );
-  let text: ReactElement | undefined;
+      : fileNamed(url) !== undefined || SAFE_IMAGE.test(url) || hasVisibleCharacter(alt);
+  const drawWritten = (root: TextNode): void => drawAsWritten(root, source, showsPicture);
+  const words = lookForWords(source);
   try {
+    const shown = new Set<string>();
     // Called for its answer and not drawn as a component, since what is listed is known by it.
-    text = opensDeep(props.source) ? undefined : ReactMarkdown(options);
+    const tree = ReactMarkdown({
+      children: source,
+      remarkPlugins: [
+        remarkGfm,
+        boundWork(),
+        () => markNamed,
+        () => drawWritten,
+        () => words.read,
+        () => findFiles,
+      ],
+      rehypePlugins: [() => words.drawn, ...(props.marksHidden === true ? [() => markHidden] : [])],
+      // Everything passes through here unchanged; the components decide what a URL may do.
+      urlTransform(url) {
+        const file = files.get(url);
+        if (file !== undefined) {
+          shown.add(file.src);
+        }
+        return url;
+      },
+      components: COMPONENTS,
+    });
+    return { of, asked, files, shown, tree, misses: words.missing() };
   } catch {
-    shown.clear();
+    // Nothing somebody wrote takes the page away from whoever opens it, or holds it up: a text
+    // that takes too long to draw, or that what reads it gives up on, stands as its source.
+    return { of, asked, files, shown: new Set(), tree: undefined, misses: false };
   }
+}
+
+/** The file an address in a text names. Where the text leaves pictures unread, no name in it is one of a file. */
+const fileOf = (props: MarkdownProps, url: string): string | undefined =>
+  props.picturesAsLinks === true ? undefined : props.fileSrc?.(url);
+
+/** Under a text a word of which is on the page nowhere: that it is so, and its source, once pressed. */
+function Misses(props: { readonly children: ReactNode }) {
+  return (
+    <details className="sc-prose-misses">
+      <summary>{useWords().prose.misses}</summary>
+      {props.children}
+    </details>
+  );
+}
+
+/**
+ * A text drawn, and the address of every file that is seen in it, shown or led to: whoever draws
+ * a text that came with files lists the rest of them after it, so that each is seen once. What
+ * was drawn is kept while the text and what the page says of its files are the same: a page is
+ * drawn anew for anything that changes on it, and a long text takes its time each time.
+ */
+export function useMarkdown(props: MarkdownProps): {
+  readonly text: ReactElement;
+  readonly shown: ReadonlySet<string>;
+} {
+  const { source, picturesAsLinks, marksHidden, mentions } = props;
+  const kept = useRef<Drawn>(undefined);
+  const of = JSON.stringify([source, picturesAsLinks, marksHidden, mentions]);
+  let drawn = kept.current;
+  if (drawn?.of !== of || ![...drawn.asked].every(([url, src]) => fileOf(props, url) === src)) {
+    drawn = draw(props, of);
+    kept.current = drawn;
+  }
+  const asWritten = <pre>{marksHidden === true ? <Shown text={source} /> : source}</pre>;
   return {
     text: (
       <div className="sc-prose">
-        <Boundary of={props.source} instead={asWritten}>
-          {text ?? asWritten}
-        </Boundary>
+        <AroundContext.Provider value={{ ...props, files: drawn.files }}>
+          <Boundary of={source} instead={asWritten}>
+            {drawn.tree ?? asWritten}
+            {drawn.misses ? <Misses>{asWritten}</Misses> : null}
+          </Boundary>
+        </AroundContext.Provider>
       </div>
     ),
-    shown,
+    shown: drawn.shown,
   };
 }
 

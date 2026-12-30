@@ -125,6 +125,7 @@
   "dependencies": {
     "@skillcdn/cli": "^0.9.0",
     "@skillcdn/core": "^0.9.0",
+    "micromark-util-decode-string": "^2.0.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "zod": "catalog:"

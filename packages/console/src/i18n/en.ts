@@ -2325,6 +2325,10 @@ export const en = {
       customer: "contact card client",
     } as Readonly<Record<string, string>>,
   },
+  /** A text somebody wrote, as it is drawn. */
+  prose: {
+    misses: "Some words of this text are not shown here. See the original",
+  },
   pictures: {
     open: (name: string) => `Open the picture ${name}`,
     label: (name: string) => `The picture ${name}, large`,
