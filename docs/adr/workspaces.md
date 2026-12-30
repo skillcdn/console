@@ -151,7 +151,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/
 What must not cross from one workspace to another is asked of everything there is, taken from the code: every route from the routers as the process makes them, every table from the schema and the database, every source by reading it.
 Each route of one workspace is asked with every sign-in of another seeded alike, and by its own people with each thing of the other's it can name: the answer is what a made-up sign-in and a made-up id get, and a digest of the other's whole database is the same after.
 A query that leaves its condition out reads and changes its own workspace's rows alone, and its role is refused at the other's database by the server.
-A module keeps nothing at its top but what a list names with its reason, and no file a unit is built from names what holds every workspace.
+A module keeps nothing at its top but what a list names with its reason, that a value is written to said whatever made it, and no file a unit is built from names what holds every workspace.
 What is new and asked by nothing fails, with words that say what to add, and so does an answer in whose place the other's would not be known; each test was seen to fail over the mistake it is for.
 One thing is left to whoever adds it: a field of a body that names a thing by a new word, which looks like every other word.
 Why: the wall is the database's refusal, and what goes round it is a cache or a route written by somebody who never thought of a second workspace.

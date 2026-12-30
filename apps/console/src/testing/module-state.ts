@@ -39,11 +39,13 @@ function bare(node: Node): Node {
     : node;
 }
 
-/** The name a chain of members and calls begins with: `a` of `a.b[c].d()`. */
+/** The name a chain of members and calls begins with: `a` of `a.b[c].d()`, and `this.b` of `this.b.c`. */
 function rootOf(node: Node): string | undefined {
   const one = bare(node);
   if (one.type === "MemberExpression" && isNode(one.object)) {
-    return rootOf(one.object);
+    return bare(one.object).type === "ThisExpression"
+      ? `this.${memberOf(one) ?? "?"}`
+      : rootOf(one.object);
   }
   if (one.type === "CallExpression" && isNode(one.callee)) {
     return rootOf(one.callee);
@@ -80,7 +82,7 @@ const memberOf = (node: Node): string | undefined =>
 const UNCHANGING = new Set(["URL", "TextEncoder", "TextDecoder", "RegExp", "Error"]);
 /** What a collection is made with is a table; one made empty is made to be filled. */
 const COLLECTIONS = new Set(["Set", "Map"]);
-/** The members by which a collection, a list or a table of addresses is changed. */
+/** The members by which a collection, a list, a table of addresses or bytes are changed. */
 const CHANGING = new Set([
   "set",
   "add",
@@ -98,7 +100,40 @@ const CHANGING = new Set([
   "addAddress",
   "addRange",
   "addSubnet",
+  "write",
 ]);
+/** The same of bytes, by the kind of number each writes: `writeUInt32BE`, `setFloat64`, `swap16`. */
+const CHANGING_BYTES =
+  /^(?:write(?:Big)?U?(?:Int|Float|Double)|set(?:Big)?(?:Uint|Int|Float)\d|swap\d)/;
+const changes = (member: string): boolean => CHANGING.has(member) || CHANGING_BYTES.test(member);
+/** The functions of the platform that write to what they are handed, wherever among it. */
+const FILLING = new Set([
+  "copy",
+  "encodeInto",
+  "getRandomValues",
+  "randomFill",
+  "randomFillSync",
+  "readSync",
+]);
+
+/** What an assignment writes to: a member itself, or each one a pattern takes apart into. */
+function writtenIn(target: Node): Node[] {
+  const one = bare(target);
+  switch (one.type) {
+    case "MemberExpression":
+      return [one];
+    case "AssignmentPattern":
+      return isNode(one.left) ? writtenIn(one.left) : [];
+    case "Property":
+      return isNode(one.value) ? writtenIn(one.value) : [];
+    case "ArrayPattern":
+    case "ObjectPattern":
+    case "RestElement":
+      return childrenOf(one).flatMap(writtenIn);
+    default:
+      return [];
+  }
+}
 
 /**
  * Whether what is waited for is a module of these sources, loaded where it stands: it gives what
@@ -187,11 +222,12 @@ function namesIn(pattern: Node): string[] {
  * the module and the static members of its classes are what is looked at: a `let`, a collection
  * made empty, a value of a class, what a function answers, a table something in the module
  * writes to, its own or one it was given by another, a pattern that moves, and what is said to a
- * module that is somebody else's. A name
- * written to inside a function that has one of its own by that name is said too: whoever reads
- * the module once sees that it is another. What is not seen is a table that goes by a second
- * name or as a parameter's default, that is handed to a function which fills it, or that is
- * written to where a list or a loop is taken apart.
+ * module that is somebody else's. That a value is written to is said beside what made it, so that
+ * no maker of constants hides it: bytes are made once and filled by each request in one line more.
+ * A name written to inside a function that has one of its own by that name is said too: whoever
+ * reads the module once sees that it is another. What is not seen is a table that goes by a second
+ * name or as a parameter's default, or that is handed to a function of these sources which fills
+ * it.
  */
 export function moduleStateOf(source: string, path = "module.ts"): string[] {
   const { program, errors } = parseSync(path, source);
@@ -219,11 +255,15 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       return;
     }
     sets ||= SETTING.has(memberOf(node) ?? named(node) ?? "");
-    if (node.type === "AssignmentExpression" && isNode(node.left)) {
-      const left = bare(node.left);
-      const root = rootOf(left);
-      if (root !== undefined && left.type === "MemberExpression") {
-        change(root, "is written to", left);
+    if (
+      ["AssignmentExpression", "ForOfStatement", "ForInStatement"].includes(node.type) &&
+      isNode(node.left)
+    ) {
+      for (const target of writtenIn(node.left)) {
+        const root = rootOf(target);
+        if (root !== undefined) {
+          change(root, "is written to", target);
+        }
       }
     }
     if (
@@ -241,11 +281,19 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       const member = memberOf(callee);
       const root = callee.type === "MemberExpression" ? rootOf(callee.object as Node) : undefined;
       if (root !== undefined && member !== undefined) {
-        if (CHANGING.has(member)) {
+        if (changes(member)) {
           change(root, `is written to by ${member}`, callee.object as Node);
         }
         if (member === "test" || member === "exec") {
           asked.add(root);
+        }
+      }
+      if (FILLING.has(member ?? named(callee) ?? "")) {
+        for (const handed of (node.arguments as unknown[]).filter(isNode)) {
+          const filled = rootOf(handed);
+          if (filled !== undefined) {
+            change(filled, `is written to by ${member ?? named(callee)}`, handed);
+          }
         }
       }
       const [first] = node.arguments as unknown[];
@@ -272,13 +320,13 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
   const values = (kind: string, name: string, value: Node | undefined): void => {
     const why =
       kind === "let" || kind === "var"
-        ? `${kind}`
-        : (keptBy(value) ??
-          (changed.has(name) ? changed.get(name) : undefined) ??
-          (isMoving(value) && asked.has(name) ? "a pattern that moves as it is asked" : undefined));
-    if (why !== undefined) {
-      found.push(`${name}: ${why}`);
-    }
+        ? [kind]
+        : [
+            keptBy(value),
+            changed.get(name),
+            isMoving(value) && asked.has(name) ? "a pattern that moves as it is asked" : undefined,
+          ];
+    found.push(...why.filter((one) => one !== undefined).map((one) => `${name}: ${one}`));
   };
   const classes = (node: Node, name: string): void => {
     const body = isNode(node.body) ? (node.body.body as Node[]) : [];
@@ -294,10 +342,11 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       }
       const key = `${name}.${named(member.key) ?? "?"}`;
       const value = isNode(member.value) ? member.value : undefined;
-      const why = member.readonly === true ? keptBy(value) : "a static field that may be changed";
-      if (why !== undefined) {
-        found.push(`${key}: ${why}`);
-      }
+      const why =
+        member.readonly === true
+          ? [keptBy(value), changed.get(`this.${named(member.key) ?? "?"}`)]
+          : ["a static field that may be changed"];
+      found.push(...why.filter((one) => one !== undefined).map((one) => `${key}: ${one}`));
     }
   };
   const statement = (node: Node): void => {

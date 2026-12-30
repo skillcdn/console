@@ -40,6 +40,8 @@ const KEPT: Readonly<Record<string, string>> = {
   "version.ts IfStatement": "ends a process whose own manifest is not read",
   // A list a function makes for itself, by the name of another function: no module's.
   "jobs/briefings.ts named": "a list within a function, by the name of a function beside it",
+  // What its answer writes is the text of one cookie, which goes by the word bytes are written by.
+  "auth/login.ts pendingCookie": "answers how a cookie is written, anew at each call",
   // The entry point: one process, one role.
   "main.ts IfStatement": "begins the role",
   "main.ts process": "the code the process ends with",
@@ -75,7 +77,8 @@ const KEPT_BY_THE_PACKAGE: Readonly<Record<string, string>> = {
 /**
  * The functions that answer a value nothing is written to: a schema, a table, a column, a few
  * bytes, a path. What any other answers at the top of a module may keep something, as a cache
- * made by a function does, and is named above or not made there.
+ * made by a function does, and is named above or not made there. A value of one of these that is
+ * written to is said by itself, and this list excuses none.
  */
 const MAKES_A_CONSTANT = new Set([
   "z",
@@ -247,6 +250,37 @@ describe("what a module keeps between two requests", READING, () => {
     expect(said("const WORD = /a/g; export const f = (t: string) => WORD.test(t);")).toEqual([
       "WORD: a pattern that moves as it is asked",
     ]);
+    // Bytes made once and filled by each request, whatever made them and however they are filled:
+    // that they are written to is said beside who made them.
+    const filled = (how: string, by: string): void => {
+      expect(
+        said(`const SPARE = Buffer.alloc(64); export const f = (b: Uint8Array) => { ${how}; };`),
+      ).toEqual(["SPARE: what Buffer() answers", `SPARE: is written to${by}`]);
+    };
+    filled("SPARE.set(b)", " by set");
+    filled("SPARE.fill(b)", " by fill");
+    filled("SPARE[0] = 1", "");
+    filled("[SPARE[0]] = b", "");
+    filled("({ one: SPARE[0], ...SPARE[1] } = b)", "");
+    filled("for (SPARE[0] of b) {}", "");
+    filled('SPARE.write("a")', " by write");
+    filled("SPARE.writeUInt32BE(1)", " by writeUInt32BE");
+    filled("SPARE.subarray(1).set(b)", " by set");
+    filled("b.copy(SPARE)", " by copy");
+    filled("randomFillSync(SPARE)", " by randomFillSync");
+    filled('new TextEncoder().encodeInto("a", SPARE)', " by encodeInto");
+    expect(said("const at = new Uint8Array(8); export const f = () => { at[0] += 1; };")).toEqual([
+      "at: new Uint8Array",
+      "at: is written to",
+    ]);
+    expect(
+      said("const A = z.object({}); export const f = () => { (A as Any).last = 1; };"),
+    ).toEqual(["A: what z() answers", "A: is written to"]);
+    expect(
+      said(
+        "class A { static readonly #spare = Buffer.alloc(8); static f(b: Uint8Array) { this.#spare.set(b); } }",
+      ),
+    ).toEqual(["A.spare: what Buffer() answers", "A.spare: is written to by set"]);
     // An export of a module of ours that is written to is said; what another's gives is always.
     expect(said('const { by } = await import("./by.js"); by.set(1, 2);')).toEqual([
       "by: is written to by set",
