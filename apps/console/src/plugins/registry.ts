@@ -947,6 +947,7 @@ export class Plugins {
     }
     entry.loading = this.load(entry, plugin, host)
       .then(() => {
+        // Asked of nothing after the end, which waits for what is under way before it.
         if (this.stopped || this.options.suspended === true) {
           return;
         }
@@ -972,12 +973,20 @@ export class Plugins {
     }
   }
 
-  /** Tells the board of an enabled plugin what it has not been told: what is wrong with it, or that nothing is any more. */
+  /**
+   * Tells the board of an enabled plugin what it has not been told: what is wrong with it, or
+   * that nothing is any more. Nothing once this process ends: a module it was loading then, or a
+   * migration it was at, was cut off by that and by no fault of the plugin's, and the next start
+   * goes on with it.
+   */
   private async tell(
     workspaceId: string,
     entry: Entry,
     install: PluginInstallRecord,
   ): Promise<void> {
+    if (this.stopped) {
+      return;
+    }
     const said = {
       workspaceId,
       key: entry.key,
@@ -1083,11 +1092,6 @@ export class Plugins {
         continue;
       }
       await this.bringSchema(entry as Entry & { manifest: PluginManifest });
-      // A migration that the end of this process cut off is no failure of the plugin's: the next
-      // start goes on with it.
-      if (this.stopped) {
-        return;
-      }
       if (entry.schemaProblem === undefined) {
         logger.info({ plugin: entry.key }, "the plugin's schema was provisioned at a later try");
       }

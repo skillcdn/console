@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as rest } from "node:timers/promises";
 import {
   agentPath,
   pluginPath,
@@ -13,7 +14,7 @@ import {
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
-import type { Plugins } from "../plugins/registry.js";
+import { Plugins } from "../plugins/registry.js";
 import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { createHarness, type Harness } from "../testing/harness.js";
@@ -180,6 +181,7 @@ const h = pluginsOn(
         grows: GROWS,
         counts: COUNTS,
         falls: FALLS,
+        late: {},
         trips: TRIPS,
       });
     },
@@ -223,6 +225,57 @@ describe("a plugin that does not load", () => {
     expect(await refused(await enabling("broken"))).toEqual([503, "plugin.unavailable"]);
     expect((await detailOf(admin, "broken")).consent ?? []).toEqual([]);
   });
+
+  it("is said to have failed by no process that ended while it was loading it, at its start or later", async () => {
+    await enable(admin, "late", { consent: [] });
+    const failed = async () => {
+      const answer = await get(admin, `${pluginPath("late", "events")}?kind=plugin.failed`);
+      return ((await answer.json()) as { items: { data: { problem: string } }[] }).items.map(
+        ({ data }) => data.problem,
+      );
+    };
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    sources.push(root);
+    // One that never comes to its end: what loads it is at it until it ends itself.
+    const hangs = { late: { module: "await new Promise(() => setInterval(() => {}, 1_000));" } };
+    const begun = () =>
+      startPlugins({
+        database: h.database,
+        workspace: h.workspace,
+        root,
+        env: process.env,
+        clock: { now: () => new Date() },
+        logger: pino({ level: "silent" }),
+        with: { failedForMs: 50 },
+      });
+
+    await install(root, hangs);
+    const starts = vi.spyOn(Plugins.prototype, "start");
+    const first = begun();
+    await vi.waitFor(() => expect(starts).toHaveBeenCalled(), { timeout: 10_000 });
+    await rest(500);
+    await starts.mock.contexts[0]?.stop();
+    starts.mockRestore();
+    await first;
+    expect(await failed()).toEqual([]);
+
+    await install(root, { late: { module: "throw new Error('not yet');" } });
+    const later = await begun();
+    try {
+      const told = await failed();
+      expect(told).toEqual([expect.stringContaining("not yet")]);
+      await install(root, hangs);
+      await rest(100);
+      // Asked for again by the look for hooks, which waits for nothing.
+      await later.plugins.hookTargets();
+      await rest(500);
+      await later.plugins.stop();
+      expect(await failed()).toEqual(told);
+    } finally {
+      await later.plugins.stop();
+    }
+    expect((await disabling("late")).status).toBe(200);
+  }, 120_000);
 });
 
 describe("a plugin that requires another", () => {
