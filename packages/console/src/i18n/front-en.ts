@@ -317,6 +317,12 @@ export const frontEn = {
       body: "Set WORKSPACE_HOST_PATTERN first. The address of a workspace somebody makes is made of it.",
     },
     new: "New invitation",
+    /** What the chosen set holds the workspace to, which whoever makes it gives away. */
+    holds: {
+      title: "Limits of its workspace",
+      nothing: "No limits: it takes as many people, agent accounts, projects and files as come.",
+      noLimit: "no limit",
+    },
     login: "Only for this account",
     loginHint:
       "A login at the git host, or an address at Google. Left empty, whoever has the link can use it.",

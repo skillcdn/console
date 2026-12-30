@@ -790,6 +790,42 @@ export function NewWorkspaceForm(props: {
   );
 }
 
+/** What the deployment's bounds are called and how each is written, one this version has no word for by the name it was sent under. */
+export function useBoundWords(): {
+  readonly called: (bound: string) => string;
+  readonly shown: (bound: string, most: number) => string;
+} {
+  const names: Readonly<Record<string, string>> = useWords().settings.usage.bounds;
+  const { tag } = useLanguage();
+  return {
+    called: (bound) => {
+      const known = WORKSPACE_BOUNDS.find((name) => BOUND_OF[name] === bound);
+      return known === undefined ? bound : (own(names, known) ?? bound);
+    },
+    shown: (bound, most) =>
+      bound === BOUND_OF.storedBytes ? formatBytes(most) : new Intl.NumberFormat(tag).format(most),
+  };
+}
+
+/** What a set holds a workspace to, a thing after another, those it leaves without a bound among them. */
+export function useSetWords(): (bounds: Readonly<Record<string, number>>) => string {
+  const words = useFrontWords().invite.holds;
+  const { called, shown } = useBoundWords();
+  return (bounds) => {
+    const given = Object.keys(bounds);
+    if (given.length === 0) {
+      return words.nothing;
+    }
+    const known = WORKSPACE_BOUNDS.map((name) => BOUND_OF[name]);
+    return [...known, ...given.filter((name) => !known.includes(name))]
+      .map((name) => {
+        const most = own(bounds, name);
+        return `${called(name)}: ${most === undefined ? words.noLimit : shown(name, most)}`;
+      })
+      .join(" · ");
+  };
+}
+
 /** A moment within a line, as the server writes one. */
 const MOMENT = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
 /** One bound of a workspace within a line, as an operator types it at the server. */
@@ -803,18 +839,13 @@ const ASKED_FOR: ReadonlySet<string> = new Set(["set", "bounds", "until"]);
  */
 function useDetails(): (act: OperatorAct) => readonly string[] {
   const { record, one } = useFrontWords();
-  const bounds: Readonly<Record<string, string>> = useWords().settings.usage.bounds;
   const { tag } = useLanguage();
-  const called = (bound: string): string => {
-    const known = WORKSPACE_BOUNDS.find((name) => BOUND_OF[name] === bound);
-    return known === undefined ? bound : (own(bounds, known) ?? bound);
-  };
+  const { called, shown } = useBoundWords();
   const read = (value: string): string =>
     value
       .replace(
         TYPED_BOUND,
-        (_, bound: string, most: string) =>
-          `, ${called(bound)} ${bound === BOUND_OF.storedBytes ? formatBytes(Number(most)) : new Intl.NumberFormat(tag).format(Number(most))}`,
+        (_, bound: string, most: string) => `, ${called(bound)} ${shown(bound, Number(most))}`,
       )
       .replace(/ until (?=\d{4}-)/, `, ${record.details.until} `)
       .replace(MOMENT, (moment) => formatInstant(moment, tag));

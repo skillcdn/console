@@ -148,6 +148,27 @@ describe("an operator's invitations", () => {
     }
   });
 
+  it("say what the chosen set holds the workspace to, and that there is no limit where it sets none", () => {
+    const form = (sets: Parameters<typeof InviteForm>[0]["sets"]) =>
+      drawn(<InviteForm sets={sets} busy={false} onSubmit={nothing} />);
+    const { holds } = frontEn.invite;
+    const { bounds } = ENGLISH.messages.settings.usage;
+    // The set a deployment has where it names none holds a workspace to nothing.
+    const free = form([{ name: "default", bounds: {} }]);
+    expect(free).toContain(holds.title);
+    expect(free).toContain(holds.nothing);
+    const some = form([
+      { name: "default", bounds: { people: 12, storedBytes: 5 * 1024 ** 3, ofALaterServer: 4 } },
+      { name: "large", bounds: { people: 5000 } },
+    ]);
+    expect(some).not.toContain(holds.nothing);
+    expect(some).toContain(`${bounds.people}: 12`);
+    expect(some).toContain(`${bounds.storedBytes}: 5.0 GB`);
+    expect(some).toContain(`${bounds.projects}: ${holds.noLimit}`);
+    expect(some).toContain("ofALaterServer: 4");
+    expect(some).not.toContain("5,000");
+  });
+
   it("show the link of the one just made, once and to be copied", () => {
     const url = "https://console.example.com/new?code=cns_w_made-up";
     const html = drawn(

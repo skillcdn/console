@@ -308,6 +308,11 @@ export const frontKo: FrontWords = {
       body: "먼저 WORKSPACE_HOST_PATTERN을 설정하세요. 초대로 만든 워크스페이스의 주소는 이 값으로 정해집니다.",
     },
     new: "새 초대",
+    holds: {
+      title: "워크스페이스의 한도",
+      nothing: "한도가 없습니다. 사람, 에이전트 계정, 프로젝트, 파일을 얼마든지 늘릴 수 있습니다.",
+      noLimit: "한도 없음",
+    },
     login: "받는 사람 계정(선택)",
     loginHint:
       "깃 호스트의 로그인 아이디 또는 Google 이메일 주소입니다. 비워 두면 링크를 받은 누구나 쓸 수 있습니다.",

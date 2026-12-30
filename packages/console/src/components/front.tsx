@@ -14,7 +14,7 @@ import { useFrontWords } from "../i18n/front.js";
 import { useLanguage } from "../i18n/index.js";
 import { MAX_LOGIN_LENGTH } from "../limits.js";
 import { Field, wrongSoFar } from "./field.js";
-import { FormEnd, isShortName, Pane, slugOf } from "./operator.js";
+import { FormEnd, isShortName, Pane, slugOf, useSetWords } from "./operator.js";
 import { Badge, Button, Callout, CopyButton, formatInstant, Time } from "./ui.js";
 
 // What the front door shows whoever is signed in to nothing there (ADR-0368): the workspaces of
@@ -133,12 +133,14 @@ export function InviteForm(props: {
   const front = useFrontWords();
   const words = front.invite;
   const { limits } = front.one;
+  const setWords = useSetWords();
   const [set, setSet] = useState("default");
   const [login, setLogin] = useState("");
   const [note, setNote] = useState("");
   const [days, setDays] = useState(String(WORKSPACE_INVITATION_DAYS));
   const asked = /^\d{1,3}$/.test(days.trim()) ? Number(days) : 0;
   const good = asked >= 1 && asked <= WORKSPACE_INVITATION_DAYS_AT_MOST;
+  const holds = setWords(props.sets.find(({ name }) => name === set)?.bounds ?? {});
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (good) {
@@ -162,8 +164,8 @@ export function InviteForm(props: {
         </Callout>
       )}
       <form className="sc-form" aria-label={words.new} onSubmit={submit}>
-        {props.sets.length > 1 && (
-          <Field label={limits.set} problem={undefined} hint={limits.setHint}>
+        {props.sets.length > 1 ? (
+          <Field label={limits.set} problem={undefined} hint={holds}>
             {(field) => (
               <select
                 {...field}
@@ -179,6 +181,11 @@ export function InviteForm(props: {
               </select>
             )}
           </Field>
+        ) : (
+          <div className="sc-field">
+            <p className="sc-field-label">{words.holds.title}</p>
+            <p className="sc-field-hint">{holds}</p>
+          </div>
         )}
         <Field label={words.login} problem={undefined} hint={words.loginHint}>
           {(field) => (
