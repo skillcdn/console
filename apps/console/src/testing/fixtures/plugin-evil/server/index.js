@@ -153,6 +153,30 @@ export default {
         kept.push(new Array(1_000_000).fill(1));
       }
     }),
+    bytes: command(
+      "Eats memory outside the heap, up to a bound of its own, and keeps it a while.",
+      async () => {
+        const kept = [];
+        while (kept.length < 30) {
+          kept.push(Buffer.alloc(16 * 1024 * 1024, 1));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        return { text: `kept ${kept.length}` };
+      },
+    ),
+    linger: command("Answers, and works on for good.", async () => {
+      setTimeout(() => {
+        for (;;) {
+          // Nobody asked for this.
+        }
+      }, 50);
+      return { text: "answered" };
+    }),
+    doze: command("Answers, and does a little now and then for good.", async () => {
+      setInterval(() => {}, 5);
+      return { text: "answered" };
+    }),
     big: command("Answers more than fits.", async () => ({ text: "x".repeat(5 * 1024 * 1024) })),
     exit: command("Ends the process.", async () => {
       process.exit(0);

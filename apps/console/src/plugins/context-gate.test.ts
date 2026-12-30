@@ -121,6 +121,31 @@ describe("the turns of the calls on ctx (ADR-0239)", () => {
     void second;
   });
 
+  it("keeps a plugin's own turn until what it is given back after has passed, and the process's not", async () => {
+    const gate = new ContextGate({ atOnce: 5 });
+    const held = await Promise.all(
+      Array.from({ length: 4 }, () => gate.enter("leave", "records", FAR)),
+    );
+    const other = await gate.enter("ledger", "records", FAR);
+    let next = 0;
+    const count = (release: Release): Release => {
+      next += 1;
+      return release;
+    };
+    const { promise: after, resolve: pass } = Promise.withResolvers<void>();
+    void gate.enter("leave", "records", FAR).then(count);
+    const beside = gate.enter("ledger", "records", FAR);
+    held[0]?.(after);
+    // Another plugin has the process's turn at once.
+    await beside;
+    other();
+    await settle();
+    expect(next).toBe(0);
+    pass();
+    await settle();
+    expect(next).toBe(1);
+  });
+
   it("refuses what of a plugin waits when its host went", async () => {
     const gate = new ContextGate({ atOnce: 100 });
     const held = Array.from({ length: 4 }, () => gate.enter("leave", "records", FAR));

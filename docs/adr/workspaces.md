@@ -163,6 +163,7 @@ Spec: [apps/console/AGENTS.md](../../apps/console/AGENTS.md), "Rules"; [apps/con
 A plugin's host works for one workspace and never for two, started by the first call into it.
 A process has `WORKSPACES_PLUGIN_HOSTS_AT_MOST` up at once: the idle one unused the longest is ended for the next, one at work never, and no workspace has more than half the places.
 A hook or a job that finds no place waits for its next pass, with no try counted.
+What a host takes of the process that serves everybody is counted: past a fifth of its thread the host waits, an answer without an end is cut off as it comes, and a thread that works on after its calls is ended.
 The control database's role makes a plugin's role, named after its workspace's database and let in there alone; a unit asks for its own through a port that names no other.
 A quiet workspace's plugins have a pass of their own, and `migrate` upgrades each workspace's plugins after its schema, a failure that workspace's.
 Why: code is trusted once, by whoever answers for the machine, and memory grows with what is used at once, not with who signed up.

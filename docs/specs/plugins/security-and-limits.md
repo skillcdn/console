@@ -68,7 +68,8 @@ An `api` call between plugins is a line there too, with the plugin called, the n
 | a command; a query or an endpoint; a hook; a job; `onEnable`, `onDisable`, an upgrade | 30 s; 10 s; 30 s; 5 min; 10 min |
 | a message between host and parent, as JSON with its bytes counted as bytes; the bytes a call on `ctx` carries beside it; a query's answer, its export among it; an endpoint's body and answer | 4 MiB; 10 MiB; 4 MiB; 1 MiB and 4 MiB |
 | a command line sent to `invoke`; one word of it; the files of one command | 200 words; 50,000 characters; 20 |
-| a plugin's memory | `PLUGIN_MEMORY_MB_AT_MOST`, 256 unless set |
+| a plugin's memory; what it may hold beside, bytes among it | `PLUGIN_MEMORY_MB_AT_MOST`, 256 unless set; 256 MiB |
+| a thread's work with no call running in it; the console's time for one host, what it writes and what it is answered | half a minute; a fifth of one thread's, a second at once |
 | records in a plugin; a record; versions of a record; the files' bytes in a plugin | 100,000; 64 KiB; 100; `PLUGIN_FILE_BYTES_AT_MOST`, none unless set |
 | a plugin's own events | 100,000 kept, 90 days |
 | a collection's retention | 1 to 3650 days; swept hourly |

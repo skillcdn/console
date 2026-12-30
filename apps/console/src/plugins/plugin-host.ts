@@ -25,6 +25,34 @@ const LOAD_MS = 10_000;
 /** After a call's time is up and its signal fired, how long the thread gets before it is ended. */
 const ABORT_GRACE_MS = 500;
 
+/**
+ * How long a thread may work on with no call running in it before it is ended: what a plugin
+ * begins in a call is over with it, and what goes on takes the machine from everybody else.
+ */
+const STRAY_MS = 30_000;
+/** How often within that time it is looked at, each time to be found at work for most of the time since the last. */
+const STRAY_LOOKS = 6;
+const STRAY_SHARE = 0.5;
+/** How often what the host's process holds is looked at. */
+const MEMORY_LOOK_MS = 500;
+/**
+ * What a plugin's thread may hold beside its memory: its heap has that bound of V8's, and bytes
+ * are outside it. Twice what the longest frames, one upon another, were measured to leave with
+ * the process, which gives back late what nobody holds any longer.
+ */
+const MEMORY_BESIDE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * What the process holds that is not this thread's, which reads and writes the frames and is slow
+ * to let go of them. Read of the process, since a thread's own figures leave out shared memory.
+ */
+function heldBeside(): number {
+  const { rss, heapTotal, external } = process.memoryUsage();
+  return rss - heapTotal - external;
+}
+/** The same before there was a plugin's thread: once, or a thread would begin with what the last one left. */
+const HELD_BEFORE = heldBeside();
+
 /** The parent's end of what the host says: the descriptor the parent opened for it. */
 const out = new Socket({ fd: 3, readable: false, writable: true });
 
@@ -58,12 +86,16 @@ class PluginThread {
   private readonly loadMs: number;
   private worker: Worker | undefined;
   private loading: Promise<boolean> | undefined;
+  private readonly strayMs: number;
   /** The calls running in this thread, by id. */
   private readonly calls = new Set<string>();
+  /** Whether a call was made since the thread was last looked at. */
+  private called = false;
 
-  constructor(plugin: HostPlugin, loadMs = LOAD_MS) {
+  constructor(plugin: HostPlugin, loadMs = LOAD_MS, strayMs = STRAY_MS) {
     this.plugin = plugin;
     this.loadMs = loadMs;
+    this.strayMs = strayMs;
   }
 
   /** Starts the thread and waits for the module to describe itself; answers whether it loaded. */
@@ -83,6 +115,7 @@ class PluginThread {
       worker.stdout.resume();
       worker.stderr.resume();
       this.worker = worker;
+      this.watch(worker);
       let settled = false;
       const settle = (ok: boolean) => {
         if (!settled) {
@@ -177,6 +210,37 @@ class PluginThread {
     return this.loading;
   }
 
+  /**
+   * Ends the thread where it works on with no call running, and where it holds more than its
+   * plugin may: bytes are outside the heap that has its bound of V8's, and as much the machine's.
+   */
+  private watch(worker: Worker): void {
+    const { performance } = worker;
+    let last = performance.eventLoopUtilization();
+    let strays = 0;
+    const work = setInterval(() => {
+      const now = performance.eventLoopUtilization();
+      const { utilization } = performance.eventLoopUtilization(now, last);
+      last = now;
+      const stray = this.calls.size === 0 && !this.called && utilization > STRAY_SHARE;
+      this.called = false;
+      strays = stray ? strays + 1 : 0;
+      if (strays >= STRAY_LOOKS && this.worker === worker) {
+        this.end("the thread worked on with no call running");
+      }
+    }, this.strayMs / STRAY_LOOKS);
+    const atMost = HELD_BEFORE + this.plugin.memoryMb * 1024 * 1024 + MEMORY_BESIDE_BYTES;
+    const memory = setInterval(() => {
+      if (heldBeside() > atMost && this.worker === worker) {
+        this.end("the thread grew past its memory");
+      }
+    }, MEMORY_LOOK_MS);
+    worker.once("exit", () => {
+      clearInterval(work);
+      clearInterval(memory);
+    });
+  }
+
   /** Whether the thread is there to take a call. */
   get alive(): boolean {
     return this.worker !== undefined;
@@ -187,6 +251,7 @@ class PluginThread {
   }
 
   track(id: string): void {
+    this.called = true;
     this.calls.add(id);
   }
 
@@ -286,7 +351,7 @@ function receive(message: ToHost): void {
   switch (message.t) {
     case "load": {
       threads.get(message.plugin.key)?.end("the plugin is loaded again");
-      const thread = new PluginThread(message.plugin, message.withinMs);
+      const thread = new PluginThread(message.plugin, message.withinMs, message.strayMs);
       threads.set(message.plugin.key, thread);
       void thread.load(true);
       return;

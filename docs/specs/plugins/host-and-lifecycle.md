@@ -43,19 +43,22 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   Whose a host is stands in the machine's list of processes, `--plugin=<key>` at the end of its line and, where a deployment holds several workspaces, `--workspace=<id>` after it.
   With `LOG_LEVEL=debug` the log says each start and end of one, `the plugin's host is started` and `the plugin's host is gone`, with the process's number as `hostPid`.
   A message is the plugin's whose host it came from, whatever it names; what a host writes to its standard output and error is logged under its plugin, within its lines a minute.
+  Reading what a host writes, and writing it the answers of its calls on `ctx`, takes the one thread that serves everybody: past a fifth of its time, and a second at once, the host's pipes are left unread and its next call on `ctx` gets no turn until that is made up for, so that a host that pours waits by itself and nothing it wrote is lost.
   A plugin's directory is its real path, so a package linked into `PLUGINS_DIR` from a checkout, as it is while a plugin is written, is read where it is.
   No `--allow-fs-write`, `--allow-child-process`, `--allow-addons` or `--allow-wasi`.
 - The host loads its plugin's server module in a worker thread, with `resourceLimits` from `PLUGIN_MEMORY_MB_AT_MOST`, after hardening the thread:
   a module hook refuses `node:net`, `node:http`, `node:https`, `node:http2`, `node:tls`, `node:dgram`, `node:dns`, `node:child_process`, `node:cluster`, `node:worker_threads`, `node:vm`, `node:inspector`, `node:repl`, `node:wasi` and `node:v8`, as well as the names Node keeps for compatibility that reach the same network (`node:_http_client` and its kin, `node:_tls_wrap`),
   by whichever way they are asked for, `process.getBuiltinModule` too, and whatever name a resolver the plugin patched turns into one of them; the thread registers no module hook of its own (`module.registerHooks` and `module.register` are refused);
   `globalThis.fetch`, `WebSocket`, `EventSource` and `process.binding` are removed; `process.kill`, a socket's `connect` and a server's `listen` are refused, whatever built-in reaches them; `process.env` is emptied.
-  Reading files is the plugin's own directory, by the permission model; writing is nowhere.
+  Reading files is the plugins' directories and the console's own code, by the permission model; writing is nowhere.
 - The parent runs four calls on `ctx` of a plugin at once; the rest wait their turn in order, each within its own call's time, and a plugin keeps a thousand waiting at most, carrying 64 MiB of arguments together at most.
   Across the plugins of a role, at most half of `DATABASE_POOL_MAX`, one at least, run at once; a call on `ctx.fetch` or `ctx.plugins` takes its plugin's turn alone ([ADR-0239](../../adr/plugins.md)).
   A call still waiting when the call it was made in reaches its bound is refused `plugin.timeout`, one whose turn comes after that call ended is dropped unperformed, and what waits of a plugin whose host ends is refused `plugin.unavailable`.
 - The host's main thread is the broker: a call on `ctx` is a message from the thread to the broker to the parent, which decides and performs it and answers; a message is JSON up to 4 MiB, its bytes counted as bytes:
   a call's bytes, a request's body or a payload to sign, up to 10 MiB beside its JSON, and an answer's, a query's export, with its JSON ([ADR-0284](../../adr/plugins.md)); files a person sends travel as handles the parent resolves.
-- A thread that runs past its time (`ctx.signal` fires first, then the broker ends it), grows past its memory or crashes is ended alone; the broker starts it afresh, and the call that was running fails as `plugin.timeout` or `plugin.unavailable`.
+- A thread that runs past its time (`ctx.signal` fires first, then the broker ends it), grows past its memory or crashes is ended alone;
+  so is one that works on for half a minute with no call running in it, and one that holds more than `PLUGIN_MEMORY_MB_AT_MOST` and 256 MiB with its bytes, which are outside the heap that V8 bounds and are read of its host's process twice a second;
+  the broker starts it afresh, and the call that was running fails as `plugin.timeout` or `plugin.unavailable`.
   Module-level state does not survive; state is in records.
 - A host that dies is restarted by its parent, after a wait that doubles to thirty seconds; while it is away, its plugin's calls are `plugin.unavailable`, and every other plugin and the console answer on.
 - The `migrate` role spawns the hosts to run upgrades and stops them.

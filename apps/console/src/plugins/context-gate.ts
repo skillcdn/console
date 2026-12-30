@@ -40,8 +40,8 @@ export class GateRefusal extends Error {
   }
 }
 
-/** What gives a turn back. */
-export type Release = () => void;
+/** What gives a turn back: the process's at once, and the plugin's own once `after` has passed, where it is given. */
+export type Release = (after?: Promise<void>) => void;
 
 interface Waiter {
   readonly bytes: number;
@@ -111,16 +111,23 @@ class Turns {
 
   private releaser(): Release {
     let released = false;
-    return () => {
-      if (released) {
-        return;
-      }
-      released = true;
+    const giveBack = (): void => {
       this.running -= 1;
       const next = this.waiting.shift();
       if (next !== undefined) {
         this.waitingBytes -= next.bytes;
         next.grant();
+      }
+    };
+    return (after) => {
+      if (released) {
+        return;
+      }
+      released = true;
+      if (after === undefined) {
+        giveBack();
+      } else {
+        void after.then(giveBack);
       }
     };
   }
@@ -201,9 +208,9 @@ export class ContextGate {
       releaseOwn();
       throw error;
     }
-    return () => {
+    return (after) => {
       releaseAll();
-      releaseOwn();
+      releaseOwn(after);
     };
   }
 

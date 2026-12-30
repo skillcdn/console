@@ -22,6 +22,7 @@ import {
   sizeOfValue,
 } from "./frames.js";
 import { type HostRoom, type Lodger, NO_PLACE, WORK_ENDED } from "./host-room.js";
+import { HostShare } from "./host-share.js";
 import type {
   CallResult,
   FromHost,
@@ -83,6 +84,8 @@ export interface PluginHostOptions {
    * bound unless a test says otherwise, whose machine may have much else to do.
    */
   readonly startMs?: number | undefined;
+  /** How long a plugin's thread may work on with no call running; the host's own bound unless a test says otherwise. */
+  readonly strayMs?: number | undefined;
   /** Left out, a plugin's host is started as the plugin is loaded, and kept up. */
   readonly onDemand?: HostsOnDemand | undefined;
 }
@@ -111,6 +114,11 @@ export const HOST_GONE = "the plugin's host is gone";
 
 /** How long a host that is asked to end gets before it is killed. */
 const STOP_MS = 5_000;
+/**
+ * How often the time an answer to a call on `ctx` takes to be written is counted: it was read of
+ * the database and measured before, which takes twice as long again.
+ */
+const ANSWER_TIMES = 3;
 /** How much of what a host writes to its own output is logged, in characters, per chunk. */
 const OUTPUT_CHARS_AT_MOST = 2_000;
 /** How much of a line a plugin logs is kept, in characters: its message alike. */
@@ -154,7 +162,8 @@ interface HostSide {
   log(plugin: string, write: (logger: Logger) => void): void;
   /**
    * Decides a call on `ctx` the plugin made in `running`, in its turn, and answers through
-   * `reply`; `stillRunning` says whether that call is still under way when its turn comes.
+   * `reply`; `stillRunning` says whether that call is still under way when its turn comes, and
+   * `within` when the plugin's host may take more of this process's time, where it took too much.
    */
   context(
     plugin: string,
@@ -162,6 +171,7 @@ interface HostSide {
     message: Extract<FromHost, { t: "ctx" }>,
     reply: (message: ToHost) => void,
     stillRunning: () => boolean,
+    within: () => Promise<void> | undefined,
   ): void;
   /** The plugin's host ended: what of its calls on `ctx` waits for a turn is refused. */
   ended(plugin: string): void;
@@ -177,6 +187,8 @@ interface RunningCall {
 class HostProcess {
   private child: ChildProcess | undefined;
   private ready: Promise<void> | undefined;
+  /** What the child may take of this process's time, and took. */
+  private share = new HostShare();
   /** Whether the child said it is ready, and has not ended since. */
   private up = false;
   private stopping = false;
@@ -241,15 +253,23 @@ class HostProcess {
       child.once("exit", () => logger.debug({ plugin: key, hostPid: pid }, HOST_GONE));
     }
     const output = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
-      const text = chunk.toString("utf8").trimEnd().slice(0, OUTPUT_CHARS_AT_MOST);
+      // Cut before it is read as text: a character is four bytes at most.
+      const text = chunk
+        .subarray(0, 4 * OUTPUT_CHARS_AT_MOST)
+        .toString("utf8")
+        .trimEnd()
+        .slice(0, OUTPUT_CHARS_AT_MOST);
       this.side.log(key, (log) =>
         stream === "stdout"
           ? log.debug({ plugin: key, host: stream }, text)
           : log.warn({ plugin: key, host: stream }, text),
       );
     };
-    child.stdout?.on("data", output("stdout"));
-    child.stderr?.on("data", output("stderr"));
+    const share = new HostShare();
+    this.share = share;
+    child.once("exit", () => share.end());
+    share.read(child.stdout, output("stdout"));
+    share.read(child.stderr, output("stderr"));
     // A pipe that breaks is the host's end, which its exit says.
     child.stdin?.on("error", () => undefined);
     const frames = child.stdio[3] as Readable | null | undefined;
@@ -266,7 +286,7 @@ class HostProcess {
       const reader = new FrameReader();
       // Once a host wrote what is no frame, nothing more of it is read: it is being ended.
       let broken = false;
-      frames?.on("data", (chunk: Buffer) => {
+      share.read(frames, (chunk) => {
         if (this.child !== child || broken) {
           return;
         }
@@ -331,7 +351,7 @@ class HostProcess {
         this.start()
           .then(() => {
             this.restarts = 0;
-            this.send({ t: "load", plugin: this.plugin });
+            this.send({ t: "load", plugin: this.plugin, strayMs: this.side.options.strayMs });
           })
           .catch((error: unknown) => {
             logger.error(
@@ -415,7 +435,6 @@ class HostProcess {
 
   /** A message from this plugin's host: the plugin's, whatever it says. */
   private receive(message: Exclude<FromHost, { t: "ready" }>): void {
-    const { logger } = this.side.options;
     const key = this.key;
     switch (message.t) {
       case "loaded": {
@@ -462,12 +481,14 @@ class HostProcess {
           this.send({ t: "ctx-result", id: message.id, ok: false, error: UNAVAILABLE });
           return;
         }
+        const { share } = this;
         this.side.context(
           key,
           entry,
           message,
-          (reply) => this.send(reply),
+          (reply) => share.spend(() => this.send(reply), ANSWER_TIMES),
           () => this.calls.get(message.callId) === entry,
+          () => share.within(),
         );
         return;
       }
@@ -495,7 +516,13 @@ class HostProcess {
         return;
       }
       case "thread":
-        logger.warn({ plugin: key, reason: message.reason }, "a plugin's thread ended");
+        // Within the plugin's lines a minute: its thread may write this one too, as often as it likes.
+        this.side.log(key, (log) =>
+          log.warn(
+            { plugin: key, reason: message.reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST) },
+            "a plugin's thread ended",
+          ),
+        );
         this.side.options.onThreadEnded?.(key, message.reason);
         return;
       default:
@@ -520,7 +547,7 @@ class HostProcess {
         problems: [],
       };
     }
-    const { startMs } = this.side.options;
+    const { startMs, strayMs } = this.side.options;
     return new Promise<LoadReply>((resolve) => {
       this.loading?.resolve({ ok: false, error: "the plugin is loaded again", problems: [] });
       if (this.loading?.timer !== undefined) {
@@ -536,7 +563,7 @@ class HostProcess {
         (startMs ?? 0) + LOAD_REPLY_MS,
       );
       this.loading = { resolve, timer };
-      if (!this.send({ t: "load", plugin, withinMs: startMs })) {
+      if (!this.send({ t: "load", plugin, withinMs: startMs, strayMs })) {
         clearTimeout(timer);
         this.loading = undefined;
         resolve({ ok: false, error: "the plugin's host is not there", problems: [] });
@@ -728,8 +755,7 @@ export class PluginHost {
     this.side = {
       options,
       log: (plugin, write) => this.log(plugin, write),
-      context: (plugin, running, message, reply, stillRunning) =>
-        this.context(plugin, running, message, reply, stillRunning),
+      context: (...asked) => this.context(...asked),
       ended: (plugin) => this.gate.drop(plugin),
     };
   }
@@ -764,6 +790,7 @@ export class PluginHost {
     message: Extract<FromHost, { t: "ctx" }>,
     reply: (message: ToHost) => void,
     stillRunning: () => boolean,
+    within: () => Promise<void> | undefined,
   ): void {
     const { logger } = this.options;
     const { member, method } = message;
@@ -792,7 +819,7 @@ export class PluginHost {
             }
             reply({ t: "ctx-result", id: message.id, ok: false, error: wire });
           })
-          .finally(release);
+          .finally(() => release(within()));
       },
       (error: unknown) => {
         const wire = error instanceof GateRefusal ? error.wire : UNAVAILABLE;

@@ -12,7 +12,7 @@ import {
   PluginRefusal,
 } from "@skillcdn/console/plugin";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   EVIL_PLUGIN_DIR,
   HELLO_PLUGIN_DIR,
@@ -23,6 +23,7 @@ import {
 import { discoverPlugins } from "./discovery.js";
 import { encodeFrame, FRAME_BYTES_AT_MOST } from "./frames.js";
 import { type ContextCall, PluginHost, restartWait } from "./host.js";
+import { HostShare } from "./host-share.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
 
@@ -128,7 +129,8 @@ beforeAll(async () => {
       { write: (line: string) => logs.push(JSON.parse(line) as Record<string, unknown>) },
     ),
     onReloaded: (plugin) => reloaded.push(plugin),
-    onThreadEnded: (plugin) => threadsEnded.push(plugin),
+    onThreadEnded: (plugin, reason) => threadsEnded.push(`${plugin}: ${reason}`),
+    strayMs: 1_500,
     contextCallsAtOnce: 6,
     restartMs: 50,
     onContext: async (call) => {
@@ -286,6 +288,26 @@ describe("the plugin host", () => {
     expect(await evil("ok")).toMatchObject({ ok: true });
   }, 40_000);
 
+  it("ends a thread that holds more in bytes, outside the heap, than its memory", async () => {
+    const result = await evil("bytes", 20_000);
+    expect(result).toMatchObject({ ok: false, error: { code: "plugin.unavailable" } });
+    expect(threadsEnded.at(-1)).toBe("evil: the thread grew past its memory");
+    expect(await evil("ok")).toMatchObject({ ok: true });
+  }, 40_000);
+
+  it("ends a thread that works on with no call running, and lets one be that does a little", async () => {
+    expect(await evil("doze")).toMatchObject({ ok: true, value: { text: "answered" } });
+    const before = threadsEnded.length;
+    // Longer than the time a stray thread has here.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(threadsEnded.slice(before)).toEqual([]);
+    expect(await evil("linger")).toMatchObject({ ok: true, value: { text: "answered" } });
+    await expect
+      .poll(() => threadsEnded.slice(before), { timeout: 20_000 })
+      .toEqual(["evil: the thread worked on with no call running"]);
+    expect(await evil("ok")).toMatchObject({ ok: true });
+  }, 40_000);
+
   it("refuses an answer over the bound", async () => {
     const result = await evil("big");
     expect(result).toMatchObject({ ok: false, error: { code: "plugin.too_many" } });
@@ -390,7 +412,7 @@ describe("the plugin host", () => {
     expect(await inFlight).toEqual({ ok: true, value: { text: "aborted" } });
     expect(contextCalls.slice(before.calls).filter((call) => call.plugin === "victim")).toEqual([]);
     expect(reloaded.slice(before.reloaded)).not.toContain("victim");
-    expect(threadsEnded.slice(before.ended)).not.toContain("victim");
+    expect(threadsEnded.slice(before.ended).filter((one) => one.startsWith("victim"))).toEqual([]);
     expect(
       logs.filter((line) => line.msg === "a forged line").every((line) => line.plugin === "evil"),
     ).toBe(true);
@@ -481,6 +503,25 @@ describe("the plugin host", () => {
     expect(holding.most).toBe(6);
     expect(holding.mostOf.get("evil")).toBeLessThanOrEqual(4);
     expect(holding.mostOf.get("victim")).toBeLessThanOrEqual(4);
+  }, 40_000);
+
+  it("gives a plugin whose host took more than its share no further turn until that is made up for", async () => {
+    const { promise: within, resolve: pass } = Promise.withResolvers<void>();
+    const over = vi.spyOn(HostShare.prototype, "within").mockReturnValue(within);
+    const before = contextCalls.length;
+    try {
+      const flood = host.call("evil", callOf("command", "flood", { count: 9 }, 20_000));
+      await expect.poll(() => over.mock.calls.length, { timeout: 10_000 }).toBe(4);
+      // Answered, and none of the others asked in their place.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(contextCalls.length - before).toBe(4);
+      over.mockRestore();
+      pass();
+      expect(await flood).toEqual({ ok: true, value: { text: "flooded", data: { ok: 9 } } });
+    } finally {
+      over.mockRestore();
+      pass();
+    }
   }, 40_000);
 
   it("hands a plugin the longest answer the console promises whole, and refuses one no frame holds with the host left up (ADR-0266)", async () => {

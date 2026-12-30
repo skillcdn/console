@@ -47,6 +47,8 @@ const KEPT: Readonly<Record<string, string>> = {
   // The host of the plugins and the threads in it: processes of their own that no unit loads,
   // begun by the unit whose plugins they run and ended with it.
   "plugins/plugin-host.ts out": "the host process's own",
+  "plugins/plugin-host.ts HELD_BEFORE":
+    "how many bytes the host process held before its plugin's thread was there",
   "plugins/plugin-host.ts threads": "the host process's own",
   "plugins/plugin-host.ts running": "the host process's own",
   "plugins/plugin-host.ts reader": "the host process's own",
