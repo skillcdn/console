@@ -1165,7 +1165,8 @@ The definitions of a particular deployment (accounts, networks, hostnames, sizes
 What a release keeps for whoever runs an installation is tried on the image itself ([ADR-0344](../docs/adr/deploy.md)).
 [`test-installation.mjs`](test-installation.mjs) starts the release before as an installation of its own, a database, a network and the roles `api` and `worker`, and puts work into it:
 a person with a token, a project, a goal, a task, a comment with a file, a page, a run with a report and a link, a decision that waits, an agent account, a secret sealed for it and a session of its own.
-It has that release make, change and take away one of each thing the board has, a team, a person taken out and a plugin's rows among them, with texts too long for an index, and keeps what each write was answered.
+It has that release make, change and take away the plain things of a board, a team, a person taken out and a plugin's rows among them, with texts too long for an index, and keeps what each write was answered.
+It does not write everything a release can: some thirty tables are met by none of its writes, and the head of the script lists what is written and what is not, of which it proves nothing.
 It first runs the `migrate` of the image under test on a copy of that database, and compares the copy with one left alone: every row of every table must be there after it, with the value it had in every column both schemas have, and a table or a column that is gone is a difference too.
 A difference fails the test, unless the list the script keeps (`ANSWERED`) answers for it by table and column, with the reason and the release whose migrations make it: a statement that changes rows, or takes something away, wants its entry there as well as its comment in the migration.
 Rows a migration adds are no difference.

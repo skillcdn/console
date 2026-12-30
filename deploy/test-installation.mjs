@@ -9,16 +9,16 @@
 //             `migrate`, `api` and `worker` on an empty database, and a little work is put in:
 //             an administrator with a token, a project, a goal, a task with a comment and a
 //             file, a page, a run with a report and a link, a decision that waits, an agent
-//             account, and a secret sealed for it; and one of each thing the board has is
-//             made, changed and taken away. The `migrate` of the image under test first
+//             account, and a secret sealed for it; and a round of writes makes, changes and
+//             takes away what is listed below. The `migrate` of the image under test first
 //             runs on a copy of that database, and the copy is compared with one left alone:
 //             every row of every table must be there after it, with the value it had in every
 //             column both schemas share, and a table or a column gone is a difference too. A
 //             difference fails the test unless the list in this file answers for it, by table
 //             and column, with the reason. The image then runs its `migrate` beside the running
 //             roles, as a rollout does. From 0.9.0 on the release before, serving still, makes,
-//             changes and takes away one of each thing again, what it made before the move
-//             among it, and each write must be answered as it was before the move. The image
+//             changes and takes away the same again, what it made before the move among it,
+//             and each write must be answered as it was before the move. The image
 //             then runs its own roles on the same database, where every read must answer what
 //             was written, the file byte for byte and the secret opened with the same key.
 //             From 0.9.0 on the release before then runs again, its `migrate` first as the
@@ -26,6 +26,19 @@
 //             held to the same comparison, and the release to everything, what was made after
 //             moving up among it, which it takes away in its turn (ADR-0344). Before 0.9.0 that
 //             way back is not promised, and none of it is tried.
+//
+//   A round writes: a category, a team and who is in it, a person, their part on the project, a
+//   token, a login let in; a goal, a task with a comment and a file, a page, a run with a report, a
+//   link and a file, a decision and its answer; an agent account with a secret, a word to it, a
+//   heartbeat, a session with its events and a wake to come; a plugin turned on and off, with rows
+//   of a table of its own.
+//   No round writes, so a migration that breaks one of these for the release before passes here
+//   (scripts/check-migrations.mjs reads it all the same): a file on a page or on a decision, a page's
+//   links, who follows a task; an account's invitation, its reports, a file with a word to it, a
+//   secret offered to it or waiting for a yes, its places and its writers in a messenger; a plugin's
+//   secrets, grants, links, records with their files, uploads, jobs, notices and events; the packs a
+//   project connects; the accounts the console runs itself; an erasure; and the row of the
+//   workspace itself.
 //
 //   --image REF   the image under test, which this host has: skillcdn-console:ci in CI, or one
 //                 built with `docker build -f deploy/Dockerfile -t skillcdn-console:local .`
@@ -118,7 +131,7 @@ const AGENT = { handle: "sounder", name: "Sounder", login: "tide-surveys-sounder
 const SECRET_NAME = "chart.key";
 
 // The words by which the rounds of the installation's work are told apart: each makes one of
-// each thing the board has, whose names carry its word.
+// what a round writes, whose names carry its word.
 const ROUNDS = {
   before: "qone",
   kept: "qtwo",
@@ -996,7 +1009,7 @@ const roundToken = (kind, round) => `cns_${kind}_${round.padEnd(43, "z")}`;
 /** A file of a round, longer than a page of the database and like no other. */
 const roundFile = (round) => new TextEncoder().encode(longText(`the file of ${round}`, 40_000));
 
-/** Makes one of each thing the board has, in a round, and says what each was answered. */
+/** Makes what a round writes (the head of this file), and says what each was answered. */
 async function make(at, held, round, who) {
   const { answers, write, survey } = writer(at, round, who);
   // Who signs in through a provider is written as a sign-in writes them, by the release's own columns.
@@ -1447,7 +1460,7 @@ async function upgrade({ image, from, back }) {
   const count = Object.values(asBefore).flat().length;
   // And one of each that is there while the database moves.
   const kept = await make(at, held, ROUNDS.kept, before.name);
-  say(`   it made, changed and took away one of each thing the board has, in ${count} writes`);
+  say(`   it made, changed and took away what a round writes, in ${count} writes`);
 
   say(`2. Moving up to ${under.name}`);
   // First on a copy nothing serves, beside a copy left alone: what tells the two apart is what
