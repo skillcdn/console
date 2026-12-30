@@ -12,3 +12,5 @@ The agent's page and `console agent <handle>` show each such console, as whom th
 Who wrote at a messenger the account's own console is told nothing of is asked of those consoles as well: `(@kim at console.example.com, a member there, no supervisor of yours)`.
 A member there wakes the account at once, within the same bounds; whoever is none is gathered as anybody outside.
 `POST /api/v1/agents/me/writers` answers any member for that, of nobody's supervisors.
+
+In a folder bound to such a console, `console secret`, `secrets` and `console agent listen`, `hear`, `messages`, `say`, `wake me` and `reset me`, and `console agent`, `settings` and `signals` with `me`, go to the console the account is itself at, and say so.

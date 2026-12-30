@@ -980,6 +980,38 @@ async function open(io: CliIo, values: Values): Promise<Session> {
   };
 }
 
+/**
+ * The console for what only an agent account does, for itself and signed in as itself (ADR-0394):
+ * its secrets, where it listens and what it says at a messenger, a wake it keeps. In a folder
+ * bound to another console, where it is a member as anybody is and has none of these, that is
+ * the one sign-in kept here that is the account itself, and standard error says where it went.
+ * An address or an account that was typed, or stands in the environment, is taken at its word.
+ */
+async function openOwn(io: CliIo, values: Values): Promise<Session> {
+  const session = await open(io, values);
+  const logins = session.credentials?.logins ?? [];
+  const isHere = ({ url }: { readonly url: string }): boolean => url === session.url;
+  const [own, ...more] = logins.filter((login) => login.self === true && !isHere(login));
+  if (
+    own === undefined ||
+    more.length > 0 ||
+    text(values, "url") !== undefined ||
+    text(values, "account") !== undefined ||
+    io.env.CONSOLE_URL !== undefined ||
+    logins.some((login) => isHere(login) && login.self === true)
+  ) {
+    return session;
+  }
+  io.stderr(
+    `At ${own.url}, where you are signed in as yourself: at ${session.url} you are a member as anybody is, and this is an agent account's own.\n`,
+  );
+  return await open(io, { ...values, url: own.url, account: own.account });
+}
+
+/** The console for a command about one agent account: its own where it says `me`, as `openOwn` has it. */
+const openAbout = (io: CliIo, values: Values, given: string): Promise<Session> =>
+  given === "me" ? openOwn(io, values) : open(io, values);
+
 /** Prints what came back: the console's JSON on `--json`, the words otherwise. */
 function answer(io: CliIo, session: Session, value: unknown, words: () => string): void {
   io.stdout(session.json ? `${JSON.stringify(value, null, 2)}\n` : `${words()}\n`);
@@ -7231,7 +7263,7 @@ const offeredNext = (): string =>
 // signed in as itself; and, with --offered, what members offered it that waits (ADR-0169).
 const secrets: Command = async (args, io) => {
   const { values } = parse(args, { offered: { type: "boolean" } }, false);
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   if (on(values, "offered")) {
     const offered = await session.client.secretOffers();
     answer(io, session, offered, () =>
@@ -7280,7 +7312,7 @@ async function offeredSecret(io: CliIo, values: Values, positionals: readonly st
     );
   }
   const id = theOne(positionals, offerUsage());
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   if (!taking) {
     await session.client.leaveSecretOffer(id);
     answer(
@@ -7363,7 +7395,7 @@ const secret: Command = async (args, io) => {
       "--host takes a host as a page's address has it, github.com or localhost:8080, or an address of such a page, or none.",
     );
   }
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   if (named !== undefined) {
     const bound = await session.client.bindSecret(name, { host });
     answer(io, session, bound, () =>
@@ -7906,7 +7938,7 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
       "A wake that comes again has a name of its own, by which it is changed and taken away: --key <name>, as --key morning-report",
     );
   }
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   if (on(values, "cancel")) {
     const named = key ?? OWN_WAKE_KEY;
     const { waiting } = await session.client.cancelOwnWake(named);
@@ -7960,7 +7992,7 @@ const ownReset = async (args: readonly string[], io: CliIo): Promise<number> => 
   if (said.length === 0) {
     throw misuse(ownResetUsage());
   }
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   const sent = await session.client.sendOwnReset({ text: said });
   answer(
     io,
@@ -8176,7 +8208,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
         `--files writes the files of one signal of your own: ${lineToRun("console agent signals me --files <number>")}`,
       );
     }
-    return signalFiles(io, await open(io, values), Number(files));
+    return signalFiles(io, await openOwn(io, values), Number(files));
   }
   if (
     limit !== undefined &&
@@ -8191,7 +8223,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
   if (before !== undefined && !(Number.isSafeInteger(Number(before)) && Number(before) >= 1)) {
     throw misuse(`Not a signal's number: ${before}`);
   }
-  const session = await open(io, values);
+  const session = await openAbout(io, values, given);
   const handle = await accountOf(session, given);
   const found = await session.client.signals(handle, {
     ...(limit === undefined ? {} : { limit: Number(limit) }),
@@ -8385,7 +8417,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
     throw misuse(`Not a number of messages: ${limit}`);
   }
   const after = text(values, "after");
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   const read = await source.read(await messengerHost(session, io, named[1] ?? ""), named[2], {
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(after === undefined ? {} : { after }),
@@ -8583,7 +8615,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   if (!again && typed.trim() === "") {
     throw misuse(`Nothing to send: there are no words on standard input. ${agentSayUsage()}`);
   }
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   // Kept for the account the command knows it acts as, a login it keeps, at this console and
   // this place: where it knows none, the environment's pair, it keeps nothing, and words are
   // piped again. The pair's account is whatever --account or a binding names, which nothing
@@ -9021,7 +9053,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
       throw misuse(`No setting is called ${one.path}. ${agentSettingsUsage()}`);
     }
   }
-  const session = await open(io, values);
+  const session = await openAbout(io, values, given);
   const handle = await accountOf(session, given);
   const kept = await session.client.agentSettings(handle);
   if (said.length === 0) {
@@ -9111,7 +9143,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   }
   const how = said[0];
   if (key === undefined || how === undefined) {
-    const session = await open(io, values);
+    const session = await openOwn(io, values);
     const [found, account] = await Promise.all([
       session.client.listens("me"),
       session.client.agent("me").catch(() => undefined),
@@ -9145,7 +9177,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
         `Whoever the console can say nothing of at ${at} is never left: one of them may be your supervisor. Say --gathered, or name whom you leave: ${lineToRun(`console agent hear ${at}:<account> --off`)}`,
       );
     }
-    const session = await open(io, values);
+    const session = await openOwn(io, values);
     const found = await session.client.listen({
       writers: [{ source: at, writer: UNKNOWN_WRITERS, how }],
     });
@@ -9176,7 +9208,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
       `${named[2]} names no account as the ${source.name} wake source names one: by the id the messenger gives it, as a wake says who wrote, never by a name. ${agentHearUsage()}`,
     );
   }
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   const found = await session.client.listen({ writers: [{ source: source.name, writer, how }] });
   const whom = `${source.name}:${writer}`;
   const again = lineToRun(`console agent hear ${whom} --default`);
@@ -9220,7 +9252,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     throw misuse(agentListenUsage());
   }
   if (key === undefined) {
-    const session = await open(io, values);
+    const session = await openOwn(io, values);
     const { removed: _, ...found } = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
@@ -9250,7 +9282,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
       `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it after a colon. ${agentListenUsage()}`,
     );
   }
-  const session = await open(io, values);
+  const session = await openOwn(io, values);
   const found = await session.client.listen({
     listens: [{ ...where, ...(off ? { off: true } : {}) }],
   });
@@ -10953,7 +10985,7 @@ const agent: Command = async (args, io) => {
   const logins = (await loadCredentials(io))?.logins ?? [];
   const as = said.find((word) => logins.some((login) => login.account === word));
   const held = said.filter((word) => word !== as);
-  const session = await open(io, { ...values, account: as });
+  const session = await openAbout(io, { ...values, account: as }, given);
   // The hours of its day (ADR-0085): an hour as 09:00, or none for the usual start and no end.
   const hourOf = (flag: string): string | null | undefined => {
     const word = text(values, flag);

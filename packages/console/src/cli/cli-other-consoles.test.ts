@@ -9,6 +9,7 @@ import {
   type Answer,
   cliAt,
   fakeConsole,
+  memoryDirectory,
   memoryStore,
   NO_LISTENS,
   ORIGIN,
@@ -216,6 +217,81 @@ describe("the runner of an account that is signed in at another console (ADR-039
     );
     expect(asked.filter(({ url }) => url.startsWith(OTHER))).toEqual([]);
     expect(out.split("are not asked what they have for it")).toHaveLength(2);
+  });
+});
+
+describe("an account's own command in a folder bound to another console (ADR-0394)", () => {
+  const SECRETS = "GET /api/v1/agents/me/secrets";
+  const OFFERS = "GET /api/v1/agents/me/secret-offers";
+  /** Runs a line in that folder: where it was asked, and with whose sign-in. */
+  const there = async (line: string, logins: Credentials["logins"], exit: number = EXIT.ok) => {
+    const asked: string[] = [];
+    const { fetch } = fakeConsole(
+      {
+        "GET /api/v1/me": { body: MIRA },
+        [SECRETS]: { body: { items: [] } },
+        [OFFERS]: { body: { items: [] } },
+        "GET /api/v1/agents/me/settings": {
+          body: { settings: {}, revision: 0, moved: true, updatedAt: null },
+        },
+      },
+      { unlisted: true },
+    );
+    const run = await cliAt(
+      async (url, init) => {
+        asked.push(`${new URL(url).origin} ${new Headers(init?.headers).get("authorization")}`);
+        return url.startsWith(OTHER)
+          ? new Response(
+              JSON.stringify({ error: { code: "agent.not_found", message: "Here you are none." } }),
+              { status: 404 },
+            )
+          : fetch(url, init);
+      },
+      line,
+      {
+        exit,
+        store: memoryStore({ default: OTHER, logins }).store,
+        directory: memoryDirectory({ url: OTHER, project: "web" }).store,
+      },
+    );
+    return { asked: [...new Set(asked)], err: run.err() };
+  };
+  const home = { ...login(ORIGIN, "acme-mira", TOKENS.home), self: true };
+  const other = login(OTHER, "octomira", TOKENS.other);
+
+  it("goes to the console the account is itself at, and says so", async () => {
+    const { asked, err } = await there("secrets", [home, other]);
+    expect(asked).toEqual([`${ORIGIN} Bearer ${TOKENS.home}`]);
+    expect(err).toBe(
+      `At ${ORIGIN}, where you are signed in as yourself: at ${OTHER} you are a member as anybody is, and this is an agent account's own.\n`,
+    );
+  });
+
+  it("goes there for a word about itself, and where the folder says for one about another", async () => {
+    const mine = await there("agent settings me", [home, other]);
+    expect(mine.asked).toEqual([`${ORIGIN} Bearer ${TOKENS.home}`]);
+    const theirs = await there("agent settings noor", [home, other], EXIT.failed);
+    expect(theirs.asked).toEqual([`${OTHER} Bearer ${TOKENS.other}`]);
+  });
+
+  it("goes where the folder says where an address was typed, and where no one sign-in is the account itself", async () => {
+    const here = [`${OTHER} Bearer ${TOKENS.other}`];
+    for (const [line, logins] of [
+      [`secrets --url ${OTHER}`, [home, other]],
+      ["secrets", [login(ORIGIN, "alice", TOKENS.home), other]],
+      [
+        "secrets",
+        [home, { ...login("https://third.example", "mira", "d".repeat(32)), self: true }, other],
+      ],
+    ] as const) {
+      const { asked, err } = await there(line, logins, EXIT.failed);
+      expect(asked).toEqual(here);
+      expect(err).toContain("agent.not_found");
+    }
+    // An agent account there too has a store of its own there.
+    expect((await there("secrets", [home, { ...other, self: true }], EXIT.failed)).asked).toEqual(
+      here,
+    );
   });
 });
 

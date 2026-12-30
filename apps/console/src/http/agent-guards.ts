@@ -64,6 +64,16 @@ export const ownHand = (caller: AccessCaller): boolean =>
 export const noSuchAgent = (c: Context<AppEnv>): Response =>
   c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
 
+/** What only an agent account asks, for itself: a member of another console that is one at its own (ADR-0394) reads what its command lacks. */
+const noAgentHere = (c: Context<AppEnv>): Response =>
+  c.json(
+    errorBody(
+      "agent.not_found",
+      "Only an agent account asks this, for itself, and here you are none. Where you are one at another console, say that one: --url <its address>.",
+    ),
+    404,
+  );
+
 export function createAgentGuards(database: Database, access: Access): AgentGuards {
   const ownCommand = (c: Context<AppEnv>, message: string): Response =>
     c.json(errorBody("agent.own_command", message), 403);
@@ -91,7 +101,7 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
       return signInRequired(c);
     }
     if (caller.person.kind !== "agent") {
-      return noSuchAgent(c);
+      return noAgentHere(c);
     }
     if (caller.token !== undefined) {
       return ownCommand(
