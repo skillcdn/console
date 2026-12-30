@@ -25,9 +25,11 @@ import { toPerson } from "../db/queries/people.js";
 import {
   answerLinking,
   finishLink,
+  linksUnderWay,
   openSignIn,
   sayLink,
   takeAnswer,
+  takeLink,
 } from "../db/queries/product-sign-ins.js";
 import { agentHosted, agentProductLinks, people } from "../db/schema.js";
 import { apiOf, boardOf, errorOf } from "../testing/api.js";
@@ -388,6 +390,20 @@ describe("a sign-in at the product's own page", () => {
     await role(product.spawn);
     await expect.poll(async () => (await linking())?.problem, within).toBe("cut");
     expect(existsSync(dir)).toBe(true);
+  });
+
+  it("is taken by one process, however many ask for it at a time", async () => {
+    await begin("codex-cloud");
+    const [link] = await linksUnderWay(h.database);
+    const instances = Array.from({ length: 6 }, () => randomUUID());
+    const taken = await Promise.all(
+      instances.map((instance) => takeLink(h.database, link?.id ?? "", instance)),
+    );
+    expect(taken.filter(Boolean)).toHaveLength(1);
+    // And by nobody after: it is with whoever took it, and is asked for still.
+    const [held] = await linksUnderWay(h.database);
+    expect(held).toMatchObject({ state: "asked", heldBy: instances[taken.indexOf(true)] });
+    expect(await takeLink(h.database, link?.id ?? "", randomUUID())).toBe(false);
   });
 
   it("is written by the process that has it alone: one that lost its place links nothing and says nothing", async () => {

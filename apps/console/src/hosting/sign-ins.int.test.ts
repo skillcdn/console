@@ -394,7 +394,12 @@ describe("the sign-ins of two workspaces with four accounts each", () => {
     const instance = randomUUID();
     const [ada, cy] = at("north").accounts as readonly [SendAccount, SendAccount];
     const [bea] = at("south").accounts as readonly [SendAccount];
-    for (const account of [ada, cy, bea]) {
+    // Beside her with the same product: nothing but whose it is keeps the two apart.
+    const dee = at("north").accounts.find(
+      (one) => one.personId !== ada.personId && one.driver === ada.driver,
+    ) as SendAccount;
+    expect(cy.driver).not.toBe(ada.driver);
+    for (const account of [ada, cy, dee, bea]) {
       await holds(account, instance);
       await link(account);
     }
@@ -405,12 +410,14 @@ describe("the sign-ins of two workspaces with four accounts each", () => {
         .update(agentProductSignIns)
         .set({ sealed })
         .where(eq(agentProductSignIns.personId, to.personId));
-    // Beside it in the same database, under the same key: another account and another product.
-    const cys = (await rowOf(cy))?.sealed ?? "";
-    await move(cy, adas);
-    expect(await opened(cy, instance)).toBeUndefined();
-    await move(cy, cys);
-    expect(await opened(cy, instance)).toBeDefined();
+    // Beside it in the same database, under the same key: another account, of the same product and of another.
+    for (const other of [dee, cy]) {
+      const its = (await rowOf(other))?.sealed ?? "";
+      await move(other, adas);
+      expect(await opened(other, instance)).toBeUndefined();
+      await move(other, its);
+      expect(await opened(other, instance)).toMatchObject({ files: inventedSignIn(other) });
+    }
     // The same account, said to be of the other product.
     await drizzleOf(north.database)
       .insert(agentProductSignIns)

@@ -119,6 +119,12 @@ describe("a product's sign-in, brought as a file", () => {
       all(403, "auth.session_required"),
     );
     expect(await each(bearer(await commandOf(bob)))).toEqual(all(403, "auth.session_required"));
+    // Nor where it says that it comes from the console's own pages, which a program may.
+    for (const secret of [await tokenOf(bob, "another agent"), await commandOf(bob)]) {
+      expect(await each({ ...bearer(secret), origin: h.origin })).toEqual(
+        all(403, "auth.session_required"),
+      );
+    }
     expect(
       (await each({ cookie: bob, origin: "https://elsewhere.example" })).map(([s]) => s),
     ).toEqual(all(403, "").map(([s]) => s));
