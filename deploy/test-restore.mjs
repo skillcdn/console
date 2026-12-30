@@ -103,12 +103,19 @@ for (const file of ["compose.yaml", "install.sh", "restore.sh"]) {
 }
 
 // The docker the script finds: the host's own, which counts the calls that change something and
-// stops the script once so many were made, does as if one of them had failed or as if it had been
-// done, waits at one until it is let go on, or loses a row of what is restored, or has somebody at
+// stops the script once so many were made, does as if one of them had failed, each time or once, or
+// as if it had been done, or loses the answer of one that was done, waits at one until it is let go on, or loses a row of what is restored, or has somebody at
 // work in the database's container as the backup is being restored. And it strikes the script in
-// the middle of a call, as Ctrl-C does: the `docker` here ends, and what it began in the container
-// goes on, held up there by whoever holds the names of the databases, or begins only afterwards.
+// the middle of a call, as Ctrl-C does, with all that is of its group: the `docker` here ends, and
+// what it began in the container goes on, held up there by whoever holds the names of the databases,
+// or begins only afterwards. Whoever strikes on goes on through every call of the way out, and is
+// told of each whether the run still holds its lock.
 const DOCKER = `#!/usr/bin/env bash
+# Whether this call of a kind is the one that is meant: the first of them, unless it says which.
+meant() {
+  echo >>"$RIG/met"
+  [ "$(wc -l <"$RIG/met")" -ge "\${RIG_WHICH:-1}" ]
+}
 case "$*" in
   *" dropdb "* | *" -v beside="* | *"pg_restore -U"* | *VERBOSITY=verbose* | *"where datname = 'console' and starts_with"* | *"alter database"* | "compose --profile "*" stop "* | "compose up "*) changes=true ;;
   *) changes=false ;;
@@ -122,22 +129,48 @@ if [ -n "\${RIG_AFTER:-}" ] && [ ! -e "$RIG/stopped" ]; then
   fi
 fi
 ! $changes || echo "\${*//$'\\n'/ }" >>"$RIG/changes"
-if [ -n "\${RIG_STRIKES:-}" ] && [ ! -e "$RIG/stopped" ] && [[ "$*" =~ $RIG_STRIKES ]]; then
+# Whoever holds the names of the databases lets go once the script has looked at them.
+if [ -n "\${RIG_LETS_GO:-}" ] && [[ "$*" == *" dropdb "* ]]; then
+  "$RIG_DOCKER" exec "$RIG_BOX" psql -X -q -At -U console -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where query like 'begin; lock table%'" </dev/null >/dev/null
+fi
+if [ -n "\${RIG_STRIKES_ON:-}" ] && [ -e "$RIG/stopped" ]; then
+  trap '' INT
+  "$RIG_DOCKER" "$@" <&0 &
+  while kill -0 $! 2>/dev/null; do
+    kill -INT -- "-$(cat "$RIG/script")"
+    sleep 0.05
+  done
+  "$RIG_DOCKER" exec "$RIG_BOX" psql -X -At -U console -d postgres -c "select count(*) from pg_locks where locktype = 'advisory'" </dev/null >>"$RIG/locks"
+  wait $!
+  exit
+fi
+if [ -n "\${RIG_STRIKES:-}" ] && [ ! -e "$RIG/stopped" ] && [[ "$*" =~ $RIG_STRIKES ]] && meant; then
   : >"$RIG/stopped"
+  trap '' INT
   if [ -n "\${RIG_LATE:-}" ]; then
-    (until [ -e "$RIG/go" ]; do sleep 0.2; done; "$RIG_DOCKER" "$@"; : >"$RIG/late") >/dev/null 2>&1 9>&- &
+    (until [ -e "$RIG/go" ]; do sleep 0.2; done; "$RIG_DOCKER" "$@"; : >"$RIG/late") >/dev/null 2>&1 8>&- 9>&- &
   else
-    "$RIG_DOCKER" exec -d "$RIG_BOX" psql -U console -d postgres -c "begin; lock table pg_database in share mode; select pg_sleep(6)"
+    "$RIG_DOCKER" exec -d "$RIG_BOX" psql -U console -d postgres -c "begin; lock table pg_database in share mode; select pg_sleep(\${RIG_HOLDS_NAMES:-6})"
     sleep 1
-    "$RIG_DOCKER" "$@" <&0 &
+    "$RIG_DOCKER" "$@" <&0 >/dev/null &
     sleep 1
     kill -KILL $!
   fi
-  kill "-\${RIG_SIGNAL:-INT}" "$(cat "$RIG/script")"
+  if [ -n "\${RIG_SIGNAL:-}" ]; then kill "-$RIG_SIGNAL" "$(cat "$RIG/script")"; else kill -INT -- "-$(cat "$RIG/script")"; fi
   exit 130
 fi
 if [ -n "\${RIG_FAILS:-}" ] && [[ "$*" =~ $RIG_FAILS ]]; then
   echo "the rig fails this one" >&2
+  exit 1
+fi
+if [ -n "\${RIG_FAILS_ONCE:-}" ] && [ ! -e "$RIG/failed" ] && [[ "$*" =~ $RIG_FAILS_ONCE ]] && meant; then
+  : >"$RIG/failed"
+  echo "the rig fails this one once" >&2
+  exit 1
+fi
+if [ -n "\${RIG_MUTES:-}" ] && [[ "$*" =~ $RIG_MUTES ]]; then
+  "$RIG_DOCKER" "$@"
+  echo "the rig loses the answer of this one" >&2
   exit 1
 fi
 if [ -n "\${RIG_HOLDS:-}" ] && [[ "$*" =~ $RIG_HOLDS ]]; then
@@ -196,11 +229,13 @@ const docker = shell("command -v docker", { PATH: [...tools, process.env.PATH].j
 expect(docker.status === 0, "docker is not installed");
 env.RIG_DOCKER = docker.said.trim();
 
-/** Runs restore.sh, which writes down its process first, so that the rig can stop it. */
+/** Runs restore.sh as a terminal does, in a group of its own, and writes down which, so that the rig can stop it. */
 function restore(argv, more = {}) {
   rmSync(`${root}/stopped`, { force: true });
+  rmSync(`${root}/failed`, { force: true });
+  rmSync(`${root}/met`, { force: true });
   writeFileSync(`${root}/changes`, "");
-  const line = `echo $$ >"$RIG/script"; exec bash "$RIG/its deploy/restore.sh" ${argv}`;
+  const line = `set -m; bash -c 'echo $$ >"$RIG/script"; exec bash "$RIG/its deploy/restore.sh" ${argv}' & set +m; wait $!`;
   return shell(line, more);
 }
 
@@ -273,6 +308,12 @@ function stands(expected, when, names) {
 const UNTOUCHED =
   /^restore: (nothing was changed: )?the board that was live is (live, )?as it was$/mu;
 
+/** And what a run says that is not the one at work here, or ended before it was: of the board it knows nothing. */
+const NOTHING = /^restore: this run changed nothing$/mu;
+/** And where no database has the name the console opens, before the run and after it. */
+const NAMELESS =
+  /^restore: no database here has the name the console opens, console, as before this run: .* --undo /mu;
+
 function refused(ran, words, what, last = UNTOUCHED) {
   expect(ran.status === 1, `${what} was not refused (${ran.status}):\n${ran.said}`);
   expect(words.test(ran.said), `${what} was refused without the words ${words}:\n${ran.said}`);
@@ -280,8 +321,8 @@ function refused(ran, words, what, last = UNTOUCHED) {
 }
 
 /** The same, before anything was made or changed. */
-function refusedAtOnce(ran, words, what) {
-  refused(ran, words, what);
+function refusedAtOnce(ran, words, what, last) {
+  refused(ran, words, what, last);
   expect(readFileSync(`${root}/changes`, "utf8") === "", `${what} changed something`);
 }
 
@@ -482,7 +523,19 @@ function refuses() {
   );
   enough();
   expect(runs(), "the console does not run after it");
-  refused(restore(FOLDER, { RIG_FAILS: "pg_restore -U" }), /was not restored/u, "one that failed");
+  // One that failed, whose docker then does not say whether the console runs: that is not said.
+  const failed = restore(FOLDER, { RIG_FAILS: "pg_restore -U|ps -q --status running api" });
+  refused(failed, /was not restored/u, "one that failed");
+  expect(
+    !/does not run/u.test(failed.said),
+    `it says of the console what it cannot know:\n${failed.said}`,
+  );
+  refusedAtOnce(
+    restore(FOLDER, { RIG_FAILS: "config --services" }),
+    /does not say which services are started here/u,
+    "a restore whose docker does not say what is started",
+    NOTHING,
+  );
   // A restore that lost a row on the way is held to the number the backup says, table by table.
   refused(
     restore(FOLDER, { RIG_LOSES: "delete from rig.parts where at = 3" }),
@@ -504,7 +557,7 @@ function refuses() {
     );
     for (const argv of [FOLDER, "--undo"]) {
       const ran = restore(argv, { COMPOSE_PROFILES: "runner" });
-      refusedAtOnce(ran, opens, `${argv} where the ${service} opens ${at}`);
+      refusedAtOnce(ran, opens, `${argv} where the ${service} opens ${at}`, NOTHING);
       expect(!ran.said.includes(secret), "it says a password of the settings");
     }
     // The role that is started by its profile alone is not asked where nothing asks for it.
@@ -789,7 +842,8 @@ function strikes() {
   };
   late("the reading");
   const strike = (argv, board, more = {}) => {
-    const when = `${argv} struck as it changes the names${more.RIG_LATE ? ", which then begins" : ""}`;
+    const at = more.RIG_STRIKES ?? "the change of names";
+    const when = `${argv} struck at ${at}${more.RIG_LATE ? ", which then begins" : ""}`;
     const ran = restore(argv, { RIG_STRIKES: "alter database", ...more });
     expect(
       ran.status === 130 && UNTOUCHED.test(ran.said),
@@ -808,13 +862,36 @@ function strikes() {
   };
   strike(FOLDER, "before");
   expect(runs(), "the console does not run after it");
+  // What was seen of the boards is kept where a later look is cut off or fails.
+  const later = { RIG_WHICH: "2" };
+  strike(FOLDER, "before", { ...later, RIG_STRIKES: "select 'moment '" });
+  refusedAtOnce(
+    restore(FOLDER, { ...later, RIG_FAILS_ONCE: "select 'moment '" }),
+    /the database does not answer, and the line above says why/u,
+    "a restore whose second look fails",
+  );
+  // As it stops the console, which takes the longest, and then through all of its way out.
+  strike(FOLDER, "before", { RIG_STRIKES: " stop api migrate", RIG_STRIKES_ON: "1" });
+  expect(runs(), "the console does not run after it was struck again and again");
+  const locks = readFileSync(`${root}/locks`, "utf8").trim().split("\n");
+  expect(
+    locks.length >= 5 && locks.every((one) => one.trim() === "1"),
+    `another run may begin beside its way out: ${locks.join(" ")}`,
+  );
   strike(FOLDER, "before", { RIG_LATE: "1" });
   expect(ONLY.test([...boards().keys()].join(", ")), "what was made is left there");
   // Killed there, it leaves its change of names at work: the next run ends that before it looks.
-  restore(FOLDER, { RIG_STRIKES: "alter database", RIG_SIGNAL: "KILL" });
-  restores(`${FOLDER} --no-start`, "the restore after one killed as it changes the names");
+  restore(FOLDER, {
+    RIG_STRIKES: "alter database",
+    RIG_SIGNAL: "KILL",
+    RIG_HOLDS_NAMES: "120",
+  });
+  restores(`${FOLDER} --no-start`, "the restore after one killed as it changes the names", {
+    RIG_LETS_GO: "1",
+  });
   stands("restored", "after a restore killed as it changes the names, and run again", TWO);
   strike("--undo", "restored");
+  strike("--undo", "restored", { RIG_LATE: "1" });
   restores("--undo", "the undo");
   removeUndone();
 }
@@ -876,9 +953,24 @@ function undo() {
     "nobody signed in",
   );
   const watching = 'psql -U console -d console_restoring -c "select pg_sleep(600)"';
-  const said = restores(FOLDER, "the restore", { RIG_MEANWHILE: watching });
-  expect(runs("runner"), `the runner that was started by hand is not started again:\n${said}`);
-  must("docker compose --profile runner rm --stop --force runner", "the runner was not removed");
+  // Struck as it starts the runner again, it names it, since install.sh does not start it.
+  const struck = restore(FOLDER, {
+    RIG_MEANWHILE: watching,
+    RIG_STRIKES: " up -d --no-deps runner",
+  });
+  expect(
+    struck.status === 130 && /after the names were changed: .* Run it again: /u.test(struck.said),
+    `a restore struck as it starts the console ended with ${struck.status}:\n${struck.said}`,
+  );
+  const byItself = (ran) => {
+    const line = /^ {2}runner was stopped too, .*: \((cd .* up -d runner)\)$/mu.exec(ran.said)?.[1];
+    expect(line !== undefined, `it does not name the runner:\n${ran.said}`);
+    must(line, "the command that starts the runner does not run");
+    expect(runs("runner"), "the command that starts the runner does not start it");
+  };
+  byItself(struck);
+  const said = restores(FOLDER, "the restore, run again");
+  expect(/not restored a second time/u.test(said), `it was restored again:\n${said}`);
   const undoing = /^ {2}(.* --undo \d{8}_\d{6})$/mu.exec(said)?.[1];
   expect(undoing !== undefined, `it prints no command that undoes this restore:\n${said}`);
   stands("restored", "after the restore", TWO);
@@ -890,9 +982,6 @@ function undo() {
     ) === "a plugin's of rig_plugin",
     "a plugin's table is not its role's, with its row",
   );
-  const twice = restores(FOLDER, "the same restore once more");
-  expect(/not restored a second time/u.test(twice), `it was restored again:\n${twice}`);
-  stands("restored", "after the same restore once more", TWO);
   // A console that does not start behind it: this folder is no bundle, which --offline asks for.
   const second = restore(`${FOLDER} --again --offline`);
   const NOT_STARTED = /^restore: .* is live.*, and the console did not start on it;/mu;
@@ -901,6 +990,7 @@ function undo() {
     second.said,
   )?.[1];
   expect(boards().size === 3 && back !== undefined, `it says:\n${second.said}`);
+  byItself(second);
   // Nobody is sent out of the board that an undo brings back.
   must(
     `docker exec -d "$RIG_BOX" psql -U console -d console_before_${back} -c "select pg_sleep(600)"`,
@@ -921,12 +1011,14 @@ function undo() {
     third.said.includes(`kept, with what was written on it since: console_restored_${back}.`),
     `an undo whose console does not start does not say what is kept:\n${third.said}`,
   );
+  byItself(third);
   stands("restored", "after the undo of the second");
   const undone = must(undoing, "the undo of the first, by the command that restore printed");
   expect(
-    /is running at/u.test(undone) && runs(),
-    `the board of before was not started:\n${undone}`,
+    /is running at/u.test(undone) && runs() && runs("runner"),
+    `the board of before was not started, with the runner started by hand:\n${undone}`,
   );
+  must("docker compose --profile runner rm --stop --force runner", "the runner was not removed");
   stands("before", "after the undo");
   removeUndone();
   // As a restore made by hand may leave it: no database has the name the console opens.
@@ -937,10 +1029,11 @@ function undo() {
     restore("--undo"),
     /console_before is not a console's database/u,
     "an undo that would give the name to no board",
+    NAMELESS,
   );
   ask("postgres", "drop database console_before");
   ask("postgres", "alter database aside rename to console_before");
-  refused(restore(FOLDER), /--undo/u, "a restore where no board is live");
+  refused(restore(FOLDER), /these were live once/u, "a restore where no board is live", NAMELESS);
   restores("--undo --no-start", "the undo where no board is live");
   stands("before", "after the undo where no board was live", ONLY);
   const named = restores("--undo --no-start", "that undo once more");
@@ -1053,7 +1146,7 @@ function rests() {
   const died = restore(FOLDER, { RIG_FAILS: "alter database|select exists" });
   refused(
     died,
-    /does not answer[\s\S]*no space is left on the device[\s\S]*The console is stopped/u,
+    /does not answer[\s\S]*no space is left on the device[\s\S]*The console was told to stop/u,
     "a restore under a dead database",
     /how it stands is not known here/u,
   );
@@ -1066,8 +1159,22 @@ function rests() {
   const starting = /did not start again: (docker start .*)$/mu.exec(down.said)?.[1];
   must(starting, "the command that starts it does not run");
   expect(runs(), `the console does not run after ${starting}`);
+  // The names are changed and the answer is lost, and the question behind it finds nobody once.
+  const mute = restore(FOLDER, { RIG_MUTES: "alter database", RIG_FAILS_ONCE: "select exists" });
+  refused(
+    mute,
+    /did not say that the names of the databases were changed/u,
+    "a restore whose change of names was not answered",
+    /^restore: this run was stopped after the names were changed: .* Run it again: /mu,
+  );
   restores(FOLDER, "the restore");
   expect(runs(), "the restored board was not started");
+  // No answer is not one that says a later release moved the board.
+  refused(
+    restore(`${FOLDER} --no-start`, { RIG_FAILS_ONCE: "count\\(\\*\\) from drizzle" }),
+    /does not say which release's board is live/u,
+    "a restore that cannot ask which release the board is of",
+  );
   // A stop that fails, and one that says it was done and was not.
   for (const how of ["RIG_FAILS", "RIG_SKIPS"]) {
     const ran = restore(`${FOLDER} --no-start`, {
@@ -1133,6 +1240,7 @@ function two() {
       restore(argv),
       /another run of this script is at work here \(.*, since .* UTC\)\. /u,
       `${argv} beside a restore`,
+      NOTHING,
     );
     expect(names() === before && runs(), `${argv} beside a restore left ${names()}`);
   }

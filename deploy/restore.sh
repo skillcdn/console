@@ -111,10 +111,11 @@ bash "$here/install.sh" --whose || fail "nothing was changed"
 # MSYS, under which Git Bash runs on Windows, would rewrite what looks like a path.
 export MSYS_NO_PATHCONV=1
 
-# How far a run is, for its way out: whether it made something, so that `is_done` asks the database
-# if the names are changed; whether the console was told to stop or to start; and whether the last
-# word was said already.
+# How far a run is, for its way out: whether it is the one at work here and saw how the boards
+# stand; whether it made something, so that `is_done` asks the database if the names are changed;
+# whether the console was told to stop or to start; and whether the last word was said already.
 run="restore.sh $$-$RANDOM"
+mine=false
 working=false
 stopped=false
 starting=false
@@ -207,23 +208,60 @@ start_again() {
     echo "restore: the console was stopped and did not start again: docker start $ran" >&2
 }
 
+# Ends with 1 where the console does not run, and with 2 where docker does not say.
 runs() {
-  [ -n "$(docker compose ps -q --status running api 2>/dev/null </dev/null)" ]
+  local id
+  id=$(docker compose ps -q --status running api 2>/dev/null </dev/null) || return 2
+  [ -n "$id" ]
+}
+
+# Of the services this run stopped the ones install.sh does not start, a `runner` say that was
+# started by its profile by hand; and the command that starts each, for whoever is left without.
+by_hand() {
+  local service
+  for service in $ran_of; do
+    printf '%s\n' "$asked_for" | grep -x -- "$service" >/dev/null || echo "$service"
+  done
+}
+
+left_stopped() {
+  local service
+  for service in $(by_hand); do
+    echo "  $service was stopped too, and install.sh does not start it: (cd $at && docker compose --profile '*' up -d $service)" >&2
+  done
 }
 
 # Run on every way out. Up to the change of names nothing that was live is touched, so what this
 # run made is taken away and what it stopped is started; whether the names were changed is asked
 # of the database, since a run may be stopped at that very moment.
 leaving() {
-  local status=$? answer=f
-  # Nothing here is cut short, by a terminal that is gone or a line that cannot be written either.
+  local status=$?
   set +e
   trap '' HUP INT TERM PIPE
   trap - EXIT
-  ! $told || exit "$status"
+  # Nothing of it is cut short, by a second Ctrl-C, a terminal that is gone or a line that cannot be
+  # written. To ignore a signal is not enough, since docker asks for Ctrl-C itself: a terminal sends
+  # it to a group of processes, and the way out is one of its own. And it speaks where this script
+  # was started to: a function that was called with a redirection has its trap run in that too.
+  if ! $told; then
+    set -m
+    last_words 2>&8 &
+    set +m
+    wait $!
+  fi
+  exit "$status"
+}
+
+last_words() {
+  local answer=f since=$SECONDS
   if $working; then
     answer=""
-    ! over 2>/dev/null || answer=$(ask postgres "$is_done" 2>/dev/null)
+    # A docker or a server that starts again answers a moment later, and is asked until it does.
+    until { over && answer=$(ask postgres "$is_done") && [ -n "$answer" ]; } 2>/dev/null; do
+      answer=""
+      [ $((SECONDS - since)) -lt 30 ] || break
+      sleep 1
+    done
   fi
   case "$answer" in
     t)
@@ -231,6 +269,7 @@ leaving() {
       ! $again || again=", without --again"
       echo "restore: this run was stopped after the names were changed: $changed. Run it again${again#false}: it goes on from there" >&2
       $start || echo "  The console is stopped, as asked: --no-start" >&2
+      left_stopped
       ;;
     f)
       if $working && ! $undo; then
@@ -238,7 +277,14 @@ leaving() {
           echo "restore: what this run made, the database $beside, is still there. The next run takes it away" >&2
       fi
       start_again
-      if $working || $stopped; then
+      # Of the boards only the run that is at work here can speak: another one may be changing them.
+      if ! $mine; then
+        echo "restore: this run changed nothing" >&2
+      elif ! there "$live"; then
+        echo "restore: no database here has the name the console opens, $live, as before this run: $(
+          if [ -n "$(fact kept)" ]; then echo "$me --undo gives it to the board that was live last"; else echo "a restore that comes to its end makes one"; fi
+        )" >&2
+      elif $working || $stopped; then
         echo "restore: the board that was live is live, as it was" >&2
       else
         echo "restore: nothing was changed: the board that was live is as it was" >&2
@@ -246,24 +292,31 @@ leaving() {
       ;;
     *)
       echo "restore: the database does not answer, so how it stands is not known here. Nothing was removed; $logs. Run this again once it answers" >&2
-      ! $stopped || echo "  The console is stopped, and stays so until then" >&2
+      ! $stopped || echo "  The console was told to stop, and may stand still until then" >&2
       ;;
   esac
-  if { [ "$answer" = f ] || { [ "$answer" = t ] && $start; }; } && { $working || $stopped || $starting; } && ! runs; then
-    echo "  Its console does not run: $at/install.sh starts it" >&2
+  if { [ "$answer" = f ] || { [ "$answer" = t ] && $start; }; } && { $working || $stopped || $starting; }; then
+    runs || [ $? = 2 ] || echo "  Its console does not run: $at/install.sh starts it" >&2
   fi
-  exit "$status"
 }
+
+# One signal ends the run, and the next ones are nothing to it.
+ended() {
+  trap '' HUP INT TERM PIPE
+  exit "$1"
+}
+exec 8>&2
 trap leaving EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 141' PIPE
-trap 'exit 143' TERM
+trap 'ended 129' HUP
+trap 'ended 130' INT
+trap 'ended 141' PIPE
+trap 'ended 143' TERM
 
 # Every service of the compose files here, the ones that are only started where a profile asks for
-# them too, which `docker compose` leaves out unless it is told.
+# them too, which `docker compose` leaves out unless it is told. The session of the lock is closed
+# to the docker alone, and never where this is called: the way out may begin there, and needs it.
 compose() {
-  docker compose --profile '*' --profile runner "$@"
+  docker compose --profile '*' --profile runner "$@" 9>&-
 }
 
 box=$(docker compose ps -q --status running postgres </dev/null) || fail "docker does not answer for the installation in $here; the line above says why. The docker daemon has to run, and this user may have to be let use it"
@@ -278,6 +331,7 @@ composed=$(compose config --format json </dev/null | tr -d '\r' | sed -nE '
   s/^    "([^"]+)": \{$/service \1/p
   s#^        "DATABASE_URL": *"[a-z]+://(([^":@/]*)(:[^"]*)?@)?([^@/":]+)(:[0-9]+)?/([^@/"?]+)["?].*$#\6 on the host \4 as \2#p') ||
   fail "docker does not say which database the console is started with; the line above says why"
+asked_for=$(docker compose config --services </dev/null | tr -d '\r') || fail "docker does not say which services are started here; the line above says why"
 services=()
 opens=""
 role=""
@@ -293,7 +347,7 @@ while IFS= read -r line; do
   case "$service" in
     api | migrate) opens+="${line% as *}"$'\n' ;;
     runner)
-      if docker compose config --services </dev/null 2>/dev/null | tr -d '\r' | grep -x runner >/dev/null; then
+      if printf '%s\n' "$asked_for" | grep -x runner >/dev/null; then
         opens+="${line% as *}"$'\n'
       fi
       ;;
@@ -317,10 +371,11 @@ fi
 
 # One run at a time: a session of its own, open for as long as this script is, holds a lock that
 # the next run asks for. The server lets go of it as the session ends, however the script does; so
-# a run that was stopped a moment ago may hold it still, and is waited for a little.
+# a run that was stopped a moment ago may hold it still, and is waited for a little. It is in a
+# group of its own as well: Ctrl-C leaves it to the way out, beside which no other run begins.
 alone() {
   local since=$SECONDS holder
-  exec 9> >(trap '' HUP INT TERM; inside psql -X -q -At -U console -d postgres >/dev/null 2>&1)
+  exec 9> >(trap '' HUP INT TERM; set -m; inside psql -X -q -At -U console -d postgres <&0 >/dev/null 2>&1 & wait $!)
   while :; do
     # In a shell of its own, which alone ends where the session is gone.
     (printf "set application_name = '%s'; select pg_try_advisory_lock(%s);\n" "$run" "$lock" >&9) 2>/dev/null || true
@@ -342,7 +397,8 @@ alone() {
 # health check of its container looks in for a moment every few seconds, and is nobody.
 facts=""
 look() {
-  facts=$(ask postgres "
+  local seen
+  seen=$(ask postgres "
     select 'moment ' || to_char(now() at time zone 'utc', 'YYYYMMDD_HH24MISS');
     select 'database ' || datname || ' ' || translate(coalesce(shobj_description(oid, 'pg_database'), ''), E'\r\n', '  ') from pg_database where datname = '$live' or starts_with(datname, '${live}_') order by datname;
     select 'kept   ' || datname || ', ' || pg_size_pretty(pg_database_size(oid)) from pg_database where starts_with(datname, '$before') or starts_with(datname, '$undone') order by right(datname, 15);
@@ -352,6 +408,8 @@ look() {
         || ', since ' || to_char(backend_start at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC (process ' || pid || ')'
       from pg_stat_activity where (datname = '$live' or starts_with(datname, '${live}_')) and backend_type = 'client backend' and application_name <> 'pg_isready' order by backend_start") ||
     fail "the database does not answer, and the line above says why; $logs"
+  # What was seen before stays where a look does not end: the way out goes by it.
+  facts=$seen
 }
 
 fact() {
@@ -447,7 +505,7 @@ change_names() {
       perform pg_terminate_backend(pid) from pg_stat_activity where datname = '$beside';
     end \$\$;
     $1 commit;" </dev/null ||
-    fail "the names of the databases were not changed; the line above says why"
+    fail "docker did not say that the names of the databases were changed; the line above says why"
 }
 
 # The end of every way through: the console runs on the board that is live, or is stopped.
@@ -457,6 +515,7 @@ start_console() {
     stop_console
     told=true
     echo "The console is stopped, as asked: --no-start."
+    left_stopped
     return 0
   fi
   starting=true
@@ -464,17 +523,17 @@ start_console() {
     {
       echo "restore: $changed, and the console did not start on it; the lines above say why."
       echo "  Mend what they name and run $at/install.sh again."
+      left_stopped
       $undo || [ -z "$kept" ] || echo "  Or put back the board that was live before: $me --undo $moment"
     } >&2
     told=true
     exit 1
   fi
-  # install.sh starts what is started with the rest, and one a profile was asked for by hand is not.
-  for service in $ran_of; do
-    if [ "$service" != migrate ] && ! compose ps --services --status running </dev/null | tr -d '\r' | grep -x -- "$service" >/dev/null; then
-      compose up -d --no-deps "$service" </dev/null >/dev/null 2>&1 9>&- ||
-        echo "restore: $service was stopped and did not start again: (cd $at && docker compose --profile '*' up -d $service)" >&2
-    fi
+  for service in $(by_hand); do
+    compose up -d --no-deps "$service" </dev/null >/dev/null 2>&1 || {
+      echo "restore: $service did not start again" >&2
+      left_stopped
+    }
   done
   told=true
 }
@@ -508,6 +567,7 @@ undone_already() {
 
 alone
 look
+mine=true
 moment=$(fact moment)
 # What this script writes on a database, as its comment, and what goes with it under every name:
 # on one it restored, when and from which file; and behind that, on one an undo brought back, the
@@ -634,9 +694,10 @@ read_backup() {
 # Whether the live board, of this same backup, is still at the migrations the backup holds, and so
 # is a board that the release of the backup knows.
 as_in_the_backup() {
-  local held
+  local held now
   held=$(printf '%s\n' "$questions" | sed -n "s/.* from only $migrations) <> \([0-9]*\);.*/\1/p")
-  [ "$(ask "$live" "select count(*) from $migrations")" = "$held" ]
+  now=$(ask "$live" "select count(*) from $migrations") || fail "the database does not say which release's board is live; the line above says why"
+  [ "$now" = "$held" ]
 }
 
 megabytes() {
@@ -726,7 +787,9 @@ $who
   mark="restored by restore.sh at $moment from $digest"
   is_done="select exists (select from pg_database where datname = '$live' and shobj_description(oid, 'pg_database') = '$mark')"
   working=true
-  echo "restoring $(printf '%s\n' "$questions" | sed -n 's/^-- \(.* rows in .*\)/\1/p') beside the live board$($stopped || echo ', which goes on meanwhile')"
+  echo "restoring $(printf '%s\n' "$questions" | sed -n 's/^-- \(.* rows in .*\)/\1/p')$(
+    ! there "$live" || echo " beside the live board$($stopped || echo ', which goes on meanwhile')"
+  )"
   # A copy an earlier run began and did not end holds nothing but a part of a backup.
   work dropdb -U console --if-exists "$beside" </dev/null >/dev/null || fail "what an earlier run began, $beside, could not be taken away"
   if ! $copy; then
