@@ -8,7 +8,7 @@ import { moveWakeCursor, takeWakeCursor } from "../db/queries/board-wakes.js";
 import { holdEventOrder } from "../db/queries/event-order.js";
 import { recordEvent } from "../db/queries/events.js";
 import { makeNotification } from "../db/queries/notifications.js";
-import { emitPluginEvent } from "../db/queries/plugin-board.js";
+import { emitPluginEvent, readCursor } from "../db/queries/plugin-board.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { people, pluginEvents, projects } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
@@ -620,6 +620,171 @@ describe("the projects a plugin is on", () => {
     expect(heard.get("on-one")).toEqual([`console:${here}`]);
     expect(heard.get("on-none")).toBeUndefined();
     expect(warnings()).toEqual([]);
+  });
+});
+
+describe("a plugin enabled again (ADR-0353)", () => {
+  /** What the board's feed says of it, or of a member erased; answers the line's number. */
+  const said = (
+    kind: "plugin.enabled" | "plugin.disabled" | "person.erased" | "person.updated",
+    plugin?: string,
+  ) =>
+    drizzleOf(testDatabase.database).transaction((tx) =>
+      recordEvent(tx, {
+        workspaceId: workspace.id,
+        kind,
+        actor: undefined,
+        plugin,
+        data: {},
+        now: new Date(),
+      }),
+    );
+  /** A plugin that hears of erasures and of members changed, told by `answer` how its hook goes. */
+  const hearing = (key: string, answer: (event: PluginHookEvent) => CallResult) => {
+    const heard: string[] = [];
+    const failures: string[] = [];
+    let on = true;
+    const listener: DispatchTarget = {
+      key,
+      hooks: ["console:person.erased", "console:person.updated"],
+      consent: ["events:console", "people:read:all"],
+      boardProjectId: undefined,
+      projects: "all",
+    };
+    const { logger } = capture();
+    const dispatcher = new PluginDispatcher({
+      database: testDatabase.database,
+      workspace: async () => workspace,
+      plugins: {
+        ...plugins([], async (_key, event) => {
+          heard.push(`${event.id} ${event.attempt}`);
+          return answer(event);
+        }),
+        hookTargets: async () => (on ? [listener] : []),
+        recordFailure: async (_key, _projectId, problem) => {
+          failures.push(problem);
+        },
+      },
+      clock,
+      logger,
+      retries: 2,
+      backoffMs: () => 0,
+    });
+    return {
+      heard,
+      failures,
+      turn: (to: boolean) => {
+        on = to;
+      },
+      pass: () => dispatcher.dispatch(),
+      /** As many passes as there is something to do in, and one more. */
+      settle: async () => {
+        for (let pass = 0; pass < 6; pass += 1) {
+          await dispatcher.dispatch();
+        }
+      },
+    };
+  };
+
+  it("is told of the members erased while it was off, in their order and with the tries of any event, and of nothing else that passed", async () => {
+    const key = "off-and-on";
+    let refused: string | undefined;
+    const plugin = hearing(key, (event) =>
+      event.id === refused
+        ? { ok: false, error: { code: "plugin.failed", message: "not today" } }
+        : delivered,
+    );
+    await said("plugin.enabled", key);
+    await plugin.settle();
+    const before = await said("person.erased");
+    await plugin.settle();
+    expect(plugin.heard).toEqual([`console:${before} 1`]);
+
+    await said("plugin.disabled", key);
+    plugin.turn(false);
+    await said("person.updated");
+    const first = await said("person.erased");
+    await said("person.updated");
+    const second = await said("person.erased");
+    await said("person.updated");
+    refused = `console:${first}`;
+    // Enabled again, with its cursor where it stood, and something happens before the next pass.
+    await said("plugin.enabled", key);
+    plugin.turn(true);
+    const change = await said("person.updated");
+    const third = await said("person.erased");
+    plugin.heard.length = 0;
+    await plugin.settle();
+    expect(plugin.heard).toEqual([
+      `console:${first} 1`,
+      `console:${first} 2`,
+      `console:${second} 1`,
+      `console:${change} 1`,
+      `console:${third} 1`,
+    ]);
+    expect(plugin.failures).toEqual([
+      `the hook console:person.erased failed 2 times on event ${first} (plugin.failed); the event was skipped`,
+    ]);
+  });
+
+  it("hears of what happened since it is on again in the pass that tells it of the erased", async () => {
+    const key = "off-and-on-in-one";
+    const plugin = hearing(key, () => delivered);
+    await said("plugin.enabled", key);
+    await plugin.settle();
+    await said("plugin.disabled", key);
+    plugin.turn(false);
+    const erased = await said("person.erased");
+    await said("person.updated");
+    await said("plugin.enabled", key);
+    plugin.turn(true);
+    const change = await said("person.updated");
+    await plugin.pass();
+    expect(plugin.heard).toEqual([`console:${erased} 1`, `console:${change} 1`]);
+  });
+
+  it("goes on where it was enabled again once nobody was erased meanwhile", async () => {
+    const key = "off-for-nothing";
+    const plugin = hearing(key, () => delivered);
+    await said("plugin.enabled", key);
+    await plugin.settle();
+    await said("plugin.disabled", key);
+    plugin.turn(false);
+    await said("person.updated");
+    await said("plugin.enabled", key);
+    plugin.turn(true);
+    await plugin.settle();
+    expect(plugin.heard).toEqual([]);
+    const cursor = await readCursor(testDatabase.database, workspace.id, key);
+    const newest = await said("person.updated");
+    // Its place is behind what passed, so that no pass looks through it again.
+    expect(cursor?.consoleAfter).toBe(newest - 1);
+    await plugin.settle();
+    expect(plugin.heard).toEqual([`console:${newest} 1`]);
+  });
+
+  it("enabled for the first time, hears of a change that was under way then, numbered before its enabling", async () => {
+    const key = "on-at-first";
+    const plugin = hearing(key, () => delivered);
+    // Nothing before it began is its to hear of, an erasure neither.
+    await said("person.erased");
+    await plugin.settle();
+    let under = 0;
+    const change = slowChange(async (tx) => {
+      under = await recordEvent(tx, {
+        workspaceId: workspace.id,
+        kind: "person.updated",
+        actor: undefined,
+        data: {},
+        now: new Date(),
+      });
+    });
+    await change.numbered;
+    await said("plugin.enabled", key);
+    change.commit();
+    await change.done;
+    await plugin.settle();
+    expect(plugin.heard).toEqual([`console:${under} 1`]);
   });
 });
 

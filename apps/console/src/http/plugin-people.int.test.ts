@@ -15,7 +15,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "../db/client.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
-import { pluginRecordVersions } from "../db/schema.js";
+import { pluginRecords, pluginRecordVersions } from "../db/schema.js";
 import { PluginBoard } from "../plugins/board.js";
 import { answerOf, apiOf, bearer, errorOf } from "../testing/api.js";
 import { BOARD, leaveBoard, PNG } from "../testing/leave-board.js";
@@ -29,7 +29,7 @@ import { pluginApiOf } from "../testing/plugin-console.js";
 
 const { h, who, dispatcher, pictured } = leaveBoard(process.env);
 const { get, send, readAs, tokenOf, makeAgent } = apiOf(h);
-const { detailOf, grantTo, invoke, invoked } = pluginApiOf(h);
+const { detailOf, enable, grantTo, invoke, invoked } = pluginApiOf(h);
 let admin: string;
 let member: string;
 let aliceId: string;
@@ -549,6 +549,48 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     expect((await versions()).map(({ data }) => data.note)).toEqual(["Likes mornings"]);
     await invoked(admin, "audit", ["drop", "--id", bobs]);
     expect(await versions()).toEqual([]);
+  });
+
+  it("tells a plugin that was off of a member erased meanwhile, once it is enabled again, and of nothing else", async () => {
+    const listed = await send(admin, "POST", REST_ROUTES.listings, { host: "gh", login: "carol" });
+    expect(listed.status, await listed.clone().text()).toBeLessThan(300);
+    const { person } = (await (await get(await h.signIn("carol"), REST_ROUTES.me)).json()) as {
+      person: { id: string };
+    };
+    await invoked(admin, "audit", ["note", "--who", "carol", "--first", "Tall", "--next", "Kind"]);
+    await dispatcher.dispatch();
+    const kept = async () =>
+      (
+        await drizzleOf(h.testDatabase.database)
+          .select({ id: pluginRecords.id })
+          .from(pluginRecords)
+          .where(eq(pluginRecords.ownerId, person.id))
+      ).length;
+    const told = async () =>
+      (
+        await readAs(restPluginEventsSchema, admin, pluginPath("audit", "plugin-events"))
+      ).items.filter((event) => event.kind === "erased").length;
+    const before = await told();
+    const { consent } = await detailOf(admin, "audit");
+    const off = await send(admin, "POST", pluginPath("audit", "disable"), {});
+    expect(off.status, await off.clone().text()).toBe(200);
+
+    const out = await send(admin, "PATCH", `${REST_ROUTES.people}/${person.id}`, {
+      status: "deactivated",
+    });
+    expect(out.status, await out.clone().text()).toBe(200);
+    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${person.id}/erase`);
+    expect(erased.status, await erased.clone().text()).toBe(200);
+    await dispatcher.dispatch();
+    expect([await kept(), await told()]).toEqual([1, before]);
+
+    await enable(admin, "audit", {
+      consent: consent ?? [],
+      board: { project: BOARD },
+      projects: [BOARD],
+    });
+    await dispatcher.dispatch();
+    expect([await kept(), await told()]).toEqual([0, before + 1]);
   });
 
   it("tells a plugin a person's language, and keeps the one text it writes in it (ADR-0065)", async () => {

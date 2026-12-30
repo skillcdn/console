@@ -1,7 +1,14 @@
-import { and, asc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, lte, type SQL, sql } from "drizzle-orm";
 import type { PluginEnd } from "../../plugins/ended.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { pluginCursors, pluginEvents, pluginJobs, pluginLinks, projects } from "../schema.js";
+import {
+  events,
+  pluginCursors,
+  pluginEvents,
+  pluginJobs,
+  pluginLinks,
+  projects,
+} from "../schema.js";
 import { tellPlugin } from "./changes.js";
 import { holdEventOrder, maybeShort, settledEnd } from "./event-order.js";
 
@@ -358,9 +365,44 @@ export async function writeCursor(
 }
 
 /**
+ * The number up to which the console's stream is over for a plugin that was enabled again, behind
+ * `after`, where its cursor stands: just below its last enabling, but for the erasures there,
+ * which it hears of all the same (ADR-0353). Nothing where it was enabled once, or stands behind
+ * its last enabling already.
+ */
+export async function overUntil(
+  database: Database,
+  workspaceId: string,
+  key: string,
+  after: number,
+): Promise<number | undefined> {
+  const newest = (which: SQL) =>
+    drizzleOf(database)
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.workspaceId, workspaceId),
+          eq(events.plugin, key),
+          eq(events.kind, "plugin.enabled"),
+          which,
+        ),
+      )
+      .orderBy(desc(events.id))
+      .limit(1);
+  const [last] = await newest(gt(events.id, after));
+  if (last === undefined) {
+    return undefined;
+  }
+  const [before] = await newest(lt(events.id, last.id));
+  return before === undefined ? undefined : last.id - 1;
+}
+
+/**
  * A cursor begins at the end of the streams, not at their beginning: a plugin enabled today is
- * not told of everything that ever happened, nor one enabled again of what happened while it was
- * disabled. Written at enabling, and by the dispatcher where none is yet.
+ * not told of everything that ever happened. One enabled again keeps its place in the console's
+ * stream, behind which the dispatcher finds the members erased while it was off, and nothing else
+ * (`overUntil`). Written at enabling, and by the dispatcher where none is yet.
  */
 export async function beginCursor(
   database: Database,
@@ -394,16 +436,6 @@ export async function beginCursor(
         updatedAt: input.now,
       },
     });
-}
-
-export async function deleteCursor(
-  database: Database,
-  workspaceId: string,
-  key: string,
-): Promise<void> {
-  await drizzleOf(database)
-    .delete(pluginCursors)
-    .where(and(eq(pluginCursors.workspaceId, workspaceId), eq(pluginCursors.pluginKey, key)));
 }
 
 /** A job of a plugin as the scheduler keeps it: when it last ran and how, when it runs next. */

@@ -42,6 +42,8 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 
   Delivery is at least once and in order: a handler that fails is retried five times with doubling backoff, then the event is skipped with a `plugin.failed` event; a handler has thirty seconds.
   A try in which the console itself could not make the event ready, or could not call the hook, counts as a try the hook failed, so that an event it can never deliver is skipped the same way and does not hold the plugin at it.
+  A plugin that is enabled again is told of the members erased while it was off, in their order and with the tries of any delivery, before anything that follows, and of nothing else that passed meanwhile; one enabled for the first time is told of none.
+  Where its hook fails at such an event five times, that member's data stays with the plugin: the `plugin.failed` event names the hook and the event, among the plugin's events on its page in the settings, for an administrator to see to.
   An event waits, with no try counted, while the plugin's module is not loaded ([The host](host-and-lifecycle.md#the-host)): nobody was asked to handle it.
   Each stream is read no further than its settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/live-pages.md)), and a cursor begins there: an event numbered before another and committed after it is delivered once it is there, in the order of the numbers, and never passed over.
   A cursor that begins while a change is under way begins at the settled end the process knew before: a plugin enabled at such a moment may hear of what was committed just before it was enabled, its own enabling among it, and never of less than what followed.

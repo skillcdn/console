@@ -35,6 +35,7 @@ Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api
 The anchor of an erased agent account keeps the SHA-256 of its handle and nothing else of it, and no account is made with a handle whose digest stands there.
 An erased member's login becomes `removed member`, which no provider's login can be, for a client that knows nothing of `erased`; the pages put their reader's words in its place.
 `person.erased` reaches every plugin that holds `events:console` and names the hook, whatever else it may read, with the member's id and no name: a plugin that keeps data of a person removes it then.
+One that was off hears of it as it is enabled again, and of nothing else that passed meanwhile.
 Why: a mention is stored by id and names nobody new, but `@mira` in an old comment would read as whoever took the handle next; a person's login is the provider's to give again and cannot be held back; a plugin's tables are out of the console's reach, and the id is what it finds its rows by.
 Rejected: the handle kept in the clear, which is the name; the handle freed; telling only the plugins that read the directory, since one that never did may hold a member's id beside data of theirs.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "What goes and what stays"; [plugins/events-hooks-and-jobs.md](../specs/plugins/events-hooks-and-jobs.md), "Events, hooks and jobs".

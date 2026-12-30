@@ -319,10 +319,18 @@ export async function listAllEventsAfter(
   after: number,
   limit: number,
   through?: number,
+  kind?: EventKind,
 ): Promise<EventRecord[]> {
   const end = await endOf(database, through);
   const rows = await selectEvents(database)
-    .where(and(eq(events.workspaceId, workspaceId), gt(events.id, after), lte(events.id, end)))
+    .where(
+      and(
+        eq(events.workspaceId, workspaceId),
+        gt(events.id, after),
+        lte(events.id, end),
+        kind === undefined ? undefined : eq(events.kind, kind),
+      ),
+    )
     .orderBy(asc(events.id))
     .limit(limit);
   return rows.map(toEvent);

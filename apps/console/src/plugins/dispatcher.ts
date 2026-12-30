@@ -10,6 +10,7 @@ import {
   beginCursor,
   findProjectByKey,
   listPluginEventsAfter,
+  overUntil,
   type PluginCursor,
   type PluginEventRecord,
   pluginsOfItems,
@@ -254,7 +255,7 @@ export class PluginDispatcher {
       const events =
         readEnd === undefined
           ? []
-          : await listAllEventsAfter(database, workspace.id, cursor.consoleAfter, BATCH, readEnd);
+          : await this.consoleEvents(workspace, target.key, cursor.consoleAfter, readEnd);
       for (const event of events) {
         const hook = `console:${event.kind}`;
         const attempt = cursor.attempts + 1;
@@ -322,6 +323,32 @@ export class PluginDispatcher {
     } else {
       await this.keptUp(workspace, target, cursor, { pluginAfter: pluginEnd });
     }
+  }
+
+  /**
+   * The next of the console's events behind `after`, up to `end`. Of what passed while the plugin
+   * was off, only that a member was erased: the rest is over for it, and what it keeps of them is
+   * not. What follows its enabling comes behind those in the same pass, unless they fill it. The
+   * first event there is its own enabling, which moves its place to it.
+   */
+  private async consoleEvents(
+    workspace: WorkspaceRecord,
+    key: string,
+    after: number,
+    end: number,
+  ): Promise<EventRecord[]> {
+    if (end <= after) {
+      return [];
+    }
+    const { database } = this.options;
+    const next = (from: number, through: number, kind?: typeof ERASED_KIND) =>
+      listAllEventsAfter(database, workspace.id, from, BATCH, through, kind);
+    const over = await overUntil(database, workspace.id, key, after);
+    if (over === undefined) {
+      return next(after, end);
+    }
+    const erased = await next(after, Math.min(over, end), ERASED_KIND);
+    return erased.length === BATCH || end < over ? erased : [...erased, ...(await next(over, end))];
   }
 
   /**

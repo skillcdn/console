@@ -76,7 +76,7 @@ A member who reported to them still names the anchor as their manager, as with a
 - Pictures they sent with a message to an agent account stay in the store, named by no row.
 - What they wrote to an agent account at a messenger stays in that account's record as its wake carried it, under the id the messenger gives them.
   Once they are erased that id is nobody's here, so what names it is removed as an outsider's is, by `POST /api/v1/outsiders/erase` (below), which refuses the account of a member.
-- What a plugin keeps of them is the plugin's to remove (below).
+- What a plugin keeps of them is the plugin's to remove (below); one that is off removes nothing until it is enabled again, or purged.
   An event a plugin told the others of says what that plugin put in it, and goes with its age, after ninety days.
 - What no removal reaches ([below](#what-no-removal-reaches)): the transcripts of other agent accounts, the months moved out of the database, the backups and copies, the log, and what lies outside the console.
 - An erased agent account's handle stays taken ([ADR-0353](../../adr/workspace.md)): `POST /api/v1/agents` with it answers `agent.handle_taken`.
@@ -93,6 +93,7 @@ What such an account's agent was handed of a message stands in its transcript to
   A line with no id written under a login they had before the provider renamed them is not found.
 - An argument of a `plugin.command` event that is their login or handle, with or without `@` and whatever its case, alone or in a list, becomes `removed member`.
   One that is a login they had before the provider renamed them is not found.
+  Whatever else an argument says of them stays in the feed as it was sent: their name, an address, a note, and the login or handle within a longer text.
 - `agent` of an event they did becomes `an agent`, and so does the agent a run's line names in its data where the run was theirs, whoever ended it or took it over.
   A run they took over from another member still names that member's agent.
 - `summary` of a run that is taken over says `Taken over.` and by whom the feed's line says, by id; one written before 0.9, which said the name of the agent that took it, is rewritten where that agent was theirs.
@@ -118,7 +119,7 @@ An erased member is in no list of `GET /api/v1/people` and found by no `?login=`
 Wherever something they wrote names its author, owner, worker, reviewer or decider, the person is answered with `erased: true`, `login: "removed member"` and no name: a page shows its reader's words for a removed member there, and the command the login as it is.
 Where what they did names the agent it came through, `agent` is `an agent`: a page shows its reader's words for that too, and the command the token as it is.
 Their work (`GET /api/v1/people/<id>/work`) and an agent account's page and routes answer as for an id or a handle nobody has.
-A plugin that holds `events:console` is told `console:person.erased` ([Events, hooks and jobs](../plugins/events-hooks-and-jobs.md)).
+A plugin that holds `events:console` is told `console:person.erased`, one that was off then as it is enabled again ([Events, hooks and jobs](../plugins/events-hooks-and-jobs.md)).
 
 ## `POST /api/v1/outsiders/erase`
 

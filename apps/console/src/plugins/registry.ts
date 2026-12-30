@@ -86,7 +86,7 @@ import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
 import { keptAsJson, NOT_KEPT_AS_JSON } from "../db/kept-as-json.js";
 import { findDecisionReachable } from "../db/queries/decisions.js";
-import { settledEnd, settledEndOrRefused } from "../db/queries/event-order.js";
+import { highestCommitted, settledEnd, settledEndOrRefused } from "../db/queries/event-order.js";
 import { type Actor, type EventRecord, listEventsOfPlugin } from "../db/queries/events.js";
 import {
   findPerson,
@@ -98,7 +98,6 @@ import {
 } from "../db/queries/people.js";
 import {
   beginCursor,
-  deleteCursor,
   emitPluginEvent,
   emittedBeyond,
   listPluginEventsOf,
@@ -106,6 +105,7 @@ import {
   type PluginJobRecord,
   purgePluginStreams,
   readAllJobs,
+  readCursor,
   readJobs,
 } from "../db/queries/plugin-board.js";
 import {
@@ -2241,18 +2241,20 @@ export class Plugins {
     }
     // Its hooks begin at the end of the streams: a plugin is not told of everything that ever
     // happened. The settled end (ADR-0125), so that an event under way now is its to hear of;
-    // where this process never saw a stream settle and a writer is under way, the place it had
-    // is forgotten and the dispatcher's next pass begins it.
-    const consoleEnd = await settledEnd(database, "console");
-    const pluginEnd = await settledEnd(database, "plugin");
-    if (consoleEnd === undefined || pluginEnd === undefined) {
-      await deleteCursor(database, workspace.id, key);
-    } else {
+    // where this process never saw a stream settle and a writer is under way, the dispatcher's
+    // next pass begins it. One that was on before keeps its place in the console's stream, from
+    // which it is told of the members erased meanwhile (ADR-0353), and is never forgotten there.
+    const stood = await readCursor(database, workspace.id, key);
+    const consoleAfter = stood?.consoleAfter ?? (await settledEnd(database, "console"));
+    const pluginAfter =
+      (await settledEnd(database, "plugin")) ??
+      (stood === undefined ? undefined : await highestCommitted(database, "plugin"));
+    if (consoleAfter !== undefined && pluginAfter !== undefined) {
       await beginCursor(database, {
         workspaceId: workspace.id,
         key,
-        consoleAfter: consoleEnd,
-        pluginAfter: pluginEnd,
+        consoleAfter,
+        pluginAfter,
         now: this.options.clock.now(),
       });
     }
