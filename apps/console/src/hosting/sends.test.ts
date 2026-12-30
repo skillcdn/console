@@ -70,13 +70,19 @@ type Answers = (handed: Handed, child: ReturnType<typeof fakeChild>) => void;
 function sendsAt(
   dir: string,
   answers: Answers,
-  over: { atOnce?: number; aWorkspace?: number; lookEveryMs?: number } = {},
+  over: {
+    atOnce?: number;
+    aWorkspace?: number;
+    lookEveryMs?: number;
+    /** Whether a call that is told to end goes on all the same. */
+    stays?: boolean;
+  } = {},
 ) {
   const signIns = signInsInMemory();
   const products = readingWhatIsHanded((handed) => {
     const child = fakeChild({
       closed: () => queueMicrotask(() => answers(handed, child)),
-      signalled: (signal) => child.exits(null, signal),
+      signalled: (signal) => (over.stays === true ? undefined : child.exits(null, signal)),
     });
     return child.child;
   });
@@ -357,6 +363,40 @@ describe("a call at the console", () => {
     expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 9));
     // Said once, however often the product writes from then on.
     expect(at.lines.filter((line) => line.includes("another stands since"))).toHaveLength(1);
+  });
+
+  it("says nothing of a sign-in written anew on its standard error, though the call is given up and does not end", async () => {
+    const word = `invented-${ONE.personId}-2`;
+    const under: ReturnType<typeof fakeChild>[] = [];
+    const at = sendsAt(
+      folderOf(),
+      (handed, child) => {
+        writeFileSync(join(handed.home, "auth.json"), inventedSignIn(ONE, 2)["auth.json"] ?? "");
+        child.writes(`refused: ${word}`);
+        under.push(child);
+      },
+      // No look but those the call's own end asks for.
+      { lookEveryMs: 600_000, stays: true },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const child = at.sends.spawnFor(ONE, at.signIns.keeper)(
+      "/products/command",
+      WORDS[ONE.driver],
+      {
+        cwd: "/",
+        env: {},
+      },
+    );
+    child.end();
+    await expect.poll(() => under.length).toBe(1);
+    expect(child.errors()).not.toContain(word);
+    child.kill("SIGKILL");
+    await expect.poll(() => child.errors()).toBe("refused: [withheld]");
+    under[0]?.exits(null);
+    await child.exited;
+    await at.sends.close();
+    expect(child.errors()).toBe("refused: [withheld]");
   });
 
   it("asks a product when an account's sign-in ends with that account's own", async () => {

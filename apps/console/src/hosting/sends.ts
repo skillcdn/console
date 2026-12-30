@@ -529,6 +529,18 @@ export function createSends(options: SendsOptions): Sends {
             redact = redactorOf(tokens);
           }
         });
+        /**
+         * What the call wrote on its standard error, as it stood when the sign-in was looked at
+         * last: whoever reads it may do so before the call ended, of one that is given up and
+         * does not go, and what the product printed by then may be a sign-in it wrote since.
+         */
+        let errors = "";
+        const lookAndRead = async (): Promise<Whose | undefined> => {
+          const written = one.errors();
+          const notKept = await look();
+          errors = without(redact, written);
+          return notKept;
+        };
         const signInFile = join(homeIn(at, account.driver), HOMES[account.driver].files[0]);
         let mark: string | undefined;
         /** Looks where the sign-in was written since it was looked at last: a product may print at once what it wrote. */
@@ -540,7 +552,7 @@ export function createSends(options: SendsOptions): Sends {
           }
         };
         const one = started(command, args, at, account.driver);
-        const looking = setInterval(() => void look(), options.lookEveryMs ?? LOOK_EVERY_MS);
+        const looking = setInterval(() => void lookAndRead(), options.lookEveryMs ?? LOOK_EVERY_MS);
         looking.unref();
         return {
           write: (line) => one.write(line),
@@ -551,13 +563,16 @@ export function createSends(options: SendsOptions): Sends {
               yield redact(line);
             }
           })(),
-          errors: () => without(redact, one.errors()),
-          kill: (signal) => one.kill(signal),
+          errors: () => errors,
+          kill: (signal) => {
+            one.kill(signal);
+            void lookAndRead();
+          },
           // Over once what the product wrote anew is kept: what is said of the sign-in after a
           // call is said of the writing the call left.
           exited: one.exited.then(async (end) => {
             clearInterval(looking);
-            unkept = await look();
+            unkept = await lookAndRead();
             return end;
           }),
         };
