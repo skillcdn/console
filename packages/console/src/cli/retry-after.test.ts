@@ -128,6 +128,27 @@ describe("whoever goes on after a refusal", () => {
 });
 
 describe("what a console said of when to ask again", () => {
+  it("is read of a refusal's beginning, and never of one that does not end", async () => {
+    const CHUNK = 16 * 1024;
+    let sent = 0;
+    const endless = new Response(
+      new ReadableStream<Uint8Array>({
+        pull: (body) => {
+          sent += CHUNK;
+          body.enqueue(new Uint8Array(CHUNK).fill(32));
+          if (sent > 256 * CHUNK) {
+            body.close();
+          }
+        },
+      }),
+      { status: 429, headers: { "retry-after": "7", "console-version": "0.9.0" } },
+    );
+    const kept = keepingRetryAfter(clockOf());
+    expect(await kept.after(CONSOLE, endless)).toBe(false);
+    expect(kept.holds(CONSOLE)).toBe(false);
+    expect(sent).toBeLessThanOrEqual(8 * CHUNK);
+  });
+
   it("is waited for before the next request to that console, and not a moment less", async () => {
     const clock = clockOf();
     const kept = keepingRetryAfter(clock);

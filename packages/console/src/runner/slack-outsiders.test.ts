@@ -525,6 +525,44 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     }
   });
 
+  it("asks again soon of a guest whom another console told of the workspace did not say it knows (ADR-0394)", async () => {
+    const clock = clockAt(T0 + MINUTE);
+    let answers = false;
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      arrives: [
+        event(dm(GUEST, 1)),
+        () => undefined,
+        () => {
+          answers = true;
+        },
+        clock.pass(2),
+        event(dm(GUEST, 170)),
+        () => undefined,
+        // Once its writer is done.
+        clock.pass(2),
+        () => undefined,
+      ],
+      read: members(),
+      writers: (accounts) =>
+        accounts.map((one) => ({
+          ...one,
+          told: false,
+          member: null,
+          elsewhere: [
+            {
+              at: "a.example",
+              member: answers ? { login: "sam", kind: "person", administrator: false } : undefined,
+            },
+          ],
+        })),
+    });
+    await run(one.host);
+    // The first waits to be handed over, by what was known of its writer then.
+    expect(keysOf(one)).toEqual([`slack:D0GUEST:${at(170)}`]);
+  });
+
   it("takes a guest for a full member until the account's token reads who a member is, and says so once", async () => {
     const one = fakeHost({
       member: TOKEN,

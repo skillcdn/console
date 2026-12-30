@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { VERSION_HEADER } from "../compat.js";
 import { notificationSettingsOf } from "../notifications.js";
 import { CONSOLES_ANSWER_BYTES } from "../runner/consoles.js";
@@ -177,6 +177,7 @@ describe("the runner of an account that is signed in at another console (ADR-039
         store: memoryStore(store).store,
         version: "0.9.0",
         now: () => Date.now(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         runner: host({ untilStopped: () => stop.promise }),
       },
     );
@@ -244,6 +245,28 @@ describe("the runner of an account that is signed in at another console (ADR-039
     );
     expect(sent).toBeGreaterThan(0);
     expect(sent / answered).toBeLessThan(2 * CONSOLES_ANSWER_BYTES);
+  });
+
+  it("waits for no console that says to ask again in a day: the others are asked as before", async () => {
+    const THIRD = "https://third.example";
+    // The platform's own timeouts go by no clock a test moves.
+    const timeouts = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const late = new AbortController();
+      setTimeout(() => late.abort(new DOMException("late", "TimeoutError")), ms);
+      return late.signal;
+    });
+    onTestFinished(() => timeouts.mockRestore());
+    const { asked } = await runs(
+      signedIn(login(OTHER, "octomira", TOKENS.other), login(THIRD, "octomira", "d".repeat(32))),
+      ({ at }) => at > 40 * 60_000,
+      () =>
+        new Response(JSON.stringify({ error: { code: "request.limited", message: "Too many." } }), {
+          status: 429,
+          headers: { "retry-after": "86400", [VERSION_HEADER]: "0.9.0" },
+        }),
+    );
+    const thirds = asked.filter(({ url }) => url === `${THIRD}/api/v1/me`);
+    expect(thirds.length).toBeGreaterThan(3);
   });
 
   it("asks no other console from a folder that keeps the sign-ins of more accounts than its own, and says so once", async () => {
@@ -317,6 +340,11 @@ describe("an account's own command in a folder bound to another console (ADR-039
         `${ORIGIN} Bearer ${TOKENS.home}`,
       ]);
     }
+    // Of two sign-ins kept at its own console, as the account the runner names.
+    const shared = [login(ORIGIN, "alice", "c".repeat(32)), ...both];
+    expect((await there("secrets", shared, EXIT.ok, env)).asked).toEqual([
+      `${ORIGIN} Bearer ${TOKENS.home}`,
+    ]);
     for (const line of [`secrets --url ${OTHER}`, "agent settings noor"]) {
       expect((await there(line, both, EXIT.failed, env)).asked).toEqual([
         `${OTHER} Bearer ${TOKENS.other}`,

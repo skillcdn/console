@@ -3,7 +3,8 @@ import { ApiError } from "../client.js";
 import type { OtherConsole } from "./consoles.js";
 import { alsoElsewhere, askingElsewhere, ELSEWHERE_MS } from "./consoles-writers.js";
 import { discordAccountsOf } from "./discord-message.js";
-import { OUTSIDERS_AN_HOUR } from "./messenger-outsiders.js";
+import { DISCORD_OUTSIDE } from "./discord-outsiders.js";
+import { askedOnce, consoleStands, OUTSIDERS_AN_HOUR, outsidersOf } from "./messenger-outsiders.js";
 import { mostSaid, writersOf } from "./messenger-writers.js";
 import { BOT, DIRECT, SERVER } from "./testing/discord.js";
 import { idAt, serverOf, typed } from "./testing/discord-frames.js";
@@ -70,6 +71,13 @@ function consoleOf(input: {
   return { one, at, answers };
 }
 
+/** Whoever wrote a message at Discord, in a server or to the account directly, as they are asked of: its bot is in both servers. */
+const accountsOf = (id: string, server: string | undefined) =>
+  discordAccountsOf({ author: { id, bot: false, webhook: false, name: "" }, server }, [
+    SERVER,
+    SERVER2,
+  ]);
+
 /** An account's own console with others beside it, by a clock the test moves. */
 function asking(
   home: ReturnType<typeof consoleOf>,
@@ -92,12 +100,9 @@ function asking(
     const said = await writersOf({ writers }, [{ workspace, account }], live());
     return said({ workspace, account }).says;
   };
-  /** What a line says of whoever wrote a message at Discord, in a server or to the account directly, whose bot is in both servers. */
+  /** What a line says of whoever wrote a message at Discord (`accountsOf`). */
   const wrote = async (id: string, server: string | undefined) => {
-    const accounts = discordAccountsOf(
-      { author: { id, bot: false, webhook: false, name: "" }, server },
-      [SERVER, SERVER2],
-    );
+    const accounts = accountsOf(id, server);
     const said = await writersOf({ writers }, accounts, live());
     return mostSaid(accounts.map(said)).says;
   };
@@ -176,6 +181,16 @@ describe("who wrote, asked of the account's other consoles (ADR-0394)", () => {
       { workspace: SERVER2, account: KIM },
       { workspace: SERVER2, account: LEE },
     ]);
+  });
+
+  it("hears of one writer of two messages read at once, for the one in that console's server alone", async () => {
+    const home = consoleOf({ host: "home.example", told: [] });
+    const a = consoleOf({ host: "a.example", told: [SERVER2] });
+    const { writers } = asking(home, [a]);
+    const [here, there] = [accountsOf(LEE, SERVER), accountsOf(LEE, SERVER2)];
+    const said = await writersOf({ writers }, [...here, ...there], new AbortController().signal);
+    expect(JSON.stringify(here.map(said))).not.toContain("a.example");
+    expect(JSON.stringify(there.map(said))).toContain(" (no member a.example knows)");
   });
 
   it("asks one of whoever writes directly, and hears that they are a member there and never that they are none", async () => {
@@ -312,6 +327,40 @@ describe("a writer another console knows, for whether a message wakes at once (A
     // outside wherever they write, but for a member of the console whose server that is.
     const told = asking(consoleOf({ host: "home.example" }), [theirs]).writers;
     expect(await wokenBy(told, {}, inTheirs, directly)).toEqual([false, true, true]);
+  });
+
+  it("goes by a member of its own console wherever they write, and by anybody else where it was said of them", async () => {
+    const t = await standing({ beats: true });
+    const outside = outsidersOf(t.host, DISCORD_OUTSIDE);
+    outside.stands(KIM, "member", true, SERVER);
+    outside.stands(LEE, "elsewhere", true, SERVER2);
+    expect([SERVER, SERVER2].map((server) => outside.stood(KIM, server))).toEqual([
+      "member",
+      "member",
+    ]);
+    expect([SERVER, SERVER2].map((server) => outside.stood(LEE, server))).toEqual([
+      undefined,
+      "elsewhere",
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("asks again of a writer in that console's server who a moment ago was asked of for another", async () => {
+    const theirs = consoleOf({
+      host: "a.example",
+      told: [SERVER2],
+      knows: { [KIM]: person("kim") },
+    });
+    const { writers } = asking(consoleOf({ host: "home.example", told: [] }), [theirs]);
+    const t = await standing({ writers, beats: true });
+    const live = new AbortController().signal;
+    const there = accountsOf(KIM, SERVER2);
+    expect(await consoleStands(t.host, accountsOf(KIM, SERVER), [], live)).toBe("unknown");
+    const said = await writersOf(askedOnce(t.host), there, live);
+    expect(JSON.stringify(there.map(said))).toContain("@kim at a.example");
+    t.stop.abort();
+    await t.ended;
   });
 });
 
