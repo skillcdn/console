@@ -560,8 +560,9 @@ export class BoardWakes {
     if (!packRoundDue({ night, lastNight, open: waiting.open, still, short: round.short })) {
       return 0;
     }
+    const noted = round.told ? recordPackRound : notePackRounded;
     if (!round.woken) {
-      await recordPackRound(database, workspaceId, at.now);
+      await drizzleOf(database).transaction((tx) => noted(tx, workspaceId, at.now));
       return 0;
     }
     await sendSignal(database, {
@@ -573,7 +574,7 @@ export class BoardWakes {
       text: packRoundWake(waiting.open, waiting.fresh),
       names: [],
       set: undefined,
-      within: (tx) => notePackRounded(tx, workspaceId, at.now),
+      within: (tx) => noted(tx, workspaceId, at.now),
       now: at.now,
     });
     return 1;

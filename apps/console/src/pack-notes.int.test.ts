@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import {
   agentRunners,
+  agentSignals,
   events,
   packNotes,
   projectMembers,
@@ -30,6 +31,7 @@ import {
   workspaces,
 } from "./db/schema.js";
 import type { BoardWakes } from "./jobs/board-wakes.js";
+import { PACK_ROUND_KEY } from "./jobs/briefings.js";
 import {
   apiOf,
   bearer,
@@ -889,5 +891,28 @@ describe("the round of a person who keeps the pack (ADR-0178)", () => {
       .where(eq(agentRunners.personId, ids.get("noor") ?? ""));
     expect(await told("2026-12-25T18:00:00.000Z", "noor")).toEqual([]);
     expect(await written()).toBe(before);
+  });
+
+  it("tells one whose runner this console heard once and hears no more as well, and leaves its wake for a machine that was off (ADR-0394)", async () => {
+    const rounds = async () =>
+      (
+        await db()
+          .select({ key: agentSignals.key })
+          .from(agentSignals)
+          .where(eq(agentSignals.personId, ids.get("noor") ?? ""))
+      ).filter((one) => one.key === PACK_ROUND_KEY).length;
+    const before = await rounds();
+    now = new Date("2026-12-26T01:00:00.000Z");
+    await leave("eli", { body: "Another for the one who moved." });
+    await db()
+      .update(agentRunners)
+      .set({ heardAt: new Date("2026-10-01T08:00:00.000Z"), state: "unheard" })
+      .where(eq(agentRunners.personId, ids.get("noor") ?? ""));
+    expect(await told("2026-12-26T18:00:00.000Z", "noor")).toMatchObject([
+      { kind: "skills", event: { kind: "workspace.notes_waiting" } },
+    ]);
+    expect(await rounds()).toBe(before + 1);
+    expect(await told("2026-12-26T19:00:00.000Z", "noor")).toEqual([]);
+    expect(await rounds()).toBe(before + 1);
   });
 });

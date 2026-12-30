@@ -364,12 +364,15 @@ export async function readPackKeeper(
 export interface PackRoundKeeper {
   /** The keeper, who is in. */
   readonly keeper: PersonRecord;
-  /**
-   * Whether the round is a wake of the schedule's: an agent account's whose runner this console
-   * heard from. Anyone else is told by a notification, a person and an agent account whose runner
-   * is at another console (ADR-0394).
-   */
+  /** Whether the round is a wake of the schedule's: an agent account's whose runner this console heard from, once at least. */
   readonly woken: boolean;
+  /**
+   * Whether it is told by a notification: to a person, and to an agent account that no runner
+   * here wakes now, by what its runner at another console goes by (ADR-0394). One heard no more
+   * may be a machine that is off for the night, or an account that moved: its wake stands in
+   * its record for the one, and the notification tells the other.
+   */
+  readonly told: boolean;
   /** The hour of the round, `HH:MM` in the workspace's time zone. */
   readonly roundAt: string;
   /** When the console last raised a round. */
@@ -397,6 +400,7 @@ export async function packRoundKeeper(
       roundedAt: workspaces.packRoundedAt,
       dayStart: agentRunners.dayStart,
       heardAt: agentRunners.heardAt,
+      state: agentRunners.state,
       usage: agentRunners.usage,
       running: agentRunners.running,
       chosen: people.notifications,
@@ -411,15 +415,15 @@ export async function packRoundKeeper(
   }
   const keeper = toPerson(row.keeper);
   const round = { keeper, roundAt: row.roundAt, roundedAt: row.roundedAt ?? undefined };
-  if (keeper.kind !== "agent" || row.heardAt === null) {
-    const kind = keeper.kind === "agent" ? "agent" : "person";
-    return notificationSettingsOf(kind, row.chosen).kinds.skills
-      ? { ...round, woken: false, dayStart: undefined, short: false }
-      : undefined;
+  const kind = keeper.kind === "agent" ? "agent" : "person";
+  const told = notificationSettingsOf(kind, row.chosen).kinds.skills;
+  if (kind === "person" || row.heardAt === null) {
+    return told ? { ...round, woken: false, told, dayStart: undefined, short: false } : undefined;
   }
   return {
     ...round,
     woken: true,
+    told: told && row.state === "unheard",
     dayStart: row.dayStart ?? undefined,
     // Near by its share, or because the product says so itself, as every page reads a window;
     // of the windows the model it runs with draws on (ADR-0262): the week of another model
@@ -519,23 +523,22 @@ export async function notePackRounded(
 }
 
 /**
- * Raises the round of a keeper no runner here wakes: an event of the workspace, by which the feed's
- * next pass makes their notification as it makes any (ADR-0157). It says that notes wait and
- * nothing more, neither for whom nor how many: every member reads the workspace's feed.
+ * Raises the round of a keeper no runner here wakes, with its moment: an event of the workspace,
+ * by which the feed's next pass makes their notification as it makes any (ADR-0157). It says
+ * that notes wait and nothing more, neither for whom nor how many: every member reads the
+ * workspace's feed.
  */
 export async function recordPackRound(
-  database: Database,
+  tx: Transaction,
   workspaceId: string,
   now: Date,
 ): Promise<void> {
-  await drizzleOf(database).transaction(async (tx) => {
-    await notePackRounded(tx, workspaceId, now);
-    await recordEvent(tx, {
-      workspaceId,
-      kind: "workspace.notes_waiting",
-      actor: undefined,
-      data: {},
-      now,
-    });
+  await notePackRounded(tx, workspaceId, now);
+  await recordEvent(tx, {
+    workspaceId,
+    kind: "workspace.notes_waiting",
+    actor: undefined,
+    data: {},
+    now,
   });
 }

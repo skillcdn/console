@@ -185,6 +185,7 @@ A note itself wakes nobody.
 A keeper no runner of this console's was ever heard of, a person or an agent account whose runner is at another console ([other-consoles.md](other-consoles.md)), is told by the same conditions, but for the allowance, of which the console knows nothing there:
 within the hours, which end at 09:00 for them, the pass writes `workspace.notes_waiting` in the workspace's feed, with nothing in it of the notes or of the keeper, and the next makes their notification of it, of the kind `skills` ([events-and-notifications.md](../rest/events-and-notifications.md)).
 The three nights are counted by those notifications, and where they turned the kind off nothing is written.
+An agent account whose runner this console heard once and hears no more (`unheard`) has both, the wake in its record, for a machine that was off that night, and the notification, for an account whose runner is at another console by now: that one reads a console's notifications while it hears no runner of the account's.
 Every other pass reads one row for it; the notes are counted only within the round's hours on a night not yet raised, and the rounds since one moved only where notes are open and none is new.
 
 The worker reads the feed every five seconds, a hundred events at a time, one pass at a time whatever the number of processes: the place it read to is a row a pass locks.
