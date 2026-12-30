@@ -506,16 +506,17 @@ describe("what the head says wherever a page is scrolled to", () => {
   it("is that the console moved to a new version, which a press loads and nothing else does", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await page.setViewportSize({ width: 390, height: 844 });
-    const comment = await halfway(page, "moved");
-    expect(await mark(page).count()).toBe(0);
-    // The console is updated under the open page: who is signed in and the stream both say so.
-    const version = "99.0.0";
+    // The version the console says it is, its own until it is updated. Its stream ends behind each
+    // greeting and is opened again, as one does whose console is started anew: a stream that goes
+    // on says nothing of a version.
+    let version: string | undefined;
     await page.route("**/api/v1/me", async (route) => {
       const answer = await route.fetch();
       const me = (await answer.json()) as { readonly console: object };
+      const later = version === undefined ? {} : { version };
       await route.fulfill({
         response: answer,
-        json: { ...me, console: { ...me.console, version } },
+        json: { ...me, console: { ...me.console, ...later } },
       });
     });
     await page.route("**/api/v1/changes*", (route) =>
@@ -524,6 +525,10 @@ describe("what the head says wherever a page is scrolled to", () => {
         body: `event: hello\ndata: ${JSON.stringify({ names: [], version })}\n\n`,
       }),
     );
+    const comment = await halfway(page, "moved");
+    expect(await mark(page).count()).toBe(0);
+    // The console is updated under the open page: who is signed in and the stream both say so.
+    version = "99.0.0";
     await page.evaluate("window.openedBefore = true");
     await comment.focus();
     await page.evaluate(`window.scrollTo({ top: 900, behavior: "instant" })`);
