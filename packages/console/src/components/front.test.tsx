@@ -204,7 +204,7 @@ describe("an operator's invitations", () => {
         <InviteForm
           sets={[{ name: "default", bounds: {} }]}
           busy={false}
-          made={{ invitation, url }}
+          made={{ invitation: { ...invitation, login: "bob" }, url }}
           over={over}
           onSubmit={nothing}
         />,
@@ -213,6 +213,15 @@ describe("an operator's invitations", () => {
     expect(html).toContain(`<pre class="sc-code">${url}</pre>`);
     // Taken back since, it is the last thing to send to anybody.
     expect(form(true)).not.toContain(url);
+    // Whom it is for stands beside it, which is all that tells it from the one before.
+    expect(html).toContain(`<p>${frontEn.invite.only("bob")}</p>`);
+    // An empty form makes one for whoever has the link: a press that comes twice makes none.
+    const pressed = /<button[^>]*type="submit"[^>]*>/;
+    expect(pressed.exec(html)?.[0]).toContain("disabled");
+    expect(html).toContain(frontEn.invite.nextOne);
+    const first = drawn(<InviteForm sets={[]} busy={false} onSubmit={nothing} />);
+    expect(pressed.exec(first)?.[0]).not.toContain("disabled");
+    expect(first).not.toContain(frontEn.invite.nextOne);
     // One set is no choice.
     expect(html).not.toContain("<select");
     expect(

@@ -263,6 +263,8 @@ describe("a browser at the front door", () => {
       await page.getByLabel("Note", { exact: true }).fill(note);
       await page.getByRole("button", { name: "Make the link" }).click();
       await page.getByRole("listitem").filter({ hasText: note }).waitFor();
+      // A press that comes twice makes none for whoever has the link out of the empty form.
+      expect(await page.getByRole("button", { name: "Make the link" }).isDisabled()).toBe(true);
     }
     const rowOf = (note: string) => page.getByRole("listitem").filter({ hasText: note });
     // The link of the last one made stands there to be copied.

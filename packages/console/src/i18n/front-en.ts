@@ -347,6 +347,8 @@ export const frontEn = {
     days: "Days it is open",
     daysWrong: (atMost: number) => `A whole number from 1 to ${atMost}.`,
     submit: "Make the link",
+    /** Beside the button once a link was made here, until something of the next one is filled in. */
+    nextOne: "For another one, fill in something first.",
     made: {
       title: "The link is ready",
       body: "Copy it now. It is not shown again.",

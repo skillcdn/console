@@ -329,6 +329,7 @@ export const frontKo: FrontWords = {
     days: "링크 유효 기간(일)",
     daysWrong: (atMost) => `1부터 ${atMost}까지의 정수를 적으세요.`,
     submit: "링크 만들기",
+    nextOne: "하나 더 만들려면 먼저 내용을 입력하세요.",
     made: {
       title: "링크를 만들었습니다",
       body: "지금 복사하세요. 다시 보여 주지 않습니다.",

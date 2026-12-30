@@ -134,12 +134,21 @@ export function InviteForm(
   const words = useFrontWords().invite;
   const { made } = props;
   const link = props.over === true ? undefined : made;
+  const forWhom = useForWhom();
   const heading = useHeadingOf(made?.invitation.id ?? "none");
   return (
     <Pane title={words.new} heading={heading}>
-      <Said>{link === undefined ? undefined : `${words.made.title}. ${words.made.body}`}</Said>
+      <Said>
+        {link === undefined
+          ? undefined
+          : `${words.made.title}. ${forWhom(link.invitation)}. ${words.made.body}`}
+      </Said>
       {link !== undefined && (
         <Callout title={words.made.title} inRegion>
+          <p>
+            {link.invitation.note !== null && `${link.invitation.note} · `}
+            {forWhom(link.invitation)}
+          </p>
           <p>{words.made.body}</p>
           <div className="sc-copyable">
             <pre className="sc-code">{link.url}</pre>
@@ -147,8 +156,8 @@ export function InviteForm(
           </div>
         </Callout>
       )}
-      {/* The next one is asked for with nothing of the last. */}
-      <InviteFields key={made?.invitation.id} {...props} />
+      {/* The next one is asked for with nothing of the last, and by nobody who pressed once more. */}
+      <InviteFields key={made?.invitation.id} {...props} waits={made !== undefined} />
     </Pane>
   );
 }
@@ -160,7 +169,12 @@ interface InviteFieldsProps {
   readonly onSubmit: (asked: OperatorNewInvitation) => void;
 }
 
-function InviteFields(props: InviteFieldsProps) {
+/**
+ * The fields of an invitation. Empty they are a good answer, one for whoever has the link: where
+ * the last was just made in their place (`waits`), a press that comes twice would make such a
+ * one and show its link for the other's, so that nothing is made until something is filled in.
+ */
+function InviteFields(props: InviteFieldsProps & { readonly waits: boolean }) {
   const front = useFrontWords();
   const words = front.invite;
   const { limits } = front.one;
@@ -169,12 +183,13 @@ function InviteFields(props: InviteFieldsProps) {
   const [login, setLogin] = useState("");
   const [note, setNote] = useState("");
   const [days, setDays] = useState(String(WORKSPACE_INVITATION_DAYS));
+  const [touched, setTouched] = useState(!props.waits);
   const asked = /^\d{1,3}$/.test(days.trim()) ? Number(days) : 0;
   const good = asked >= 1 && asked <= WORKSPACE_INVITATION_DAYS_AT_MOST;
   const holds = setWords(props.sets.find(({ name }) => name === set)?.bounds ?? {});
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (good) {
+    if (good && touched) {
       props.onSubmit({
         set,
         days: asked,
@@ -184,7 +199,12 @@ function InviteFields(props: InviteFieldsProps) {
     }
   };
   return (
-    <form className="sc-form" aria-label={words.new} onSubmit={submit}>
+    <form
+      className="sc-form"
+      aria-label={words.new}
+      onSubmit={submit}
+      onChange={() => setTouched(true)}
+    >
       {props.sets.length > 1 ? (
         <Field label={limits.set} problem={undefined} hint={holds}>
           {(field) => (
@@ -252,7 +272,9 @@ function InviteFields(props: InviteFieldsProps) {
           />
         )}
       </Field>
-      <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
+      <FormEnd busy={props.busy || !touched} error={props.error} submit={words.submit}>
+        {!touched && <span className="sc-muted">{words.nextOne}</span>}
+      </FormEnd>
     </form>
   );
 }
@@ -265,16 +287,19 @@ const TONE_OF = {
   revoked: "neutral",
 } as const satisfies Record<OperatorInvitation["standing"], string>;
 
+/** Whom an invitation is for: a login, or whoever has its link. */
+function useForWhom(): (one: OperatorInvitation) => string {
+  const words = useFrontWords().invite;
+  return ({ login }) => (login === null ? words.anyone : words.only(login));
+}
+
 /** What an invitation is known by where no row of it stands: its note or whom it is for, and when it was made. */
 export function useInvitationNamed(): (
   one: OperatorInvitation,
 ) => readonly [which: string, madeAt: string] {
-  const words = useFrontWords().invite;
+  const forWhom = useForWhom();
   const { tag } = useLanguage();
-  return ({ note, login, createdAt }) => [
-    note ?? (login === null ? words.anyone : words.only(login)),
-    formatInstant(createdAt, tag),
-  ];
+  return (one) => [one.note ?? forWhom(one), formatInstant(one.createdAt, tag)];
 }
 
 /**
@@ -294,8 +319,7 @@ export function InvitationRows(props: {
   const front = useFrontWords();
   const words = front.invite;
   const named = useInvitationNamed();
-  const forWhom = ({ login }: OperatorInvitation): string =>
-    login === null ? words.anyone : words.only(login);
+  const forWhom = useForWhom();
   const takeBack = (one: OperatorInvitation): void => {
     if (window.confirm(words.takeBackAsk(...named(one)))) {
       props.onTakeBack(one);
