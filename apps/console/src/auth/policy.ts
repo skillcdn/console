@@ -174,7 +174,17 @@ export function supervisesMember(
 export function supervises(asker: PersonRecord): SQL {
   return administers(asker)
     ? sql`(${people.kind} = 'agent' and ${people.id} <> ${asker.id}::uuid)`
-    : sql`(${people.kind} = 'agent' and ${aboveInLine(asker.id)})`;
+    : supervisesByLine(asker.id);
+}
+
+/**
+ * On a `people` row: whether the member is an agent account that `person` is above in the
+ * reporting line, whatever their role: whom the account answers to by name, an administrator who
+ * stands nowhere in its line not among them. What the account may not do to its own line, where
+ * it administers itself, is asked by this: it erases nobody of it (ADR-0352).
+ */
+export function supervisesByLine(person: PersonRef): SQL {
+  return sql`(${people.kind} = 'agent' and ${aboveInLine(person)})`;
 }
 
 /**

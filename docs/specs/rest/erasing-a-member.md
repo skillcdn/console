@@ -7,7 +7,9 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md)), and answers `{ "person", "erasedAt", "stands", "sessionsLeft", "monthsAway", "namesLeft", "linesLeft" }`: the member as they are read from now on, when they were erased, and how the erasure stands.
 It reads no body.
 For an administrator, signed in or through their agent's token, a person or an agent account alike ([ADR-0180](../../adr/agent-accounts.md)).
-Nobody erases themselves, and an agent account erases neither whoever is above it in the reporting line nor an administrator, who supervise it (`auth.forbidden`); a member who is no administrator is answered `auth.forbidden` too.
+Nobody erases themselves, and an agent account erases nobody who is above it in its reporting line as it stands, whatever their role (`auth.forbidden`); an administrator who stands nowhere in it, it may, as it may take their role.
+What holds whatever it does before is that of its own manager, whom it cannot name anew: whom its manager reports to is an administrator's to change, its own too where it administers.
+A member who is no administrator is answered `auth.forbidden` too.
 A member who is in is refused (`person.still_in`, 409): they are taken out first, `PATCH /api/v1/people/<id>` with `status: "deactivated"`, which is where the workspace keeps an administrator (`person.last_admin`).
 One an organization let in is taken out by the organization while the deployment names it, and by an administrator as anyone else once it names none.
 An id nobody has is `person.not_found`, which every other change of an erased member answers too.

@@ -84,7 +84,7 @@ Where the workspace holds as many agent accounts as its deployment lets it, one 
 What `PATCH /api/v1/people/<id>` says of a member it says of an agent account, `role: "admin"` among it ([ADR-0180](../../adr/agent-accounts.md)), with one refusal: `managerId: null` is `person.manager_required`, since its manager is replaced and never taken away.
 An agent account that administers is an administrator in every route, and a supervisor of every agent account but itself: what a supervisor alone does it is refused of its own account (`403` `auth.forbidden`), a stop its supervisors set among it;
 and it names no manager of its own (`managerId` on its own id, `403` `auth.forbidden`, and nothing of the patch is written), since its manager supervises it and who supervises it is another's to say.
-What is another administrator's to do so, its manager, an erasure of whoever supervises it and an event of its transcript taken out, waits in a workspace it administers alone until it makes a member an administrator, and the refusal says so.
+What is another administrator's to do so, its manager, an erasure of whoever is above it in its reporting line and an event of its transcript taken out, waits in a workspace it administers alone until it makes a member an administrator, and the refusal says so.
 
 ## `GET /api/v1/agents/proposals?count=&lang=`
 

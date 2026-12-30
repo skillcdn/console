@@ -1193,7 +1193,7 @@ describe("who erases whom (ADR-0180, ADR-0352)", () => {
       expect((await patch(id, { role: "admin" })).status).toBe(200);
     }
     // Otis administers again, and erases no administrator who is in.
-    expect(await errorOf(await erase(otis, aliceId))).toBe("auth.forbidden");
+    expect(await errorOf(await erase(otis, aliceId))).toBe("person.still_in");
   });
 
   it("is refused to an account that administers of its manager", async () => {
@@ -1206,9 +1206,9 @@ describe("who erases whom (ADR-0180, ADR-0352)", () => {
     expect(await errorOf(await erase(otis, ids.eli))).toBe("auth.forbidden");
   });
 
-  it("is refused to it of an administrator out of its line, who supervises it as every administrator does", async () => {
+  it("is its to do of an administrator out of its line, whose role it could take before", async () => {
     await letGo(alice, ids.dana);
-    expect(await errorOf(await erase(otis, ids.dana))).toBe("auth.forbidden");
+    expect((await erase(otis, ids.dana)).status).toBe(200);
   });
 
   it("is its to do of its report and of its report's report", async () => {
@@ -1224,7 +1224,7 @@ describe("who erases whom (ADR-0180, ADR-0352)", () => {
   });
 
   it("is a person's who administers of everyone who is out, whoever they were", async () => {
-    for (const id of [ids.gus, ids.eli, ids.dana]) {
+    for (const id of [ids.gus, ids.eli]) {
       expect((await erase(alice, id)).status, id).toBe(200);
     }
     // Otis reported to Gus, whose row is left and names nobody: its line ends there.

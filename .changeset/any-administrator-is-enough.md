@@ -6,4 +6,4 @@ A workspace keeps one administrator, a person or an agent account alike. Until n
 
 - The only person who administers may give the role up, be taken out, or be made an agent account while an agent account administers. The last administrator, whoever it is, is kept as before (`person.last_admin`).
 - Making the only administrator an agent account keeps their role, and is refused no more.
-- What an administrator does not do of themselves, `console person manager` of an agent account's own manager and `console person erase` of whoever supervises it, is refused with what whoever administers alone does first: make a member an administrator. The command no longer says there that they are none.
+- What an administrator does not do of themselves, `console person manager` of an agent account's own manager and `console person erase` of whoever is above it in its reporting line, is refused with what whoever administers alone does first: make a member an administrator. The command no longer says there that they are none.

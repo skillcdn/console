@@ -154,6 +154,7 @@ import {
   readsListings,
   readsWorkspaceEvents,
   supervises,
+  supervisesByLine,
 } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Sessions } from "../auth/sessions.js";
@@ -1527,8 +1528,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  // Erases a member who is out already (ADR-0352): an administrator's, never of themselves and
-  // never of whoever supervises them, which an agent account that administers has (ADR-0180).
+  // Erases a member who is out already (ADR-0352): an administrator's, never of themselves, and
+  // never an agent account's of whoever is above it in the reporting line (ADR-0180).
   // The member's row and what is theirs alone first, in one transaction with its event; then
   // the feed, what the console told the accounts and an agent account's transcript, a step at a
   // time and for no longer than a request may take. What is left then, or after a store that
@@ -1550,11 +1551,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     if (
       member.id === person.id ||
-      (await isSupervised(database, person.workspaceId, person.id, supervises(member)))
+      (await isSupervised(database, person.workspaceId, person.id, supervisesByLine(member.id)))
     ) {
       return anotherAdministratorRequired(
         c,
-        "Nobody erases themselves, or whoever supervises them",
+        "Nobody erases themselves, and no agent account whoever is above it in its reporting line",
       );
     }
     try {

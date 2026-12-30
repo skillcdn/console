@@ -11824,9 +11824,9 @@ async function eraseWhole(
 }
 
 /**
- * Why an administrator was refused what is of themselves or of whoever supervises them, their
- * own manager and an erasure (ADR-0180): the hint after a refusal would tell them that they do
- * not administer. `me` is asked only on a refusal.
+ * Why an administrator was refused what is of themselves or of whoever is above them in their
+ * reporting line, their own manager and an erasure (ADR-0180): the hint after a refusal would
+ * tell them that they do not administer. `me` is asked only on a refusal.
  */
 async function anotherAdministrators(session: Session, error: unknown): Promise<never> {
   if (error instanceof ApiError && error.code === "auth.forbidden") {

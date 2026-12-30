@@ -287,8 +287,8 @@ export const foreignOrigin = (c: Context<AppEnv>): Response =>
   );
 
 /**
- * What an administrator does not do, since it is of themselves or of whoever supervises them
- * (ADR-0180): whose it is, and what whoever administers alone does first.
+ * What an administrator does not do, since it is of themselves or of whoever is above them in
+ * their reporting line (ADR-0180): whose it is, and what whoever administers alone does first.
  */
 export const anotherAdministratorRequired = (c: Context<AppEnv>, what: string): Response =>
   c.json(
