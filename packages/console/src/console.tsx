@@ -4303,6 +4303,9 @@ function NotificationsBell(props: {
       // How who is in is read (ADR-0243) and what the workspace holds (ADR-0365) are on its settings.
       return PATHS.settings;
     }
+    if (event.kind === "workspace.notes_waiting") {
+      return PATHS.skillNotes;
+    }
     if (event.kind === "plugin.notified") {
       // A notice is seen to on the plugin's page (ADR-0337), while the reader has it, and one
       // that is only read is on the front page while it stands.

@@ -37,7 +37,7 @@ And who keeps the organization's skills ([ADR-0178](../../adr/skills.md)):
 `packKeeperId`, the id of a member who is in, a person or an agent account, or `null` for nobody (`workspace.keeper_not_found` for an id that is no such member's); and `packRoundAt`, the hour of the keeper's round as `HH:MM`, in the workspace's time zone, or `null` for no round; `03:00` on a workspace where nobody said.
 The keeper reads and closes every note on the pack ([The pack of skills](pack.md#the-notes-on-the-pack)), as an administrator does, and holds nothing else by it.
 The workspace answers them as `skills.keeperId` and `skills.roundAt`, and `workspace.updated` names the field that changed.
-The hour means something only for a keeper that is an agent account, which the worker wakes for a round ([runner.md](../runner/the-boards-wakes.md)).
+At that hour the worker wakes a keeper that is an agent account for a round, and tells one who is a person by a notification, while a note is open ([the-boards-wakes.md](../runner/the-boards-wakes.md)).
 
 And what the workspace says to whoever is not in ([ADR-0346, ADR-0347](../../adr/pages.md)):
 `signInNote`, a line for whoever cannot sign in, and `signInLink`, the address it leads to, which the sign-in page shows under its ways in, or inside the refusal of an account that is in no listing;

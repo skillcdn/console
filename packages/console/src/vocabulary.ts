@@ -683,6 +683,7 @@ export const EVENT_KINDS = [
   "workspace.updated",
   "workspace.directory_changed",
   "workspace.bound_near",
+  "workspace.notes_waiting",
   "category.created",
   "category.updated",
   "category.removed",

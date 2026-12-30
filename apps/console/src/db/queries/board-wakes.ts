@@ -26,6 +26,7 @@ import {
   type SignalName,
   tasks,
   taskWorkers,
+  workspaces,
 } from "../schema.js";
 import { calledInWords } from "./agent-runners.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
@@ -1229,6 +1230,32 @@ async function memberTellings(database: Database, event: EventRecord): Promise<B
   );
 }
 
+/**
+ * What the round of a person who keeps the skills tells (ADR-0178): them, and nobody else, that
+ * notes wait. Whoever keeps the skills as the feed is read: the event names nobody, since every
+ * member reads it. An agent account's round is a wake of the schedule's, and writes no event.
+ */
+async function roundTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const [workspace] = await drizzleOf(database)
+    .select({ keeperId: workspaces.packKeeperId })
+    .from(workspaces)
+    .where(eq(workspaces.id, event.workspaceId))
+    .limit(1);
+  const concerned = new Concerned();
+  concerned.add([workspace?.keeperId ?? undefined], "skills");
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids()),
+    concerned,
+    new Map(),
+    {
+      key: "pack-notes",
+      words: () =>
+        "Notes on the organization's skills, which you keep, wait: console skills --notes",
+    },
+  );
+}
+
 /** Whether the project an event happened in is in use still (ADR-0193); an event of no project is of none archived. */
 async function inProjectInUse(database: Database, event: EventRecord): Promise<boolean> {
   if (event.projectId === undefined) {
@@ -1280,6 +1307,8 @@ export async function boardTellingsOf(
       return directoryTellings(database, event);
     case "workspace.bound_near":
       return boundTellings(database, event);
+    case "workspace.notes_waiting":
+      return roundTellings(database, event);
     case "plugin.notified":
       return noticeTellings(database, event);
     case "project.member_added":

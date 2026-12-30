@@ -40,6 +40,7 @@ const KIND_GROUPS = [
   { group: "agents", kinds: ["agent"] },
   { group: "plugins", kinds: ["plugin"] },
   { group: "membership", kinds: ["added"] },
+  { group: "skills", kinds: ["skills"] },
   { group: "workspace", kinds: ["workspace"] },
 ] as const;
 

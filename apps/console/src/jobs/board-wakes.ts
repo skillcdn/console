@@ -27,6 +27,7 @@ import {
   packNotesWaiting,
   packRoundKeeper,
   packRoundsStill,
+  recordPackRound,
 } from "../db/queries/pack-notes.js";
 import { forgetTelling, holdTold, noticeToldOf } from "../db/queries/plugin-notices.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
@@ -496,10 +497,11 @@ export class BoardWakes {
   }
 
   /**
-   * The round of whoever keeps the pack (ADR-0262): one wake a night at
-   * most, to a keeper that is an agent account, within the hours kept for it, while a note is
-   * open and its allowance is not near a limit, and no more than `PACK_ROUND_STILL` in a row
-   * since a note was last left or closed. The notes counted are those the keeper reads, by the
+   * The round of whoever keeps the pack (ADR-0262): once a night at most, within the hours kept
+   * for it, while a note is open and the keeper's allowance is not near a limit, and no more
+   * than `PACK_ROUND_STILL` in a row since a note was last left or closed. A keeper that is an
+   * agent account is woken; a person is told by a notification (ADR-0178), whose night ends
+   * where a day starts that nobody set. The notes counted are those the keeper reads, by the
    * policy's one condition, so that no round is raised for a note its keeper cannot list. The moment is noted in the transaction that sends the wake: a pass that ends
    * halfway wakes nobody twice for one night, and notes no night it sent no wake for, which
    * would leave the notes before it waiting for a new one. The notes are counted only within
@@ -540,11 +542,15 @@ export class BoardWakes {
         ? 0
         : await packRoundsStill(database, {
             workspaceId,
-            keeperId: round.keeper.id,
+            keeper: round.keeper,
             key: PACK_ROUND_KEY,
             readable,
           });
     if (!packRoundDue({ night, lastNight, open: waiting.open, still, short: round.short })) {
+      return 0;
+    }
+    if (round.keeper.kind !== "agent") {
+      await recordPackRound(database, workspaceId, at.now);
       return 0;
     }
     await sendSignal(database, {

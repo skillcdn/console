@@ -30,6 +30,8 @@
  *   of use to them, a connection that broke, told once for each occasion of it;
  * - `added`: they were put in a project (ADR-0348), listed as its member or its owner, which
  *   is how someone new learns that there is somewhere to work;
+ * - `skills`: notes wait on the organization's skills, which they keep (ADR-0178): told to a
+ *   person at the hour of the keeper's round, by the conditions an agent account is woken by;
  * - `workspace`: who is in can not be checked as the deployment says (ADR-0243), told to the
  *   administrators: the organization at the git host or the Workspace's directory at Google
  *   has not been read for hours, or its grant was taken back, and is read again after; or the
@@ -50,6 +52,7 @@ export const NOTIFICATION_KINDS = [
   "agent",
   "plugin",
   "added",
+  "skills",
   "workspace",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -80,6 +83,7 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * stands still until they answer; the kind of a review tells them of the verdict on a task of
  * theirs too, a pass or a drop among it; what a plugin has to say to them (ADR-0337), told once;
  * that they were put in a project (ADR-0348), which nothing on a page they look at says;
+ * that notes wait on the skills they keep (ADR-0178), which nobody else answers;
  * and, to an administrator, who is in that can no longer be checked (ADR-0243), which waits for
  * one of them to act. Of nothing else until they turn it on: what else happens to their own work
  * is on the board when they look, and a notification they did not ask for is noise. An agent
@@ -88,10 +92,20 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * for it, an answer to one it raised, what a plugin has to say to it, a project it was put in:
  * nobody attends an agent account, so that what it is not told of it does not learn of. An account that administers is
  * not told of who is in by default: what that asks, a grant given at Google's own page, is a
- * person's to give, and an account turns it on where it is to watch it.
+ * person's to give, and an account turns it on where it is to watch it. Nor of the notes on the
+ * skills it keeps: its round wakes it for them (ADR-0262).
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
-  person: kinds(["review", "mentioned", "decision", "agent", "plugin", "added", "workspace"]),
+  person: kinds([
+    "review",
+    "mentioned",
+    "decision",
+    "agent",
+    "plugin",
+    "added",
+    "skills",
+    "workspace",
+  ]),
   agent: kinds([
     "ready",
     "review",

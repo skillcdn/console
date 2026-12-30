@@ -91,6 +91,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
       ["plugin", true],
       // That they were put in a project (ADR-0348).
       ["added", true],
+      // That notes wait on the skills they keep (ADR-0178).
+      ["skills", true],
       // Who is in, where it can no longer be checked (ADR-0243): told to administrators alone.
       ["workspace", true],
     ]);

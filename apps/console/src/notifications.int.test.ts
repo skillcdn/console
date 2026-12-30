@@ -126,6 +126,8 @@ describe("what a member is told of (ADR-0157)", () => {
       // That they were put in a project (ADR-0348).
       added: true,
       workspace: true,
+      // The notes on the skills they keep (ADR-0178): of one who keeps none, nothing is ever told.
+      skills: true,
     });
     expect(person.defaults).toEqual(person.kinds);
     expect(person.projectsOff).toEqual([]);

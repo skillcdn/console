@@ -624,6 +624,7 @@ const TOLD_OF_THE_WORKSPACE: readonly string[] = [
   "plugin.notified",
   "workspace.directory_changed",
   "workspace.bound_near",
+  "workspace.notes_waiting",
 ];
 
 /** The plugin kinds a plugin with `plugins:<key>` hears of (ADR-0072). */

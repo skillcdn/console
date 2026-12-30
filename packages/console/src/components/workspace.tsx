@@ -1557,7 +1557,7 @@ export interface WorkspaceSkillsFormProps {
 
 /**
  * Where an administrator names who keeps the organization's skills (ADR-0178), and the hour of
- * the round a keeper that is an agent account is woken for, as `console workspace pack-keeper`
+ * the round a keeper is woken for, or told of where they are a person, as `console workspace pack-keeper`
  * does: a member chosen among those who are in, a person or an agent account, or nobody; an
  * hour, or none.
  */

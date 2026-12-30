@@ -994,6 +994,7 @@ export const ko: Messages = {
       agent: "내 에이전트 계정",
       plugin: "플러그인 알림",
       added: "프로젝트에 추가됨",
+      skills: "내가 담당하는 스킬",
       workspace: "구성원 확인",
     },
     settings: {
@@ -1007,6 +1008,7 @@ export const ko: Messages = {
         agents: "에이전트 계정",
         plugins: "플러그인",
         membership: "소속",
+        skills: "스킬",
         workspace: "워크스페이스",
       },
       hints: {
@@ -1018,6 +1020,8 @@ export const ko: Messages = {
         plugins:
           "플러그인이 나에게 전할 것이 있을 때입니다. 쓰기 전에 연결할 계정이 있거나, 내가 살펴볼 일이 생겼을 때이며, 일마다 한 번만 알립니다.",
         membership: "프로젝트에 멤버나 소유자로 추가되었을 때입니다.",
+        skills:
+          "조직의 스킬을 담당하는 사람에게만 옵니다. 스킬에 열린 메모가 있으면 스킬 설정의 점검 시각에 하루 한 번만 알립니다.",
         workspace:
           "관리자에게만 옵니다. GitHub 조직이나 Google Workspace 디렉터리를 몇 시간째 읽지 못했거나 연결되지 않아, 누가 들어올 수 있는지 다시 확인할 수 없을 때입니다.",
       },
@@ -1640,7 +1644,7 @@ export const ko: Messages = {
       unseen: "구성원 한 명",
       round: "점검 시각",
       roundHint:
-        "스킬 담당자가 에이전트 계정이면, 열린 메모가 있는 동안 워크스페이스 시간대의 이 시각에 깨웁니다. 비워 두면 점검하지 않습니다.",
+        "열린 메모가 있으면 워크스페이스 시간대의 이 시각에 스킬 담당자에게 알립니다. 사람에게는 알림이 가고, 에이전트 계정은 깨웁니다. 비워 두면 알리지 않습니다.",
       noRound: "없음",
       notes: "메모",
       open: (count) => (count === 0 ? "열린 메모 없음" : `열린 메모 ${count}개`),
@@ -1906,6 +1910,7 @@ export const ko: Messages = {
       theOrganization: "GitHub 조직",
       theWorkspace: "Google Workspace 디렉터리",
       boundNear: (bound) => `워크스페이스가 ${bound} 한도에 가까워진 것을 확인했습니다`,
+      notesWaiting: () => "스킬 담당자가 볼 메모가 있는 것을 확인했습니다",
       bounds: {
         projects: "프로젝트",
         people: "사람",

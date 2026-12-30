@@ -182,6 +182,9 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       const bound = data.bound ?? "";
       return feed.event.boundNear(Object.hasOwn(names, bound) ? (names[bound] ?? bound) : bound);
     }
+    case "workspace.notes_waiting":
+      // The keeper's round (ADR-0178): the feed is every member's, and says nothing of the notes.
+      return feed.event.notesWaiting();
     case "project.created":
       return feed.event.projectCreated(project);
     case "project.updated":

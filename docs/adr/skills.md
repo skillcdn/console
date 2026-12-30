@@ -25,13 +25,14 @@ Spec: [cli/what-an-agent-is-told.md](../specs/cli/what-an-agent-is-told.md), "Wh
 ## ADR-0178, ADR-0195: A note on a skill is a record of the console's own, which waits for whoever keeps the pack
 
 A note on the pack is a record the console keeps, never the pack: what a run showed a skill to lack, or a job no skill fit, left by any member.
-It is no event, makes no notification and wakes nobody, and the command that leaves one is said where a skill's load ends.
+Leaving one is no event, makes no notification and wakes nobody, and the command that leaves one is said where a skill's load ends.
 An administrator names one member who keeps the skills, a person or an agent account, and that widens nothing else for them.
 The keeper reads everyone's notes on the organization's pack, and those on a project's own pack only where they may see the project; an administrator reads every note, anyone else their own, a person and an agent account alike.
 The keeper or an administrator closes a note once, with what became of it, and its author may take it back; the settings show the notes, which wait for the administrators with no keeper.
+A keeper who is a person is told at the round's hour, by the conditions an agent account is woken by (ADR-0262), with a notification of a kind of its own; the event it is made of says that notes wait and nothing of them, since every member reads the workspace's feed.
 Why: whoever works with a skill finds what it lacks, and a finding said in a conversation is read by no later session; a pack may be public, and a finding is of someone's work.
-Rejected: a task or a comment for every note, since a member of one project cannot write in another's; an issue at the pack's git host, which publishes what a run showed; a wake for each note, a turn paid each time; a record on each run of the skills it loaded, to ask about at its end, where the load already has its reader's eye.
-Open: telling a person who keeps the pack that notes wait.
+Rejected: a task or a comment for every note, since a member of one project cannot write in another's; an issue at the pack's git host, which publishes what a run showed; a wake for each note, a turn paid each time;
+a record on each run of the skills it loaded, to ask about at its end, where the load already has its reader's eye; the keeper's notification under the kind `workspace`, whose words and whose reader are the administrators'; how many notes wait in the event, which tells every member of a project they may not see.
 Spec: [rest/pack.md](../specs/rest/pack.md), "The notes on the pack"; [operating-model.md](../architecture/operating-model.md), "The operating model".
 
 ## ADR-0262: A keeper keeps the skills as a memory is kept, within floors, and is woken while a note is open

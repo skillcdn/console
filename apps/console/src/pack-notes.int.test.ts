@@ -1,6 +1,7 @@
 import {
   agentPath,
   DEFAULT_PACK_ROUND,
+  MAX_NOTIFICATIONS_PAGE,
   MAX_PACK_NOTE_LENGTH,
   MAX_PACK_NOTES_OPEN_BY_ONE,
   MAX_PACK_NOTES_PER_HOUR,
@@ -9,6 +10,7 @@ import {
   type RestPackNote,
   restEventsSchema,
   restMeSchema,
+  restNotificationsSchema,
   restPackNoteLeftSchema,
   restPackNoteSchema,
   restPackNotesSchema,
@@ -19,7 +21,14 @@ import {
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { agentRunners, packNotes, projectMembers, projects, workspaces } from "./db/schema.js";
+import {
+  agentRunners,
+  events,
+  packNotes,
+  projectMembers,
+  projects,
+  workspaces,
+} from "./db/schema.js";
 import type { BoardWakes } from "./jobs/board-wakes.js";
 import {
   apiOf,
@@ -775,5 +784,84 @@ describe("a round comes again for what the one before left (ADR-0262)", () => {
     expect(left.note).toMatchObject({ path: "working-the-board" });
     const kept = await notesOf("mira", "?path=working-the-board");
     expect(kept.items.map((note) => note.id)).toEqual([left.note.id]);
+  });
+});
+
+describe("the round of a person who keeps the pack (ADR-0178)", () => {
+  /** What Bob is told, the newest first. */
+  const list = async () =>
+    (
+      await readAs(
+        restNotificationsSchema,
+        as("bob"),
+        `${REST_ROUTES.notifications}?limit=${MAX_NOTIFICATIONS_PAGE}`,
+      )
+    ).items;
+  /** What the pass tells Bob at a moment, and nothing of what he was told before. */
+  const told = async (moment: string) => {
+    now = new Date(moment);
+    const before = new Set((await list()).map((one) => one.id));
+    // The round is written in one pass, and told of by the next, which reads the feed.
+    await wakes.sweep();
+    await wakes.sweep();
+    return (await list()).filter((one) => !before.has(one.id));
+  };
+  const turn = (skills: boolean) =>
+    send(as("bob"), "PUT", `${REST_ROUTES.notifications}/settings`, { kinds: { skills } });
+  const written = async () =>
+    (
+      await db()
+        .select({ id: events.id })
+        .from(events)
+        .where(eq(events.kind, "workspace.notes_waiting"))
+    ).length;
+
+  it("tells them once a night while a note is open, three nights running at most, and says nothing of the notes", async () => {
+    await patchWorkspace("alice", { packRoundAt: "03:00", packKeeperId: ids.get("bob") });
+    now = new Date("2026-12-14T01:00:00.000Z");
+    await leave("eli", { body: "One for a person." });
+    // Noon on the 14th is outside the round's hours; three on the 15th is not.
+    expect(await told("2026-12-14T03:00:00.000Z")).toEqual([]);
+    const first = await told("2026-12-14T18:00:00.000Z");
+    expect(first).toMatchObject([
+      { kind: "skills", project: null, event: { kind: "workspace.notes_waiting", actor: null } },
+    ]);
+    // Every member reads the workspace's feed: no name, no count and no address is in it.
+    expect(first[0]?.event.data).toEqual({});
+    expect(await told("2026-12-14T19:00:00.000Z")).toEqual([]);
+    expect(await told("2026-12-15T18:00:00.000Z")).toHaveLength(1);
+    expect(await told("2026-12-16T18:00:00.000Z")).toHaveLength(1);
+    // Nothing moved in three nights: no fourth, until a note is left or closed.
+    expect(await told("2026-12-17T18:00:00.000Z")).toEqual([]);
+    now = new Date("2026-12-18T01:00:00.000Z");
+    await leave("eli", { body: "Another for a person." });
+    expect(await told("2026-12-18T18:00:00.000Z")).toHaveLength(1);
+  });
+
+  it("writes nothing down for one who turned it off, and tells them again once it is on", async () => {
+    expect((await turn(false)).status).toBe(200);
+    const before = await written();
+    expect(await told("2026-12-19T18:00:00.000Z")).toEqual([]);
+    expect(await written()).toBe(before);
+    expect((await turn(true)).status).toBe(200);
+    expect(await told("2026-12-20T18:00:00.000Z")).toHaveLength(1);
+  });
+
+  it("is read by nobody who keeps the pack no longer, and wakes no agent account", async () => {
+    expect((await list()).some((one) => one.kind === "skills")).toBe(true);
+    await patchWorkspace("alice", { packKeeperId: null });
+    expect((await list()).some((one) => one.kind === "skills")).toBe(false);
+    const before = await written();
+    expect(await told("2026-12-21T18:00:00.000Z")).toEqual([]);
+    expect(await written()).toBe(before);
+    // A keeper that is an agent account is woken, and told of nothing beside.
+    await patchWorkspace("alice", { packKeeperId: ids.get("mira") });
+    now = new Date("2026-12-22T01:00:00.000Z");
+    await db()
+      .update(agentRunners)
+      .set({ usage: [] })
+      .where(eq(agentRunners.personId, ids.get("mira") ?? ""));
+    expect(await at("2026-12-22T18:00:00.000Z")).toHaveLength(1);
+    expect(await written()).toBe(before);
   });
 });

@@ -122,6 +122,7 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     { bound: "constructor" },
     "found that the workspace holds nearly as many constructor as it may",
   ],
+  ["workspace.notes_waiting", {}, "found notes waiting for whoever keeps the skills"],
   ["category.created", { name: "Design" }, "made the category Design"],
   [
     "category.updated",

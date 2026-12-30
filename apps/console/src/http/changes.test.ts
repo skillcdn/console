@@ -201,11 +201,11 @@ describe("what an event says changed", () => {
     }
   });
 
-  it("is something for every kind of event there is, but for a plugin's command, which changes nothing a page shows", () => {
+  it("is something for every kind of event there is, but for a plugin's command and the round of a person who keeps the skills, which change nothing a page shows", () => {
     const silent = EVENT_KINDS.filter((kind) => said(kind).length === 0).filter(
       (kind) => !/^(task|decision|run|goal|document|project)\./.test(kind),
     );
-    expect(silent).toEqual(["plugin.command"]);
+    expect(silent.sort()).toEqual(["plugin.command", "workspace.notes_waiting"]);
   });
 });
 

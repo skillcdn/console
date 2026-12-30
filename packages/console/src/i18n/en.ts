@@ -1099,6 +1099,7 @@ export const en = {
       agent: "Your agent account",
       plugin: "From a plugin",
       added: "Added to a project",
+      skills: "The skills you keep",
       workspace: "Who is in",
     },
     settings: {
@@ -1113,6 +1114,7 @@ export const en = {
         agents: "Agent accounts",
         plugins: "Plugins",
         membership: "Membership",
+        skills: "Skills",
         workspace: "The workspace",
       },
       hints: {
@@ -1124,6 +1126,8 @@ export const en = {
         plugins:
           "What a plugin has to say to you: an account to link before you use it, or something of it that needs you. You are told once of each.",
         membership: "You were put in a project, as its member or its owner.",
+        skills:
+          "For a person who keeps the organization's skills: notes on them wait. Told once a day at most, at the hour the settings of the skills keep.",
         workspace:
           "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
       },
@@ -1782,7 +1786,7 @@ export const en = {
       unseen: "A member",
       round: "Round",
       roundHint:
-        "The hour, in the workspace's time zone, at which a keeper that is an agent account is woken while a note is open. Left empty, there is no round.",
+        "The hour, in the workspace's time zone, at which the keeper hears that notes are open: a person by a notification, an agent account by being woken. Left empty, neither.",
       noRound: "None",
       notes: "Notes",
       open: (count: number) => (count === 0 ? "None open" : `${count} open`),
@@ -2092,6 +2096,8 @@ export const en = {
         storedBytes: "bytes of files",
         plugins: "plugins turned on",
       },
+      /** The round of a person who keeps the skills (ADR-0178). */
+      notesWaiting: () => "found notes waiting for whoever keeps the skills",
       teamCreated: (team: string) => `made the team ${team}`,
       teamRenamed: (from: string, team: string) => `renamed the team ${from} to ${team}`,
       teamRemoved: (team: string) => `deleted the team ${team}`,

@@ -24,6 +24,7 @@ import {
   pluginInstalls,
   projects,
   taskFollows,
+  workspaces,
 } from "../schema.js";
 import { tellPeople } from "./changes.js";
 import { isErased, type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
@@ -213,7 +214,8 @@ export async function makeNotification(
  * On a `notifications` row: whether `person` may still read what it is of. A decision reaches
  * whom it reaches wherever it is (ADR-0068); anything else of a project is read by whoever may
  * see the project; how an agent account stands by whoever supervises it; how who is in is read
- * (ADR-0243) by an administrator; and a plugin's notice (ADR-0337) while the plugin is on.
+ * (ADR-0243) by an administrator; that notes wait on the skills (ADR-0178) by whoever keeps
+ * them; and a plugin's notice (ADR-0337) while the plugin is on.
  */
 function stillSeenBy(person: PersonRecord) {
   const administrator = configuresWorkspace(person) ? sql`true` : sql`false`;
@@ -222,6 +224,7 @@ function stillSeenBy(person: PersonRecord) {
     when ${notifications.projectId} is not null then exists (select 1 from ${projects} where ${projects.id} = ${notifications.projectId} and ${projectVisibleTo(person)})
     when ${notifications.aboutId} is not null then exists (select 1 from ${people} where ${people.id} = ${notifications.aboutId} and ${supervises(person)})
     when ${notifications.kind} = 'workspace' then ${administrator}
+    when ${notifications.kind} = 'skills' then exists (select 1 from ${workspaces} where ${workspaces.id} = ${notifications.workspaceId} and ${workspaces.packKeeperId} = ${person.id})
     when ${notifications.kind} = 'plugin' then exists (
       select 1 from ${events} join ${pluginInstalls}
         on ${pluginInstalls.workspaceId} = ${events.workspaceId} and ${pluginInstalls.key} = ${events.plugin}

@@ -294,6 +294,7 @@ GET /api/v1/plugins/:key/events ?kind = "team.removed"
 GET /api/v1/plugins/:key/events ?kind = "team.renamed"
 GET /api/v1/plugins/:key/events ?kind = "workspace.bound_near"
 GET /api/v1/plugins/:key/events ?kind = "workspace.directory_changed"
+GET /api/v1/plugins/:key/events ?kind = "workspace.notes_waiting"
 GET /api/v1/plugins/:key/events ?kind = "workspace.updated"
 GET /api/v1/plugins/:key/events ?limit
 GET /api/v1/plugins/:key/events ?limit at least 1

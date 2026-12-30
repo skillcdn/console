@@ -2628,6 +2628,8 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   plugin:
     "a plugin has something to say to you, an account to link before you use it say, told once",
   added: "you were put in a project, as its member or its owner",
+  skills:
+    "for a person who keeps the organization's skills: notes on them wait, told at the hour of the keeper's round",
   workspace:
     "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
 };

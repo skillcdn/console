@@ -11,7 +11,8 @@ which account at a messenger a plugin said is a member's, or is no longer (`pers
 and the plugin that said it as the event's `plugin`;
 [ADR-0164](../../adr/messenger.md)), what became of the categories (`category.created`, `category.updated`, `category.removed`, each with the `key` and the `name`), which of the workspace's settings an administrator changed (`workspace.updated`, with `fields`),
 and how a directory of who is in is read (`workspace.directory_changed`, with the `host`, `directory` one of `unconnected`, `connected`, `failing` and `read`, and the reason of a failure as `detail`; by the administrator who connected or let it go, by nobody otherwise; [ADR-0243](../../adr/workspace.md)),
-and that what the workspace holds came to four fifths of what it may (`workspace.bound_near`, with the `bound`, by nobody; [ADR-0365](../../adr/workspaces.md)).
+that what the workspace holds came to four fifths of what it may (`workspace.bound_near`, with the `bound`, by nobody; [ADR-0365](../../adr/workspaces.md)),
+and that notes wait for a person who keeps the skills (`workspace.notes_waiting`, by nobody and with no data: not whom, how many or on what; [ADR-0178](../../adr/skills.md)).
 The same shape and parameters as a project's feed below, without the filters.
 They say who is in, so they go to whom the policy shows everyone ([ADR-0035](../../adr/workspace.md)): `auth.forbidden` for a member while the people are narrowed to those they share a project with.
 
@@ -91,13 +92,14 @@ What the asker is told of what happens on the board ([ADR-0157](../../adr/decisi
 `{ "items": [{ "id", "kind", "followed", "readAt", "createdAt", "event", "project": { "key", "name", "color", "symbol", "glyph", "icon" } | null }, ...], "more": boolean, "total": count, "unread": count }`, the newest first, 50 unless `limit` says otherwise and 200 at most, from `offset` on; `unread=true` answers those not read alone.
 `total` is how many the listing holds, every page of it, counted among those the asker may still read, up to `COUNT_LIMIT` and one:
 `COUNT_LIMIT` reads as that many or more ([ADR-0275](../../adr/live-pages.md), [ADR-0279](../../adr/live-pages.md)).
-`kind` says why they are told: `assigned`, `ready`, `review`, `moved`, `changed`, `mentioned`, `commented`, `archived`, `decision`, `answered`, `agent`, `plugin`, `added` or `workspace`, read as a word, since a later console may add one.
-`plugin` is what a plugin has to say to them ([plugins](../plugins/notices.md)), `added` that they were put in a project ([ADR-0348](../../adr/pages.md)), and `workspace`, for an administrator, how who is in is read ([ADR-0243](../../adr/workspace.md)).
+`kind` says why they are told: `assigned`, `ready`, `review`, `moved`, `changed`, `mentioned`, `commented`, `archived`, `decision`, `answered`, `agent`, `plugin`, `added`, `skills` or `workspace`, read as a word, since a later console may add one.
+`plugin` is what a plugin has to say to them ([plugins](../plugins/notices.md)), `added` that they were put in a project ([ADR-0348](../../adr/pages.md)), `skills` that notes wait on the organization's skills, which they keep ([ADR-0178](../../adr/skills.md)), and `workspace`, for an administrator, how who is in is read ([ADR-0243](../../adr/workspace.md)).
 `followed` is true where they are told because they turned the task's notifications on themselves, whatever their settings say.
 `readAt` is when they read it, `null` while they have not.
 `event` is the feed's own event, as `GET .../events` answers one, and `project` the project it happened in, `null` for what happened to the workspace itself, an agent account's standing say.
 A notification of an agent account is sent it as a signal, one that wakes it or, for news that asks nothing of it, one that waits for what wakes it next ([ADR-0214](../../adr/decisions-and-notifications.md), [runner.md](../runner/the-boards-wakes.md)), and is read as it is made, since the signal says it.
-A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of: a task of a project they may see, a decision that reaches them, an agent account they supervise, a plugin's notice while the plugin is enabled, and how who is in is read while they administer the workspace.
+A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of:
+a task of a project they may see, a decision that reaches them, an agent account they supervise, a plugin's notice while the plugin is enabled, that notes wait while they keep the skills, and how who is in is read while they administer the workspace.
 `/api/v1/me` counts those not read (`notifications.unread`).
 Notifications are kept ninety days.
 
@@ -108,11 +110,12 @@ The pages read the whole list at one moment, when a member opens it under the be
 ## `GET` and `PUT /api/v1/notifications/settings`
 
 What the asker is told of: `{ "kinds": { "<kind>": boolean, ... }, "defaults": { ... }, "projectsOff": [{ "key", "name" }, ...], "ownAgents": boolean }`.
-`kinds` is each kind on or off, and `defaults` what it would be had they chosen nothing: for a person `review`, `mentioned`, `decision`, `agent`, `plugin`, `added` and `workspace`, what waits for them and for nobody else:
+`kinds` is each kind on or off, and `defaults` what it would be had they chosen nothing: for a person `review`, `mentioned`, `decision`, `agent`, `plugin`, `added`, `skills` and `workspace`, what waits for them and for nobody else:
 a task up for their verdict or back from one, a comment that names them, a decision addressed to them, and how the agent accounts that report to them stand, with a decision one of them raises for them where they turned `decision` off ([ADR-0158](../../adr/agent-conduct.md));
 for an agent account `ready`, `review`, `mentioned`, `commented`, `decision`, `answered`, `agent`, `plugin` and `added`.
 `added` is that the member was put in a project, as a member of it or an owner ([ADR-0348](../../adr/pages.md)): told once, to that member alone, while they may work in the project, and never to whoever put themselves in.
 It asks nothing of them, so an agent account's waits for its next turn ([ADR-0214](../../adr/decisions-and-notifications.md)), with the command that reads the project.
+`skills` is told to a person alone, at the hour of the keeper's round and by its conditions ([the-boards-wakes.md](../runner/the-boards-wakes.md)): an agent account that keeps the skills is woken for them whatever its settings say.
 `review` is a task up for the member's verdict, as its reviewer or, where it names none who may work in the project, as its owner, and a task they are at work on, or own and do not judge, come out of review ([ADR-0215](../../adr/runs-and-reviews.md)).
 `mentioned` is a comment, or the words of a verdict, that names the member, on whatever task of a project they may work in, one put away or whose notifications they turned off among them ([ADR-0338](../../adr/decisions-and-notifications.md)).
 A notification is made only under a kind that is on.
