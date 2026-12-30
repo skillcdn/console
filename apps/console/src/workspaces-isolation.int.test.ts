@@ -998,9 +998,13 @@ describe("what is no route", () => {
       const pictureOf = (width: number, height: number): Uint8Array =>
         pngOf(width, height, quarters(width, height));
       // The first picture waits for the thread to be loaded, which on a machine that does much
-      // else takes longer than one picture may: others are drawn until one is.
+      // else takes longer than one picture may: others are drawn until one is. Each is one more
+      // file of the page's, which keeps fifty at the most: thirty tries leave the tests their own.
       let width = 1200;
-      await vi.waitFor(() => drawn(acme, pictureOf(++width, 900)), { timeout: 120_000 });
+      await vi.waitFor(() => drawn(acme, pictureOf(++width, 900)), {
+        timeout: 120_000,
+        interval: 4_000,
+      });
       const [here, there] = [await fileAt(acme), await fileAt(globex)];
       const own = await serving.ask(acme.host, here, { headers: { cookie: acme.ada.cookie } });
       expect([own.status, own.headers["x-preview"]]).toEqual([200, "512"]);
