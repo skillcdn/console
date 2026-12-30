@@ -204,6 +204,8 @@ function QuietField(props: {
  */
 export function ErasedNote(props: {
   readonly erased: RestErased;
+  /** Where the workspace's own lines are changed: one that names them is said with the way there. */
+  readonly settingsHref?: string | undefined;
   /** Called when whoever reads it has read it. */
   readonly onDone: () => void;
 }) {
@@ -211,7 +213,8 @@ export function ErasedNote(props: {
   const said = words.people.erased;
   const { erased } = props;
   const going = erased.stands === "going";
-  const left = going || erased.monthsAway.length > 0 || erased.namesLeft;
+  const lines = (erased.linesLeft ?? []).map((line) => words.settings.workspace[line]).join(", ");
+  const left = going || erased.monthsAway.length > 0 || erased.namesLeft || lines !== "";
   return (
     <Callout
       tone={left ? "warning" : "info"}
@@ -224,6 +227,17 @@ export function ErasedNote(props: {
           {erased.sessionsLeft > 0 && <p>{said.sessionsLeft(erased.sessionsLeft)}</p>}
           {erased.monthsAway.length > 0 && <p>{said.monthsAway(erased.monthsAway.join(", "))}</p>}
           {erased.namesLeft && <p>{said.namesLeft}</p>}
+          {lines !== "" && (
+            <p>
+              {said.linesLeft(lines)}
+              {props.settingsHref !== undefined && (
+                <>
+                  {" "}
+                  <a href={props.settingsHref}>{said.toSettings}</a>
+                </>
+              )}
+            </p>
+          )}
         </>
       ) : undefined}
     </Callout>

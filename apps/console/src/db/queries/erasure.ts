@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import { ERASED_AGENT, ERASED_LOGIN } from "@skillcdn/console/api";
+import {
+  ERASED_AGENT,
+  ERASED_LOGIN,
+  WORKSPACE_LINES,
+  type WorkspaceLine,
+} from "@skillcdn/console/api";
 import {
   and,
   asc,
@@ -268,6 +273,31 @@ const literally = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, 
 
 /** A name as the console's own messages write it after `@`: without spaces or brackets. */
 const spoken = (name: string): string => name.replaceAll(/[\s[\]]+/g, "");
+
+/** What a login is written with, for the edge of one: a script that ends no word with a space is no part of it. */
+const OF_A_NAME = /[A-Za-z0-9_-]/;
+
+/**
+ * Which of the workspace's own lines say one of `names`, in any case and as a whole word: with
+ * nothing of a login, a handle or an address of the same letters before or after it. What a name
+ * of another script stands beside is not asked, since Korean puts a particle to it. A name of one
+ * character is in too many words to tell anything.
+ */
+export function linesNaming(
+  lines: Readonly<Partial<Record<WorkspaceLine, string | null>>>,
+  names: readonly (string | null | undefined)[],
+): WorkspaceLine[] {
+  const said = names.flatMap((name) => {
+    const whole = name?.trim() ?? "";
+    if ([...whole].length < 2) {
+      return [];
+    }
+    const before = OF_A_NAME.test(whole.slice(0, 1)) ? "(?<![A-Za-z0-9_.@-])@?" : "";
+    const after = OF_A_NAME.test(whole.slice(-1)) ? "(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])" : "";
+    return [new RegExp(`${before}${literally(whole)}${after}`, "iu")];
+  });
+  return WORKSPACE_LINES.filter((line) => said.some((name) => name.test(lines[line] ?? "")));
+}
 
 /** An erasure as its row has it, for the step that holds it. */
 type Erasure = typeof erasures.$inferSelect;
@@ -887,6 +917,19 @@ export async function erasePerson(
         and(eq(people.workspaceId, workspaceId), ne(people.id, personId), isNull(people.erasedAt)),
       );
 
+    // What the workspace says to whoever is not in is an administrator's to write: which of it
+    // names them is asked while their names are there, and answered to whoever erases.
+    const [lines] = await tx
+      .select({
+        signInNote: workspaces.signInNote,
+        signInLink: workspaces.signInLink,
+        contact: workspaces.contact,
+        policyLink: workspaces.policyLink,
+      })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+    const linesLeft = linesNaming(lines ?? {}, [person.login, handle, person.email, person.name]);
+
     const [row] = await tx
       .update(people)
       .set({
@@ -908,6 +951,7 @@ export async function erasePerson(
         outOfDirectoryAt: null,
         erasedAt: now,
         erasedHandle: handle === null ? null : handleDigest(handle),
+        erasedLinesLeft: linesLeft.length === 0 ? null : linesLeft,
         updatedAt: now,
       })
       .where(eq(people.id, personId))
@@ -963,6 +1007,8 @@ export interface ErasureStanding {
   readonly monthsAway: readonly string[];
   /** Whether words of the console's that say their login or handle were left as written, since another member carries that name. */
   readonly namesLeft: boolean;
+  /** The lines the workspace says to whoever is not in that said a name of theirs, and were not changed since. */
+  readonly linesLeft: readonly WorkspaceLine[];
   /** How many sessions of the account are still to be removed. */
   readonly sessionsLeft: number;
 }
@@ -978,6 +1024,7 @@ export async function erasureOf(
       erasedAt: people.erasedAt,
       monthsAway: people.erasedMonthsAway,
       namesLeft: people.erasedFeedLeft,
+      linesLeft: people.erasedLinesLeft,
       step: erasures.step,
     })
     .from(people)
@@ -997,6 +1044,7 @@ export async function erasureOf(
     going: sessionsLeft > 0 || (row.step !== null && UNDER_WAY.includes(row.step)),
     monthsAway: [...(row.monthsAway ?? [])].sort(),
     namesLeft: row.namesLeft === true,
+    linesLeft: WORKSPACE_LINES.filter((line) => row.linesLeft?.includes(line) === true),
     sessionsLeft,
   };
 }

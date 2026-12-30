@@ -4906,7 +4906,11 @@ function WorkspacePage(props: {
         {narrowed && <p className="sc-lead">{words.people.narrowed}</p>}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         {erased !== undefined && !onTeams && (
-          <ErasedNote erased={erased} onDone={() => setErased(undefined)} />
+          <ErasedNote
+            erased={erased}
+            settingsHref={PATHS.settings}
+            onDone={() => setErased(undefined)}
+          />
         )}
         {makingTeam && (
           <section

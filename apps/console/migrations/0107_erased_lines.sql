@@ -1,0 +1,3 @@
+ALTER TABLE "people" DROP CONSTRAINT "people_erased_left_check";--> statement-breakpoint
+ALTER TABLE "people" ADD COLUMN "erased_lines_left" text[];--> statement-breakpoint
+ALTER TABLE "people" ADD CONSTRAINT "people_erased_left_check" CHECK (("people"."erased_months_away" is null and "people"."erased_feed_left" is null and "people"."erased_lines_left" is null) or "people"."erased_at" is not null);

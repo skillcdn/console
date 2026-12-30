@@ -322,6 +322,7 @@ entry ./api
 ./api WAKE_SOURCE_STATES
 ./api WEEK_STARTS
 ./api WORKSPACE_BOUNDS
+./api WORKSPACE_LINES
 ./api WRITER_HOWS
 ./api addedRulesOf
 ./api agentAddressOf
@@ -1132,6 +1133,7 @@ entry ./api
 ./api type WakeSourceState
 ./api type WeekStart
 ./api type WorkspaceBound
+./api type WorkspaceLine
 ./api unseenSince
 ./api usageDrawnOn
 ./api usageLimitWindow

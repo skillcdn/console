@@ -306,6 +306,7 @@ import {
   rulesMark,
   setMomentZone,
   UNCALLED_AT_MOST,
+  WORKSPACE_PUBLIC,
 } from "./format.js";
 import {
   formsEndingIn,
@@ -10996,13 +10997,6 @@ function servicesPatchOf(
 }
 const PACK_KEEPER_USAGE =
   "console workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
-/** What the workspace says to whoever is not in (ADR-0346, ADR-0347), each by its flag and the field it sets. */
-const WORKSPACE_PUBLIC = {
-  "sign-in-note": "signInNote",
-  "sign-in-link": "signInLink",
-  contact: "contact",
-  "policy-link": "policyLink",
-} as const;
 const WORKSPACE_PUBLIC_FLAGS =
   "--sign-in-note <line|none>, --sign-in-link <https address|none>, --contact <line|none>, --policy-link <https address|none>";
 const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace public [${WORKSPACE_PUBLIC_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;

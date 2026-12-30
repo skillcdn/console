@@ -211,7 +211,13 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [SETTINGS]: ["language", "home", "notifications"],
     [SIGN_INS]: ["last_login_at"],
     [ACCOUNT]: ["kind", "handle", "avatar_seed", "avatar_parts"],
-    [ERASED]: ["erased_at", "erased_handle", "erased_months_away", "erased_feed_left"],
+    [ERASED]: [
+      "erased_at",
+      "erased_handle",
+      "erased_months_away",
+      "erased_feed_left",
+      "erased_lines_left",
+    ],
     [BARE]: ["id", "workspace_id", "created_at", "updated_at"],
   },
   "public.listings": {

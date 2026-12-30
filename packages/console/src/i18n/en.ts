@@ -2749,6 +2749,9 @@ export const en = {
         `The conversation records of ${months} are no longer in this console's database and were not reached. Remove them where they are kept.`,
       namesLeft:
         "Another member goes by the same login or handle, so what the console wrote that says that name without saying whose it is was left as written.",
+      linesLeft: (lines: string) =>
+        `The workspace itself still names them, where anyone can read it: ${lines}. The console does not rewrite it.`,
+      toSettings: "Change it in the settings",
     },
     leftOrganization: "Left the organization",
     source: {

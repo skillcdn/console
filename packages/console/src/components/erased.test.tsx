@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { shownAgent, shownAgentName } from "../agent-name.js";
 import type { RestErased, RestPerson } from "../api.js";
 import { describeEvent } from "../feed-words.js";
-import { KOREAN } from "../i18n/index.js";
+import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawer, drawn, drawnIn, nothing, taskHref, textOf } from "../testing/drawing.js";
 import {
   ALICE,
@@ -172,6 +172,7 @@ describe("what the page says once a member was erased", () => {
     sessionsLeft: 0,
     monthsAway: [],
     namesLeft: false,
+    linesLeft: [],
     ...over,
   });
   const note = drawer(ErasedNote, { onDone: nothing });
@@ -208,6 +209,25 @@ describe("what the page says once a member was erased", () => {
     const lines = textOf(note({ erased: erased({ stands: "going" }) }));
     expect(lines).toContain("Not everything is gone yet");
     expect(lines).not.toContain("still to be removed");
+  });
+
+  it("says which of the workspace's own lines name them, as the settings call each, with the way there", () => {
+    const named = erased({ linesLeft: ["signInNote", "contact"] });
+    const left = note({ erased: named, settingsHref: "/settings" });
+    expect(left).toContain('class="sc-callout sc-callout-warning"');
+    expect(textOf(left)).toContain(
+      `The workspace itself still names them, where anyone can read it: ${ENGLISH.messages.settings.workspace.signInNote}, ${ENGLISH.messages.settings.workspace.contact}.`,
+    );
+    expect(left).toContain('<a href="/settings">Change it in the settings</a>');
+    expect(textOf(left)).not.toContain("Not everything is gone yet");
+    // A console of one's own that has no such page says it with no link.
+    expect(note({ erased: named })).not.toContain("<a ");
+    expect(note({ erased: erased(), settingsHref: "/settings" })).not.toContain("/settings");
+    const korean = note({ erased: named, settingsHref: "/settings" }, KOREAN);
+    expect(textOf(korean)).toContain(
+      `${KOREAN.messages.settings.workspace.signInNote}, ${KOREAN.messages.settings.workspace.contact}`,
+    );
+    noToken(korean);
   });
 
   it("says it in the reader's language, with neither token of the console", () => {

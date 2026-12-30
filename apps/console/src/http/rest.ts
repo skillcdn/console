@@ -1566,6 +1566,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           sessionsLeft: stands?.sessionsLeft ?? 0,
           monthsAway: stands?.monthsAway ?? [],
           namesLeft: stands?.namesLeft ?? false,
+          linesLeft: stands?.linesLeft ?? [],
           going: stands?.going ?? false,
           again: !erased.now,
           requestId: c.get("requestId"),
@@ -1579,6 +1580,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         sessionsLeft: stands?.sessionsLeft ?? 0,
         monthsAway: [...(stands?.monthsAway ?? [])],
         namesLeft: stands?.namesLeft ?? false,
+        linesLeft: [...(stands?.linesLeft ?? [])],
       };
       return c.json(body);
     } catch (error) {

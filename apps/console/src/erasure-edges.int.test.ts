@@ -1095,6 +1095,42 @@ describe("a request under way while its member is erased", () => {
   );
 });
 
+describe("what the workspace says to whoever is not in", () => {
+  it("is told to whoever erases where it names the member, until an administrator changes it", async () => {
+    const say = async (lines: Record<string, string | null>) => {
+      const said = await send(alice, "PATCH", REST_ROUTES.workspace, lines);
+      expect(said.status, JSON.stringify(lines)).toBe(200);
+    };
+    await say({
+      contact: "olive, olive@acme.example",
+      signInNote: "Ask olive for an account.",
+      policyLink: "https://acme.example/privacy",
+    });
+    const id = await makeAgent(alice, { login: "acme-olive", handle: "olive", name: "Olive" });
+    const other = await makeAgent(alice, { login: "acme-oren", handle: "oren", name: "Oren" });
+    await letGo(id);
+    await letGo(other);
+    expect((await erase(id)).linesLeft).toEqual(["signInNote", "contact"]);
+    // The words are an administrator's, and stay as they wrote them.
+    const [kept] = await db()
+      .select({ contact: workspaces.contact, note: workspaces.signInNote })
+      .from(workspaces);
+    expect(kept).toEqual({
+      contact: "olive, olive@acme.example",
+      note: "Ask olive for an account.",
+    });
+    // Asked again it says the same, though nothing here knows their name any more; a line that
+    // was written anew is out of it, and one that was not is still in.
+    expect((await erase(id)).linesLeft).toEqual(["signInNote", "contact"]);
+    await say({ contact: "The office", policyLink: "https://acme.example/rules" });
+    expect((await erase(id)).linesLeft).toEqual(["signInNote"]);
+    await say({ contact: null, signInNote: null });
+    expect((await erase(id)).linesLeft).toEqual([]);
+    expect((await erase(other)).linesLeft).toEqual([]);
+    await say({ policyLink: null });
+  });
+});
+
 describe("what else an erasure asks of the people's rules", () => {
   it("lets go and erases a member an organization let in that is no longer named", async () => {
     const [ivyToo] = await db()

@@ -1121,3 +1121,4 @@ export {
   WRITER_HOWS,
 } from "./vocabulary.js";
 export { type WakePart, wakePartsOf, wakeTextOf } from "./wake-text.js";
+export { WORKSPACE_LINES, type WorkspaceLine } from "./workspace-lines.js";

@@ -97,6 +97,7 @@ import {
   type TaskVerdict,
   UNKNOWN_WRITERS,
 } from "../vocabulary.js";
+import { WORKSPACE_ADDRESSES, type WorkspaceLine } from "../workspace-lines.js";
 import type { WhyUncalled } from "./calls.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
@@ -254,10 +255,19 @@ export function formatOutsiderErased(erased: OutsiderCounts & OutsiderNotReached
   return `Removed for good: ${outsiderCounted(erased)}. ${read}. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.${away}`;
 }
 
+/** What the workspace says to whoever is not in (ADR-0346, ADR-0347), each by its flag and the field it sets. */
+export const WORKSPACE_PUBLIC = {
+  "sign-in-note": "signInNote",
+  "sign-in-link": "signInLink",
+  contact: "contact",
+  "policy-link": "policyLink",
+} as const satisfies Readonly<Record<string, WorkspaceLine>>;
+
 /**
  * A member erased (ADR-0352): the id what they wrote stays under and when, never who they were;
  * then how what is left stands, the same at every asking: what the console is still at, the
- * months of records the erasure did not reach, and the words it left.
+ * months of records the erasure did not reach, the words it left, and the workspace's own
+ * lines that name them.
  */
 export function formatErased(erased: RestErased): string {
   const going =
@@ -272,7 +282,16 @@ export function formatErased(erased: RestErased): string {
   const names = erased.namesLeft
     ? "\nAnother member carries the same login or handle: what the console wrote that says that name without saying whose it is was left as written."
     : "";
-  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${names}`;
+  const flags = Object.entries(WORKSPACE_PUBLIC).flatMap(([flag, field]) =>
+    erased.linesLeft?.includes(field)
+      ? [` --${flag} <${WORKSPACE_ADDRESSES.includes(field) ? "https address" : "line"}|none>`]
+      : [],
+  );
+  const lines =
+    flags.length === 0
+      ? ""
+      : `\nWhat the workspace itself says to anyone who reads it still names them, and the console does not rewrite it. Change it: console workspace public${flags.join("")}`;
+  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${names}${lines}`;
 }
 
 /** One person: their login, their name where the host gives one, what they are in the workspace, that they are out when they are, and whom they report to where known. */

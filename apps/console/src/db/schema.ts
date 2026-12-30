@@ -298,6 +298,13 @@ export const people = pgTable(
      * Null where none was left.
      */
     erasedFeedLeft: boolean(),
+    /**
+     * For an erased member: which of the lines the workspace says to whoever is not in, by their
+     * fields (`WORKSPACE_LINES`), said a name of theirs when they were erased and were not
+     * changed since (ADR-0352). An administrator wrote those and changes them: the console says
+     * which, and rewrites none. Null where none did.
+     */
+    erasedLinesLeft: text().array(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -341,7 +348,7 @@ export const people = pgTable(
     ),
     check(
       "people_erased_left_check",
-      sql`(${table.erasedMonthsAway} is null and ${table.erasedFeedLeft} is null) or ${table.erasedAt} is not null`,
+      sql`(${table.erasedMonthsAway} is null and ${table.erasedFeedLeft} is null and ${table.erasedLinesLeft} is null) or ${table.erasedAt} is not null`,
     ),
     uniqueIndex("people_email_key")
       .on(table.workspaceId, table.email)

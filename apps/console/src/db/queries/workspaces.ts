@@ -6,10 +6,11 @@ import {
   serviceAsKept,
   servicesAnswerOf,
   type WeekStart,
+  WORKSPACE_LINES,
 } from "@skillcdn/console/api";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
-import { workspaces } from "../schema.js";
+import { people, workspaces } from "../schema.js";
 import { seedCategories } from "./categories.js";
 import { type Actor, recordEvent } from "./events.js";
 
@@ -408,6 +409,20 @@ export async function updateWorkspaceSettings(
         updatedAt: now,
       })
       .where(eq(workspaces.id, workspaceId));
+    // A line that named somebody who was erased, and was written anew, is no longer among what
+    // their erasure answers as left (ADR-0352).
+    for (const line of WORKSPACE_LINES.filter((one) => fields.includes(one))) {
+      const without = sql`array_remove(${people.erasedLinesLeft}, ${line}::text)`;
+      await tx
+        .update(people)
+        .set({ erasedLinesLeft: sql`nullif(${without}, '{}')` })
+        .where(
+          and(
+            eq(people.workspaceId, workspaceId),
+            sql`${people.erasedLinesLeft} @> array[${line}]::text[]`,
+          ),
+        );
+    }
     await recordEvent(tx, {
       workspaceId,
       kind: "workspace.updated",

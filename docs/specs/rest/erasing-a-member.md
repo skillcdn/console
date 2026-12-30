@@ -4,7 +4,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 
 ## `POST /api/v1/people/<id>/erase`
 
-Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md)), and answers `{ "person", "erasedAt", "stands", "sessionsLeft", "monthsAway", "namesLeft" }`: the member as they are read from now on, when they were erased, and how the erasure stands.
+Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md)), and answers `{ "person", "erasedAt", "stands", "sessionsLeft", "monthsAway", "namesLeft", "linesLeft" }`: the member as they are read from now on, when they were erased, and how the erasure stands.
 It reads no body.
 For an administrator, signed in or through their agent's token, a person or an agent account alike ([ADR-0180](../../adr/agent-accounts.md)).
 Nobody erases themselves, and an agent account erases neither whoever is above it in the reporting line nor an administrator, who supervise it (`auth.forbidden`); a member who is no administrator is answered `auth.forbidden` too.
@@ -26,6 +26,9 @@ Until the feed is read through, a line of it from before may still show the logi
   A month detached and still in the database is reached.
   The months are kept on the anchor's row, written with the removal of the session's row, so that every later asking names them.
 - `namesLeft` is `true` where words the console wrote that say the login or the handle they carried were left as written, since another member carries that name (below).
+- `linesLeft` names the lines the workspace says to whoever is not in, `signInNote`, `signInLink`, `contact` and `policyLink` ([The workspace](workspace.md#patch-apiv1workspace)), that named the member as they were erased.
+  Anyone may read those, and the console rewrites none: an administrator does, and one that was changed since is not in the list.
+  A line names them where it says their login, their handle, their address or their name as a whole word, in any case; a name of one character is not looked for.
 
 A store or a database that fails there is no failure of the request: the member is erased, the answer is `200` with `stands: "going"`, and the next pass tries again.
 Asked again of a member erased already, it writes no event, goes on for its few seconds, and answers how the erasure stands then, with the same `person` and `erasedAt`.
@@ -63,6 +66,7 @@ A member who reported to them still names the anchor as their manager, as with a
 
 - A text that names them stays as written: a comment's words, a task's, a page's, a message a member sent to an agent account, what another agent account's transcript holds of a message from them, and the `excerpt` in which an event quotes the beginning of any of those.
   The console removes no comment and searches no text for a name; the mention kept beside a comment, by id, is taken away, so that the name in the text is a word and no link.
+- What the workspace says of itself stays as an administrator wrote it, or whoever runs the console: `linesLeft` says which of its lines named them, and its own name is not read for one.
 - The name of a machine and of its user on it stays with every other agent account that runs or ran there, on its runner's row and its sessions: a person's own machine may be called by their name, and nothing links a machine to a person.
   It goes with that account, or, of its runner, once the account runs elsewhere.
 - Pictures they sent with a message to an agent account stay in the store, named by no row.

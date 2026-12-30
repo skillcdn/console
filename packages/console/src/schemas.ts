@@ -151,7 +151,7 @@ import {
   WEEK_STARTS,
   WRITER_HOWS,
 } from "./vocabulary.js";
-import { outsideHref, publicWordsProblem } from "./workspace-lines.js";
+import { outsideHref, publicWordsProblem, WORKSPACE_LINES } from "./workspace-lines.js";
 
 const lineOf = (kind: "key" | "line", maxLength: number) =>
   z
@@ -1199,8 +1199,8 @@ export type RestPersonPatch = z.infer<typeof restPersonPatchSchema>;
  * the member as they stand now, erased from the first answer on; whether what the console wrote
  * and keeps of them is gone or still going; how many sessions of an agent account are among it;
  * the months of its transcript that were not with the database, so that whoever keeps them
- * elsewhere removes the account's sessions there; and whether words that say their login or
- * handle were left as written.
+ * elsewhere removes the account's sessions there; whether words that say their login or handle
+ * were left as written; and which of the workspace's own lines name them.
  */
 export const restErasedSchema = z.object({
   person: restPersonSchema,
@@ -1223,6 +1223,13 @@ export const restErasedSchema = z.object({
    * that nothing says whose it is.
    */
   namesLeft: z.boolean(),
+  /**
+   * Which of the lines the workspace says to whoever is not in, by their fields, said the login,
+   * the handle, the address or the name they had when they were erased. An administrator wrote
+   * them and changes them, `PATCH /api/v1/workspace`: a line that was changed since is not
+   * among them. Left out by a console that does not look.
+   */
+  linesLeft: z.optional(z.array(z.enum(WORKSPACE_LINES))),
 });
 export type RestErased = z.infer<typeof restErasedSchema>;
 

@@ -164,6 +164,7 @@ describe("configuring, as the person", () => {
       sessionsLeft: 0,
       monthsAway: [],
       namesLeft: false,
+      linesLeft: [],
     };
     const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people?login=bob": peopleOf(out),
@@ -171,6 +172,7 @@ describe("configuring, as the person", () => {
       [erase]: [
         { body: { ...stands, stands: "going", sessionsLeft: 2 } },
         { body: { ...stands, monthsAway: ["2031-03"], namesLeft: true } },
+        { body: { ...stands, linesLeft: ["signInNote", "policyLink"] } },
       ],
       [`POST /api/v1/people/${PERSON.id}/erase`]: refusalOf(
         409,
@@ -197,6 +199,12 @@ describe("configuring, as the person", () => {
       "The records of 2031-03 are no longer in the console's database and were not reached: whoever keeps those months removes them there.",
     );
     expect(again.out()).toContain("Another member carries the same login or handle");
+    expect(again.out()).not.toContain("console workspace public");
+    // The workspace's own lines that name them, with the command that changes just those.
+    const lines = await cli(`person erase ${BOB.id} --for-good`);
+    expect(lines.out()).toBe(
+      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nWhat the workspace itself says to anyone who reads it still names them, and the console does not rewrite it. Change it: console workspace public --sign-in-note <line|none> --policy-link <https address|none>\n`,
+    );
     // A member who is in is refused by the console, and the command says what to do first.
     const refused = await cli("person erase erin --for-good", { exit: EXIT.failed });
     expect(refused.err()).toContain("person.still_in");
