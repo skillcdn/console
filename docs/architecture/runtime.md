@@ -24,7 +24,7 @@ One role needs more than its row:
   each told to the administrators after three hours of failing ([ADR-0243](../adr/workspace.md));
   the plugins' jobs and hooks, which carry what waits on the board to people away from it ([ADR-0071](../adr/decisions-and-notifications.md));
   and, with agent accounts, the note of a runner not heard from for five minutes and what the board tells its members, a notification for each member an event concerns and with it the wake of an agent account's runner, read from a cursor over the feed by the board's rules ([ADR-0157](../adr/decisions-and-notifications.md)),
-  their briefings on the schedule, and the wakes an account kept for itself for a moment to come ([ADR-0145](../adr/agent-sessions.md), [ADR-0085](../adr/agent-sessions.md)),
+  their briefings on the schedule, and the wakes an account kept for itself, for a moment to come or to come again and again ([ADR-0145](../adr/agent-sessions.md), [ADR-0085](../adr/agent-sessions.md), [ADR-0397](../adr/runner.md)),
   the transcript's partitions made ahead of their month ([ADR-0086](../adr/transcript-and-usage.md)),
   and a month's detached and kept once every session of it ended, or, left open, was last heard from, thirty days ago,
   by `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` ([ADR-0230](../adr/transcript-and-usage.md), [ADR-0231](../adr/transcript-and-usage.md)).
