@@ -782,6 +782,7 @@ process.on("exit", () => {
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => process.exit(130));
 }
+let part = "the installation";
 try {
   const parts = Object.keys(PARTS).filter((name) => named.length === 0 || named.includes(name));
   say(`an installation of ${image}, and a backup of it by the guide's commands`);
@@ -790,6 +791,7 @@ try {
     // Each part begins with the board of before, and its console running.
     if (at > 0 && !runs()) must("./install.sh", "the console did not start");
     say(name);
+    part = name;
     stands("before", `before the part ${name}`, ONLY);
     PARTS[name]();
   }
@@ -798,4 +800,13 @@ try {
   process.exitCode = 1;
   const why = error instanceof Failure ? error.message : (error.stack ?? String(error));
   process.stderr.write(`test-restore: failed: ${why}\n`);
+  // The log of a CI job is read by whoever is signed in there, and an annotation by everybody.
+  if (env.GITHUB_ACTIONS === "true") {
+    const line = why
+      .slice(0, 3000)
+      .replaceAll("%", "%25")
+      .replaceAll("\r", "")
+      .replaceAll("\n", "%0A");
+    say(`::error title=test-restore: ${part}::${line}`);
+  }
 }
