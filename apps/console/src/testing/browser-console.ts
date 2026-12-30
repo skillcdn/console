@@ -156,7 +156,8 @@ export interface BrowserConsole {
   close(options?: { readonly discard?: boolean | undefined }): Promise<void>;
 }
 
-async function freePort(): Promise<number> {
+/** A port of this machine that nobody listens on now. */
+export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once("error", reject);

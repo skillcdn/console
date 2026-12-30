@@ -1,0 +1,239 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { FRONT_PAGES, FRONT_ROUTES } from "@skillcdn/console/front-door/api";
+import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { freePort } from "../testing/browser-console.js";
+import { createFixtureProvider } from "../testing/fixture-provider.js";
+import { deploymentOf } from "../testing/workspaces.js";
+import { type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
+import { runWorkspaceAdmin } from "./admin.js";
+
+// The front door's own pages (ADR-0367, ADR-0368) as a browser meets them, over the image's `api`
+// role with the pages it is built with: that each way through them ends somewhere with what to do
+// next, over several origins, tabs and people. What a request is answered, `front-routes.int.test.ts`
+// and `operator.int.test.ts` prove; what a page draws of an answer, the package's own tests.
+
+/** A browser finds every name under `localhost` at this machine by itself, each an origin of its own. */
+const port = await freePort();
+const ORIGIN = `http://localhost:${port}`;
+const at = (label: string): string => `http://${label}.localhost:${port}`;
+const WAIT = 90_000;
+
+const deployment = deploymentOf(process.env.TEST_DATABASE_URL, {
+  environment: {
+    PUBLIC_URL: ORIGIN,
+    WEB_ROOT: fileURLToPath(new URL("../../web/dist/", import.meta.url)),
+    WORKSPACE_HOST_PATTERN: "{label}.localhost",
+  },
+});
+/** The provider's own site, at another port: who a browser is there, each says in a header of its own. */
+const SITE = `http://127.0.0.1:${await freePort()}`;
+const PERSON = "x-test-person";
+const provider = createFixtureProvider("gh", { authorize: () => `${SITE}/authorize` });
+/** Held, by who signs in: for a sign-in that is under way while another is. */
+const held = new Map<string, Promise<void>>();
+const site = createServer(async (request, response) => {
+  const asked = new URL(request.url ?? "/", SITE).searchParams;
+  const [state, back] = [asked.get("state"), asked.get("redirect_uri")];
+  const person = String(request.headers[PERSON]);
+  if (state === null || back === null) {
+    response.writeHead(404).end();
+    return;
+  }
+  await held.get(person);
+  const query = new URLSearchParams({ code: provider.codeFor(person, state), state });
+  response.writeHead(302, { location: `${back}?${query}` }).end();
+});
+let serving: Serving;
+let browser: Browser;
+
+beforeAll(async () => {
+  for (const [slug, name] of [
+    ["acme", "Acme Orchards"],
+    ["birch", "Birch Studio"],
+  ] as const) {
+    await deployment.make(slug, { name, host: `${slug}.localhost`, administrator: "alice" });
+  }
+  await runWorkspaceAdmin(deployment.config, ["operator", "grant", "alice"], {});
+  serving = await serveWorkspaces(deployment.config, { port, providers: [provider] });
+  site.listen(Number(new URL(SITE).port), "127.0.0.1");
+  await once(site, "listening");
+  browser = await chromium.launch();
+}, 180_000);
+afterAll(async () => {
+  await browser?.close();
+  await serving?.stop();
+  site.close();
+});
+
+/** A browser of somebody's: whichever sign-in of theirs reaches the provider comes back as them. */
+async function browserOf(person: string, context: BrowserContextOptions = {}) {
+  const own = await browser.newContext({
+    locale: "en-US",
+    viewport: { width: 1280, height: 900 },
+    ...context,
+    extraHTTPHeaders: { [PERSON]: person },
+  });
+  return { own, open: () => own.newPage() };
+}
+
+const signIn = (page: Page) => page.getByRole("link", { name: /GitHub/ }).click();
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
+/** Whether the page is wider than the screen it is on, which a phone then pushes about. */
+const isWide = (page: Page): Promise<boolean> =>
+  page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth");
+
+describe("a browser at the front door", () => {
+  it("signs two tabs in to two workspaces at once, and each arrives at its own", async () => {
+    const alice = await browserOf("alice");
+    const gate = Promise.withResolvers<void>();
+    held.set("alice", gate.promise);
+    const tabs = [await alice.open(), await alice.open()] as const;
+    const clicks: Promise<void>[] = [];
+    for (const [tab, label] of [
+      [tabs[0], "acme"],
+      [tabs[1], "birch"],
+    ] as const) {
+      await tab.goto(at(label));
+      // On its way to the provider, which has not answered: the next tab begins meanwhile.
+      const gone = tab.waitForRequest((request) => request.url().startsWith(SITE));
+      // A click is over once the page it leads to is there.
+      clicks.push(signIn(tab));
+      await gone;
+    }
+    gate.resolve();
+    await Promise.all(clicks);
+    for (const [tab, label] of [
+      [tabs[0], "acme"],
+      [tabs[1], "birch"],
+    ] as const) {
+      await tab.waitForURL((url) => url.origin === at(label) && url.pathname === "/", {
+        timeout: WAIT,
+      });
+      const me = await tab.evaluate("fetch('/api/v1/me').then((answer) => answer.json())");
+      expect(me).toMatchObject({ person: { login: "Alice" } });
+    }
+    // Both are on the list of whoever is in them, each a link to its own address.
+    const page = tabs[0];
+    await vi.waitFor(
+      async () => {
+        await page.goto(`${ORIGIN}${FRONT_PAGES.workspaces}`);
+        if (await page.getByRole("link", { name: /GitHub/ }).isVisible()) {
+          await signIn(page);
+        }
+        await page.getByRole("link", { name: "Birch Studio" }).waitFor({ timeout: 5_000 });
+      },
+      { timeout: WAIT, interval: 500 },
+    );
+    await page.getByRole("link", { name: "Acme Orchards" }).click();
+    await page.waitForURL((url) => url.origin === at("acme"));
+    await alice.own.close();
+  });
+
+  it("is told that no workspace is at an address, in its own language, and is let in once one answers", async () => {
+    const bob = await browserOf("bob");
+    const page = await bob.open();
+    await page.goto(`${at("nobody")}/p/orchard`);
+    await heading(page, "There is no workspace at this address").waitFor();
+    // One that cannot be reached now says so, asks again by itself, and gives way once it answers.
+    let answers = false;
+    await bob.own.route(`**${FRONT_ROUTES.me}`, async (route) => {
+      if (answers) {
+        await route.fallback();
+      } else {
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "workspace.unavailable", message: "Try again in a moment." } },
+        });
+      }
+    });
+    await page.goto(at("nobody"));
+    await heading(page, "This workspace cannot be reached now").waitFor();
+    answers = true;
+    await heading(page, "There is no workspace at this address").waitFor({ timeout: WAIT });
+    await bob.own.close();
+
+    const korean = await browserOf("bob", {
+      locale: "ko-KR",
+      viewport: { width: 390, height: 844 },
+    });
+    const there = await korean.open();
+    await there.goto(at("nobody"));
+    await heading(there, "이 주소에는 워크스페이스가 없습니다").waitFor();
+    expect(await isWide(there)).toBe(false);
+    await korean.own.close();
+  });
+
+  it("makes a workspace from the link an operator gives, and is let in to it", async () => {
+    const alice = await browserOf("alice");
+    const operator = await alice.open();
+    await operator.goto(`${ORIGIN}${FRONT_PAGES.operatorInvitations}`);
+    await signIn(operator);
+    await operator.getByRole("link", { name: "Invitations" }).click();
+    await operator.getByRole("button", { name: "Make the link" }).click();
+    const link = (await operator.locator(".sc-copyable pre").textContent()) ?? "";
+    expect(link).toContain(`${ORIGIN}/new?code=`);
+
+    // On a phone, to be read and made there without pushing the page about.
+    const bob = await browserOf("bob", { viewport: { width: 390, height: 844 } });
+    const page = await bob.open();
+    await page.goto(link);
+    await signIn(page);
+    await page.waitForURL(link);
+    await page.getByLabel("Name").fill("Harbor & Lab");
+    await page.getByText("Your workspace is at harbor-lab.localhost").waitFor();
+    expect(await isWide(page)).toBe(false);
+
+    // Whoever stayed longer than the front door remembers them signs in again, and is back at
+    // their invitation: it was not used.
+    await bob.own.clearCookies();
+    await page.getByRole("button", { name: "Make the workspace" }).click();
+    await signIn(page);
+    await page.waitForURL(link);
+    await page.getByLabel("Name").fill("Harbor & Lab");
+    await page.getByRole("button", { name: "Make the workspace" }).click();
+    await heading(page, "Harbor & Lab is ready").waitFor({ timeout: WAIT });
+    expect(await isWide(page)).toBe(false);
+    await page.getByRole("link", { name: "Open the workspace" }).click();
+    await page.waitForURL((url) => url.origin === at("harbor-lab"));
+    await signIn(page);
+    await page.waitForURL((url) => url.origin === at("harbor-lab") && url.pathname === "/");
+    const me = await page.evaluate("fetch('/api/v1/me').then((answer) => answer.json())");
+    expect(me).toMatchObject({ person: { login: "bob", role: "admin" } });
+    await bob.own.close();
+
+    // The link is used up, for the next who has it.
+    const carol = await browserOf("carol");
+    const late = await carol.open();
+    await late.goto(link);
+    await signIn(late);
+    await heading(late, "This invitation cannot be used").waitFor();
+    await carol.own.close();
+
+    // The operator reads who made it as an invitation, and goes to it from the record.
+    await operator.getByRole("link", { name: "Record" }).click();
+    const act = operator.getByRole("listitem").filter({ hasText: "By an invitation" }).first();
+    await act.getByRole("link", { name: "harbor-lab" }).click();
+    await heading(operator, "Harbor & Lab").waitFor();
+    // What a form did is said until something it is asked after that is refused.
+    const naming = operator.getByRole("form", { name: "Name an administrator" });
+    const named = operator.getByText("carol is an administrator of it now.");
+    await naming.getByRole("textbox").fill("carol");
+    await naming.getByRole("button").click();
+    await named.waitFor();
+    await naming.getByRole("textbox").fill("not a login");
+    await naming.getByRole("button").click();
+    await naming.getByRole("alert").waitFor();
+    expect(await named.isVisible()).toBe(false);
+    // One whose grant is taken away is asked to sign in, wherever they stand.
+    await runWorkspaceAdmin(deployment.config, ["operator", "revoke", "alice"], {});
+    await operator.goto(`${ORIGIN}${FRONT_PAGES.operatorInvitations}`);
+    await heading(operator, "Operators").waitFor();
+    await signIn(operator);
+    await operator.getByText("This account is not an operator of this deployment.").waitFor();
+    await alice.own.close();
+  }, 240_000);
+});

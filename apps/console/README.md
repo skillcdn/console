@@ -432,7 +432,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   and a suspended workspace lets in whoever it has written down, writing the session and nothing else of them, and nobody new, whose sign-in leaves no person, listing or event behind.
 - `src/operator/operator.int.test.ts` runs the operator's pages' routes as the image serves them ([ADR-0367](../../docs/adr/workspaces.md)): the grant from the image's words, the session, its twelve hours and its end with the grant;
   one answer for a stranger, a made-up cookie and a workspace's own administrator, a write from another origin refused, and the operator's cookie opening nothing at a workspace;
-  no word written in a seeded workspace in any answer; and the limits, an administrator, a making watched to its end and a change of address, each in the record under the operator's login.
+  no word written in a seeded workspace in any answer or in the log; and the limits, an administrator, a making watched to its end and a change of address, each in the record under the operator's login.
 - `src/tenancy/front-routes.int.test.ts` runs the front door for whoever is signed in to nothing, as the image serves it ([ADR-0368](../../docs/adr/workspaces.md)): a list of their own workspaces and of nobody else's, a word of who they are that opens nothing anywhere;
   an invitation made, read once and taken back, one workspace of it whoever asks twice at once, a making gone on with by whoever began it alone, the labels that are not to be had, and a server with no room.
 - `src/tenancy/boundary.test.ts` follows the imports of `src/operator/` and fails where they reach a board's queries.
@@ -463,6 +463,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/http/setup.browser.test.ts` the guide an invitation leads a machine to, `src/http/shell.browser.test.ts` the header over the pages,
   `src/http/agents.browser.test.ts` how an agent account stands as its work begins and ends (ADR-0332), and `src/http/pages.browser.test.ts` what a page does once the console answered, with the answer to one request put in its place by the browser:
   a read that failed said where what was read would stand, and a secret's form, of one value or of a key and its value, that keeps what was typed where the console refused it;
+  `src/tenancy/front-pages.browser.test.ts` the front door's own pages over several workspaces, each an origin of its own under `localhost`: two tabs signing in to two of them at once, an address no workspace answers at, and an invitation from the operator who makes it to the workspace it makes;
   and `src/http/desk-records.browser.test.ts` a desk's records on its pages, built from the package and served by `console serve --records`: a file that could not be read named, and what it held never said to be none, nor waited for without end.
 
 ## Working on the schema
