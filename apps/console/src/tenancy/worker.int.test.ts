@@ -499,6 +499,59 @@ describe("the worker, over the workspaces of a deployment", () => {
     expect(ended).toEqual([held.databaseName, awake.databaseName]);
   });
 
+  it("begins no pass over a suspended workspace that was served again while its database was asked", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, held] = await Promise.all(["awake", "held"].map(rowOf));
+    if (awake === undefined || held === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    for (const { id } of [awake, held]) {
+      await setWorkspaceState(deployment.control, id, "suspended");
+    }
+    const going = new Set<string>();
+    const ended: string[] = [];
+    await at(held, async (session) => {
+      await session.query("begin");
+      await session.query("lock table drizzle.__drizzle_migrations in access exclusive mode");
+      const { worker } = await working({
+        passSuspended: (config, _logger, { ending }) => {
+          const name = new URL(config.database.url).pathname.slice(1);
+          going.add(name);
+          return new Promise((resolve) => {
+            ending.addEventListener("abort", () => {
+              ended.push(name);
+              resolve();
+            });
+          });
+        },
+        lookEveryMs: 50,
+        quietPassEveryMs: 2 * WORKING_MS,
+      });
+      // The one's pass goes on; the other's database is asked and has not answered.
+      await vi.waitFor(async () => {
+        const { rows } = await session.query(
+          "select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))",
+        );
+        expect(rows).toHaveLength(1);
+        expect([...going]).toEqual([awake.databaseName]);
+      }, within);
+      await used("held", "now");
+      await used("awake", "now");
+      await setWorkspaceState(deployment.control, held.id, "active");
+      // The worker hears of the changes in their order: with this one it has heard of that one.
+      await setWorkspaceState(deployment.control, awake.id, "active");
+      await vi.waitFor(() => expect(ended).toEqual([awake.databaseName]), within);
+      await session.query("commit");
+      // A pass begun now would be told by nobody to end, and its jobs would wait behind it.
+      await vi.waitFor(
+        () => expect(going.has(held.databaseName) || worker.awake().includes(held.id)).toBe(true),
+        within,
+      );
+      expect([...going]).toEqual([awake.databaseName]);
+    });
+  });
+
   it("runs no job for a workspace that is not held apart from the others, until it is, and goes on for the others", {
     timeout: WORKING_MS,
   }, async () => {
