@@ -76,15 +76,32 @@ describe("the workspace's settings", () => {
         "Plugins that are on · 1,200",
       ]);
       expect(textOf(html)).toContain(
-        "Where one is full, nothing more of it is added until some is removed.",
+        "Where people, agent accounts or plugins are full, one has to be deactivated or turned off before another is added.",
       );
+      // What cannot be made room for here is not full, and nothing is said of it.
+      expect(textOf(html)).not.toContain("cannot be deleted here");
+    });
+
+    it("says of projects and files that are full that nobody can delete them here, and who can make room", () => {
+      for (const bound of ["projects", "storedBytes"]) {
+        const full = { items: [{ bound, used: 10, limit: 10, near: true }] };
+        const said = textOf(drawn(<WorkspaceUsageView usage={full} />));
+        expect(said, bound).toContain(
+          "Projects and the files in them cannot be deleted here, and projects put away are counted. Where they are full, ask whoever runs the console for more room.",
+        );
+        // Nothing sends an administrator to look for a button that is not there.
+        expect(said, bound).not.toMatch(/removed|deactivated|turned off/);
+        expect(textOf(drawnIn(KOREAN, <WorkspaceUsageView usage={full} />)), bound).toContain(
+          "여기서 지울 수 없고",
+        );
+      }
     });
 
     it("says nothing of a bound that is full where none is, and nothing of what a bound costs", () => {
       const roomy = drawn(
         <WorkspaceUsageView usage={{ items: usage.items.filter((item) => item.used !== 3) }} />,
       );
-      expect(textOf(roomy)).not.toContain("Where one is full");
+      expect(textOf(roomy)).not.toMatch(/are full|cannot be deleted/);
       for (const pack of [ENGLISH, KOREAN]) {
         const said = textOf(drawnIn(pack, <WorkspaceUsageView usage={usage} />)).toLowerCase();
         for (const word of ["plan", "price", "upgrade", "pay", "요금", "결제", "업그레이드"]) {

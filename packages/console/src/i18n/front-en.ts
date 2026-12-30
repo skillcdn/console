@@ -88,6 +88,7 @@ export const frontEn = {
       denied: "The provider did not confirm the sign-in.",
       expired: "This sign-in is over. Go back to where you began, and sign in again.",
       failed: "The sign-in did not complete. Try again in a moment.",
+      full: "This workspace is full, and nobody new can come in.",
       refused: "This account is not an operator of this deployment.",
       suspended: "This workspace is suspended, and nobody new is let in.",
     } satisfies Record<SignInFailure, string>,

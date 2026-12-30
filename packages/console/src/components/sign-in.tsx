@@ -40,6 +40,9 @@ export function SignInHelpLine(props: { readonly help: SignInHelp | undefined })
   );
 }
 
+/** What an administrator can change: told as something to do, and not as something that passed. */
+const WARNS: ReadonlySet<SignInFailure> = new Set(["full", "refused", "suspended"]);
+
 /** Whether the workspace says anything to whoever cannot sign in. */
 const helps = (help: SignInHelp | undefined): boolean =>
   (help?.note ?? null) !== null || outsideHref(help?.link) !== undefined;
@@ -164,9 +167,7 @@ export function SignIn(props: SignInProps) {
   return (
     <SignInPane brand={props.brand} title={props.title} lead={words.lead}>
       {props.failure !== undefined && (
-        <Callout
-          tone={props.failure === "refused" || props.failure === "suspended" ? "warning" : "info"}
-        >
+        <Callout tone={WARNS.has(props.failure) ? "warning" : "info"}>
           {/* Whoever was refused is who the workspace's line is for. */}
           {props.failure === "refused" && helps(props.help) ? (
             <>

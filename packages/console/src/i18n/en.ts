@@ -375,8 +375,10 @@ export const en = {
     "project.not_found": "The project was not found.",
     "project.pack_connect_refused": "SkillCDN refused the connection.",
     "project.pack_token_refused": "SkillCDN doesn't serve the pack to this token.",
-    "project.too_many": "The workspace has as many projects as it can hold.",
-    "project.too_many_bytes": "The project's files have used up the room it has.",
+    "project.too_many":
+      "The workspace has as many projects as it can hold, those put away counted. Only whoever runs the console can make room for more.",
+    "project.too_many_bytes":
+      "The project's files have used up the room it has. Leave a link to the file instead.",
     "request.invalid": "Check what you entered and try again.",
     "request.limited": "Too many requests in a short time. Try again in a moment.",
     "request.too_large": "That is too large to send.",
@@ -441,10 +443,14 @@ export const en = {
     "workspace.slug_taken": "Another workspace has that short name.",
     "workspace.suspended":
       "This workspace is suspended: it can be read, and nothing in it can be changed.",
-    "workspace.too_many_agents": "The workspace has as many agent accounts as it can hold.",
-    "workspace.too_many_bytes": "The workspace's files have used up the room it has.",
-    "workspace.too_many_people": "The workspace has as many people as it can hold.",
-    "workspace.too_many_plugins": "The workspace has as many plugins on as it can hold.",
+    "workspace.too_many_agents":
+      "The workspace has as many agent accounts as it can hold. Once an administrator deactivates one, there is room for another.",
+    "workspace.too_many_bytes":
+      "The workspace's files have used up the room it has. Leave a link to the file instead, and tell an administrator.",
+    "workspace.too_many_people":
+      "The workspace has as many people as it can hold. Once an administrator deactivates someone, there is room for another.",
+    "workspace.too_many_plugins":
+      "The workspace has as many plugins on as it can hold. Turn one off first.",
     "workspace.unavailable": "This workspace cannot be reached for now. Try again shortly.",
   },
   nav: {
@@ -716,6 +722,7 @@ export const en = {
       denied: "The provider did not confirm the sign-in: you said no, or it did.",
       expired: "The sign-in took too long or was finished in another browser. Try again.",
       failed: "The sign-in did not complete. Try again in a moment.",
+      full: "The workspace is full, and nobody new can come in. Ask an administrator of it to make room for you.",
       refused: "This account is not a member of the board. Ask an administrator of it to add you.",
       suspended:
         "This workspace is suspended, and nobody new is let in. Only those who signed in to it before can sign in, to read it.",
@@ -1690,7 +1697,10 @@ export const en = {
       of: (used: string, limit: string) => `${used} of ${limit}`,
       near: "Nearly full",
       full: "Full",
-      fullNote: "Where one is full, nothing more of it is added until some is removed.",
+      fullNote:
+        "Where people, agent accounts or plugins are full, one has to be deactivated or turned off before another is added.",
+      fullKeptNote:
+        "Projects and the files in them cannot be deleted here, and projects put away are counted. Where they are full, ask whoever runs the console for more room.",
     },
     directory: {
       title: "Who is in",

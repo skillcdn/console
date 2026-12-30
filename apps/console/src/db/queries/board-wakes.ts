@@ -1028,14 +1028,30 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
   );
 }
 
-/** What the bounds of a workspace are called where the console tells of one in its own words. */
-const BOUND_SAID = {
-  projects: "projects",
-  people: "people",
-  agentAccounts: "agent accounts",
-  storedBytes: "bytes of files",
-  plugins: "plugins on",
-} as const;
+/**
+ * What the bounds of a workspace are called where the console tells of one in its own words, and
+ * what makes room again where one is full.
+ */
+const BOUND_SAID: Readonly<Record<string, { readonly what: string; readonly room: string }>> = {
+  projects: {
+    what: "projects",
+    room: "only whoever runs the console can make room, by a wider bound: no project can be deleted, and those put away are counted",
+  },
+  people: { what: "people", room: "one more is let in once another is deactivated" },
+  agentAccounts: { what: "agent accounts", room: "one more is made once another is deactivated" },
+  storedBytes: {
+    what: "bytes of files",
+    room: "only whoever runs the console can make room, by a wider bound: the files of a project cannot be deleted",
+  },
+  plugins: { what: "plugins on", room: "one more is turned on once another is turned off" },
+};
+
+/** That a bound came near, and what makes room where it is full, as an administrator is told. */
+export function boundSaid(bound: string): string {
+  const said = Object.hasOwn(BOUND_SAID, bound) ? BOUND_SAID[bound] : undefined;
+  const full = said === undefined ? "" : ` Where it is full, ${said.room}.`;
+  return `The workspace holds four fifths or more of the ${said?.what ?? "things"} it may.${full} What it holds is on the workspace's settings.`;
+}
 
 /**
  * What a bound come near tells (ADR-0365): the administrators who are in, an agent account
@@ -1062,9 +1078,7 @@ async function boundTellings(database: Database, event: EventRecord): Promise<Bo
     administrators.map((one) => one.id),
     "workspace",
   );
-  const names: Readonly<Record<string, string>> = BOUND_SAID;
-  const what = Object.hasOwn(names, bound) ? names[bound] : undefined;
-  const text = `The workspace holds four fifths or more of the ${what ?? "things"} it may. Where it is full, nothing more of them is added until some are removed. What it holds is on the workspace's settings.`;
+  const text = boundSaid(bound);
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),

@@ -102,7 +102,7 @@ export type DirectoryState = (typeof DIRECTORY_STATES)[number];
 /**
  * What a workspace holds that its deployment may bound (ADR-0365), each counted over the whole
  * workspace: its projects, those put away included; the people who are in; the agent accounts
- * that are in; the bytes of every project's files together; and the plugins that are on. A
+ * that are in; the bytes of the files it keeps; and the plugins that are on. A
  * console of a later version may name more: a reader takes a name it does not know as a name.
  */
 export const WORKSPACE_BOUNDS = [

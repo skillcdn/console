@@ -180,7 +180,7 @@ export class Login {
     if (query.code === undefined) {
       return failed(query.error === "access_denied" ? "denied" : "failed", returnTo);
     }
-    let person: PersonRecord | "refused";
+    let person: PersonRecord | "refused" | "full";
     try {
       person = await this.#signIn(query.code, pending.data.verifier);
     } catch (error) {
@@ -193,8 +193,8 @@ export class Login {
       );
       return failed("failed", returnTo);
     }
-    if (person === "refused") {
-      return failed("refused", returnTo);
+    if (person === "refused" || person === "full") {
+      return failed(person, returnTo);
     }
     if (!membership.allows(person)) {
       // Checked before the person was written down, and again here: nobody is let in on a
@@ -213,9 +213,9 @@ export class Login {
    * The code becomes a credential, the credential says who the person is, and then it is
    * dropped: membership is decided here and not at the provider, so nothing of the provider's
    * is kept. Someone nothing lets in, or someone deactivated, is `refused` and leaves nothing
-   * behind (ADR-0022).
+   * behind (ADR-0022); someone let in where there is no room is `full`, and leaves nothing.
    */
-  async #signIn(code: string, verifier: string): Promise<PersonRecord | "refused"> {
+  async #signIn(code: string, verifier: string): Promise<PersonRecord | "refused" | "full"> {
     const { provider } = this.#options;
     const issued = await provider.exchangeCode({
       code,

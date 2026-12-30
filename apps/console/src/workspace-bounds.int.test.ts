@@ -9,11 +9,13 @@ import {
   restRunSchema,
   restTaskSchema,
   restWorkspaceUsageSchema,
+  WORKSPACE_BOUNDS,
 } from "@skillcdn/console/api";
 import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { boundSaid } from "./db/queries/board-wakes.js";
 import { noteBoundsNear, workspaceUsageOf } from "./db/queries/usage.js";
 import { artifacts, events, workspaces } from "./db/schema.js";
 import { BoundsWatch } from "./jobs/bounds-watch.js";
@@ -117,7 +119,9 @@ describe("the people a workspace holds at most", () => {
         agentAccounts: { used: 1, limit: null, near: false },
       });
       // Dave is let in by the workspace's domain, and would be the third.
-      await expect(bounded.signIn("dave")).rejects.toThrow("dave was not signed in");
+      // He is told that it is full, and not that nobody added him: his administrator did.
+      await expect(bounded.signIn("dave")).rejects.toThrow("sign_in=full");
+
       expect(bounded.logs.map((line) => line.msg)).toContain(
         "a sign-in was refused: the workspace holds as many members as it may",
       );
@@ -537,6 +541,22 @@ describe("a bound come near", () => {
     ]);
     expect(await bellOf(await h.signIn("bob"))).toEqual([]);
     expect(await bellOf(await h.signIn("carol"))).toEqual([]);
+  });
+
+  it("names what makes room where it is full, and nothing that cannot be done", () => {
+    for (const bound of WORKSPACE_BOUNDS) {
+      const said = boundSaid(bound);
+      expect(said, bound).not.toContain("things");
+      expect(said, bound).toMatch(
+        bound === "projects" || bound === "storedBytes"
+          ? /only whoever runs the console can make room, by a wider bound: (no project can|the files of a project cannot) be deleted/
+          : /one more is .* once another is (deactivated|turned off)/,
+      );
+    }
+    // What a later console counts is told of without a word of what would make room.
+    expect(boundSaid("constructor")).toBe(
+      "The workspace holds four fifths or more of the things it may. What it holds is on the workspace's settings.",
+    );
   });
 
   it("keeps what was near where it is asked to keep the same, and writes nothing", async () => {

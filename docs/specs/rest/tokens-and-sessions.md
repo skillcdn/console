@@ -5,7 +5,8 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 ## Signing in
 
 Not part of the REST API, and described in [`deploy/README.md`](../../../deploy/README.md#signing-in): `GET /auth/<provider>/login?return_to=` and `GET /auth/<provider>/callback` for each provider the deployment has (`gh`, `google`; any other is nothing), and `POST /auth/logout` from the console's own pages.
-A page learns why a sign-in did not complete from `?sign_in=denied|expired|failed|refused|suspended` on the page it was for.
+A page learns why a sign-in did not complete from `?sign_in=denied|expired|failed|full|refused|suspended` on the page it was for.
+`full` is what a workspace that holds as many people, or agent accounts, as it may tells an account it would let in ([ADR-0365](../../adr/workspaces.md)); one that nothing lets in is told `refused` there as anywhere.
 `suspended` is what a workspace that is suspended tells an account that has never signed in to it ([ADR-0361](../../adr/workspaces.md)): it lets in whoever it has written down, writing their session alone, and nobody new.
 Where a deployment holds several workspaces, a workspace has no callback: its `login` sends the browser to the deployment's front door, which sends it back to `GET /auth/ticket` (`AUTH_ROUTES.ticket`) with `ticket=`, or with `error=denied|failed` where there is none ([deploy/README.md](../../../deploy/README.md#several-workspaces)).
 

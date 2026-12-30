@@ -25,6 +25,7 @@ describe("routes", () => {
     expect(isSignInFailure("expired")).toBe(true);
     expect(signInPath("/p/web", "suspended")).toBe("/p/web?sign_in=suspended");
     expect(isSignInFailure("suspended")).toBe(true);
+    expect(isSignInFailure("full")).toBe(true);
     expect(isSignInFailure("ok")).toBe(false);
     expect(isSignInFailure(null)).toBe(false);
   });

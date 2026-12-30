@@ -62,12 +62,13 @@ It answers `{ "items": [...] }`, one item a thing counted, in the order `project
 | Field | Meaning |
 |---|---|
 | `bound` | What is counted, read as a word, since a later console may count something more |
-| `used` | How much there is now: the projects, those put away among them; the people who are in; the agent accounts that are in; the bytes the files of every project hold together; the plugins that are on |
+| `used` | How much there is now: the projects, those put away among them; the people who are in; the agent accounts that are in; the bytes of the files it keeps, those of every project, those sent to an agent account with a message, the pictures of transcripts and the files of plugins; the plugins that are on |
 | `limit` | The most the workspace may hold of it, or `null` where nothing bounds it |
 | `near` | Whether what there is stands at four fifths of the bound or over; `false` where there is none |
 
 `projects` carries the bound the package holds every console to; the others are bounded only where the deployment says ([deploy/README.md](../../../deploy/README.md#what-a-workspace-may-hold)).
 At a bound, the request that would add one more is refused by a code of its own, `workspace.too_many_people`, `workspace.too_many_agents`, `workspace.too_many_bytes` or `workspace.too_many_plugins` ([the refusals](refusals.md)), and nothing else is.
+A member deactivated and a plugin turned off make room; no project and no file of one is deleted, so there a wider bound is what makes room, and the pages, the command and the word to the administrators say so.
 The worker writes `workspace.bound_near` once each time a bound comes near ([the feeds](events-and-notifications.md)), by which every administrator is told, with the kind `workspace`.
 
 ## `GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`

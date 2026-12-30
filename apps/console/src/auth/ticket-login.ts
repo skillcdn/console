@@ -258,8 +258,8 @@ export class TicketLogin {
       // Told in words of its own: the workspace is suspended, and adds nobody while it is.
       return failed("suspended", returnTo);
     }
-    if (person === "refused") {
-      return failed("refused", returnTo);
+    if (person === "refused" || person === "full") {
+      return failed(person, returnTo);
     }
     if (!membership.allows(person)) {
       // Checked before the person was written down, and again here: nobody is let in on a

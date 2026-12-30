@@ -275,6 +275,9 @@ export function WorkspaceSettingsView(props: WorkspaceSettingsViewProps) {
   );
 }
 
+/** What no administrator can remove here: where one is full, only whoever runs the console makes room. */
+const KEPT_FOR_GOOD: ReadonlySet<string> = new Set(["projects", "storedBytes"]);
+
 /** What a count of one of the workspace's bounds reads as: bytes as a size, the rest as a number of the page's language. */
 function usageFigure(bound: string, value: number, tag: string): string {
   return bound === "storedBytes" ? formatBytes(value) : new Intl.NumberFormat(tag).format(value);
@@ -283,8 +286,9 @@ function usageFigure(bound: string, value: number, tag: string): string {
 /**
  * What the workspace holds against what it may (ADR-0365), for an administrator: a row a thing
  * counted, with its bound and how near it stands where the deployment set one, and what there
- * is alone where it set none. Nothing here says what a bound costs or how one is raised: that is
- * between the workspace and whoever runs the console.
+ * is alone where it set none. Where one is full it says
+ * what makes room again, by what an administrator can do here. What a bound costs is between the
+ * workspace and whoever runs the console.
  */
 export function WorkspaceUsageView(props: { readonly usage: RestWorkspaceUsage }) {
   const words = useWords().settings.usage;
@@ -293,7 +297,8 @@ export function WorkspaceUsageView(props: { readonly usage: RestWorkspaceUsage }
   // A thing a later console counts is shown by the name it was sent under.
   const nameOf = (bound: string): string =>
     Object.hasOwn(names, bound) ? (names[bound] ?? bound) : bound;
-  const full = props.usage.items.some((item) => item.limit !== null && item.used >= item.limit);
+  const full = props.usage.items.filter((item) => item.limit !== null && item.used >= item.limit);
+  const kept = full.filter((item) => KEPT_FOR_GOOD.has(item.bound));
   return (
     <div className="sc-usage">
       {props.usage.items.map((item) => {
@@ -313,7 +318,8 @@ export function WorkspaceUsageView(props: { readonly usage: RestWorkspaceUsage }
           />
         );
       })}
-      {full && <p className="sc-settings-hint">{words.fullNote}</p>}
+      {full.length > kept.length && <p className="sc-settings-hint">{words.fullNote}</p>}
+      {kept.length > 0 && <p className="sc-settings-hint">{words.fullKeptNote}</p>}
     </div>
   );
 }

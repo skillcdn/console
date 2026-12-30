@@ -319,8 +319,9 @@ export const ko: Messages = {
     "project.not_found": "프로젝트를 찾을 수 없습니다.",
     "project.pack_connect_refused": "SkillCDN이 연결을 거부했습니다.",
     "project.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
-    "project.too_many": "워크스페이스에 만들 수 있는 프로젝트 수를 다 채웠습니다.",
-    "project.too_many_bytes": "프로젝트의 파일 용량을 다 썼습니다.",
+    "project.too_many":
+      "워크스페이스에 만들 수 있는 프로젝트 수를 다 채웠습니다. 보관한 프로젝트도 함께 셉니다. 더 만들려면 콘솔을 운영하는 쪽이 한도를 늘려야 합니다.",
+    "project.too_many_bytes": "프로젝트의 파일 용량을 다 썼습니다. 파일 대신 링크를 남기세요.",
     "request.invalid": "입력한 내용을 확인한 뒤 다시 시도하세요.",
     "request.limited": "짧은 시간에 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
     "request.too_large": "보내기에 너무 큽니다.",
@@ -387,10 +388,14 @@ export const ko: Messages = {
     "workspace.slug_taken": "다른 워크스페이스가 쓰는 짧은 이름입니다.",
     "workspace.suspended":
       "이 워크스페이스는 정지되어 있습니다. 읽을 수는 있지만 아무것도 바꿀 수 없습니다.",
-    "workspace.too_many_agents": "워크스페이스에 둘 수 있는 에이전트 계정 수를 다 채웠습니다.",
-    "workspace.too_many_bytes": "워크스페이스의 파일 용량을 다 썼습니다.",
-    "workspace.too_many_people": "워크스페이스에 들어올 수 있는 인원을 다 채웠습니다.",
-    "workspace.too_many_plugins": "워크스페이스에서 켤 수 있는 플러그인 수를 다 채웠습니다.",
+    "workspace.too_many_agents":
+      "워크스페이스에 둘 수 있는 에이전트 계정 수를 다 채웠습니다. 관리자가 하나를 비활성화하면 자리가 납니다.",
+    "workspace.too_many_bytes":
+      "워크스페이스의 파일 용량을 다 썼습니다. 파일 대신 링크를 남기고 관리자에게 알려 주세요.",
+    "workspace.too_many_people":
+      "워크스페이스에 들어올 수 있는 인원을 다 채웠습니다. 관리자가 한 명을 비활성화하면 자리가 납니다.",
+    "workspace.too_many_plugins":
+      "워크스페이스에서 켤 수 있는 플러그인 수를 다 채웠습니다. 먼저 하나를 끄세요.",
     "workspace.unavailable":
       "지금은 이 워크스페이스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
   },
@@ -635,6 +640,7 @@ export const ko: Messages = {
       denied: "제공자가 로그인을 확인하지 않았습니다. 직접 거절했거나, 제공자가 거절했습니다.",
       expired: "로그인에 너무 오래 걸렸거나 다른 브라우저에서 끝났습니다. 다시 시도하세요.",
       failed: "로그인이 끝나지 않았습니다. 잠시 후 다시 시도하세요.",
+      full: "워크스페이스 인원이 다 차서 새로 들어올 수 없습니다. 관리자에게 자리를 마련해 달라고 요청하세요.",
       refused: "이 계정은 보드의 멤버가 아닙니다. 관리자에게 추가를 요청하세요.",
       suspended:
         "이 워크스페이스는 정지되어 있어 새로 들어올 수 없습니다. 전에 로그인한 적이 있는 사람만 로그인해 읽을 수 있습니다.",
@@ -1551,7 +1557,10 @@ export const ko: Messages = {
       of: (used, limit) => `${limit} 중 ${used}`,
       near: "거의 참",
       full: "가득 참",
-      fullNote: "가득 찬 항목은 일부를 지우기 전에는 더 추가할 수 없습니다.",
+      fullNote:
+        "사람, 에이전트 계정, 플러그인이 가득 차면 하나를 비활성화하거나 꺼야 더 추가할 수 있습니다.",
+      fullKeptNote:
+        "프로젝트와 거기에 올린 파일은 여기서 지울 수 없고, 보관한 프로젝트도 함께 셉니다. 가득 찼다면 콘솔을 운영하는 쪽에 한도를 늘려 달라고 하세요.",
     },
     directory: {
       title: "구성원 확인",

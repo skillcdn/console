@@ -721,7 +721,7 @@ It is optional: unset, nothing is bounded that was not before.
   A set may also narrow a bound the package publishes, by its name among the console's quotas (`projectsPerWorkspace`, `tasksPerProject` and the others), and `fileBytesPerProject`, which then stands in place of `PROJECT_FILE_BYTES_AT_MOST`.
   It never widens one: a number above the package's own stops the process at boot, as does a name that is no bound, with the set and the rule and never a value.
 - **At a bound** only the request that would add one more is refused, `409` with a code that says which ([the refusals](../docs/specs/rest/refusals.md)): a new member's sign-in, taking someone back in, a new agent account, a file, a plugin turned on.
-  A sign-in refused so is logged as `a sign-in was refused: the workspace holds as many members as it may`.
+  A sign-in refused so is logged as `a sign-in was refused: the workspace holds as many members as it may`, and tells the one who signs in that the workspace is full.
   Nothing that exists is taken away where a bound is narrowed under what a workspace holds, and no read, export or removal is ever refused by one.
   Where an organization at the git host is read for who is in, a member it takes back in is taken back whatever the bound: the reading repeats what the organization says.
 - **At four fifths** of a bound the workspace's administrators are told, once each time it is crossed, and again only after it fell back under.

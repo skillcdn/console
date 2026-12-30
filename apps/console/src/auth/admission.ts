@@ -25,13 +25,14 @@ export interface AdmissionOptions {
 
 /**
  * Lets the account a provider named in, and writes down who it is, or refuses it: someone nothing
- * lets in, or someone deactivated, is `refused` and leaves nothing behind (ADR-0022).
+ * lets in, or someone deactivated, is `refused` and leaves nothing behind (ADR-0022). Someone who
+ * is let in where the workspace holds as many as it may is `full`, and leaves nothing either.
  */
 export async function admitAccount(
   options: AdmissionOptions,
   provider: ProviderKey,
   account: ProviderAccount,
-): Promise<PersonRecord | "refused"> {
+): Promise<PersonRecord | "refused" | "full"> {
   const { database, membership, clock, logger } = options;
   const workspaceId = await options.workspaceId();
   const admission = await membership.admit(database, workspaceId, provider, account);
@@ -62,12 +63,13 @@ export async function admitAccount(
     now: clock.now(),
   });
   if (saved === "full") {
-    // Said in the log and on the usage page; the person is told what anyone not let in is.
+    // Said to whoever signs in as well: something here lets them in, and an administrator who is
+    // asked to add them would find them added.
     logger.info(
       { provider },
       "a sign-in was refused: the workspace holds as many members as it may",
     );
-    return "refused";
+    return "full";
   }
   if (saved === "deactivated") {
     logger.info({ login: account.login, provider }, "a sign-in was refused: deactivated");
