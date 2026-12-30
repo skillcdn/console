@@ -56,12 +56,19 @@ const STATEMENT_MS = 600_000;
  */
 const LAST_FILE_MS = 2 * BUCKET_TIMEOUT_MS;
 
-/** How long the server may take to drop the database before it is said what it may be waiting for. */
-const DROP_SAID_AFTER_MS = 5_000;
+/**
+ * How long the server may take to drop the database before it is said what it may be waiting for:
+ * longer than whoever is in the database has to leave it, which its refusal says.
+ */
+const DROP_SAID_AFTER_MS = 8_000;
 
 /** What keeps every drop at a server waiting, whichever database it is of and forced or not. */
 const HELD_UP =
   "one connection anywhere at the server that has begun to sign in and not ended it holds up every drop there, until the server ends it (authentication_timeout, a minute unless it is set)";
+
+/** What keeps one database from being dropped by a role that is no superuser, and what ends it. */
+const stayedIn = (name: string): string =>
+  `a session in it is not the control database's role's to end; mend it, as a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where datname = '${name}'`;
 
 export type RemovalStep = "state" | "sessions" | "database" | "roles" | "files" | "row";
 
@@ -406,8 +413,10 @@ async function takeAway(
       refused: false,
     };
   } catch (error) {
-    const canceled = error instanceof ClusterRefusal && error.sqlState === "57014";
-    const why = `${await wordsAtTheDoor(server, [name], error)}${canceled && step === "database" ? `: ${HELD_UP}` : ""}`;
+    const answered =
+      step === "database" && error instanceof ClusterRefusal ? error.sqlState : undefined;
+    const more = answered === "57014" ? HELD_UP : answered === "42501" ? stayedIn(name) : undefined;
+    const why = `${await wordsAtTheDoor(server, [name], error)}${more === undefined ? "" : `: ${more}`}`;
     await recordOperatorAct(control, {
       act: "workspace delete",
       workspaceId: row.id,

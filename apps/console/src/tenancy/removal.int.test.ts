@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { connect, type Socket } from "node:net";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -216,6 +217,22 @@ describe("keeping a workspace unchanged", () => {
 });
 
 describe("taking a workspace away", () => {
+  // Made first and asked about last: the server's own worker comes to it once in a minute or
+  // later, and is at work in it from then on, as slowly as a table may have it.
+  beforeAll(async () => {
+    const { databaseName } = await deployment.make("cleaned");
+    const session = new Client({ connectionString: deployment.adminUrlOf(databaseName) });
+    await session.connect();
+    await session.query(
+      "create table slow (id int, words text) with (autovacuum_vacuum_threshold = 1, autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1)",
+    );
+    await session.query(
+      "insert into slow select n, repeat('x', 500) from generate_series(1, 30000) n",
+    );
+    await session.query("delete from slow where id % 2 = 0");
+    await session.end();
+  });
+
   it("leaves nothing of it at the server, in the control database or in the bucket, and everything of another", async () => {
     const gone = await deployment.make("gone");
     const stays = await deployment.make("stays");
@@ -300,6 +317,31 @@ describe("taking a workspace away", () => {
     } finally {
       await holds.end().catch(() => {});
       await waits.end().catch(() => {});
+    }
+  }, 180_000);
+
+  it("waits a while for a session in a database that it may not end, and says what ends it", async () => {
+    const { databaseName } = await deployment.make("visited");
+    const connectionString = deployment.adminUrlOf(databaseName);
+    const [stays, leaves] = [new Client({ connectionString }), new Client({ connectionString })];
+    for (const superusers of [stays, leaves]) {
+      superusers.on("error", () => {});
+      await superusers.connect();
+    }
+    try {
+      expect(await remove("visited")).toEqual({
+        said: `visited is being deleted, and served to nobody: it stopped at its database: the workspace's database could not be dropped: the database answered 42501, permission denied to terminate process: a session in it is not the control database's role's to end; mend it, as a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where datname = '${databaseName}'. Still to go: its database, 1 role, its files and its row. Run the same words again once that is mended`,
+        refused: true,
+      });
+      await stays.end();
+      // Asked again before the last of them has left.
+      const leaving = sleep(1_000).then(() => leaves.end());
+      const { said, refused } = await remove("visited");
+      expect(refused, said).toBe(false);
+      await leaving;
+    } finally {
+      await stays.end().catch(() => {});
+      await leaves.end().catch(() => {});
     }
   }, 180_000);
 
@@ -629,4 +671,23 @@ describe("taking a workspace away", () => {
       await holder.end();
     }
   });
+
+  it("takes a database away though a worker of the server's own is in it", async () => {
+    const { databaseName } = await rowOf("cleaned");
+    await expect
+      .poll(
+        async () =>
+          (
+            await deployment.admin.query(
+              "select backend_type from pg_stat_activity where datname = $1 and query like '%public.slow%'",
+              [databaseName],
+            )
+          ).rows,
+        { timeout: 240_000, interval: 100 },
+      )
+      .toEqual([{ backend_type: "autovacuum worker" }]);
+    const { said, refused } = await remove("cleaned");
+    expect(refused, said).toBe(false);
+    expect((await readDatabases(deployment.control)).has(databaseName)).toBe(false);
+  }, 300_000);
 });

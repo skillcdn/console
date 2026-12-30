@@ -1843,12 +1843,11 @@ describe("whoever stands at a database's door", () => {
       await there.leave();
     }
     const logger = pino({ level: "silent" });
-    expect(
-      await removeWorkspace(
-        { config, control, logger, now, settle: () => Promise.resolve() },
-        "doorway",
-      ),
-    ).toMatchObject({ refused: false });
+    const last = await removeWorkspace(
+      { config, control, logger, now, settle: () => Promise.resolve() },
+      "doorway",
+    );
+    expect(last.refused, last.said).toBe(false);
   });
 });
 

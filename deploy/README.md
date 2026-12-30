@@ -931,6 +931,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   It then stands with no password, no right on any database and nobody acting as it, and no other workspace is given its name.
   The words say in which database it is named and the statement that ends that, as `admin workspace check` does from then on, and each later deletion drops it once nothing names it.
   One connection anywhere at the server that has begun to sign in and not ended it holds up every drop of a database there, until the server ends it (`authentication_timeout`, a minute unless you set it): the step waits longer than that, and its log says what for.
+  A session in its database that is a superuser's, a person's at a terminal or a backup under way, is not the control database's role's to end: the step waits five seconds for it to leave, and then says so with the statement that ends it.
   Until then `admin workspace list` and `check` say it is being taken away, and what is left of it.
   - **What is left** is the operator's record, which nothing rewrites: one line of the deletion with the workspace's id and the moment, and the lines before it, which hold its short name and its host.
     The console reaches nothing else: the backups you keep of the server and of the bucket, a bucket's older versions of an object where it keeps versions, and a log you send elsewhere hold what they held until you let them go.

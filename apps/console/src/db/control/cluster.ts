@@ -789,17 +789,48 @@ export async function shutWorkspaceDatabase(control: ControlDatabase, name: stri
   }
 }
 
+/** How long somebody in a database that is dropped may take to leave it, whom the drop may not end. */
+const OTHERS_LEAVE_MS = 5_000;
+
+const refusedWith = (error: unknown, sqlState: string): boolean =>
+  error instanceof ClusterRefusal && error.sqlState === sqlState;
+
 /**
- * Drops a workspace's database, ending every session that is open in it. One that is a
- * superuser's is not the control database's role's to end, and the server's refusal says so.
- * Safe to run again after one that was cut short.
+ * Drops a workspace's database, ending every session that is open in it. A forced drop is
+ * refused whole where one of them is not the control database's role's to end, and to the server
+ * its own worker that clears dead rows there is one of those: it comes when it likes, and first
+ * where a lock on the database kept it waiting. A plain drop ends such a worker by itself and
+ * gives everybody else five seconds to leave, so that one follows. Where a session stays that is
+ * not this role's to end, a superuser's, it throws the forced one's `42501`. Safe to run again
+ * after one that was cut short.
  */
 export async function dropWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
-  if ((await ownDatabase(control, name)) !== undefined) {
-    await holdWorkspaceRoles(control, await readWorkspaceRoles(control, name));
-    await made("the workspace's database could not be dropped", () =>
-      controlDrizzleOf(control).execute(sql`drop database ${named(name)} with (force)`),
+  if ((await ownDatabase(control, name)) === undefined) {
+    return;
+  }
+  await holdWorkspaceRoles(control, await readWorkspaceRoles(control, name));
+  const drop = (how: SQL): Promise<unknown> =>
+    made("the workspace's database could not be dropped", () =>
+      controlDrizzleOf(control).execute(sql`drop database ${named(name)}${how}`),
     );
+  const deadline = Date.now() + OTHERS_LEAVE_MS;
+  for (;;) {
+    try {
+      await drop(sql` with (force)`);
+      return;
+    } catch (error) {
+      if (!refusedWith(error, "42501") || Date.now() > deadline) {
+        throw error;
+      }
+    }
+    try {
+      await drop(sql``);
+      return;
+    } catch (error) {
+      if (!refusedWith(error, "55006")) {
+        throw error;
+      }
+    }
   }
 }
 
