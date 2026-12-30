@@ -426,6 +426,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
               {workspace.making !== null && (
                 <MakingSteps
                   making={workspace.making}
+                  stopped={workspace.making.invited ? words.making.stoppedInvited : undefined}
                   goOn={
                     <LinkButton
                       variant="primary"

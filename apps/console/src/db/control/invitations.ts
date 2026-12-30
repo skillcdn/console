@@ -170,6 +170,19 @@ export async function isMadeByInvitation(
   return row?.workspaceId === workspaceId;
 }
 
+/** Whether a workspace was begun by whoever was invited to make one, as long as its invitation is kept. */
+export async function isBegunByInvitation(
+  control: ControlDatabase,
+  workspaceId: string,
+): Promise<boolean> {
+  const rows = await controlDrizzleOf(control)
+    .select({ id: workspaceInvitations.id })
+    .from(workspaceInvitations)
+    .where(eq(workspaceInvitations.workspaceId, workspaceId))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /**
  * Writes on an invitation the workspace it makes and who makes it, in the transaction that
  * writes the workspace's row; `false` where it made one already, was taken back or is over, and

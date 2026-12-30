@@ -138,12 +138,17 @@ export const operatorWorkspaceSchema = z.object({
   host: z.string(),
   url: z.string(),
   state: z.enum(WORKSPACE_STANDINGS),
-  /** Where its making stands, while it is being made: the step, whether it stopped, and why, in the server's words. */
+  /**
+   * Where its making stands, while it is being made: the step, whether it stopped, and why, in the
+   * server's words; and of one that stopped, whether whoever was invited began it, who goes on
+   * with it from their own link.
+   */
   making: z.nullable(
     z.object({
       step: z.nullable(z.string()),
       stopped: z.boolean(),
       why: z.nullable(z.string()),
+      invited: z.boolean(),
     }),
   ),
   /**

@@ -77,7 +77,7 @@ describe("the workspaces of a deployment", () => {
       list.behind,
     );
     expect(rows(workspaceOf({ state: "suspended" }))).toContain(state.suspended);
-    const stopped = { step: "schema", stopped: true, why: "no room" };
+    const stopped = { step: "schema", stopped: true, why: "no room", invited: false };
     expect(rows(workspaceOf({ state: "making", making: stopped }))).toContain(list.stopped);
     // A deletion that stopped waits for an operator as a making does; one under way does not.
     const removed = (is: boolean) =>

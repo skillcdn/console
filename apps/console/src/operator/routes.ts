@@ -29,6 +29,7 @@ import { type ActRead, readOperatorActs } from "../db/control/audit.js";
 import { type ControlDatabase, controlAs } from "../db/control/client.js";
 import {
   type InvitationRead,
+  isBegunByInvitation,
   listInvitations,
   makeInvitation,
   revokeInvitation,
@@ -166,6 +167,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     const stopped =
       (isMade && (row.makingStoppedAt !== null || !underWay)) ||
       (row.state === "deleting" && !underWay);
+    const invited = isMade && stopped && (await isBegunByInvitation(control, row.id));
     const [last] = stopped
       ? await readOperatorActs(control, { workspaceId: row.id, limit: 1 })
       : [];
@@ -177,7 +179,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       host: row.host,
       url: workspaceOriginOf(publicUrl, row.host),
       state: row.state,
-      making: isMade ? { step: row.makingStep, stopped, why } : null,
+      making: isMade ? { step: row.makingStep, stopped, why, invited } : null,
       takingIn: isTakenIn ? wordsToFinish(row) : null,
       removing: row.state === "deleting" ? { stopped, why } : null,
       limits: {

@@ -148,6 +148,9 @@ export const frontEn = {
       body: "This goes on by itself, whether or not this page is open.",
       stopped: "The making stopped here",
       stoppedBody: "Nothing made so far is lost. Go on with it once what stopped it is mended.",
+      /** Of one somebody made from an invitation, for an operator, who names its administrator anew by going on. */
+      stoppedInvited:
+        "Somebody who was invited began it. Mend what stopped it, and they go on from their own link. Go on with it here only in their place: you name its administrator then.",
       goOn: "Go on with it",
       steps: {
         role: "Its own account at the database server",

@@ -951,7 +951,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   The link is shown once and kept as its hash; one that was lost is taken back, and another made.
   Whoever opens it signs in, gives a name and a label, and is the first administrator of the workspace made while they watch, at the host `WORKSPACE_HOST_PATTERN` makes of the label: without that setting nobody is invited.
   A link makes one workspace.
-  One that stopped half-way is gone on with by whoever began it, from the same link, or by an operator.
+  One that stopped half-way is gone on with by whoever began it, from the same link, or by an operator in their place, who names its administrator then.
   Labels somebody would take for the deployment itself (`www`, `api`, `admin` and the like) are refused as taken ones are, and so is one that begins with `xn--`; an operator may still use them.
   Where the database server has fewer connections free than `WORKSPACE_CONNECTION_LIMIT`, the making is refused before anything is begun, and the link stays good: give the server room, and tell them.
 - **The record** of all of it, from the pages and from these words alike, is read there, and only ever added to.

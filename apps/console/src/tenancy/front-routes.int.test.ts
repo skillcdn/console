@@ -14,6 +14,8 @@ import {
   OPERATOR_ROUTES,
   operatorInvitationsSchema,
   operatorMadeInvitationSchema,
+  operatorOneWorkspaceSchema,
+  operatorWorkspacePath,
 } from "@skillcdn/console/front-door/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSecrets, hashToken, newToken } from "../auth/secrets.js";
@@ -259,20 +261,25 @@ describe("somebody's workspaces, at the front door", () => {
   });
 });
 
+/** What an operator asks at the front door, signed in there as alice. */
+async function operating() {
+  const granted = await runWorkspaceAdmin(deployment.config, ["operator", "grant", "alice"], {});
+  expect(granted).toMatchObject({ refused: false });
+  const cookie = cookieOf(
+    await through(frontLoginPath("gh", "operator"), "alice"),
+    "__Host-console_operator",
+  );
+  return (method: string, path: string, body?: unknown) =>
+    serving.ask(FRONT, path, {
+      method,
+      headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+}
+
 describe("an invitation", () => {
   it("is made and taken back by an operator, who reads its link once", async () => {
-    const granted = await runWorkspaceAdmin(deployment.config, ["operator", "grant", "alice"], {});
-    expect(granted).toMatchObject({ refused: false });
-    const cookie = cookieOf(
-      await through(frontLoginPath("gh", "operator"), "alice"),
-      "__Host-console_operator",
-    );
-    const ask = (method: string, path: string, body?: unknown) =>
-      serving.ask(FRONT, path, {
-        method,
-        headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
+    const ask = await operating();
     for (const [body, code] of [
       [{ set: "vast", days: 7 }, "workspace.set_unknown"],
       [{ set: "large", days: 7, login: "not a login" }, "workspace.login_invalid"],
@@ -452,6 +459,13 @@ describe("an invitation", () => {
       state: "making",
       making: { stopped: true },
     });
+    // An operator is told that it is somebody's who was invited, and never whose.
+    const read = await (await operating())("GET", operatorWorkspacePath("half"));
+    expect(operatorOneWorkspaceSchema.parse(read.json()).workspace.making).toMatchObject({
+      stopped: true,
+      invited: true,
+    });
+    expect(read.text).not.toMatch(/bob|1002/i);
     // Nobody else goes on with it, by this link or by an invitation of their own.
     const alice = await visiting("alice");
     expect((await alice.make({ code })).status).toBe(404);
