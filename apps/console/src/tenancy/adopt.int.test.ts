@@ -931,6 +931,71 @@ describe("an adoption that stops at a step", () => {
   }, 240_000);
 });
 
+describe("a half adoption past its name whose console goes back", () => {
+  it("is taken away without the console's files, which it finds once its backup is put back, and says where they lie", async () => {
+    await lend(inBucket, bucketOwner.role);
+    const prefix = `${files}goes-back/`;
+    const { bucket } = inBucket.config.blobs;
+    const store = createBucketStore(
+      { ...(bucket as NonNullable<typeof bucket>), keyPrefix: prefix },
+      { logger, userAgent: "console-test/0" },
+    );
+    const { single, work: its } = await consoleOn(inBucket, "goes_back", bucketOwner, {
+      blobs: store,
+    });
+    const kept = await keysUnder(at, prefix);
+    expect(kept.length).toBeGreaterThan(0);
+    // The backup the page has taken first: the database, and nothing of the bucket.
+    const backup = await databaseOf(inBucket, "goes_back_kept", bucketOwner, single.database);
+    const asked = { slug: "goes-back", files: prefix };
+    const stopped = await adopt(inBucket, single, asked, stopAt("seal"));
+    expect(stopped.said).toContain("it stopped at its seal: the process was killed");
+
+    // One run stops at the files' own step, and the next finds the row as any deletion's.
+    const { config, control } = inBucket;
+    const halfway = await removeWorkspace(
+      {
+        config,
+        control,
+        logger,
+        now: new Date(),
+        afterStep: async (step) => {
+          if (step === "roles") {
+            throw new Error("the process was killed");
+          }
+        },
+      },
+      "goes-back",
+    );
+    expect(halfway).toMatchObject({
+      refused: true,
+      said: expect.stringContaining(
+        "it stopped at its roles: the process was killed. Still to go: its row.",
+      ),
+    });
+    const { databaseName } = await rowNamed(inBucket, "goes-back");
+    expect(await say(inBucket, "delete", "goes-back", "--confirm", "goes-back")).toEqual({
+      refused: false,
+      said: `goes-back is deleted: its database, its roles and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep; the files its console had stay in the bucket ${at.bucket} under ${prefix}, where it finds them once its backup is put back, and the deployment looks for them there no more`,
+    });
+    expect(await findWorkspaceRow(control, { slug: "goes-back" })).toBeUndefined();
+    expect((await readDatabases(control)).has(databaseName)).toBe(false);
+    expect(await keysUnder(at, prefix)).toEqual(kept);
+
+    // The console put back answers as it did, its files among it; and may be taken in again.
+    expect(
+      await onHarness({ connectionString: backup.url, secret: single.secret, blobs: store }, (h) =>
+        readWork((path, headers) => h.request(path, { headers: { ...headers } }), its),
+      ),
+    ).toEqual(allOf(its));
+    await adopted(inBucket, { ...single, url: backup.url }, asked);
+    await heldApart(inBucket, "goes-back");
+    // Made and served, its files are the workspace's own, and go with it.
+    expect(await takenAway(inBucket, "goes-back")).toMatchObject({ refused: false });
+    expect(await keysUnder(at, prefix)).toEqual([]);
+  }, 240_000);
+});
+
 describe("a half adoption whose console's database is gone", () => {
   it("goes on with nothing, and is given up without a word that the console runs on", async () => {
     const single = await copyOf("lost");

@@ -969,6 +969,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   It is of the workspace called so as the words are run: one that took the short name while they waited for another making or deletion is left alone, and the words say so.
   It is served to nobody from the first step on; then the sessions of its roles end, in whatever database of the server they stand, the roles are shut for good, and its database, its roles, its files in the bucket and its row go, in that order.
   With a bucket it takes about two minutes: none is begun once the database is gone, and one that was begun before is looked for again once the bucket must have taken it.
+  One that was still being taken in goes without the files its console had, which stay where they lie for the console that is put back from its backup, and it says where that is.
   A role whose sessions come back while something keeps it from being shut has them ended three times.
   Then the words name the sessions that are there, or, with none, the transaction it prepared to be ended later and the statement that ends one, or say that somebody else's change of it has not ended.
   What it cannot take away it says, and ends with `1`: mend what it names and run the same words again, as after a run that was stopped, until it says the workspace deleted.

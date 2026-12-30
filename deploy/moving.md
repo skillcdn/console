@@ -201,6 +201,9 @@ Then go on with that database: the console stays stopped from its backup on, or 
    The secret is held to everything sealed each time while the console is as it was: where it ran on meanwhile and its secret was turned, `adopt.env` has the one it has now, and `--unopened <n>` says what was lost before.
    Once the console is handed over it is taken with that one, and a run that is given another is refused.
    While nothing of the console was touched yet, `admin workspace delete acme --confirm acme` gives the adoption up, and the console runs on as it did; the words say so for as long as that is true.
+   To go back after that, let it go on until its database has the workspace's name, which every stop from its `schema` on has behind it.
+   Then restore the backup of the first step into a database of its own and start the console on that one, and take the half adoption away with the same command.
+   It takes the workspace's database and leaves the console's files in the bucket where they lie, says under which prefix that is, and the deployment looks for them there no more.
 5. **Send the host to the deployment**, see that it is all there, a person's work, a file, an agent account's secret, and remove `adopt.env` and what is left of the single console: its containers, and the roles the words name at the end.
 
 ### What an adoption changes

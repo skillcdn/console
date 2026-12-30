@@ -34,7 +34,7 @@ import type { Logger } from "../logger.js";
 import type { NotRemoved, WorkspaceSeen } from "../operator/ports.js";
 import type { Stop } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
-import { adoptionStands } from "./adopt.js";
+import { adoptionStands, shown } from "./adopt.js";
 import { halfMade } from "./half-made.js";
 import { quoted, wordsAtTheDoor } from "./provision.js";
 
@@ -340,6 +340,22 @@ async function giveUp(
   };
 }
 
+/**
+ * Where in the bucket the files lie that a workspace leaves there as it is taken away; nothing
+ * where it takes them along, as every other does. One that was still being taken in was never
+ * served, and its files are its console's, where that console put them: whoever goes back puts
+ * its backup back, which is its database, and lives on those. A run that goes on with this finds
+ * the row `deleting` whatever it was before: that it was never made is that `migratedAt` is null.
+ */
+function filesLeft({ config }: Pick<RemovalOptions, "config">, row: WorkspaceRow) {
+  const { bucket } = config.blobs;
+  const isTakenIn = row.adoptedFrom !== null && row.migratedAt === null;
+  // A folder of its own was made for one whose console kept no file in a bucket.
+  return bucket === undefined || !isTakenIn || row.blobPrefix === `w/${row.id}/`
+    ? undefined
+    : { bucket: bucket.bucket, prefix: `${bucket.keyPrefix}${row.blobPrefix}` };
+}
+
 /** The taking away itself, under the lock of `removeWorkspace`. */
 async function takeAway(
   options: RemovalOptions,
@@ -349,6 +365,7 @@ async function takeAway(
   const { config, control, logger, now } = options;
   const { slug, databaseName: name } = row;
   const after = options.afterStep ?? (async () => {});
+  const left = filesLeft(options, row);
   let step: RemovalStep = "state";
   let roles: RolesDropped = { dropped: 0, held: [] };
   let files = 0;
@@ -383,7 +400,7 @@ async function takeAway(
 
     step = "files";
     const { bucket } = config.blobs;
-    if (bucket !== undefined) {
+    if (bucket !== undefined && left === undefined) {
       const store = createBucketStore(
         { ...bucket, keyPrefix: `${bucket.keyPrefix}${row.blobPrefix}` },
         { logger, userAgent: `${APP_NAME}/${APP_VERSION}` },
@@ -401,12 +418,12 @@ async function takeAway(
       if (row.state !== "making") {
         // One begun before the database was gone is written before its request finds it so:
         // looked for again once the last of them must have ended.
-        const left = Math.max(0, goneAt + LAST_FILE_MS - Date.now());
+        const wait = Math.max(0, goneAt + LAST_FILE_MS - Date.now());
         logger.info(
-          { slug, seconds: Math.ceil(left / 1000) },
+          { slug, seconds: Math.ceil(wait / 1000) },
           "waiting for the last file a request may still be writing",
         );
-        await (options.settle ?? sleep)(left);
+        await (options.settle ?? sleep)(wait);
         await empty();
       }
     }
@@ -440,11 +457,18 @@ async function takeAway(
           : roles.held.length > 0
             ? undefined
             : "its roles",
-      bucket === undefined ? undefined : `${files} ${files === 1 ? "file" : "files"} in the bucket`,
+      bucket === undefined || left !== undefined
+        ? undefined
+        : `${files} ${files === 1 ? "file" : "files"} in the bucket`,
     ].filter((one) => one !== undefined);
     return {
       said: [
         `${slug} is deleted: ${said.join(", ")} and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep`,
+        ...(left === undefined
+          ? []
+          : [
+              `the files its console had stay in the bucket ${left.bucket} under ${shown(left.prefix)}, where it finds them once its backup is put back, and the deployment looks for them there no more`,
+            ]),
         ...held.map((one) => heldLine(one, rows)),
         ...(held.length === 0 ? [] : [HELD_THEN]),
       ].join("; "),
@@ -465,7 +489,7 @@ async function takeAway(
     // A server that does not answer now says nothing of what is left there, and neither does this.
     const still = await leftAtServer(server, name).catch(() => ["what the server has of it"]);
     return {
-      said: `${slug} is being deleted, and served to nobody: it stopped at its ${step}: ${why}. Still to go: ${[...still, "its files and its row"].join(", ")}. Run the same words again once that is mended`,
+      said: `${slug} is being deleted, and served to nobody: it stopped at its ${step}: ${why}. Still to go: ${[...still, left === undefined ? "its files and its row" : "its row"].join(", ")}. Run the same words again once that is mended`,
       refused: true,
     };
   }
