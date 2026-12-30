@@ -260,7 +260,12 @@ describe("an account's own command in a folder bound to another console (ADR-039
   const SECRETS = "GET /api/v1/agents/me/secrets";
   const OFFERS = "GET /api/v1/agents/me/secret-offers";
   /** Runs a line in that folder: where it was asked, and with whose sign-in. */
-  const there = async (line: string, logins: Credentials["logins"], exit: number = EXIT.ok) => {
+  const there = async (
+    line: string,
+    logins: Credentials["logins"],
+    exit: number = EXIT.ok,
+    env: Readonly<Record<string, string>> = {},
+  ) => {
     const asked: string[] = [];
     const { fetch } = fakeConsole(
       {
@@ -286,6 +291,7 @@ describe("an account's own command in a folder bound to another console (ADR-039
       line,
       {
         exit,
+        env,
         store: memoryStore({ default: OTHER, logins }).store,
         directory: memoryDirectory({ url: OTHER, project: "web" }).store,
       },
@@ -299,8 +305,28 @@ describe("an account's own command in a folder bound to another console (ADR-039
     const { asked, err } = await there("secrets", [home, other]);
     expect(asked).toEqual([`${ORIGIN} Bearer ${TOKENS.home}`]);
     expect(err).toBe(
-      `At ${ORIGIN}, where you are signed in as yourself: at ${OTHER} you are a member as anybody is, and this is an agent account's own.\n`,
+      `At ${ORIGIN}, your own console, and not at ${OTHER}: this is an agent account's own, kept where its runner is.\n`,
     );
+  });
+
+  it("goes where its runner says it is itself, signed in as itself at both, and where the folder says once an address is typed", async () => {
+    const both = [home, { ...other, self: true }];
+    const env = { CONSOLE_DEFAULT_URL: ORIGIN, CONSOLE_DEFAULT_ACCOUNT: "acme-mira" };
+    for (const line of ["secrets", "agent settings me"]) {
+      expect((await there(line, both, EXIT.ok, env)).asked).toEqual([
+        `${ORIGIN} Bearer ${TOKENS.home}`,
+      ]);
+    }
+    for (const line of [`secrets --url ${OTHER}`, "agent settings noor"]) {
+      expect((await there(line, both, EXIT.failed, env)).asked).toEqual([
+        `${OTHER} Bearer ${TOKENS.other}`,
+      ]);
+    }
+    // A sign-in the runner names and this folder does not keep is none to go by.
+    const gone = { CONSOLE_DEFAULT_URL: "https://third.example" };
+    expect((await there("secrets", both, EXIT.failed, gone)).asked).toEqual([
+      `${OTHER} Bearer ${TOKENS.other}`,
+    ]);
   });
 
   it("goes there for a word about itself, and where the folder says for one about another", async () => {

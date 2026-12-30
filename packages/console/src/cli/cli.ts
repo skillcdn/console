@@ -984,27 +984,36 @@ async function open(io: CliIo, values: Values): Promise<Session> {
 /**
  * The console for what only an agent account does, for itself and signed in as itself (ADR-0394):
  * its secrets, where it listens and what it says at a messenger, a wake it keeps. In a folder
- * bound to another console, where it is a member as anybody is and has none of these, that is
- * the one sign-in kept here that is the account itself, and standard error says where it went.
- * An address or an account that was typed, or stands in the environment, is taken at its word.
+ * bound to another console it is a member of, that is still its own: the one its runner names in
+ * the environment of its sessions and jobs, whatever it is at the other; and where nothing
+ * names one, the one sign-in kept here that is the account itself, for a folder bound to a
+ * console where it is none. Standard error says where it went. An address or an account that
+ * was typed, or that `CONSOLE_URL` names, is taken at its word.
  */
 async function openOwn(io: CliIo, values: Values): Promise<Session> {
   const session = await open(io, values);
   const logins = session.credentials?.logins ?? [];
   const isHere = ({ url }: { readonly url: string }): boolean => url === session.url;
-  const [own, ...more] = logins.filter((login) => login.self === true && !isHere(login));
+  const { defaultUrl: named, defaultAccount: as } = handedDefault(io.env);
+  const itself = logins.filter((login) => login.self === true);
+  const [own, ...more] =
+    named === undefined
+      ? itself.some(isHere)
+        ? []
+        : itself
+      : logins.filter(({ url, account }) => url === named && (as === undefined || account === as));
   if (
     own === undefined ||
     more.length > 0 ||
+    isHere(own) ||
     text(values, "url") !== undefined ||
     text(values, "account") !== undefined ||
-    io.env.CONSOLE_URL !== undefined ||
-    logins.some((login) => isHere(login) && login.self === true)
+    io.env.CONSOLE_URL !== undefined
   ) {
     return session;
   }
   io.stderr(
-    `At ${own.url}, where you are signed in as yourself: at ${session.url} you are a member as anybody is, and this is an agent account's own.\n`,
+    `At ${own.url}, your own console, and not at ${session.url}: this is an agent account's own, kept where its runner is.\n`,
   );
   return await open(io, { ...values, url: own.url, account: own.account });
 }
