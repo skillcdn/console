@@ -422,8 +422,13 @@ export function OneWordForm(props: {
   );
 }
 
-/** Whether a workspace is served, and the button that suspends it or opens it again. */
+/**
+ * Whether a workspace is served, and the button that suspends it or opens it again. Each asks
+ * once more, by the workspace's name: the one comes up in the other's place, where a press that
+ * comes twice would undo what the first did.
+ */
 export function StandingPane(props: {
+  readonly name: string;
   readonly suspended: boolean;
   /** Its heading, for the focus to go to where it takes the place of what was pressed. */
   readonly heading?: Ref<HTMLHeadingElement> | undefined;
@@ -440,7 +445,9 @@ export function StandingPane(props: {
         aria-label={words.title}
         onSubmit={(event) => {
           event.preventDefault();
-          props.onSubmit(props.suspended ? "active" : "suspended");
+          if (window.confirm(words.ask(props.name))) {
+            props.onSubmit(props.suspended ? "active" : "suspended");
+          }
         }}
       >
         <FormEnd busy={props.busy} error={props.error} submit={words.submit} />

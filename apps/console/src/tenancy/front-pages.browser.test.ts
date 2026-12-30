@@ -425,9 +425,24 @@ describe("a browser at the front door", () => {
     await naming.getByRole("alert").waitFor();
     expect(await named.isVisible()).toBe(false);
     // Suspended, and then deleted, by whoever has no more than the keyboard and what is read out.
+    const asked: string[] = [];
+    const answers = [true, false];
+    operator.on("dialog", async (dialog) => {
+      asked.push(dialog.message());
+      await (answers.shift() === true ? dialog.accept() : dialog.dismiss());
+    });
     await operator.getByRole("button", { name: "Suspend the workspace" }).press("Enter");
     await heading(operator, "It is suspended").waitFor();
     expect(await focused(operator)).not.toBe("");
+    // The button that undoes it stands in its place: pressed once more, it asks and undoes nothing.
+    await operator.getByRole("button", { name: "Open it again" }).click();
+    expect(asked).toEqual([
+      "Suspend Harbor & Lab?",
+      expect.stringMatching(/^Open Harbor & Lab again\?/),
+    ]);
+    expect((await findWorkspaceRow(deployment.control, { slug: "harbor-lab" }))?.state).toBe(
+      "suspended",
+    );
     await operator.getByLabel("Type harbor-lab to go on").fill("harbor-lab");
     await operator.getByRole("button", { name: "Delete the workspace" }).press("Enter");
     await heading(operator, "Being deleted").waitFor();

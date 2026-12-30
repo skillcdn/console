@@ -213,7 +213,7 @@ describe("a workspace that is taken away", () => {
   it("is suspended by one button, and opened again by the other", () => {
     const { suspend, resume } = frontEn.one.standing;
     const pane = (suspended: boolean) =>
-      drawn(<StandingPane suspended={suspended} busy={false} onSubmit={nothing} />);
+      drawn(<StandingPane name="Acme" suspended={suspended} busy={false} onSubmit={nothing} />);
     expect(pane(false)).toContain(suspend.submit);
     expect(pane(false)).not.toContain(resume.submit);
     expect(pane(true)).toContain(resume.submit);

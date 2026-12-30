@@ -278,11 +278,14 @@ export const frontEn = {
         title: "Suspend it",
         body: "Its people can read it, and nothing in it can be changed. Its agents stop.",
         submit: "Suspend the workspace",
+        ask: (name: string) => `Suspend ${name}?`,
       },
       resume: {
         title: "It is suspended",
         body: "Its people can read it, and nothing in it can be changed. Its agents stand still.",
         submit: "Open it again",
+        ask: (name: string) =>
+          `Open ${name} again?\n\nIts people can change things in it again, and its agents go on.`,
       },
     },
 

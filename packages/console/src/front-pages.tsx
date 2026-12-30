@@ -677,6 +677,7 @@ function WorkspacePage(
               )}
               {served && (
                 <StandingPane
+                  name={workspace.name}
                   heading={byStanding ? heading : undefined}
                   suspended={workspace.state === "suspended"}
                   busy={standing.busy}

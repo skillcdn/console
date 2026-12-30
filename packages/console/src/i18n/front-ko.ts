@@ -264,11 +264,14 @@ export const frontKo: FrontWords = {
         title: "정지하기",
         body: "구성원은 읽을 수만 있고 아무것도 바꿀 수 없습니다. 에이전트도 멈춥니다.",
         submit: "워크스페이스 정지",
+        ask: (name) => `${asObject(name)} 정지할까요?`,
       },
       resume: {
         title: "정지된 워크스페이스입니다",
         body: "구성원은 읽을 수만 있고 아무것도 바꿀 수 없습니다. 에이전트도 멈춰 있습니다.",
         submit: "다시 열기",
+        ask: (name) =>
+          `${asObject(name)} 다시 열까요?\n\n구성원이 다시 바꿀 수 있고, 에이전트도 다시 일합니다.`,
       },
     },
 
