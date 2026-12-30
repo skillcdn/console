@@ -214,6 +214,20 @@ const namesTakenOut = (saying: string, asked: string): string =>
     .replace(/"content-length":"\d+",?/, "")
     .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "<id>")
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<at>");
+/**
+ * Whether two answers, as they are written above, say the same. A stream is let go after a
+ * moment, and how much of it had come by then is the machine's word and not the route's: what
+ * came of one is the beginning of what came of the other.
+ */
+const isAlike = (route: Route, one: string, other: string): boolean => {
+  if (GIVEN[route.key]?.stream !== true) {
+    return one === other;
+  }
+  const [less = "", more = ""] = [one, other]
+    .map((saying) => saying.slice(0, -'"]'.length))
+    .sort((a, b) => a.length - b.length);
+  return more.startsWith(less);
+};
 /** Asks many things, a few at a time: more would wait for a connection of the workspace's pool. */
 async function each<T>(items: readonly T[], ask: (item: T) => Promise<void>): Promise<void> {
   const waiting = [...items];
@@ -672,7 +686,7 @@ describe("two workspaces of one deployment, seeded alike", () => {
             entered.push(`${route.key}, ${who}: ${shortly(answered)}`);
           }
           const nobodys = asNobody.get(kind) ?? answered;
-          if (sayingOf(route, answered) !== sayingOf(route, nobodys)) {
+          if (!isAlike(route, sayingOf(route, answered), sayingOf(route, nobodys))) {
             different.push(
               `${route.key}, ${who}: ${withWhy(route, answered)} not ${withWhy(route, nobodys)}`,
             );
@@ -740,8 +754,11 @@ describe("two workspaces of one deployment, seeded alike", () => {
           const theirs = await answerFor(globex.only);
           const nobodys = await answerFor(NOBODYS);
           if (
-            namesTakenOut(sayingOf(route, theirs), globex.only[kind]) !==
-            namesTakenOut(sayingOf(route, nobodys), NOBODYS[kind])
+            !isAlike(
+              route,
+              namesTakenOut(sayingOf(route, theirs), globex.only[kind]),
+              namesTakenOut(sayingOf(route, nobodys), NOBODYS[kind]),
+            )
           ) {
             different.push(
               `${route.key} by ${by?.name ?? kind}: ${withWhy(route, theirs)} not ${withWhy(route, nobodys)}`,
@@ -819,7 +836,7 @@ describe("a header that names a thing", () => {
               .filter((word) => !none.text.includes(word))
               .map((word) => `${route.key} by ${name}: ${word}`),
           );
-          if (sayingOf(route, theirs) !== sayingOf(route, none)) {
+          if (!isAlike(route, sayingOf(route, theirs), sayingOf(route, none))) {
             different.push(
               `${route.key} by ${name}: ${withWhy(route, theirs)} not ${withWhy(route, none)}`,
             );
@@ -1078,7 +1095,7 @@ describe("a host", () => {
           const theirs = await answerTo(host, route, asking, { cookie: acme.ada.cookie });
           const none = await answerTo(host, route, asking, nobodys);
           told.push(...foreignIn(theirs, acme).map((word) => `${route.key} at ${host}: ${word}`));
-          if (sayingOf(route, theirs) !== sayingOf(route, none)) {
+          if (!isAlike(route, sayingOf(route, theirs), sayingOf(route, none))) {
             different.push(
               `${route.key} at ${host}: ${withWhy(route, theirs)} not ${withWhy(route, none)}`,
             );
