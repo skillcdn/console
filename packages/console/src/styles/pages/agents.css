@@ -1899,3 +1899,8 @@ details.sc-setup-section {
   margin: var(--sc-space-1) 0 var(--sc-space-2);
   overflow-wrap: anywhere;
 }
+
+/* What a step warns of stands off the line to copy above it, and the step ends with it. */
+.sc-setup-steps > li > .sc-callout {
+  margin-block: var(--sc-space-3) 0;
+}

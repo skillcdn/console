@@ -3113,6 +3113,10 @@ export const en = {
             "It keeps the desk it has: the repository at GitHub, reached by your sign-in at the product.",
           make: "Make a private repository for it, one that your sign-in at the product reaches.",
           form: "Open the form at GitHub",
+          /** Of a product that was given some of its person's repositories, and not all. */
+          reach:
+            "Where you let the product see chosen repositories alone, add this one to them: at GitHub, in the product's app, under “Repository access”.",
+          apps: "Open your apps at GitHub",
           files: "Put these files into it, as they are.",
           compare:
             "These are the files of a desk in the cloud: what its own desk lacks of them, it takes over.",
@@ -3161,7 +3165,10 @@ export const en = {
               "Make a sign-in for it, and put both lines in as environment variables.",
           } as Readonly<Record<string, string>>,
           network:
-            "Its network access: the domains of the package managers, and this console's own:",
+            "Its network access: the domains of the package managers, and this console's own, which it reaches over the internet:",
+          /** Of a console opened at an address of the reader's own computer. */
+          nearOnly:
+            "This address is good on one computer alone. The product's computers do not reach the console there, and no answer would come: go on at a console that is reached over the internet.",
           last: {
             "codex-cloud": () =>
               "Save it and publish it. Then bring its address or its id back here.",

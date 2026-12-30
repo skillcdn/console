@@ -96,6 +96,10 @@ export function cloudSetupOf(of: {
   };
 }
 
+/** Where a person says which of their repositories an app may see, at the git host. */
+const APPS_AT_THE_HOST = "https://github.com/settings/installations";
+/** An address that is good on the reader's own computer alone, which nothing at a provider reaches. */
+const NEAR_ONLY = /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d+){3}|\[::1\])(?::\d+)?$/i;
 /** The form for a new repository, private and called as the desk is, at the git host. */
 const newRepositoryAt = (handle: string): string =>
   `https://github.com/new?name=desk-${encodeURIComponent(handle)}&visibility=private`;
@@ -350,6 +354,10 @@ export function AgentCloud(props: AgentCloudProps) {
         </li>
       )}
       <li>
+        <p>{words.desk.reach}</p>
+        <Away href={APPS_AT_THE_HOST}>{words.desk.apps}</Away>
+      </li>
+      <li>
         <p>{moves ? words.desk.compare : words.desk.files}</p>
         {files}
         {!moves && (
@@ -393,6 +401,7 @@ export function AgentCloud(props: AgentCloudProps) {
       <li>
         <p>{words.place.network}</p>
         <Line text={props.host} />
+        {NEAR_ONLY.test(props.host) && <Callout tone="warning">{words.place.nearOnly}</Callout>}
       </li>
       <li>
         <p>{words.place.last[driver]?.(its)}</p>

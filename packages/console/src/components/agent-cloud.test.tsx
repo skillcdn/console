@@ -218,6 +218,23 @@ describe("the page an account is set up in the cloud on", () => {
     expect(page).not.toContain("<code>.claude/settings.json</code>");
   });
 
+  it("says that a console on the reader's own computer is out of the product's reach", () => {
+    for (const host of ["127.0.0.1:11199", "localhost:11199", "console.localhost", "[::1]:80"]) {
+      expect(readOf(drawPage({ host })), host).toContain(words.place.nearOnly);
+    }
+    for (const host of ["console.acme.example", "localhost.acme.example", "127.acme.example"]) {
+      expect(readOf(drawPage({ host })), host).not.toContain(words.place.nearOnly);
+    }
+  });
+
+  it("leads to where the product is let see one repository more, whoever's desk is new or not", () => {
+    for (const says of [{}, { heard: true, settings: { driver: "codex" } }] as const) {
+      const page = drawPage(says);
+      expect(readOf(page)).toContain(words.desk.reach);
+      expect(page).toContain('href="https://github.com/settings/installations"');
+    }
+  });
+
   it("writes to it once every step before is done, and not before", () => {
     expect(drawPage({ signIns })).not.toContain("the talk");
     expect(readOf(drawPage({ signIns }))).toContain(words.first.before);
