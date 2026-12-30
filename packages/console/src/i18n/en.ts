@@ -394,6 +394,7 @@ export const en = {
     "request.invalid": "Check what you entered and try again.",
     "request.limited": "Too many requests in a short time. Try again in a moment.",
     "request.too_large": "That is too large to send.",
+    "request.too_slow": "That took too long to read. Ask for less at once, or try again shortly.",
     "run.not_found": "The run was not found.",
     "run.not_yours": "This run is another person's.",
     "run.over": "This run has ended.",

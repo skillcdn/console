@@ -102,6 +102,29 @@ const UNTAKEN = "timeout expired";
 export const unanswered = (error: unknown): boolean =>
   error instanceof Error && error.message === UNANSWERED;
 
+/** What the pool says to whoever waited `connectionTimeoutMillis` for one of its connections, each at something. */
+const NONE_FREE = "timeout exceeded when trying to connect";
+/** The `SQLSTATE` of a statement the server ended before it was done, as it does with one past its time. */
+const ENDED = "57014";
+
+/**
+ * Whether a question failed for time alone: the server ended it as it ran past its bound, nothing
+ * answered it, or no connection came free for it. What a read that takes too long comes to, and
+ * no fault of anything: the ORM says it as the cause of its own error.
+ */
+export function tookTooLong(error: unknown): boolean {
+  for (let one = error, deep = 0; one instanceof Error && deep < 5; one = one.cause, deep += 1) {
+    if (
+      unanswered(one) ||
+      one.message === NONE_FREE ||
+      (one as { readonly code?: unknown }).code === ENDED
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * A connection that is let go as soon as a question on it was not answered. The driver
  * alone only fails the question: the connection still waits for the answer, and whatever is

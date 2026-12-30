@@ -1,7 +1,7 @@
 import type { ClientPolicy } from "@skillcdn/console/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
-import type { Database } from "../db/client.js";
+import { type Database, tookTooLong } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import type { WorkspaceRecord } from "../db/queries/workspaces.js";
 import { MemberOutError, ProjectArchivedError } from "../errors.js";
@@ -335,6 +335,18 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
             ),
             403,
           );
+    }
+    // A read that ran into its time is no fault of the console's: it is told so, and what to ask
+    // instead (ADR-0233). Of a write nobody can say as much, which may have done a part before.
+    if ((c.req.method === "GET" || c.req.method === "HEAD") && tookTooLong(error)) {
+      logger.warn({ err: error, requestId: c.get("requestId") }, "a read took too long");
+      return c.json(
+        errorBody(
+          "request.too_slow",
+          "The console could not read this in the time a request has. Ask for less at once, a shorter stretch of time or fewer at a time, or ask again in a moment.",
+        ),
+        503,
+      );
     }
     logger.error({ err: error, requestId: c.get("requestId") }, "unhandled request error");
     return c.json(errorBody("internal", "The request could not be served."), 500);

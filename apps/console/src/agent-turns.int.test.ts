@@ -10,11 +10,13 @@ import {
   TRANSCRIPT_COMPACTED_WORDS,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
+import { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
-import { drizzleOf } from "./db/client.js";
+import { createDatabase, drizzleOf } from "./db/client.js";
 import { people } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { createHarness, type HarnessOptions } from "./testing/harness.js";
 
 // What an agent account's turns cost, read off its transcript without its content (ADR-0233,
 // ADR-0265): each turn with what woke it and whether that waited, the tools the account and its
@@ -22,11 +24,12 @@ import { createFixtureProvider } from "./testing/fixture-provider.js";
 // a session that went on with it and from a compaction a runner of before said in words alone;
 // read by the account's supervisors and the account, and by nobody else. On a database of its own.
 
-const h = boardOf(process.env.TEST_DATABASE_URL, {
+const OPTIONS: HarnessOptions = {
   providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
   admins: ["alice"],
   listed: ["alice", "bob"],
-});
+};
+const h = boardOf(process.env.TEST_DATABASE_URL, OPTIONS);
 const { get, send, readAs, sendAs, commandOf } = apiOf(h);
 
 let alice: string;
@@ -748,5 +751,76 @@ describe("an agent account's turns (ADR-0233)", () => {
       [["person", { is: "own", name: "@mira" }]],
       [["person", { is: "agent", name: "@nova" }]],
     ]);
+  });
+});
+
+describe("many pages of turns asked for at once", () => {
+  /** Holds a table meanwhile: what every page of turns reads first, and nothing the rest of the board does, where none is named. */
+  const held = async (
+    what: () => Promise<void>,
+    table = "transcript.sessions in access exclusive mode",
+  ) => {
+    const holder = new Client({ connectionString: h.testDatabase.connectionString });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(`lock table ${table}`);
+      await what();
+      await holder.query("rollback");
+    } finally {
+      await holder.end();
+    }
+  };
+
+  it("leave the rest of the board its connections, wait their turn, and are refused beyond so many", async () => {
+    // Of the four connections here, one is at pages of turns at the most, and twenty more wait.
+    let all: Promise<Response>[] = [];
+    await held(async () => {
+      all = Array.from({ length: 22 }, () => get(alice, TURNS));
+      const refused = await Promise.race(all);
+      expect([refused.status, await errorOf(refused.clone())]).toEqual([503, "request.too_slow"]);
+      for (let time = 0; time < 5; time += 1) {
+        expect((await get(alice, REST_ROUTES.me)).status).toBe(200);
+      }
+    });
+    const answered = (await Promise.all(all)).map((response) => response.status);
+    expect(answered.sort()).toEqual([...Array.from({ length: 21 }, () => 200), 503]);
+  });
+
+  it("are told where one took too long, which is no fault, with what to ask instead", async () => {
+    // The page waits for the lock until its statement is ended as one past its time.
+    const hurried = createDatabase({
+      connectionString: h.testDatabase.connectionString,
+      maxConnections: 2,
+      connectTimeoutMs: 60_000,
+      statementTimeoutMs: 500,
+    });
+    const slow = createHarness({ ...h.testDatabase, database: hurried }, OPTIONS);
+    try {
+      await held(async () => {
+        const refused = await slow.request(TURNS, { headers: { cookie: alice } });
+        expect(refused.status).toBe(503);
+        expect(await refused.json()).toEqual({
+          error: {
+            code: "request.too_slow",
+            message: expect.stringContaining("Ask for less at once"),
+          },
+        });
+        expect(slow.logs.map((line) => line.msg)).toContain("a read took too long");
+        expect(slow.logs.map((line) => line.msg)).not.toContain("unhandled request error");
+      });
+      // Of a write nobody can say as much, a part of which may be done: it stays a fault.
+      await held(async () => {
+        const failed = await slow.request(REST_ROUTES.me, {
+          method: "PATCH",
+          headers: { cookie: alice, origin: slow.origin, "content-type": "application/json" },
+          body: JSON.stringify({ language: "ko" }),
+        });
+        expect([failed.status, await errorOf(failed)]).toEqual([500, "internal"]);
+      }, "people in share mode");
+    } finally {
+      await slow.close();
+      await hurried.close();
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { getEventListeners } from "node:events";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { gatewayOf } from "../testing/gateway.js";
 import {
@@ -11,6 +11,7 @@ import {
   drizzleOf,
   openClient,
   type Transaction,
+  tookTooLong,
 } from "./client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
@@ -201,6 +202,42 @@ describe("the pool", () => {
         // Refused, it was answered: only a connection that answers nothing is let go.
         expect((await tx.execute(sql`select 1 as one`)).rows).toEqual([{ one: 1 }]);
       });
+    } finally {
+      await database.close();
+    }
+  });
+
+  it("tells a question that failed for time alone from any other", async () => {
+    const database = createDatabase({
+      connectionString: testDatabase.connectionString,
+      maxConnections: 1,
+      statementTimeoutMs: 1_000,
+      connectTimeoutMs: 300,
+    });
+    const asked = async (what: SQL): Promise<unknown> =>
+      await drizzleOf(database)
+        .execute(what)
+        .then(
+          () => "answered",
+          (error: unknown) => error,
+        );
+    try {
+      expect(await asked(sql`select 1`)).toBe("answered");
+      // The one connection is at a statement that runs past its bound; the next question waits for
+      // it longer than it may.
+      const [long, behind] = await Promise.all([
+        asked(sql`select pg_sleep(60)`),
+        asked(sql`select 1`),
+      ]);
+      expect([tookTooLong(long), tookTooLong(behind)]).toEqual([true, true]);
+      for (const other of [
+        await asked(sql`select 1 / 0`),
+        await asked(sql`select nothing`),
+        new Error("canceling statement"),
+        undefined,
+      ]) {
+        expect(tookTooLong(other)).toBe(false);
+      }
     } finally {
       await database.close();
     }

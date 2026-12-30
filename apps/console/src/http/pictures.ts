@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Clock } from "../ports/clock.js";
 import type { PictureRefusal, PictureSource } from "../ports/picture-source.js";
+import { SoManyAtOnce } from "../so-many-at-once.js";
 
 // The pictures from elsewhere this process has fetched (ADR-0048), kept in memory a while so
 // that a picture on a board is fetched once for everyone who looks, not once per look: served
@@ -40,51 +41,6 @@ export const MAX_PICTURES_IN_FLIGHT_EACH = 8;
 /** How many of one person's wait their turn at most; beyond them, one is answered as away. */
 export const MAX_PICTURES_WAITING_EACH = 200;
 
-/** Turns at something only so many may do at once, handed on in the order they were asked for. */
-class Turns {
-  readonly #most: number;
-  readonly #waitingAtMost: number;
-  #running = 0;
-  readonly #waiting: (() => void)[] = [];
-
-  constructor(most: number, waitingAtMost = Number.POSITIVE_INFINITY) {
-    this.#most = most;
-    this.#waitingAtMost = waitingAtMost;
-  }
-
-  /** Whether nobody has a turn or waits for one. */
-  get idle(): boolean {
-    return this.#running === 0 && this.#waiting.length === 0;
-  }
-
-  /** A turn, waited for; nothing where as many wait already as may. What it answers ends it. */
-  async take(): Promise<(() => void) | undefined> {
-    if (this.#running < this.#most) {
-      this.#running += 1;
-    } else if (this.#waiting.length < this.#waitingAtMost) {
-      // The turn is handed over as it ends, so nobody takes it in between.
-      await new Promise<void>((resolve) => {
-        this.#waiting.push(resolve);
-      });
-    } else {
-      return undefined;
-    }
-    let ended = false;
-    return () => {
-      if (ended) {
-        return;
-      }
-      ended = true;
-      const next = this.#waiting.shift();
-      if (next === undefined) {
-        this.#running -= 1;
-      } else {
-        next();
-      }
-    };
-  }
-}
-
 export interface CachedPicture {
   readonly bytes: Uint8Array;
   readonly contentType: string;
@@ -117,13 +73,13 @@ export class PictureCache {
   readonly #entries = new Map<string, Entry>();
   readonly #inFlight = new Map<string, Promise<PictureAnswer>>();
   /** The turns at fetching, for the process and for each person who asks. */
-  readonly #turns: Turns;
-  readonly #turnsOf = new Map<string, Turns>();
+  readonly #turns: SoManyAtOnce;
+  readonly #turnsOf = new Map<string, SoManyAtOnce>();
   #bytes = 0;
 
   constructor(options: PictureCacheOptions) {
     this.#options = options;
-    this.#turns = new Turns(options.maxInFlight ?? MAX_PICTURES_IN_FLIGHT);
+    this.#turns = new SoManyAtOnce(options.maxInFlight ?? MAX_PICTURES_IN_FLIGHT);
   }
 
   /** How many bytes of pictures are kept now. */
@@ -150,7 +106,7 @@ export class PictureCache {
     }
     const own =
       this.#turnsOf.get(asker) ??
-      new Turns(
+      new SoManyAtOnce(
         this.#options.maxInFlightEach ?? MAX_PICTURES_IN_FLIGHT_EACH,
         MAX_PICTURES_WAITING_EACH,
       );

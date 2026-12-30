@@ -336,6 +336,7 @@ export const ko: Messages = {
     "request.invalid": "입력한 내용을 확인한 뒤 다시 시도하세요.",
     "request.limited": "짧은 시간에 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
     "request.too_large": "보내기에 너무 큽니다.",
+    "request.too_slow": "읽는 데 너무 오래 걸렸습니다. 범위를 줄이거나 잠시 후 다시 시도하세요.",
     "run.not_found": "실행을 찾을 수 없습니다.",
     "run.not_yours": "다른 사람의 실행입니다.",
     "run.over": "이미 끝난 실행입니다.",

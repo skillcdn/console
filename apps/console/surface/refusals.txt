@@ -122,6 +122,7 @@ project.too_many_bytes 409
 request.invalid 400
 request.limited 429
 request.too_large 413
+request.too_slow 503
 run.not_found 404
 run.not_yours 403
 run.over 409

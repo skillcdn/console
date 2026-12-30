@@ -58,7 +58,7 @@ import {
   type TranscriptFileRecord,
   wholeTextOf,
 } from "../db/queries/transcript.js";
-import { readAccountTurns } from "../db/queries/transcript-turns.js";
+import { type AccountTurns, readAccountTurns } from "../db/queries/transcript-turns.js";
 import { BoundError } from "../db/queries/usage.js";
 import type { Logger } from "../logger.js";
 import { keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
@@ -68,6 +68,7 @@ import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import type { FileRoom } from "../room-for-bytes.js";
+import { SoManyAtOnce } from "../so-many-at-once.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import type { Access } from "./auth.js";
@@ -211,12 +212,22 @@ export const restTranscriptEvent = (event: TranscriptEventRecord): RestTranscrip
         },
 });
 
+/** How many pages of turns wait for others to be read at the most; beyond them, one is refused. */
+const TURNS_READS_WAITING = 20;
+
 export function registerAgentTranscriptRest(
   app: Hono<AppEnv>,
   dependencies: AgentTranscriptRestDependencies,
 ): void {
   const { database, access, blobs, room, previews, feed, quotas, clock, logger } = dependencies;
   const wakes = feed.agents;
+  // A page of turns goes through thousands of events, by a dozen statements and this process's own
+  // work on them: a third of the connections at the most are at such pages, and the rest of the
+  // board has the others, whoever asks for how many.
+  const turnsReads = new SoManyAtOnce(
+    Math.max(1, Math.floor(database.maxConnections / 3)),
+    TURNS_READS_WAITING,
+  );
   const { running, reading } = createAgentGuards(database, access);
   const OWN = `${REST_ROUTES.agents}/me/sessions`;
   const THEIRS = `${REST_ROUTES.agents}/:handle/sessions`;
@@ -562,11 +573,22 @@ export function registerAgentTranscriptRest(
       limit,
     };
     const from = new Date(Math.max(page.since.getTime(), reach.getTime()));
-    const read = await readAccountTurns(database, found.agent.id, {
-      ...page,
-      since: from,
-      reach,
-    });
+    const turn = await turnsReads.take();
+    if (turn === undefined) {
+      return c.json(
+        errorBody(
+          "request.too_slow",
+          "Too many read turns at once here. Ask for one page after another, and again in a moment.",
+        ),
+        503,
+      );
+    }
+    let read: AccountTurns;
+    try {
+      read = await readAccountTurns(database, found.agent.id, { ...page, since: from, reach });
+    } finally {
+      turn();
+    }
     const last = read.conversation?.last;
     const body: RestAgentTurns = {
       items: read.turns.map((turn) => ({
