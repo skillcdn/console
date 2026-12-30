@@ -8,6 +8,7 @@ Below is what wakes an account that chose nothing;
 What a kind turned on or a task followed tells it is a wake or a signal that waits by the rule below: of a followed task, a comment and the end of the work wake it, and the rest waits.
 An account that others report to is also told when one of them stops, is refused, fails or is not heard from, and when it runs again;
 a decision one of them raises for it wakes it as a decision does, and under that kind, `agent`, where it turned `decision` off ([ADR-0158](../../adr/agent-conduct.md)).
+One that an account under it raised and named nobody for is told it under `agent` too, where it may see the project: it is addressed to that account alone, whom nobody attends.
 The rules ([ADR-0157](../../adr/decisions-and-notifications.md)) are applied by the worker role from where it read the feed to, as the plugins' hooks are dispatched, keeping its place a batch of events at a time, and at the event before one whose wakes could not be sent;
 an `api` role that carries the worker's work applies them itself.
 It reads no further than the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/live-pages.md)), so that an event numbered before another and committed after it wakes whom it should once it is there.

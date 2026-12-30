@@ -11,7 +11,7 @@ import {
   wakeTextOf,
 } from "@skillcdn/console/api";
 import { and, desc, eq, gt, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
-import { decisionReachableBy, projectInUse } from "../../auth/policy.js";
+import { decisionReachableBy, decisionToldAbove, projectInUse } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentRunners,
@@ -802,13 +802,14 @@ async function reachedBy(
   database: Database,
   decisionId: string,
   members: readonly MemberToTell[],
+  reaches: (person: PersonRecord) => SQL = decisionReachableBy,
 ): Promise<MemberToTell[]> {
   const reached: MemberToTell[] = [];
   for (const member of members) {
     const [found] = await drizzleOf(database)
       .select({ id: decisions.id })
       .from(decisions)
-      .where(and(eq(decisions.id, decisionId), decisionReachableBy(member.person)))
+      .where(and(eq(decisions.id, decisionId), reaches(member.person)))
       .limit(1);
     if (found !== undefined) {
       reached.push(member);
@@ -837,6 +838,7 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     return [];
   }
   const concerned = new Concerned();
+  let nobodyElse = false;
   if (event.kind === "decision.answered") {
     concerned.add([decision.raisedById], "answered");
   } else {
@@ -857,8 +859,11 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
       .where(eq(people.id, decision.raisedById))
       .limit(1);
     if (raiser?.kind === "agent" && raiser.managerId !== null) {
+      // One it raised and named nobody for is addressed to itself, whom nobody attends: its
+      // manager is the one there is to answer it.
+      nobodyElse = asked.length > 0 && asked.every((id) => id === decision.raisedById);
       concerned.add(
-        asked.filter((id) => id === raiser.managerId),
+        nobodyElse ? [raiser.managerId] : asked.filter((id) => id === raiser.managerId),
         "agent",
       );
     }
@@ -868,6 +873,7 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     database,
     decision.id,
     await membersToTell(database, event.workspaceId, concerned.ids()),
+    nobodyElse ? decisionToldAbove : decisionReachableBy,
   );
   // A decision is named by its id and its question is said by none of its wakes (ADR-0272):
   // whoever is asked reads it to answer, its question with it, and whoever raised it wrote it.

@@ -476,6 +476,27 @@ describe("what a member is told of (ADR-0157)", () => {
     await choose(bob, { kinds: { decision: false } });
   });
 
+  it("tells a manager of a decision their agent account raised and named nobody for, which waits for the account itself", async () => {
+    const DECISIONS = projectPath("ops", "decisions");
+    const ask = (cookie: string, question: string, more: Record<string, unknown> = {}) =>
+      send(cookie, "POST", DECISIONS, {
+        question,
+        options: [{ label: "Yes" }, { label: "No" }],
+        ...more,
+      });
+    const before = (await told(bob)).said.length;
+    expect((await ask(mira, "Keep the old mirror until Friday?")).status).toBe(201);
+    const page = await told(bob);
+    expect(page.said).toHaveLength(before + 1);
+    expect(page.said[0]).toMatchObject({ kind: "agent", event: "decision.raised", read: false });
+    // Named to somebody, it is theirs; and a person who names nobody asks themselves.
+    expect((await ask(mira, "Is the old mirror still used?", { deciderIds: [eliId] })).status).toBe(
+      201,
+    );
+    expect((await ask(alice, "Do I ship the mirror on Friday?")).status).toBe(201);
+    expect((await told(bob)).said).toHaveLength(before + 1);
+  });
+
   it("answers a notification only while its member may still see what it is of", async () => {
     // A private project Bob is listed in: he owns a task there, and is told of a comment on it.
     await h.project(alice, { key: "vault", name: "Vault", visibility: "private" });

@@ -396,6 +396,15 @@ export function decisionReachableBy(person: PersonRecord): SQL {
 }
 
 /**
+ * On a `decisions` row: whether what an agent account under `person` asked of nobody may be told
+ * them (ADR-0158): as any decision that reaches them, and where they may see its project, since
+ * it is addressed to that account alone and is answered there by whoever may work in it.
+ */
+export function decisionToldAbove(person: PersonRecord): SQL {
+  return sql`(${decisionReachableBy(person)} or exists (select 1 from ${projects} where ${projects.id} = ${decisions.projectId} and ${projectVisibleTo(person)}))`;
+}
+
+/**
  * On a `decisions` row: whether the decision is on `person`'s own plate, wherever it is
  * (ADR-0068): addressed to them, or a plugin's addressed to someone they manage, up the reporting
  * line; a person's own decision only while they are a member of its project (ADR-0077). Their
