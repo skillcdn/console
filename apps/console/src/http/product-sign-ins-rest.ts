@@ -86,6 +86,7 @@ export function registerProductSignInsRest(
     const yours = hand !== undefined && linking?.startedBy.id === hand.id;
     const over = linking !== undefined && linking.endsAt.getTime() <= clock.now().getTime();
     const body: RestProductSignIns = {
+      changes: hand !== undefined,
       items: items.map((item) => ({
         driver: item.driver,
         form: item.form,

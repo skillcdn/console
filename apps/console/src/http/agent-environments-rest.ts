@@ -26,7 +26,7 @@ import {
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
-import { createAgentGuards } from "./agent-guards.js";
+import { createAgentGuards, ownHand } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, sessionRequired } from "./auth.js";
 import { problemOf } from "./problem.js";
@@ -80,6 +80,7 @@ export function registerAgentEnvironmentsRest(
       return found;
     }
     const body: RestAgentEnvironments = {
+      changes: ownHand(found.caller),
       items: (await listEnvironments(database, found.agent.id, clock.now())).map(shown),
     };
     return c.json(body);

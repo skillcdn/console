@@ -44,6 +44,8 @@ export type RestAgentEnvironment = z.infer<typeof restAgentEnvironmentSchema>;
 
 /** `GET /api/v1/agents/<handle>/environments`: those that were not ended and whose day has not passed, the newest first. */
 export const restAgentEnvironmentsSchema = z.object({
+  /** Whether the reader may make one and end one: a person who supervises the account, with their own hand. A token, a command and an agent account read alone. */
+  changes: z.boolean(),
   items: z.array(restAgentEnvironmentSchema),
 });
 export type RestAgentEnvironments = z.infer<typeof restAgentEnvironmentsSchema>;

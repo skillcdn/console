@@ -243,10 +243,13 @@ describe("a sign-in at the product's own page", () => {
           link: null,
           code: null,
         });
+        // Nor may it change any of them, which its page is told.
+        expect((await read(as)).changes).toBe(false);
       }
     }
     const account = await h.signIn("carol");
     expect(await linking(account)).toMatchObject({ yours: false, link: null, code: null });
+    expect([(await read(account)).changes, (await read()).changes]).toEqual([false, true]);
     expect(one.signIns.waits()).toBe(true);
     expect((await read()).items).toEqual([]);
 
@@ -352,7 +355,7 @@ describe("a sign-in at the product's own page", () => {
     await expect.poll(() => one.signIns.waits(), within).toBe(false);
     // Signed in after it was let go of: nothing is linked by it.
     product.runs[0]?.signs("too-late");
-    expect(await read()).toEqual({ items: [], linking: null });
+    expect(await read()).toEqual({ changes: true, items: [], linking: null });
 
     // Begun anew, by whoever: the one before is let go of.
     await shown();

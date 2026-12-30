@@ -12,7 +12,7 @@ import { ProductSignInPanel } from "./product-sign-in.js";
 const words = ENGLISH.messages.agents.page.settings.signIn;
 const taken = () => Promise.resolve(true);
 const drawPanel = drawer(ProductSignInPanel, {
-  signIns: { items: [], linking: null },
+  signIns: { changes: true, items: [], linking: null },
   driver: "codex-cloud",
   handle: "mira",
   links: true,
@@ -46,7 +46,7 @@ const LINKING: RestProductSignInLinking = {
   problem: null,
 };
 const under = (over: Partial<RestProductSignInLinking>, items: (typeof LINKED)[] = []) =>
-  drawPanel({ signIns: { items, linking: { ...LINKING, ...over } } });
+  drawPanel({ signIns: { changes: true, items, linking: { ...LINKING, ...over } } });
 
 describe("the sign-in of an account's product", () => {
   it("is offered where none is linked, by the product's page or as a file, and said where one is", () => {
@@ -61,14 +61,14 @@ describe("the sign-in of an account's product", () => {
     ]) {
       expect(none).toContain(said);
     }
-    const linked = drawPanel({ signIns: { items: [LINKED], linking: null } });
+    const linked = drawPanel({ signIns: { changes: true, items: [LINKED], linking: null } });
     expect(readOf(linked)).toContain(words.linked("Alice"));
     expect(readOf(linked)).toContain(words.unlink);
     expect(readOf(linked)).toContain(words.again);
     expect(readOf(linked)).not.toContain(words.none);
     expect(readOf(linked)).not.toContain(words.until);
     const ends = drawPanel({
-      signIns: { items: [{ ...LINKED, endsAt: HEARD } as never], linking: null },
+      signIns: { changes: true, items: [{ ...LINKED, endsAt: HEARD } as never], linking: null },
     });
     expect(readOf(ends)).toContain(words.until);
   });
@@ -92,12 +92,12 @@ describe("the sign-in of an account's product", () => {
   it("says that one is out or not used any more, and offers another", () => {
     for (const standing of ["out", "left"] as const) {
       const said = drawPanel({
-        signIns: { items: [{ ...LINKED, standing }], linking: null },
+        signIns: { changes: true, items: [{ ...LINKED, standing }], linking: null },
       });
       expect(readOf(said)).toContain(words[standing]);
       expect(said).toContain("sc-button-primary");
     }
-    expect(drawPanel({ signIns: { items: [LINKED], linking: null } })).not.toContain(
+    expect(drawPanel({ signIns: { changes: true, items: [LINKED], linking: null } })).not.toContain(
       "sc-button-primary",
     );
   });
@@ -145,14 +145,32 @@ describe("the sign-in of an account's product", () => {
     const reads = drawPanel({
       links: false,
       unlinks: false,
-      signIns: { items: [LINKED], linking: null },
+      signIns: { changes: true, items: [LINKED], linking: null },
     });
     expect(reads).not.toContain("<button");
-    const machine = drawPanel({ driver: "codex", signIns: { items: [LINKED], linking: null } });
+    // Nor to stop what another is linking: that it is being linked is all there is to read.
+    const under_ = drawPanel({
+      links: false,
+      unlinks: false,
+      signIns: {
+        changes: false,
+        items: [],
+        linking: { ...LINKING, yours: false, link: null, code: null },
+      },
+    });
+    expect(readOf(under_)).toContain(words.another("Alice Example"));
+    expect(under_).not.toContain("<button");
+    const machine = drawPanel({
+      driver: "codex",
+      signIns: { changes: true, items: [LINKED], linking: null },
+    });
     expect(readOf(machine)).toContain(words.unlink);
     expect(readOf(machine)).not.toContain(words.begin);
     // Where nothing runs accounts now, one that is there is still taken away.
-    const down = drawPanel({ links: false, signIns: { items: [LINKED], linking: null } });
+    const down = drawPanel({
+      links: false,
+      signIns: { changes: true, items: [LINKED], linking: null },
+    });
     expect(readOf(down)).toContain(words.unlink);
     expect(down).not.toContain("<textarea");
   });

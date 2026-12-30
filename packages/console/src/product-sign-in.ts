@@ -99,6 +99,8 @@ export type RestProductSignIn = z.infer<typeof restProductSignInSchema>;
 
 /** `GET /api/v1/agents/<handle>/product-sign-ins`: the products' sign-ins linked for the account, a product each, and the one that is being linked. */
 export const restProductSignInsSchema = z.object({
+  /** Whether the reader may change them: a person who supervises the account, with their own hand. A token, a command and an agent account read alone. */
+  changes: z.boolean(),
   items: z.array(restProductSignInSchema),
   linking: z.nullable(restProductSignInLinkingSchema),
 });

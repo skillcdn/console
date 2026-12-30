@@ -1260,11 +1260,7 @@ function AgentRuns(props: {
  * The sign-in of its product, for an account that runs at the console (ADR-0387), linked there
  * by whoever supervises it. Nothing where the account runs on a machine and none is linked.
  */
-function AgentProductSignIns(props: {
-  readonly client: ConsoleClient;
-  readonly handle: string;
-  readonly viaToken: boolean;
-}) {
+function AgentProductSignIns(props: { readonly client: ConsoleClient; readonly handle: string }) {
   const words = useWords().agents.page.settings.signIn;
   const { client, handle } = props;
   const { busy, error, act } = useAction();
@@ -1303,8 +1299,8 @@ function AgentProductSignIns(props: {
         handle={handle}
         signIns={signIns}
         driver={kept.driver ?? ""}
-        links={!props.viaToken && kept.runs === "hosted" && hosting.value?.up === true}
-        unlinks={!props.viaToken}
+        links={signIns.changes && kept.runs === "hosted" && hosting.value?.up === true}
+        unlinks={signIns.changes}
         busy={busy}
         onBegin={(driver) =>
           void change(() => client.linkProductSignIn(handle, { driver: driver as HostedDriver }))
@@ -1327,7 +1323,6 @@ function AgentProductSignIns(props: {
 function AgentEnvironmentsPanel(props: {
   readonly client: ConsoleClient;
   readonly handle: string;
-  readonly viaToken: boolean;
 }) {
   const words = useWords().agents.page.settings.environments;
   const { client, handle } = props;
@@ -1358,7 +1353,7 @@ function AgentEnvironmentsPanel(props: {
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
       <AgentEnvironments
         environments={items}
-        changes={!props.viaToken}
+        changes={found.value?.changes === true}
         made={made}
         busy={busy}
         onMake={(input) =>
@@ -1610,8 +1605,8 @@ function AgentSettings(props: {
           />
         </section>
         <AgentRuns client={client} handle={handle} who="supervisor" />
-        <AgentProductSignIns client={client} handle={handle} viaToken={viaToken} />
-        <AgentEnvironmentsPanel client={client} handle={handle} viaToken={viaToken} />
+        <AgentProductSignIns client={client} handle={handle} />
+        <AgentEnvironmentsPanel client={client} handle={handle} />
         {/* What the runner measured of its machine, and the jobs it runs by itself, each a
             section of its own where the runner said any (ADR-0298). */}
         {runnerMeasured(agent.runner) && (

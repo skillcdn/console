@@ -45,7 +45,7 @@ export interface ProductSignInPanelProps {
   readonly driver: string;
   /** Whether the reader may link one: a person who supervises the account, while something runs accounts at the console. */
   readonly links: boolean;
-  /** Whether the reader may take one away: whoever supervises the account, wherever it runs. */
+  /** Whether the reader may take one away, or stop one that is being linked: whoever supervises the account, wherever it runs. */
   readonly unlinks: boolean;
   readonly busy?: boolean | undefined;
   readonly onBegin: (driver: string) => void;
@@ -79,6 +79,8 @@ function LinkedLine(props: { readonly signIn: RestProductSignIn }) {
 /** What a person does at the product's page, while it waits for them. */
 function LinkingSteps(props: {
   readonly linking: RestProductSignInLinking;
+  /** Whether the reader may stop it. */
+  readonly stops: boolean;
   readonly busy: boolean;
   readonly onCode: ProductSignInPanelProps["onCode"];
   readonly onStop: () => void;
@@ -87,7 +89,7 @@ function LinkingSteps(props: {
   const words = all.agents.page.settings.signIn;
   const { linking, busy } = props;
   const [code, setCode] = useState("");
-  const stop = (
+  const stop = props.stops && (
     <Button variant="ghost" size="sm" disabled={busy} onClick={props.onStop}>
       {words.stop}
     </Button>
@@ -303,6 +305,7 @@ export function ProductSignInPanel(props: ProductSignInPanelProps) {
         <LinkingSteps
           key={under.driver}
           linking={under}
+          stops={props.unlinks}
           busy={busy}
           onCode={props.onCode}
           onStop={props.onStop}

@@ -210,7 +210,14 @@ describe("a sign-in of an agent account for an environment", () => {
       send(alice, "PATCH", `${REST_ROUTES.people}/${mira}`, { managerId });
     expect((await under(await idOf(lead))).status).toBe(200);
     expect(await each(lead)).toEqual(both(403, "auth.forbidden"));
+    // What each of them reads says so before they press anything.
+    const changes = async (as: As) => (await readAs(restAgentEnvironmentsSchema, as, PATH)).changes;
+    expect(await changes(lead)).toBe(false);
     expect((await under(await idOf(bob))).status).toBe(200);
+    expect(await changes(bob)).toBe(true);
+    for (const as of [await tokenOf(bob, "a third agent"), await commandOf(bob), made.secret]) {
+      expect(await changes(bearer(as))).toBe(false);
+    }
     expect((await listed()).map((one) => one.name)).toEqual(["Kept"]);
     // Read by the account itself too, there as anywhere.
     const own = await readAs(
