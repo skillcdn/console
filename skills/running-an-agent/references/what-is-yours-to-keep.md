@@ -27,6 +27,7 @@ Where a sign-in is stopped with no window, the window is yours to name, asking n
 A check that needs no turn is a job of your runner ([ADR-0295](/docs/adr/runner.md)).
 `"jobs"` in `runner.json` names commands your runner runs by itself at an interval, in your desk and with no shell, and you are woken only where one fails or writes something, with how it ended and the end of what it wrote as material.
 `"jobs": [{ "name": "probe", "run": ["curl", "-fsS", "--max-time", "10", "https://service.example/health"], "every": 5 }]` probes an address every five minutes and wakes you once when it fails, not again while the failure lasts; `"wake": "output"` wakes for what a script of your desk writes instead, and `"again": 60` once more after an hour of the same.
+What you do yourself again and again, each morning or each Monday, is no job but a wake that comes again ([your-day.md](your-day.md#work-that-comes-again)).
 The jobs are yours to write, asking nobody; `console agent <your handle>` says each one's last run and since when it fails.
 [The runner](/docs/specs/runner/jobs.md) says an entry's keys and bounds.
 

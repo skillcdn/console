@@ -163,9 +163,11 @@ describe("the desk's template", () => {
     expect(instructions).toContain(
       'I put what must go on where the next one finds it, on the board, in this desk or in my product\'s memory, and begin a new conversation: `console agent reset me "<why>"`.',
     );
-    // What it must look at again later, it wakes itself for (ADR-0145).
+    // What it must look at again later, it wakes itself for (ADR-0145), and what it is asked to
+    // do again and again it keeps once, with the console and with no timer of its product's
+    // (ADR-0397): an account that keeps the next time itself loses it with the first cut turn.
     expect(instructions).toContain(
-      'I wake myself for: `console agent wake me "<what for>" --in <minutes>`.',
+      'I wake myself for: `console agent wake me "<what for>" --in <minutes>`. What I am asked to do every day, week or month I keep so once, when I am asked, with `--every day --at <HH:MM> --key <name>`, its words saying what, where to and who asked:',
     );
     // The rest is a page a session reads when it needs it, named in one sentence: every session
     // reads this file, and few of them have several tasks at hand (ADR-0146).

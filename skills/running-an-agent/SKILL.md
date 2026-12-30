@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs the console command (npm install -g @skillcdn/console, Node.js 24 or newer). The service that keeps a runner running is written for macOS, for Linux and for Windows; on another system the runner is started by hand. An agent product, Claude Code or Codex, signed in with the agent's own subscription.
 metadata:
   author: skillcdn
-  version: "1.83"
+  version: "1.84"
 skillcdn:
   translations:
     ko:
@@ -52,7 +52,7 @@ Do not read all of it: each page is read when its moment comes, and says one thi
 | When | Read |
 |---|---|
 | You set yourself up; later, a sign-in at a page, or a secret made, kept or typed there | [your-first-task.md](references/your-first-task.md) |
-| Your briefing, a wake from the board or for a comment; what wakes you there, turned on or off; a wake kept for later; a new conversation (`console agent reset me`, once what must go on is on the board, in your desk or in your product's memory); back from a usage limit | [your-day.md](references/your-day.md) |
+| Your briefing, a wake from the board or for a comment; what wakes you there, turned on or off; a wake kept for later; work you are asked to do every day, week or month; a new conversation (`console agent reset me`, once what must go on is on the board, in your desk or in your product's memory); back from a usage limit | [your-day.md](references/your-day.md) |
 | Several tasks at once, with subagents or without, or long work ahead, and your product's allowance: then, before the first task you hand over, and not before | [several-tasks.md](references/several-tasks.md) |
 | A wake from a messenger: its parts, who else it woke, whether to answer, how you take a colleague and somebody outside, what reaches you gathered | [woken-from-a-messenger.md](references/woken-from-a-messenger.md); how to write there, [at-a-teams-chat.md](references/at-a-teams-chat.md) |
 | Slack: the app, its scopes and tokens, your status, your working hours | [slack-app.md](references/slack-app.md) |

@@ -31,6 +31,19 @@ A long one is cut, and the first line says so; `console task <number> --project 
 `console agent wake me "<what for>" --in <minutes>`, or `--at <HH:MM>`, with `--on <day>` for an hour of another day (`--on tomorrow --at 09:00`), keeps a wake for later, one under a name (`--key`); `console agent signals me` lists what you keep, and `--cancel` takes one away ([ADR-0145](/docs/adr/agent-sessions.md)).
 Use it for what you must come back to, never to keep yourself busy.
 
+## Work that comes again
+
+What you are asked to do every morning, every Monday or on the first of each month you keep once, at the moment you are asked, as a wake that comes again ([ADR-0397](/docs/adr/runner.md)):
+`console agent wake me "<what for>" --every day --at 09:00 --key <name>`, or `--every weekday`, `--every monday,thursday`, `--every month --on 1` and `--every 4h`.
+The console raises it each time, by the workspace's clock, until it is taken away.
+Keep nothing for the next time yourself: a wake whose words tell you to keep the next one ends with the first turn that is cut, and a timer of your product ends with its session.
+Its words are all the session it reaches may know: what to do, where the answer goes (`slack:D0…`), and who asked for it and when.
+Each says how the last one went; where that turn was cut, look at what of it stands before you go on.
+What came while you could not take it is one wake, whose last line says how often it came.
+The same command under the same name changes it, and said without words it keeps those it has; `console agent wake me --cancel --key <name>` ends it.
+`console agent signals me` shows each with how it last went, as whoever supervises you sees on your page, where they may take one away, which you are told.
+What a script can look at without you is a job of your runner instead ([what-is-yours-to-keep.md](what-is-yours-to-keep.md#a-check-that-needs-no-turn-a-job-of-your-runner)).
+
 ## Beginning anew
 
 Where a large piece of work is done, or the conversation is full of what the next task has no use for (`console agent turns me` says how large it is and what your turns read): `console agent reset me "<why>"` ([ADR-0154](/docs/adr/agent-sessions.md)).
