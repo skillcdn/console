@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import process from "node:process";
+import { rollAvatar } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -83,7 +84,8 @@ beforeAll(async () => {
     await query(
       row,
       `insert into people (workspace_id, manager_id, kind, host, login, name, handle, avatar_seed, avatar_parts)
-       select workspace_id, id, 'agent', 'gh', 'mira-agent', 'Mira', 'mira', 1, '{}' from people where login = 'alice'`,
+       select workspace_id, id, 'agent', 'gh', 'mira-agent', 'Mira', 'mira', 1, $1 from people where login = 'alice'`,
+      [JSON.stringify(rollAvatar("1"))],
     );
     await query(
       row,
@@ -158,6 +160,44 @@ describe("the runner role over the workspaces of a deployment", () => {
         row,
         `update agent_settings set settings = '{"runs":"hosted","driver":"codex-cloud"}'`,
       );
+    }
+  });
+
+  it("has the account of each workspace asked for and answered by its own API, where both are called alike", async () => {
+    const heard = async (row: WorkspaceRow): Promise<string | undefined> =>
+      (
+        await query<{ state: string }>(
+          row,
+          "select state from agent_runners join people on people.id = person_id where handle = 'mira' and heard_at is not null",
+        )
+      )[0]?.state;
+    // Linked, and never opened: an account that is sent no message asks its product nothing.
+    for (const row of [acme, globex]) {
+      await query(
+        row,
+        `insert into agent_product_sign_ins (person_id, driver, version, sealed, form, linked_by_id, linked_at)
+         select id, 'codex-cloud', 1, 'v1.invented', 'file', manager_id, now() from people where handle = 'mira'`,
+      );
+    }
+    await registry("update workspaces set last_active_at = now()");
+    try {
+      expect([await heard(acme), await heard(globex)]).toEqual([undefined, undefined]);
+      await start({
+        lookEveryMs: 50,
+        products: {
+          find: async () => ({ ok: true, command: "/products/codex", version: "0.180.0" }),
+          close: () => undefined,
+        },
+      });
+      // What a runner says of itself is written by the API it asked, into that one's database. The
+      // account's session is of its own workspace: at another's it is nobody, and says nothing.
+      for (const row of [acme, globex]) {
+        await vi.waitFor(async () => expect(await heard(row), row.slug).toBe("running"), within);
+      }
+    } finally {
+      for (const row of [acme, globex]) {
+        await query(row, "delete from agent_product_sign_ins");
+      }
     }
   });
 

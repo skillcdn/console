@@ -399,7 +399,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
   `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, and in the suspended one an erasure goes on, who is in it is told, and nothing else runs;
   a quiet one's pass waits for its erasures, and no longer once it wakes or the worker stops, and a suspended one's likewise;
-  a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one whose database is behind the build's schema gets no job, whatever its row says, and neither does one that is not held apart from the others; and no session is left once it is closed.
+  a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one whose database is behind the build's schema gets no job, whatever its row says, and neither does one that is not held apart from the others;
+  the front door is told of each who is in that one, and lists it to nobody else; and no session is left once it is closed.
   `src/tenancy/worker-starts.int.test.ts` holds how it starts and ends the jobs of many at once, over rows of the registry that name one real database and a stand-in for the jobs:
   four starts at a time and four quiet ones a pass, a workspace read again when its turn comes, as many kept at once as a process may and the others passed over, but not one that woke before its pass;
   a failed start left for a while or until its row changes, the order a closing ends things in, and nothing built after it was asked, nor for a workspace suspended or changed, while the worker still asked its database whether it may.
@@ -439,7 +440,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   and a suspended workspace lets in whoever it has written down, writing the session and nothing else of them, and nobody new, whose sign-in leaves no person, listing or event behind.
 - `src/operator/operator.int.test.ts` runs the operator's pages' routes as the image serves them ([ADR-0367](../../docs/adr/workspaces.md)): the grant from the image's words, the session, its twelve hours and its end with the grant;
   one answer for a stranger, a made-up cookie and a workspace's own administrator, a write from another origin refused, and the operator's cookie opening nothing at a workspace;
-  no word written in a seeded workspace in any answer or in the log; and the limits, an administrator, a making watched to its end and a change of address, each in the record under the operator's login.
+  no word written in a seeded workspace in any answer or in the log; and the limits, an administrator, a making watched to its end, its numbers beside another's and a change of address, each in the record under the operator's login.
 - `src/tenancy/front-routes.int.test.ts` runs the front door for whoever is signed in to nothing, as the image serves it ([ADR-0368](../../docs/adr/workspaces.md)): a list of their own workspaces and of nobody else's, a word of who they are that opens nothing anywhere;
   an invitation made, read once and taken back, one workspace of it whoever asks twice at once, a making gone on with by whoever began it alone, the labels that are not to be had, and a server with no room.
 - `src/tenancy/boundary.test.ts` follows the imports of `src/operator/` and fails where they reach a board's queries.
@@ -452,7 +453,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `host.int.test.ts` and `src/db/runner-lock.int.test.ts` one process at work at a time, whatever becomes of its lock; `places.test.ts` whose turn it is, and `fetch.test.ts` how a runner asks.
   `sign-ins.int.test.ts` holds each account of two workspaces to its own product's sign-in, whatever fails between, a renewal that races another among it, and what is told of an end;
   `linking.int.test.ts` a sign-in at a product's page, from the link to the files, `sign-in-files.test.ts` one brought as a file, and `src/http/product-sign-ins.int.test.ts` who may link one and what is answered of it.
-  `src/roles/runner.int.test.ts` runs the role as the image does, and `src/tenancy/runner.int.test.ts` over the workspaces of a deployment.
+  `src/roles/runner.int.test.ts` runs the role as the image does, and `src/tenancy/runner.int.test.ts` over the workspaces of a deployment, each account answered by the API of its own.
 - `src/http/agent-environments.int.test.ts` covers the sign-ins of an agent account for the environments it works in ([ADR-0390](../../docs/adr/runner-service.md)): who makes and ends one, what it opens and until when, and that no list of sign-ins holds it.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;

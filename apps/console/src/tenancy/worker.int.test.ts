@@ -2,6 +2,7 @@ import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { listWorkspacesOf, settleIdentities } from "../db/control/identities.js";
 import {
   findWorkspaceRow,
   noteWorkspaceSchema,
@@ -13,7 +14,7 @@ import {
 import { latestMigration } from "../db/migrate.js";
 import { buildWorkerUnit } from "../roles/worker.js";
 import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
-import { erasingIn } from "../testing/workspace-people.js";
+import { accountOf, erasingIn, signedInTo } from "../testing/workspace-people.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspacesRole } from "./roles.js";
 import { NO_JOB, startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
@@ -340,6 +341,37 @@ describe("the worker, over the workspaces of a deployment", () => {
     }, within);
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
+  });
+
+  it("tells the front door of each workspace who is in that one: its own people are listed it, and nobody else", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, quiet] = [await rowOf("awake"), await rowOf("quiet")];
+    await signedInTo(deployment, awake, "amy");
+    await signedInTo(deployment, quiet, "quinn");
+    // Of both, and one who has left by now, whom the front door was told of before.
+    for (const row of [awake, quiet]) {
+      await signedInTo(deployment, row, "bea");
+    }
+    await signedInTo(deployment, awake, "lee");
+    await settleIdentities(deployment.control, awake.id, [accountOf("lee")]);
+    await at(awake, (session) =>
+      session.query(
+        "update people set status = 'deactivated', deactivated_at = now() where login = 'lee'",
+      ),
+    );
+    await used("awake", "now");
+    await working();
+    const listed = async (login: string): Promise<string[]> =>
+      (await listWorkspacesOf(deployment.control, accountOf(login))).map((row) => row.host).sort();
+    await vi.waitFor(async () => {
+      expect(await listed("bea")).toEqual([awake.host, quiet.host].sort());
+      expect([await listed("amy"), await listed("quinn"), await listed("lee")]).toEqual([
+        [awake.host],
+        [quiet.host],
+        [],
+      ]);
+    }, within);
   });
 
   it("goes on with the others while one workspace's database is away", {

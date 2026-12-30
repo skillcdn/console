@@ -515,6 +515,12 @@ describe("what an operator changes", () => {
     const [act] = await readOperatorActs(deployment.control, { limit: 1 });
     expect(act).toMatchObject({ act: "workspace new", operator: "Alice", outcome: "done" });
     expect(JSON.stringify(act)).not.toContain("bob");
+    // Its numbers are its own, though another's were read a moment ago and are kept for a while.
+    const heldAt = async (slug: string) =>
+      operatorFiguresSchema.parse((await alice.get(operatorWorkspacePath(slug, "figures"))).json())
+        .held;
+    expect(await heldAt("acme")).toMatchObject({ projects: 1 });
+    expect(await heldAt("globex")).toMatchObject({ projects: 0 });
     // It is served at its address, and at its next one once that is changed.
     await vi.waitFor(async () => {
       const there = await serving.ask("globex.console.example.com", REST_ROUTES.me);
