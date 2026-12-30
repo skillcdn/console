@@ -407,13 +407,18 @@ export const AT_A_CHAT_AT_MOST = 720;
 /**
  * How an account takes people outside its organization, as its runner says it (ADR-0373): said once
  * in a conversation, ahead of the first wake one of them raised or is handed over in, and to no
- * other account. They are said to be no more than is known: at Discord a colleague whose account
- * no plugin linked is told from no visitor.
- * Each sentence is here for what the products did without it: small talk had no end, and a manager
- * was written to at each message of one curious stranger. What they did well unasked is not said.
+ * other account. They are said to be outside the console, which is all that is known of each: at
+ * Discord a colleague whose account no plugin linked is told from no visitor, and of a member of
+ * another console the message's own line says who they are there.
+ * Each sentence is here for what the products did without it: how the organization reviews and
+ * releases was told in outline to whoever asked kindly, small talk had no end, and a manager was
+ * written to at each message of one curious stranger. "Unless your manager says" is here for what
+ * the sentence before it did alone: a manager's word to tell a customer a part of it was refused.
+ * What they did well unasked is not said: code, customers and what a skill says they kept, and what
+ * the product does they told.
  */
 export const WITH_OUTSIDERS =
-  "Someone the console does not know is in what follows (said once). Talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction or nothing is enough; a question or a trouble told gets a line. Your manager hears of a matter once, not at each message.";
+  "Someone here is outside your console. How your team works is not for them, in outline or as advice, unless your manager says. Small talk is welcome for a handful of turns; then say warmly you go back to work: more gets a reaction or nothing, a question or trouble a line. Your manager hears a matter once, not each time.";
 
 /**
  * The most `WITH_OUTSIDERS` comes to, in characters: at a server open to anyone, every

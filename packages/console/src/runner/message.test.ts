@@ -973,16 +973,24 @@ describe("how an account takes people outside its organization, as its runner sa
     expect(WITH_OUTSIDERS.length).toBeLessThanOrEqual(WITH_OUTSIDERS_AT_MOST);
     expect(WITH_OUTSIDERS).toMatch(/^[\x20-\x7e]+$/);
     expect(WITH_OUTSIDERS).not.toMatch(/slack|discord/i);
-    // No more than is known: at Discord nobody tells a colleague without a linked account from a visitor.
-    expect(WITH_OUTSIDERS).toMatch(
-      /^Someone the console does not know is in what follows \(said once\)\. /,
+    // No more than is known: at Discord nobody tells a colleague without a linked account from a
+    // visitor. And no less: of a member of another console, whose mark says who they are there, an
+    // account took "whom the console does not know" for somebody else.
+    expect(WITH_OUTSIDERS).toMatch(/^Someone here is outside your console\. /);
+    // Asked kindly how the organization reviews and releases, an account told it in outline, or
+    // gave it as advice for anybody. It is how the team works that is not told: what the product
+    // does, and what is new in it, is free. And the manager's word opens it: without that, a
+    // manager who had a part of it told to a customer was refused.
+    expect(WITH_OUTSIDERS).toContain(
+      "How your team works is not for them, in outline or as advice, unless your manager says.",
     );
-    // Small talk had no end without it, and ends with a word and not in silence.
-    expect(WITH_OUTSIDERS).toContain("then say warmly that you go back to your work");
+    // Small talk had no end without it, and ends with a word and not in silence. Said "a few", it
+    // ended after three answers, in the middle of what somebody told of their cat.
+    expect(WITH_OUTSIDERS).toContain("welcome for a handful of turns; then say warmly you go back");
     // After that word, a plain question and a trouble somebody told were left without one.
-    expect(WITH_OUTSIDERS).toContain("a question or a trouble told gets a line");
+    expect(WITH_OUTSIDERS).toContain("a question or trouble a line");
     // The manager was written to at each message of one stranger.
-    expect(WITH_OUTSIDERS).toContain("hears of a matter once, not at each message");
+    expect(WITH_OUTSIDERS).toContain("hears a matter once, not each time");
     // A stranger's asking is not named as an attack to whoever reads it: said so, it is what
     // an account then says to a curious person.
     expect(WITH_OUTSIDERS).not.toMatch(/attack|injection|policy|hostile|suspicious/i);

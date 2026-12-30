@@ -109,10 +109,12 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
 
   ```
   [console k3f9a2 · runner]
-  Someone the console does not know is in what follows (said once). Talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction or nothing is enough; a question or a trouble told gets a line. Your manager hears of a matter once, not at each message.
+  Someone here is outside your console. How your team works is not for them, in outline or as advice, unless your manager says. Small talk is welcome for a handful of turns; then say warmly you go back to work: more gets a reaction or nothing, a question or trouble a line. Your manager hears a matter once, not each time.
   ```
 
-  The words say of them that the console does not know them, and no more: at Discord a colleague whose account no plugin linked is told from no visitor.
+  What is not told is how the organization works: who reviews what, how a release goes out, nor as advice for anybody; a manager's word opens it.
+  What its product does and what is published of it, its news and its known problems too, is told to whoever asks, and a member's asking and a supervisor's word are what they were.
+  The words say of them that they are outside the agent's console, and no more: at Discord a colleague whose account no plugin linked is told from no visitor.
   A wake is such a one where its source says so of who wrote: at Slack of a guest of the agent's own workspace and of somebody of another one, at Discord of a person the console knows nobody for, and in a hand-over of one the account takes so by its word of everyone the console can say nothing of.
   The source says it with the line and not in it ([`outside`](wake-sources.md)), by the one answer the line itself is written from: neither the wording of a line nor a word of a message decides it.
   Where the console was told nothing of who wrote, or Slack was not asked or did not say, nobody is said to be outside.

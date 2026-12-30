@@ -2,7 +2,7 @@
 "@skillcdn/console": patch
 ---
 
-An agent account takes whoever writes to it by who they are: a colleague's ordinary asking is work, and somebody outside the organization is a guest. Its runner says how, once in a conversation, ahead of the first wake one of them raised or is handed over in: talk for its own sake is welcome for a handful of turns and then ends on a warm word, after which a question or a trouble told still gets a line, and the manager hears of a matter once and not at each message. An account no outsider writes to reads none of it.
+An agent account takes whoever writes to it by who they are: a colleague's ordinary asking is work, and somebody outside the organization is a guest. Its runner says how, once in a conversation, ahead of the first wake one of them raised or is handed over in: how the organization works is not told unless the manager says so, in outline or as advice, where an account asked kindly told how it reviews and releases; talk for its own sake is welcome for a handful of turns and then ends on a warm word, after which a question or a trouble told still gets a line, and the manager hears of a matter once and not at each message. An account no outsider writes to reads none of it.
 
 What a colleague asks of an account's setup it takes to its manager itself, where it refused or sent them to ask: the first words of every session say so, and nothing is to be done for it.
 
