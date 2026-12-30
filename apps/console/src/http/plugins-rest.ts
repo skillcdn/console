@@ -64,6 +64,7 @@ import {
   type Invocation,
   type Plugins,
   PluginsSuspendedError,
+  RefusedValue,
 } from "../plugins/registry.js";
 import { createPluginSkills, pluginSkillsAddress } from "../plugins/skills.js";
 import type { Clock } from "../ports/clock.js";
@@ -370,6 +371,9 @@ export function registerPluginsRest(
   };
   /** A refusal of the plugins, in the console's form, with the status its code has. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
+    if (error instanceof RefusedValue) {
+      return c.json(errorBody("plugin.invalid_args", error.problem), 400);
+    }
     if (error instanceof PluginRefusal) {
       // A refusal of the plugin's own words too, `plugin.<key>.<code>`, which no table has.
       return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);

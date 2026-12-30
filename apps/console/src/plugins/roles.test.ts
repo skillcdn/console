@@ -104,12 +104,15 @@ describe("settingProblem", () => {
     expect(settingProblem(setting("text", { max: 3 }), "abcd")).toBe("s is over 3 characters");
     expect(settingProblem(setting("text"), "a\nb")).toBe("s is one line");
     expect(settingProblem(setting("markdown"), "a\nb")).toBeUndefined();
-    expect(settingProblem(setting("text"), "a\u0000")).toBe(
-      "s holds a character that does not show, U+0000, at character 2",
-    );
-    expect(settingProblem(setting("markdown"), "a\n\u{E0061}b")).toBe(
-      "s holds a character that does not show, U+E0061, at character 1 of line 2",
-    );
+    expect(settingProblem(setting("text"), "a\u0000")).toEqual({
+      message: "s holds a character that does not show, U+0000, at character 2",
+      character: { codePoint: "U+0000", line: 1, at: 2, field: "s" },
+    });
+    expect(settingProblem(setting("markdown"), "a\n\u{E0061}b")).toEqual({
+      message: "s holds a character that does not show, U+E0061, at character 1 of line 2",
+      character: { codePoint: "U+E0061", line: 2, at: 1, field: "s" },
+    });
+    expect(settingProblem(setting("text"), "\u{1F469}\u200D\u{1F4BB}\tday")).toBeUndefined();
     expect(settingProblem(setting("number", { min: 1, max: 5 }), 7)).toBe("s is above 5");
     expect(settingProblem(setting("number"), "7")).toBe("s is a number");
     expect(settingProblem(setting("boolean"), "yes")).toBe("s is true or false");

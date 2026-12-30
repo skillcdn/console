@@ -1,10 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AVATAR_SETS, type AvatarSet, avatarPng } from "../avatar.js";
-import type { ConsoleClient, PluginClient } from "../client.js";
+import { ApiError, type ConsoleClient, type PluginClient } from "../client.js";
 import { deviceLanguage, firstDayOfWeek } from "../dates.js";
 import type { Messages } from "../i18n/en.js";
 import { useWords } from "../i18n/index.js";
-import type { PluginWidgetSizeName } from "../plugin/bridge.js";
+import type { BridgeError, PluginWidgetSizeName } from "../plugin/bridge.js";
 import {
   type BridgeCall,
   type BridgeEvent,
@@ -237,12 +237,11 @@ export function messageOf(
 
 /**
  * What a failure of a call says to the frame: the code, with the console's own refusals in the
- * person's language, a plugin's own in its own words; or the console's own failure.
+ * person's language, a plugin's own in its own words; or the console's own failure. Of a
+ * character that does not show, its place and the argument it is in as well: what the plugin's
+ * form calls that field is the plugin's to say.
  */
-export function errorOf(
-  error: unknown,
-  pack: Messages,
-): { readonly code: string; readonly message: string } {
+export function errorOf(error: unknown, pack: Messages): BridgeError {
   if (error instanceof BridgeRefusal) {
     return { code: error.code, message: error.message };
   }
@@ -254,7 +253,12 @@ export function errorOf(
     "message" in error &&
     typeof error.message === "string"
   ) {
-    return { code: error.code, message: wordsForFailure(error, pack) ?? error.message };
+    const character = error instanceof ApiError ? error.character : undefined;
+    return {
+      code: error.code,
+      message: wordsForFailure(error, pack) ?? error.message,
+      ...(character === undefined ? {} : { data: { character } }),
+    };
   }
   return { code: "plugin.failed", message: "the call failed" };
 }

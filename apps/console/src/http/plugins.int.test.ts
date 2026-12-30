@@ -133,6 +133,13 @@ describe("the plugins' routes", () => {
     });
     expect(bad.status).toBe(400);
     expect(restErrorSchema.parse(await bad.json()).error.code).toBe("plugin.invalid_args");
+    const hidden = await send(admin, "PATCH", pluginPath("hello", "settings"), {
+      values: { greeting: "He\u200By" },
+    });
+    expect(restErrorSchema.parse(await hidden.json()).error).toMatchObject({
+      code: "plugin.invalid_args",
+      character: { codePoint: "U+200B", line: 1, at: 3, field: "greeting" },
+    });
     const unknown = await send(admin, "PATCH", pluginPath("hello", "settings"), {
       values: { colour: "red" },
     });

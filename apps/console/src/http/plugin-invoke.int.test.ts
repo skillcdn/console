@@ -192,6 +192,18 @@ describe("a command by the words as typed", () => {
       expect(refusal.error.code).toBe("plugin.invalid_args");
       expect(refusal.error.message, argv.join(" ")).toContain(message);
     }
+    // A character that does not show is said by itself too, for a page to say in its own words.
+    const hidden = await invoke(member, ["plan", "ab\u200Bc"]);
+    expect(hidden.status).toBe(400);
+    expect(restErrorSchema.parse(await hidden.json()).error).toEqual({
+      code: "plugin.invalid_args",
+      message: "title holds a character that does not show, U+200B, at character 3",
+      character: { codePoint: "U+200B", line: 1, at: 3, field: "title" },
+    });
+    // What a phone writes is taken, on one line as in a text.
+    const family = "Trip with \u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const taken = await invoke(member, ["plan", family]);
+    expect(restPluginInvocationSchema.parse(await taken.json()).text).toContain(family);
     const unknown = await invoke(member, ["nothing"]);
     expect(unknown.status).toBe(404);
     expect(restErrorSchema.parse(await unknown.json()).error.code).toBe("plugin.not_found");

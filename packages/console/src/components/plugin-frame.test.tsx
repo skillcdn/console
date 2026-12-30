@@ -294,6 +294,20 @@ describe("what a failure of a call says to the frame", () => {
       code: "auth.forbidden",
       message: KOREAN.messages.errors["auth.forbidden"],
     });
+    // Of a character that does not show, which and where, as every form of the console says it.
+    const hidden = new ApiError(400, "plugin.invalid_args", "reason holds a character", {
+      codePoint: "U+200B",
+      line: 1,
+      at: 11,
+      field: "reason",
+    });
+    for (const pack of [en, KOREAN.messages]) {
+      expect(errorOf(hidden, pack)).toEqual({
+        code: "plugin.invalid_args",
+        message: pack.common.unseenCharacter("U+200B", 1, 11, undefined),
+        data: { character: { codePoint: "U+200B", line: 1, at: 11, field: "reason" } },
+      });
+    }
     const own = new ApiError(400, "leave.no_balance", "No days are left.");
     expect(errorOf(own, KOREAN.messages)).toEqual({
       code: "leave.no_balance",

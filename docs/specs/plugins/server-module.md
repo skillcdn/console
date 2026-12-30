@@ -80,7 +80,9 @@ Where no `max` is said, a text takes 2,000 characters, `arg.markdown()` 20,000 a
 Every definer takes `about` (one line, shown in help), `optional` and `positional`; a positional argument comes before the flags, in declaration order, and no required one follows an optional one.
 Each yields a plain description, and `run`'s `args` is typed from them: optional ones may be `undefined`.
 An argument marked `secret` is hidden in the event the command leaves.
-A text is held to the characters the console takes in any ([Conventions](../rest.md#conventions)), `arg.text()` as a line and `arg.markdown()` as a text, and refused by the argument's name with the character and its place; a secret is taken as it is.
+A text is held to the characters the console takes in a text ([Conventions](../rest.md#conventions)), a tab and an emoji joined from several among them, `arg.text()` on one line; a secret is taken as it is.
+One refused for a character is `plugin.invalid_args` with the argument's name, the character and its place in the message, and as `error.character`, whose `field` is the argument (`names.1` in a list), as every other route has it: a page of the plugin's is told in the words of its reader's language.
+A title or a name the plugin writes on the board is a line, which takes neither a tab nor a joined emoji.
 What `about` says is shown and answered without the characters that hide.
 An argument is not named `json`, `url`, `account`, `project`, `file` or `run`, the flags the command keeps for itself (`RESERVED_ARG_NAMES`).
 A plugin refuses in its own words by throwing `PluginError(code, message)`, which the console answers as `plugin.<key>.<code>`; a definition the console cannot hold is refused when the module loads, as a `PluginDefinitionError` naming every problem.

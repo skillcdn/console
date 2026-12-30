@@ -1210,6 +1210,7 @@ entry ./plugin
 ./plugin argProblem
 ./plugin argUsage
 ./plugin argValueFromWord
+./plugin argsFault
 ./plugin argsProblem
 ./plugin asObject
 ./plugin asSubject
@@ -1262,6 +1263,7 @@ entry ./plugin
 ./plugin type ArgDefinition
 ./plugin type ArgDefinitions
 ./plugin type ArgDescription
+./plugin type ArgFault
 ./plugin type ArgType
 ./plugin type ArgValue
 ./plugin type ArgsOf

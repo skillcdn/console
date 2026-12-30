@@ -25,7 +25,6 @@ import {
   type RestPluginSetting,
   type RestPlugins,
   type RestRulesPlugin,
-  type TextKind,
   takenTrimmed,
   textProblem,
   textProblemWords,
@@ -33,7 +32,7 @@ import {
 } from "@skillcdn/console/api";
 import {
   type ArgDescription,
-  argsProblem,
+  argsFault,
   type CollectionDescription,
   capabilitiesAsked,
   type EndpointRequest,
@@ -178,6 +177,7 @@ import { findTeam } from "../db/queries/teams.js";
 import { roomForPlugin } from "../db/queries/usage.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { ProjectArchivedError } from "../errors.js";
+import type { Problem } from "../http/problem.js";
 import type { Logger } from "../logger.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -514,18 +514,37 @@ export function operationsOf(
 }
 
 /** What a text is refused for by its characters (ADR-0358), after its name; nothing where it is taken. */
-function hiddenIn(name: string, value: string, kind: TextKind): string | undefined {
-  const problem = textProblem(value, kind);
-  return problem === undefined ? undefined : `${name} ${textProblemWords(problem)}`;
+function hiddenIn(name: string, value: string): Problem | undefined {
+  const character = textProblem(value, "text");
+  return character === undefined
+    ? undefined
+    : {
+        message: `${name} ${textProblemWords(character)}`,
+        character: { ...character, field: name },
+      };
+}
+
+/** A value refused before the plugin is asked: whoever answers it says the character too, where that is why (ADR-0358). */
+export class RefusedValue extends PluginRefusal {
+  readonly problem: Problem;
+
+  constructor(problem: string | Problem) {
+    const said = typeof problem === "string" ? { message: problem } : problem;
+    super("plugin.invalid_args", said.message);
+    this.problem = said;
+  }
 }
 
 /** The problem with a value for a setting, or nothing; secrets are set through their own route. */
-export function settingProblem(setting: PluginSetting, value: unknown): string | undefined {
+export function settingProblem(
+  setting: PluginSetting,
+  value: unknown,
+): string | Problem | undefined {
   const name = setting.key;
   if (value === null || value === undefined) {
     return undefined;
   }
-  const fits = (type: string, candidate: unknown): string | undefined => {
+  const fits = (type: string, candidate: unknown): string | Problem | undefined => {
     switch (type) {
       case "text":
       case "markdown":
@@ -541,7 +560,7 @@ export function settingProblem(setting: PluginSetting, value: unknown): string |
         if (type === "text" && /[\r\n]/.test(candidate)) {
           return `${name} is one line`;
         }
-        return hiddenIn(name, candidate, type === "text" ? "line" : "text");
+        return hiddenIn(name, candidate);
       case "number":
         if (typeof candidate !== "number" || !Number.isFinite(candidate)) {
           return `${name} is a number`;
@@ -1774,7 +1793,7 @@ export class Plugins {
       }
       const problem = settingProblem(setting, value);
       if (problem !== undefined) {
-        throw new PluginRefusal("plugin.invalid_args", problem);
+        throw new RefusedValue(problem);
       }
     }
   }
@@ -2466,9 +2485,9 @@ export class Plugins {
         `the ${kind} ${name} needs a role you do not hold in the plugin`,
       );
     }
-    const problem = argsProblem(operation.args, args);
+    const problem = argsFault(operation.args, args);
     if (problem !== undefined) {
-      throw new PluginRefusal("plugin.invalid_args", problem);
+      throw new RefusedValue(problem);
     }
     // A person who may be anyone (ADR-0185) is one for whoever holds a role the operation
     // names by more than every member does, in a plugin that holds the whole directory now;

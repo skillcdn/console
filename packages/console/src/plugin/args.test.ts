@@ -120,6 +120,10 @@ describe("argProblem", () => {
       "names[1] holds a character that does not show, U+200B, at character 2",
     );
     expect(argProblem("key", arg.text({ secret: true }), "a\u200Bb")).toBeUndefined();
+    // On one line too: what a phone writes in a reason for leave, and a tab.
+    expect(
+      argProblem("why", arg.text(), "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\taway"),
+    ).toBeUndefined();
     expect(argProblem("to", arg.text(), undefined)).toBe("to is required");
     expect(argProblem("to", arg.text({ optional: true }), undefined)).toBeUndefined();
     expect(argProblem("day", arg.day(), "2026-02-27")).toBeUndefined();

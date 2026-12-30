@@ -2,7 +2,7 @@
 // server module"): each defined once, as data the console parses command lines against, writes help
 // from and draws forms from, and as a type the command's `run` receives. A definer yields a plain
 // object; what crosses from the plugin's thread to the console is exactly that object.
-import { textProblem, textProblemWords } from "../text.js";
+import { type TextProblem, textProblem, textProblemWords } from "../text.js";
 import { PluginDefinitionError } from "./definition-error.js";
 import { MAX_PLUGIN_ABOUT_LENGTH, MAX_PLUGIN_OPTIONS } from "./limits.js";
 import { isCalendarDay, PLUGIN_KEY_PATTERN } from "./manifest.js";
@@ -299,6 +299,13 @@ const DEFAULT_TEXT_MAX = 2000;
 const DEFAULT_MARKDOWN_MAX = 20_000;
 const DEFAULT_LIST_MAX = 100;
 
+/** What is wrong with a value of a command, in words after the argument's name. */
+export interface ArgFault {
+  readonly message: string;
+  /** The character it is refused for, where it is one that does not show, and its place: `field` is the argument (ADR-0358). */
+  readonly character?: TextProblem | undefined;
+}
+
 /**
  * The problem with a value for an argument, as it arrives on the wire before the console
  * resolves it: a person is a login or `me`, a project a key, a record an id, a file a handle, each
@@ -309,6 +316,16 @@ export function argProblem(
   description: ArgDescription,
   value: unknown,
 ): string | undefined {
+  const wrong = wrongWith(name, description, value, name);
+  return typeof wrong === "object" ? wrong.message : wrong;
+}
+
+function wrongWith(
+  name: string,
+  description: ArgDescription,
+  value: unknown,
+  field: string,
+): string | ArgFault | undefined {
   if (value === undefined) {
     return description.optional ? undefined : `${name} is required`;
   }
@@ -326,12 +343,15 @@ export function argProblem(
       if (description.type === "text" && /[\r\n]/.test(value)) {
         return `${name} is one line`;
       }
-      // A secret is nobody's to read, and is what it is.
-      const hidden =
-        description.secret === true
-          ? undefined
-          : textProblem(value, description.type === "text" ? "line" : "text");
-      return hidden === undefined ? undefined : `${name} ${textProblemWords(hidden)}`;
+      // A secret is nobody's to read, and is what it is. A line of words takes what a text does:
+      // a phone writes a joined emoji in a reason for leave too.
+      const character = description.secret === true ? undefined : textProblem(value, "text");
+      return character === undefined
+        ? undefined
+        : {
+            message: `${name} ${textProblemWords(character)}`,
+            character: { ...character, field },
+          };
     }
     case "day":
       // The shape, and the calendar: February 30 fits the shape and is no day.
@@ -377,7 +397,7 @@ export function argProblem(
         return `${name} has no item type`;
       }
       for (const [index, item] of value.entries()) {
-        const problem = argProblem(`${name}[${index}]`, of, item);
+        const problem = wrongWith(`${name}[${index}]`, of, item, `${field}.${index}`);
         if (problem !== undefined) {
           return problem;
         }
@@ -389,23 +409,31 @@ export function argProblem(
   }
 }
 
-/** The first problem with a set of values against their definitions, unknown names included; nothing when all fit. */
+/** The first thing wrong with a set of values against their definitions, unknown names included; nothing when all fit. */
+export function argsFault(
+  definitions: Readonly<Record<string, ArgDescription>>,
+  values: Readonly<Record<string, unknown>>,
+): ArgFault | undefined {
+  for (const name of Object.keys(values)) {
+    if (!(name in definitions)) {
+      return { message: `${name} is not an argument of this command` };
+    }
+  }
+  for (const [name, description] of Object.entries(definitions)) {
+    const wrong = wrongWith(name, description, values[name], name);
+    if (wrong !== undefined) {
+      return typeof wrong === "string" ? { message: wrong } : wrong;
+    }
+  }
+  return undefined;
+}
+
+/** The same in words alone. */
 export function argsProblem(
   definitions: Readonly<Record<string, ArgDescription>>,
   values: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  for (const name of Object.keys(values)) {
-    if (!(name in definitions)) {
-      return `${name} is not an argument of this command`;
-    }
-  }
-  for (const [name, description] of Object.entries(definitions)) {
-    const problem = argProblem(name, description, values[name]);
-    if (problem !== undefined) {
-      return problem;
-    }
-  }
-  return undefined;
+  return argsFault(definitions, values)?.message;
 }
 
 /**

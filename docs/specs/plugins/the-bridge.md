@@ -7,7 +7,7 @@ The console's page and the frame speak over `postMessage`, every message `{ v: 1
 | From | `t` | Carries |
 |---|---|---|
 | the page | `init` | `plugin: { key, version }`, `page` or `widget` (with `size`, the size the widget has, [ADR-0059](../../adr/plugin-frames.md)), `project?: { key, name }`, `person: { id, login, name, language, admin }` |
-| the page | `result` | `id`, `ok`, `value` or `error: { code, message }` |
+| the page | `result` | `id`, `ok`, `value` or `error: { code, message, data? }` |
 | the page | `event` | `kind: "records" \| "command" \| "plugin"`, `data`: something of this plugin changed. |
 | the page | `theme` | the tokens, when the console's look changes |
 | the page | `path` | `path`, when the console navigated within this page's address |
@@ -25,6 +25,8 @@ One of these needs more than its row:
 
 - `init`: `workspace: { name, language, languages, timeZone, weekStart, firstDay }` (`language` the workspace's language, `en` where none is set, first in `languages`;
   `firstDay` the day a week begins on as the console's own calendars have it, the workspace's setting or, on `auto`, the device's, 1 for Monday to 7 for Sunday, for a calendar to start from), `roles`, `path` (what follows the page in the address), `language`, `theme: { [token]: value }`.
+- `result`: the message is in the person's language where the refusal is the console's.
+  A value refused for a character that does not show has `data: { character: { codePoint, line, at, field } }`, `field` the argument's name, for the page to say it beside that field of its form.
 - `event`: `command` and `records` come from the feed of the project the page is on, on every `plugin.command` of the plugin there.
   That event is written in the plugin's board project alone, one for each command: a page of another project the plugin is on, a page of the workspace and a widget hear of none, and a record written by a job, a hook, an endpoint or a call of another plugin makes none.
   For its frames to read such a change again, the plugin emits an event of its own (`ctx.events.emit`).
