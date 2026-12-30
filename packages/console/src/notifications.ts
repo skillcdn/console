@@ -30,8 +30,9 @@
  *   of use to them, a connection that broke, told once for each occasion of it;
  * - `added`: they were put in a project (ADR-0348), listed as its member or its owner, which
  *   is how someone new learns that there is somewhere to work;
- * - `skills`: notes wait on the organization's skills, which they keep (ADR-0178): told to a
- *   person at the hour of the keeper's round, by the conditions an agent account is woken by;
+ * - `skills`: notes wait on the organization's skills, which they keep (ADR-0178): told at the
+ *   hour of the keeper's round, by the conditions of a round, to a keeper no runner of this
+ *   console's wakes for it;
  * - `workspace`: who is in can not be checked as the deployment says (ADR-0243), told to the
  *   administrators: the organization at the git host or the Workspace's directory at Google
  *   has not been read for hours, or its grant was taken back, and is read again after; or the
@@ -93,7 +94,8 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * nobody attends an agent account, so that what it is not told of it does not learn of. An
  * account that administers is told of who is in as every administrator is: it may be the only
  * one (ADR-0180), and what it cannot do itself, a grant at Google's own page, it asks a person
- * for. It is not told of the notes on the skills it keeps: its round wakes it for them (ADR-0262).
+ * for. Of the notes on the skills it keeps its round wakes it (ADR-0262), and a notification
+ * tells one that has no runner at this console (ADR-0394).
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
   person: kinds([
@@ -116,6 +118,7 @@ export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", Notifica
     "agent",
     "plugin",
     "added",
+    "skills",
     "workspace",
   ]),
 };

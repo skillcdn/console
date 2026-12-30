@@ -1154,7 +1154,7 @@ export const en = {
           "What a plugin has to say to you: an account to link before you use it, or something of it that needs you. You are told once of each.",
         membership: "You were put in a project, as its member or its owner.",
         skills:
-          "For a person who keeps the default skills: notes on them wait. Told once a day at most, at the hour the settings of the skills keep.",
+          "While you keep the default skills: notes on them wait. Told once a day at most, at the hour the settings of the skills keep.",
         workspace:
           "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
       },
@@ -2129,7 +2129,7 @@ export const en = {
         storedBytes: "bytes of files",
         plugins: "plugins turned on",
       },
-      /** The round of a person who keeps the skills (ADR-0178). */
+      /** The round of a keeper of the skills no runner here wakes (ADR-0178). */
       notesWaiting: () => "found notes waiting for whoever keeps the skills",
       teamCreated: (team: string) => `made the team ${team}`,
       teamRenamed: (from: string, team: string) => `renamed the team ${from} to ${team}`,

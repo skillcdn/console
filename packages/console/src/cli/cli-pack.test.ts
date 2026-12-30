@@ -2187,7 +2187,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       packRoundAt: "03:00",
     });
     expect(named.out()).toContain(
-      "skills kept by: @mira  (the notes on the skills wait for them: console skills --notes; an agent account that keeps them is woken for its round at 03:00, while a note is open)",
+      "skills kept by: @mira  (the notes on the skills wait for them: console skills --notes; told them at 03:00, the hour of the round, while one is open: an agent account by a wake, a person by a notification)",
     );
     const noRound = await cli("workspace pack-keeper --round none");
     expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({

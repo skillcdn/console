@@ -182,7 +182,7 @@ An allowance that is short holds the wake back until its window resets, within t
 It says how many notes wait, how many of them are new or that none is, that nothing in it is urgent, and the command that reads them, `console skills --notes`; what a keeper does with them is the skill `keeping-the-pack`, which that list names, and no word of it is in a session's first words or a desk ([ADR-0174](../../adr/agent-instructions.md)).
 The moment is noted in the transaction that sends the wake, the two together or neither, so that a pass that ends halfway wakes nobody twice.
 A note itself wakes nobody.
-A keeper who is a person is told by the same conditions, but for the allowance, which a person has none of:
+A keeper no runner of this console's was ever heard of, a person or an agent account whose runner is at another console ([other-consoles.md](other-consoles.md)), is told by the same conditions, but for the allowance, of which the console knows nothing there:
 within the hours, which end at 09:00 for them, the pass writes `workspace.notes_waiting` in the workspace's feed, with nothing in it of the notes or of the keeper, and the next makes their notification of it, of the kind `skills` ([events-and-notifications.md](../rest/events-and-notifications.md)).
 The three nights are counted by those notifications, and where they turned the kind off nothing is written.
 Every other pass reads one row for it; the notes are counted only within the round's hours on a night not yet raised, and the rounds since one moved only where notes are open and none is new.

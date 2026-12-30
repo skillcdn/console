@@ -1178,7 +1178,7 @@ function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined):
   const round =
     roundAt == null
       ? "no round is kept"
-      : `an agent account that keeps them is woken for its round at ${roundAt}, while a note is open`;
+      : `told them at ${roundAt}, the hour of the round, while one is open: an agent account by a wake, a person by a notification`;
   return [
     `skills kept by: ${keeper?.called ?? "a member"}  (the notes on the skills wait for them: ${lineToRun("console skills --notes")}; ${round})`,
   ];
@@ -2715,7 +2715,7 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
     "a plugin has something to say to you, an account to link before you use it say, told once",
   added: "you were put in a project, as its member or its owner",
   skills:
-    "for a person who keeps the organization's skills: notes on them wait, told at the hour of the keeper's round",
+    "for whoever keeps the organization's skills: notes on them wait, told at the hour of the keeper's round",
   workspace:
     "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
 };

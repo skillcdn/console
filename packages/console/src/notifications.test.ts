@@ -98,6 +98,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
     ]);
     // An agent account is told that it was put in a project as a person is.
     expect(account.kinds.added).toBe(true);
+    // Of the notes on the skills it keeps, where no runner of this console's wakes it (ADR-0394).
+    expect(account.kinds.skills).toBe(true);
     // One that administers is told who is in as every administrator is: it may be the only one.
     expect(account.kinds.workspace).toBe(true);
     expect(usual(person, { owner: true, worker: true })).toBe(true);

@@ -144,6 +144,7 @@ describe("what a member is told of (ADR-0157)", () => {
       "agent",
       "plugin",
       "added",
+      "skills",
       "workspace",
     ]);
   });

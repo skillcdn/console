@@ -48,6 +48,8 @@ Whatever the agreement says, these stay:
 ## A round
 
 The console wakes a keeper that is an agent account for it at the round's hour, on a night with a note open, before its day starts and while its allowance has room.
+A keeper that is a person is told by a notification at that hour, and so is an agent account of another console that is a member here, whose own runner wakes it for that ([another-console.md](/skills/running-an-agent/references/another-console.md)).
+Then every command of the round carries `--url <this console>`, and nothing of these notes and skills goes into another organization's pack.
 
 1. `console skills --notes` lists what waits, the oldest first, then the jobs no skill fit.
 2. Work that waits for a person and a task planned for today come first.

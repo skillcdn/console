@@ -55,7 +55,7 @@ import { SIGN_IN_URL } from "./testing/harness.js";
 // a keeper who is no administrator reads: Vault is Bob's too, private, with a pack of its own.
 
 const h = boardOf(process.env.TEST_DATABASE_URL, {
-  providers: [createFixtureProvider("gh")],
+  providers: [createFixtureProvider("gh", { more: ["noor"] })],
   admins: ["alice"],
   listed: ["alice", "bob", "eli"],
   clock: { now: () => now },
@@ -378,7 +378,7 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
       .set({ heardAt: now })
       .where(eq(agentRunners.personId, ids.get("mira") ?? ""));
 
-  it("wakes no keeper whose runner was never heard from, and none outside its hours", async () => {
+  it("wakes no keeper whose runner was never heard from, who is told by a notification, and none outside its hours", async () => {
     // Three in the morning on the 11th, where the workspace is: a note waits, and no runner is there.
     expect(await at("2026-11-10T18:00:00.000Z")).toEqual([]);
     await heard();
@@ -388,9 +388,9 @@ describe("the round of whoever keeps the pack (ADR-0178)", () => {
   });
 
   it("wakes the keeper once a night, at its hour, while a note is open", async () => {
-    // Three on the 12th: the one open note, left on the 10th.
+    // Three on the 12th: the one open note, left on the 10th, which a notification said the night before.
     expect(await at("2026-11-11T18:00:00.000Z")).toEqual([
-      "The round of the organization's skills, which you keep: 1 note waits. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes",
+      "The round of the organization's skills, which you keep: 1 note waits, as your last round left it. Nothing in it is urgent: work that waits for a person comes first. Read the notes, and what a keeper does with them: console skills --notes",
     ]);
     // Once: a note left an hour later is the next night's.
     now = new Date("2026-11-11T19:00:00.000Z");
@@ -788,23 +788,23 @@ describe("a round comes again for what the one before left (ADR-0262)", () => {
 });
 
 describe("the round of a person who keeps the pack (ADR-0178)", () => {
-  /** What Bob is told, the newest first. */
-  const list = async () =>
+  /** What Bob is told, or another, the newest first. */
+  const list = async (who = "bob") =>
     (
       await readAs(
         restNotificationsSchema,
-        as("bob"),
+        as(who),
         `${REST_ROUTES.notifications}?limit=${MAX_NOTIFICATIONS_PAGE}`,
       )
     ).items;
-  /** What the pass tells Bob at a moment, and nothing of what he was told before. */
-  const told = async (moment: string) => {
+  /** What the pass tells them at a moment, and nothing of what they were told before. */
+  const told = async (moment: string, who = "bob") => {
     now = new Date(moment);
-    const before = new Set((await list()).map((one) => one.id));
+    const before = new Set((await list(who)).map((one) => one.id));
     // The round is written in one pass, and told of by the next, which reads the feed.
     await wakes.sweep();
     await wakes.sweep();
-    return (await list()).filter((one) => !before.has(one.id));
+    return (await list(who)).filter((one) => !before.has(one.id));
   };
   const turn = (skills: boolean) =>
     send(as("bob"), "PUT", `${REST_ROUTES.notifications}/settings`, { kinds: { skills } });
@@ -862,6 +862,32 @@ describe("the round of a person who keeps the pack (ADR-0178)", () => {
       .set({ usage: [] })
       .where(eq(agentRunners.personId, ids.get("mira") ?? ""));
     expect(await at("2026-12-22T18:00:00.000Z")).toHaveLength(1);
+    expect(await written()).toBe(before);
+  });
+
+  it("tells an agent account whose runner this console never heard, one at another console (ADR-0394), and none it wakes", async () => {
+    ids.set("noor", await makeAgent(as("alice"), { login: "noor", handle: "noor", name: "Noor" }));
+    cookies.set("noor", await h.signIn("noor"));
+    await patchWorkspace("alice", { packKeeperId: ids.get("noor") });
+    expect(await told("2026-12-23T18:00:00.000Z", "noor")).toMatchObject([
+      { kind: "skills", event: { kind: "workspace.notes_waiting" } },
+    ]);
+    expect(await told("2026-12-23T19:00:00.000Z", "noor")).toEqual([]);
+    // Off by its own settings as by anybody's.
+    const off = { kinds: { skills: false } };
+    await send(as("noor"), "PUT", `${REST_ROUTES.notifications}/settings`, off);
+    const before = await written();
+    expect(await told("2026-12-24T18:00:00.000Z", "noor")).toEqual([]);
+    expect(await written()).toBe(before);
+    await send(as("noor"), "PUT", `${REST_ROUTES.notifications}/settings`, {
+      kinds: { skills: true },
+    });
+    // Once its runner is here, its round is a wake.
+    await db()
+      .update(agentRunners)
+      .set({ heardAt: now })
+      .where(eq(agentRunners.personId, ids.get("noor") ?? ""));
+    expect(await told("2026-12-25T18:00:00.000Z", "noor")).toEqual([]);
     expect(await written()).toBe(before);
   });
 });

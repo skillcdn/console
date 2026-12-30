@@ -362,22 +362,28 @@ export async function readPackKeeper(
 
 /** The keeper as the worker reads it for a round (ADR-0262). */
 export interface PackRoundKeeper {
-  /** The keeper, who is in: an agent account whose runner was heard from, or a person. */
+  /** The keeper, who is in. */
   readonly keeper: PersonRecord;
+  /**
+   * Whether the round is a wake of the schedule's: an agent account's whose runner this console
+   * heard from. Anyone else is told by a notification, a person and an agent account whose runner
+   * is at another console (ADR-0394).
+   */
+  readonly woken: boolean;
   /** The hour of the round, `HH:MM` in the workspace's time zone. */
   readonly roundAt: string;
   /** When the console last raised a round. */
   readonly roundedAt: Date | undefined;
   /** The hour the keeper's day starts at, where it keeps one of its own. */
   readonly dayStart: string | undefined;
-  /** Whether a window of its product's allowance that still stands, of those its model draws on, is near its limit: never of a person. */
+  /** Whether a window of its product's allowance that still stands, of those its model draws on, is near its limit: never of a keeper no runner here wakes. */
   readonly short: boolean;
 }
 
 /**
  * Whom a round is for, at a moment: nobody where the workspace names no keeper, keeps no hour
- * for a round, or the keeper is out; nor an agent account whose runner nobody heard from, nor a
- * person who turned the notification of it off, for whom nothing is written night after night.
+ * for a round, or the keeper is out or, woken by no runner here, turned the notification of it
+ * off: for them nothing is written night after night.
  */
 export async function packRoundKeeper(
   database: Database,
@@ -405,16 +411,15 @@ export async function packRoundKeeper(
   }
   const keeper = toPerson(row.keeper);
   const round = { keeper, roundAt: row.roundAt, roundedAt: row.roundedAt ?? undefined };
-  if (keeper.kind !== "agent") {
-    return notificationSettingsOf("person", row.chosen).kinds.skills
-      ? { ...round, dayStart: undefined, short: false }
+  if (keeper.kind !== "agent" || row.heardAt === null) {
+    const kind = keeper.kind === "agent" ? "agent" : "person";
+    return notificationSettingsOf(kind, row.chosen).kinds.skills
+      ? { ...round, woken: false, dayStart: undefined, short: false }
       : undefined;
-  }
-  if (row.heardAt === null) {
-    return undefined;
   }
   return {
     ...round,
+    woken: true,
     dayStart: row.dayStart ?? undefined,
     // Near by its share, or because the product says so itself, as every page reads a window;
     // of the windows the model it runs with draws on (ADR-0262): the week of another model
@@ -454,7 +459,7 @@ export async function packNotesWaiting(
  * How many rounds the console raised for a keeper since a note they read was last left or
  * closed (ADR-0262): the schedule's wakes under the round's key, counted in the account's own
  * record of signals from the latest of those moments, and all of them where there is no note.
- * A person's are the notifications of them. Read from what is kept already, so that the count is
+ * Those told by a notification are the notifications of them. Read from what is kept already, so that the count is
  * a new keeper's from nothing and a wake the account kept for itself under the same key, which
  * it sent, is none of them. Asked only
  * where notes are open and none is new: a new note is a moment after every round before it.
@@ -464,6 +469,8 @@ export async function packRoundsStill(
   input: {
     readonly workspaceId: string;
     readonly keeper: PersonRecord;
+    /** Whether a round of theirs is a wake (`PackRoundKeeper`). */
+    readonly woken: boolean;
     /** The key the round's wake is sent under. */
     readonly key: string;
     readonly readable: SQL;
@@ -473,28 +480,27 @@ export async function packRoundsStill(
   const since = (raised: AnyPgColumn) =>
     sql`${raised} > coalesce(${moved}, '-infinity'::timestamptz)`;
   const rounds = drizzleOf(database).select({ still: count() });
-  const [counted] =
-    input.keeper.kind === "agent"
-      ? await rounds
-          .from(agentSignals)
-          .where(
-            and(
-              eq(agentSignals.personId, input.keeper.id),
-              eq(agentSignals.source, "schedule"),
-              eq(agentSignals.key, input.key),
-              isNull(agentSignals.byId),
-              since(agentSignals.createdAt),
-            ),
-          )
-      : await rounds
-          .from(notifications)
-          .where(
-            and(
-              eq(notifications.personId, input.keeper.id),
-              eq(notifications.kind, "skills"),
-              since(notifications.createdAt),
-            ),
-          );
+  const [counted] = input.woken
+    ? await rounds
+        .from(agentSignals)
+        .where(
+          and(
+            eq(agentSignals.personId, input.keeper.id),
+            eq(agentSignals.source, "schedule"),
+            eq(agentSignals.key, input.key),
+            isNull(agentSignals.byId),
+            since(agentSignals.createdAt),
+          ),
+        )
+    : await rounds
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.personId, input.keeper.id),
+            eq(notifications.kind, "skills"),
+            since(notifications.createdAt),
+          ),
+        );
   return counted?.still ?? 0;
 }
 
@@ -513,7 +519,7 @@ export async function notePackRounded(
 }
 
 /**
- * Raises the round of a keeper who is a person: an event of the workspace, by which the feed's
+ * Raises the round of a keeper no runner here wakes: an event of the workspace, by which the feed's
  * next pass makes their notification as it makes any (ADR-0157). It says that notes wait and
  * nothing more, neither for whom nor how many: every member reads the workspace's feed.
  */

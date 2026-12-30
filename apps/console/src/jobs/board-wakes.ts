@@ -553,13 +553,14 @@ export class BoardWakes {
         : await packRoundsStill(database, {
             workspaceId,
             keeper: round.keeper,
+            woken: round.woken,
             key: PACK_ROUND_KEY,
             readable,
           });
     if (!packRoundDue({ night, lastNight, open: waiting.open, still, short: round.short })) {
       return 0;
     }
-    if (round.keeper.kind !== "agent") {
+    if (!round.woken) {
       await recordPackRound(database, workspaceId, at.now);
       return 0;
     }

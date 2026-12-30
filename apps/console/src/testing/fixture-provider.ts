@@ -35,6 +35,8 @@ export interface FixtureProviderOptions {
    * provider, or made again there under another id, for a sign-in after the first.
    */
   readonly changed?: Readonly<Record<string, Partial<ProviderAccount>>> | undefined;
+  /** Logins the provider has an account for beside its own people's: who signs in as one is named by it alone. */
+  readonly more?: readonly string[] | undefined;
 }
 
 /** An account of the git host that says no more of itself than its login. */
@@ -114,7 +116,12 @@ export function createFixtureProvider(
   key: ProviderKey = "gh",
   options: FixtureProviderOptions = {},
 ): FixtureProvider {
-  const people: Record<string, ProviderAccount> = { ...PEOPLE[key] };
+  const people: Record<string, ProviderAccount> = {
+    ...PEOPLE[key],
+    ...Object.fromEntries(
+      (options.more ?? []).map((login, at) => [login, plain(String(9001 + at), login)]),
+    ),
+  };
   for (const [name, change] of Object.entries(options.changed ?? {})) {
     const account = people[name];
     if (account === undefined) {
