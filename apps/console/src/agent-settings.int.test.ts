@@ -306,6 +306,25 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
     expect(fresh.status).toBe(200);
   });
 
+  it("keeps both of two changes made at one moment, each of a key of its own, and counts both", async () => {
+    let { revision } = await kept(alice, "mira");
+    // Drawn at one moment again and again: one written over would be gone for good.
+    for (let round = 0; round < 8; round += 1) {
+      const cloud = { environment: `env-${round}` };
+      const gather = { every: 20 + round };
+      await Promise.all([
+        changed(bearer(command), "me", { cloud }),
+        changed(fromPages(alice), "mira", { gather }),
+      ]);
+      const stands = await kept(alice, "mira");
+      expect(stands.settings).toMatchObject({ cloud, gather });
+      revision += 2;
+      expect(stands.revision).toBe(revision);
+    }
+    await changed(bearer(command), "me", { cloud: null });
+    await changed(fromPages(alice), "mira", { gather: null });
+  });
+
   it("tells whoever has the account's page open of a change, and of none that changes nothing", async () => {
     const { id } = (await readAs(restAgentSchema, alice, agentPath("mira"))).person;
     const toldBy = (as: As, handle: string, settings: unknown) =>
