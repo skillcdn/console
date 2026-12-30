@@ -509,6 +509,25 @@ export async function linksUnderWay(database: Database): Promise<LinkWork[]> {
   );
 }
 
+/**
+ * Says of every sign-in whose time is over that it is, and lets go of its link, its code and
+ * what its person brought back. The role does so as it looks; this is the worker's, for one
+ * whose role went away while it waited. Answers how many there were.
+ */
+export async function endLinksOver(database: Database, now: Date): Promise<number> {
+  return drizzleOf(database).transaction(async (tx) => {
+    const rows = await tx
+      .update(agentProductLinks)
+      .set({ state: "failed", link: null, code: null, answer: null, problem: "expired" })
+      .where(and(ne(agentProductLinks.state, "failed"), lte(agentProductLinks.endsAt, now)))
+      .returning({ personId: agentProductLinks.personId });
+    for (const { personId } of rows) {
+      await tellAgent(tx, personId);
+    }
+    return rows.length;
+  });
+}
+
 /** Lets go of what was begun and came to nothing, once the page has said it for as long as it does: nobody waits for it, and it names who began it. */
 export async function forgetLinks(database: Database, now: Date): Promise<void> {
   await drizzleOf(database)

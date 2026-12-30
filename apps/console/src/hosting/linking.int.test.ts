@@ -31,7 +31,8 @@ import {
   takeAnswer,
   takeLink,
 } from "../db/queries/product-sign-ins.js";
-import { agentHosted, agentProductLinks, people } from "../db/schema.js";
+import { agentHosted, agentProductLinks, agentProductSignIns, people } from "../db/schema.js";
+import { Janitor } from "../jobs/janitor.js";
 import { type As, apiOf, bearer, boardOf, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { fakeChild } from "../testing/hosted.js";
@@ -115,6 +116,7 @@ async function role(
     now?: () => Date;
     dir?: string;
     room?: Room;
+    linkWithinMs?: number;
   } = {},
 ) {
   volumes += 1;
@@ -152,6 +154,7 @@ async function role(
       linked += 1;
     },
     lookEveryMs: 20,
+    linkWithinMs: over.linkWithinMs,
   });
   const one = {
     instance,
@@ -502,6 +505,112 @@ describe("a sign-in at the product's own page", () => {
     await send(alice, "DELETE", `${signInsPath}/linking`);
     await expect.poll(() => one.signIns.waits(), within).toBe(false);
     expect(room.take("north")).toBeDefined();
+  });
+
+  it("comes to nothing where the command says nothing in the time it is given for its link, and gives its room back", async () => {
+    const silent = fakeChild({ signalled: (signal) => silent.exits(null, signal) });
+    const room = createRoom({ atOnce: 2, aWorkspace: 1 });
+    const one = await role(() => silent.child, { linkWithinMs: 60, room });
+    await begin("codex-cloud");
+    await expect.poll(async () => (await linking())?.problem, within).toBe("link");
+    expect(silent.killed).toContain("SIGKILL");
+    await expect.poll(() => one.signIns.waits(), within).toBe(false);
+    expect(inside(one.dir)).toEqual([]);
+    expect(room.take("north")).toBeDefined();
+  });
+
+  it("gives back the room it took for one that is another process's by the time it asks", async () => {
+    const all = createRoom({ atOnce: 2, aWorkspace: 1 });
+    let took = (): void => undefined;
+    const tookSome = new Promise<void>((resolve) => {
+      took = resolve;
+    });
+    const room: Room = {
+      take: (workspace) => {
+        const leave = all.take(workspace);
+        took();
+        return leave;
+      },
+    };
+    await begin("codex-cloud");
+    const { id } = await linkRow();
+    let one: Awaited<ReturnType<typeof role>> | undefined;
+    // The row is held while the process reads it as nobody's, and is another's once it is let go.
+    await drizzleOf(h.database).transaction(async (tx) => {
+      await tx
+        .update(agentProductLinks)
+        .set({ heldBy: randomUUID() })
+        .where(eq(agentProductLinks.id, id));
+      one = await role(codexSignIn().spawn, { room });
+      await tookSome;
+    });
+    await expect.poll(async () => (await linking())?.problem, within).toBe("cut");
+    expect(one?.signIns.waits()).toBe(false);
+    expect(all.take("north")).toBeDefined();
+  });
+
+  it("is no account's that is out by the time its person signed in", async () => {
+    await begin("codex-cloud");
+    const instance = randomUUID();
+    await heldBy(instance);
+    const row = await linkRow();
+    const status = (to: "active" | "deactivated") =>
+      drizzleOf(h.database)
+        .update(people)
+        .set({ status: to, deactivatedAt: to === "active" ? null : new Date() })
+        .where(eq(people.id, mira));
+    const finish = () =>
+      finishLink(h.database, secrets, {
+        link: { id: row.id, personId: mira, heldBy: instance },
+        files: { "auth.json": "{}" },
+        now: new Date(),
+      });
+    await status("deactivated");
+    try {
+      expect(await finish()).toBe(false);
+      expect(
+        await drizzleOf(h.database)
+          .select({ driver: agentProductSignIns.driver })
+          .from(agentProductSignIns)
+          .where(eq(agentProductSignIns.personId, mira)),
+      ).toEqual([]);
+    } finally {
+      await status("active");
+    }
+    // It was that alone: with the account in, the same is linked.
+    expect(await finish()).toBe(true);
+  });
+
+  it("is let go of by the worker where the role went away while it waited: its link, its code and what was brought back", async () => {
+    let ahead = 0;
+    const janitor = new Janitor({
+      database: h.database,
+      clock: { now: () => new Date(Date.now() + ahead) },
+      logger: pino({ level: "silent" }),
+      sessionHistoryDays: 90,
+    });
+    await begin("claude-cloud");
+    await heldBy(randomUUID());
+    await drizzleOf(h.database)
+      .update(agentProductLinks)
+      .set({ code: "QK7M-2XW9P", answer: "sealed" })
+      .where(eq(agentProductLinks.personId, mira));
+    await janitor.sweep();
+    // Its time is not over: whoever began it is at it still.
+    expect(await linkRow()).toMatchObject({ state: "shown", code: "QK7M-2XW9P" });
+    ahead = 15 * 60_000 + 1000;
+    await janitor.sweep();
+    expect(await linkRow()).toMatchObject({
+      state: "failed",
+      problem: "expired",
+      link: null,
+      code: null,
+      answer: null,
+    });
+    // And of the row itself a day later, which says who began it.
+    ahead += 86_400_000;
+    await janitor.sweep();
+    expect(await linking()).toBeNull();
   });
 
   it("is forgotten a day after it came to nothing", async () => {

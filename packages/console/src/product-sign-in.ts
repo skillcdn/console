@@ -9,6 +9,13 @@ import { restPersonSchema } from "./schemas.js";
 /** How long a sign-in that was begun waits for its person, in minutes: as long as the codes the products give. */
 export const LINK_MINUTES = 15;
 
+/**
+ * How long what the product gave for one is kept at the most, its link and its code, in minutes:
+ * the wait for its role, the wait for its person, and two rounds of the worker's sweep, which
+ * ends one whose role went away.
+ */
+export const LINK_KEPT_MINUTES = 2 * LINK_MINUTES + 30;
+
 /** How long one that came to nothing is kept after its end, with who began it and why, in hours: what the account's page says of it. */
 export const LINK_FAILED_HOURS = 24;
 

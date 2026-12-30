@@ -9,7 +9,7 @@ import {
   TRANSCRIPT_READ_DAYS,
 } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
-import { LINK_FAILED_HOURS, LINK_MINUTES } from "../product-sign-in.js";
+import { LINK_FAILED_HOURS, LINK_KEPT_MINUTES } from "../product-sign-in.js";
 import { outsideHref } from "../workspace-lines.js";
 
 // What the console keeps (ADR-0347): of a person, of an agent account and of whoever writes
@@ -78,7 +78,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
           ...person.rows,
           {
             name: person.connects.name,
-            says: person.connects.says(LINK_MINUTES, LINK_FAILED_HOURS),
+            says: person.connects.says(LINK_KEPT_MINUTES, LINK_FAILED_HOURS),
           },
           person.log,
         ]}

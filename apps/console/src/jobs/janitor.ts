@@ -4,6 +4,7 @@ import type { Database } from "../db/client.js";
 import { deleteExpiredConnectRequests } from "../db/queries/connect.js";
 import { deleteNotificationsBefore } from "../db/queries/notifications.js";
 import { sweepPluginEvents } from "../db/queries/plugin-board.js";
+import { endLinksOver, forgetLinks } from "../db/queries/product-sign-ins.js";
 import { sweepSessions } from "../db/queries/sessions.js";
 import { deleteExpiredTokens } from "../db/queries/tokens.js";
 import type { Logger } from "../logger.js";
@@ -13,7 +14,8 @@ import type { Clock } from "../ports/clock.js";
 /**
  * Removes what time has ended: tokens and connection requests past their end, the sessions past
  * theirs, which it marks as past sign-ins first where the deployment keeps a history of them and
- * removes once that history is over (ADR-0256), and
+ * removes once that history is over (ADR-0256), the link and the code of a product's sign-in that
+ * was begun and whose time is over (ADR-0387), and
  * the notifications older than a member's list keeps (ADR-0157), whose record is the feed. None of it is needed for correctness,
  * since every read checks the time itself; this only keeps the tables from growing.
  *
@@ -54,6 +56,8 @@ export class Janitor {
         const tokens = await deleteExpiredTokens(this.#database, now);
         const requests = await deleteExpiredConnectRequests(this.#database, now);
         const uploads = await deleteExpiredUploads(this.#database, now);
+        const signInsBegun = await endLinksOver(this.#database, now);
+        await forgetLinks(this.#database, now);
         const pluginEvents = await sweepPluginEvents(this.#database, {
           before: new Date(now.getTime() - PLUGIN_EVENT_DAYS * 86_400_000),
           keep: PLUGIN_EVENTS_KEPT,
@@ -68,6 +72,7 @@ export class Janitor {
           tokens > 0 ||
           requests > 0 ||
           uploads > 0 ||
+          signInsBegun > 0 ||
           pluginEvents > 0 ||
           notifications > 0
         ) {
@@ -78,6 +83,7 @@ export class Janitor {
               tokens,
               requests,
               uploads,
+              signInsBegun,
               pluginEvents,
               notifications,
             },

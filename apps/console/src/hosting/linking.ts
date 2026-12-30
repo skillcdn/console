@@ -306,10 +306,19 @@ export function createLinking(options: {
         const leave = options.room.take(options.workspace);
         if (leave === undefined) {
           await sayLink(database, row, { state: "failed", problem: "room" });
-        } else if (await takeLink(database, row.id, options.instance)) {
-          under.set(row.id, begin(row, leave));
         } else {
-          leave();
+          let taken = false;
+          try {
+            taken = await takeLink(database, row.id, options.instance);
+          } finally {
+            // Another's by now, or not to be asked: what was taken for it is given back.
+            if (!taken) {
+              leave();
+            }
+          }
+          if (taken) {
+            under.set(row.id, begin(row, leave));
+          }
         }
       }
     }
@@ -361,6 +370,7 @@ export function holdSignIns(options: {
   readonly logger: Logger;
   readonly linked: () => void;
   readonly lookEveryMs?: number | undefined;
+  readonly linkWithinMs?: number | undefined;
 }): HeldSignIns {
   const { database, config, host, logger } = options;
   const { products, sends, instance, clock } = host;
@@ -376,6 +386,7 @@ export function holdSignIns(options: {
     clock,
     logger,
     linked: options.linked,
+    linkWithinMs: options.linkWithinMs,
   });
   const look = (): void => {
     linking.look().catch((error: unknown) => {

@@ -9,7 +9,7 @@ import {
   TRANSCRIPT_READ_DAYS,
 } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
-import { LINK_FAILED_HOURS, LINK_MINUTES } from "../product-sign-in.js";
+import { LINK_FAILED_HOURS, LINK_KEPT_MINUTES } from "../product-sign-in.js";
 import { count, drawn, drawnIn, textOf } from "../testing/drawing.js";
 import { WhatIsKept } from "./what-is-kept.js";
 
@@ -52,7 +52,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     );
     expect(text).toContain(`With a message go up to ${MAX_SAID_BEFORE} written before it`);
     // And of what goes by itself, each with the figure that its removal goes by.
-    expect(text).toContain(`you are signing in, ${LINK_MINUTES} minutes at the most`);
+    expect(text).toContain(`you are signing in, ${LINK_KEPT_MINUTES} minutes at the most`);
     expect(text).toContain(`what went wrong, for ${LINK_FAILED_HOURS} hours after`);
     expect(text).toContain(`until ${MAX_OUTSIDERS_KEPT} others have written to it after you`);
     expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
