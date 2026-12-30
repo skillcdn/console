@@ -462,4 +462,25 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     ).toEqual({ items: [] });
     expect((await raised("stock")).at(-1)?.text).toBe(taken?.text);
   });
+
+  it("is counted back where a pass went by a clock that ran ahead", async () => {
+    await kept({ key: "lines", every: DAILY, text: "The lines." });
+    await kept({ key: "look", every: { hours: 4 }, text: "Look." });
+    await at("2027-12-31T00:00:03.000Z");
+    // Read where they are kept: no session outlives a year.
+    const [lines] = await drizzleOf(h.database)
+      .select({ at: agentWakes.at })
+      .from(agentWakes)
+      .where(and(eq(agentWakes.personId, miraId), eq(agentWakes.key, "lines")));
+    expect(lines?.at).toEqual(new Date("2028-01-01T00:00:00.000Z"));
+    // The first of one that comes every so many hours is a moment its account said, as far off
+    // as it may be, and stays that.
+    now = new Date("2026-12-30T01:00:00.000Z");
+    const first = "2027-01-20T00:00:00.000Z";
+    await kept({ key: "later", every: { hours: 4 }, at: first, text: "Later." });
+    await at("2026-12-30T01:00:05.000Z");
+    expect((await one("lines"))?.at).toBe("2026-12-31T00:00:00.000Z");
+    expect((await one("look"))?.at).toBe("2026-12-30T05:00:05.000Z");
+    expect((await one("later"))?.at).toBe(first);
+  });
 });

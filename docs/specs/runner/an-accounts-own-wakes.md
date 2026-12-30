@@ -33,7 +33,7 @@ What an account is to do every morning or each Monday is a wake that comes again
   One that comes again takes the place of whatever is kept under the name, and the answer says what that was (`replaced`); without `text`, the words of the one it takes the place of stay.
 - **The workspace's clock** counts its times, here and at each raising, so that nine o'clock stays nine o'clock through a change of summer time.
   An hour the clock skips that night comes just past it, and one it says twice comes once.
-  Where the workspace's time zone is changed, the worker counts the next time anew by the new clock.
+  Where the workspace's time zone is changed, the worker counts the next time anew by the new clock, and so it does of one that stands further off than its rhythm can put it, a pass having gone by a clock that ran ahead.
 - **The worker raises it** at its time and moves its row to the next in the same transaction: once, whatever number of workers pass.
   What the agent reads is its own words and, behind an empty line, one line of the console's: that it comes again by itself and how often, when it was raised last and how the turn went that took it, where the console knows, and the command that ends it.
 - **What piled up is one wake.**

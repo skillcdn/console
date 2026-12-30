@@ -1,5 +1,5 @@
 import { everyWords, type RestRhythm } from "@skillcdn/console/api";
-import { and, asc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { nextTime, timesCome } from "../../comes-again.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -330,9 +330,21 @@ export async function dueOwnWakes(
 }
 
 /**
+ * Whether a wake that comes again is further off than its rhythm can put it, as after a pass whose
+ * clock ran ahead: more than a month and a day for one by the clock, more than its hours and a
+ * day for one that comes every so many, whose first time alone is a moment its account said.
+ */
+const tooFarOff = (now: Date) => sql<boolean>`coalesce(
+  ${agentWakes.at} - ${now}::timestamptz > case
+    when ${agentWakes.every}->>'hours' is null then interval '32 days'
+    when ${agentWakes.raisedAt} >= ${agentWakes.createdAt}
+      then make_interval(hours => (${agentWakes.every}->>'hours')::int + 24)
+  end, false)`;
+
+/**
  * Counts the next times anew of the wakes that come again and were counted in another zone than
- * the workspace's is now (ADR-0397). One whose moment has come is raised first, and counted on
- * from there in the zone that is.
+ * the workspace's is now (ADR-0397), or that stand too far off. One whose moment has come is
+ * raised first, and counted on from there in the zone that is.
  */
 export async function recountOwnWakes(
   database: Database,
@@ -342,20 +354,20 @@ export async function recountOwnWakes(
 ): Promise<void> {
   const db = drizzleOf(database);
   const others = await db
-    .select({ wake: agentWakes })
+    .select({ wake: agentWakes, far: tooFarOff(now) })
     .from(agentWakes)
     .innerJoin(people, eq(people.id, agentWakes.personId))
     .where(
       and(
         eq(people.workspaceId, workspaceId),
         isNotNull(agentWakes.every),
-        sql`${agentWakes.zone} is distinct from ${zone}`,
+        or(sql`${agentWakes.zone} is distinct from ${zone}`, tooFarOff(now)),
         sql`${agentWakes.at} > ${now}`,
       ),
     );
-  for (const { wake } of others) {
+  for (const { wake, far } of others) {
     if (wake.every !== null) {
-      const at = wake.every.hours === undefined ? nextTime(wake.every, zone, now) : wake.at;
+      const at = wake.every.hours === undefined || far ? nextTime(wake.every, zone, now) : wake.at;
       await db
         .update(agentWakes)
         .set({ at, zone })
