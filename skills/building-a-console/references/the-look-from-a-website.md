@@ -27,7 +27,7 @@ The mapping is shown at the plan as a table, value by value, before a file is wr
   Take the site's dark or black variant first (its header on a light page, a light-mode asset, a `prefers-color-scheme` rule).
   Found none, and the mark is one colour: recolour it to the pages' text colour, with the person's word, since the mark is theirs.
   A mark of several colours on a light fill: keep its fill as a rounded square behind it.
-- **A dark or saturated primary colour** becomes the accent: `--sc-color-accent` and its family (`-solid`, `-contrast`, `-subtle`), as the package's README lists them.
+- **A dark or saturated primary colour** becomes the accent: `--sc-color-accent` and its family (`-solid`, `-contrast`, `-subtle`), each said in `src/styles/tokens.css`.
 - **A pale primary colour** tints the field: `--sc-field-gradient`, with a darker shade of it as the accent, since an accent must read on the light field.
 - **Contrast is checked**, not assumed: the accent on the field, and text on the panes, at the 4.5:1 of WCAG AA for text; a shade is moved until it passes, and the plan says which.
 - **The type follows the rules of the skill**: scripts, styles and fonts are bundled, never loaded from a CDN or written inline.

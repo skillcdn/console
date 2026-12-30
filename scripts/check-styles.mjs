@@ -288,7 +288,7 @@ for (const file of files) {
       fail(
         `${STYLES_DIR}/${file.name}:${index + 1}`,
         `writes a colour: ${line.trim()}`,
-        "Read it from a token (var(--sc-color-...)). A colour the tokens lack is a new token in tokens.css, listed in packages/console/README.md and in src/tokens.ts.",
+        "Read it from a token (var(--sc-color-...)). A colour the tokens lack is a new token in tokens.css, listed in src/tokens.ts.",
       );
     }
   }

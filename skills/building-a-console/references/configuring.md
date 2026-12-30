@@ -1,7 +1,7 @@
 # Configuring a console
 
 What `createConsole` takes, how the look is set, how marks, icons and faces go in, how a language is added, when a component is replaced and how a page of one's own is composed, and what a script against the API uses.
-The package's README lists every export and every token, and the types under `dist/` are exact; this page says what goes where.
+The package's README says where to begin, the types under `dist/` are exact, and `src/styles/tokens.css` has every token with what it is for; this page says what goes where.
 
 ## The configuration
 
@@ -26,7 +26,7 @@ One of these needs more than its row:
 
 ## The look
 
-The tokens, `--sc-*` on `:root` in the package's `console.css`, grouped as the README lists them (the colours, the glass, the field, the radii, the type), are set in a stylesheet of the console's own loaded after the package's; the blocks are styled by their `sc-` classes.
+The tokens, `--sc-*` on `:root` in the package's `console.css` (the colours, the glass, the field, the radii, the type), are set in a stylesheet of the console's own loaded after the package's; the blocks are styled by their `sc-` classes.
 A dark or saturated colour becomes the accent, `--sc-color-accent` and its family (`-solid`, `-contrast`, `-subtle`); a pale one tints the field, `--sc-field-gradient`, with a darker shade of it as the accent, since an accent must read on the light field.
 The mapping is shown at the plan, value by value, with the contrast checked at 4.5:1 for text ([the-look-from-a-website.md](the-look-from-a-website.md)).
 The pages are light by default ([ADR-0040](/docs/adr/look.md)); darkening them is the person's word, not the default.

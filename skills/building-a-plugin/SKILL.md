@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: A shell with Node.js 24 or newer, npm and git, and an agent that reads and writes files. For running the plugin on a local console, Docker for the database and a checkout of the console's repository, where signing in needs a GitHub OAuth app of the person's own, as the console's README says. The console command is optional, for running the plugin's commands as an agent would. No key of the agent's own is needed, and it never sees a token.
 metadata:
   author: skillcdn
-  version: "1.23"
+  version: "1.24"
 skillcdn:
   translations:
     ko:
@@ -51,7 +51,7 @@ Where this skill and the specification differ, the specification is right.
    then, when the plugin has pages, [the frame](/docs/specs/plugins/the-frame.md), [the bridge](/docs/specs/plugins/the-bridge.md) and [tabs, widgets and the look](/docs/specs/plugins/tabs-widgets-and-look.md).
    Before the check: [the security model](/docs/specs/plugins/security-and-limits.md#security-model), [limits and refusals](/docs/specs/plugins/security-and-limits.md#limits-and-refusals) and [authoring](/docs/specs/plugins/authoring.md).
 2. The plugin `console-plugin init` writes (phase 2): the smallest complete plugin, and `examples/plugin-hello` of the console's repository is the same plugin built.
-3. The package's README, "A plugin": the shape of `definePlugin` and its definers, `connect()` of the web bundle, `createTestContext` of the tests and the two commands, in a page.
+3. The package's README, "Writing a plugin": the shape of `definePlugin` and its definers, `connect()` of the web bundle, `createTestContext` of the tests and the two commands, in a page.
 4. [deploy/README.md, "Plugins in the image"](/deploy/README.md#plugins-in-the-image): how a deployment installs the plugin, and what `storage:sql`, an `outbound` host or files ask of it, which the hand-over of phase 5 names.
 5. The decisions, for why: [ADR-0051](/docs/adr/plugins.md) (records or a schema), [ADR-0052](/docs/adr/plugin-permissions.md) (the board project),
    [ADR-0053](/docs/adr/plugins.md) (one command for agents), [ADR-0054](/docs/adr/plugin-frames.md) (the frames).

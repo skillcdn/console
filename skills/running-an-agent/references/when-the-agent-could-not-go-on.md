@@ -15,7 +15,7 @@ A stop, a restart and a reset end the session at once, subagents and all ([ADR-0
 | `failed` | Its product could not go on: not signed in, it did not start, its subscription is used up until a window resets (`usage_limit`), or its machine, its runner or its product ended in the middle of its work four times in a row (`cut_again`) | Mend what the reason says, the product's sign-in on its machine for `sign_in`, then Restart on its page (`console agent restart <handle>`). |
 | `unheard` | Its runner said nothing for five minutes | Look at the machine: is it on and awake, is the OS account logged in, or, where the machine's own service keeps the runner on a Mac (`launchd-daemon`), was the administrator's line run and is the disk unlocked. |
 
-One of these needs more than its row:
+Two of these need more than their row:
 
 - `failed`: For `usage_limit` there is nothing to mend: the page says until when, what reaches the agent meanwhile is kept, and its runner brings it back at the reset by itself.
   For `cut_again`, read on its session's record what it ran last before each cut, and tell it to do that otherwise: what a supervisor sends is tried at once.

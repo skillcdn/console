@@ -1,6 +1,8 @@
 # Getting help
 
-The SkillCDN Console is in beta: [what a release keeps](docs/specs/stability.md) says what you can build on.
+The SkillCDN Console is in beta.
+From 0.9.0 a release keeps what you build on and announces a line of versions ahead what has to go, unless a security fault or somebody outside forces it; the look of the pages and the components of the package still change with any release.
+[What a release keeps](docs/specs/stability.md) says which is which, and this page where to say that something is wrong.
 
 | You have... | Go to |
 |---|---|

@@ -171,7 +171,7 @@ Two things come sooner than that.
   So does what a request may say now and a console of an earlier release refuses, a key of an object that refuses the ones it does not know among it, unless it is written down that only a console that takes it is sent it.
   What `cloud` takes, of the two new drivers, is left out of both.
   What goes of it is named in `scripts/taken-away.json` as a line of a record is.
-  The step that versions a release takes the snapshot, and nobody by hand once 0.9.0 is out.
+  The step that versions a release takes the snapshot, and nobody by hand.
 - **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
   From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
 - **The floors** of the command and the console stand where the last release had them, but for a line's first release: the rule of two lines raises them there to the first version of the line before, with no mark.

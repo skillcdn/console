@@ -47,5 +47,5 @@ A component sets a style on an element (`style={...}`) only for a measure it com
 
 - **A variant** (another size, another tone) is a class of the part, in its file, named `sc-<part>-<variant>`. Say what it is for in the row.
 - **A new part** is a file `parts/<name>.css`, its import in `console.css` among the parts, and a row of the catalogue. It reads every value from the tokens, takes its name from what it is and not from the page it was first needed on, and has a place on `/parts` of the development server (`apps/console/web/src/parts.tsx`), where it is looked at by itself.
-- **A new value** (a colour, a size) is a token in `tokens.css`, listed in the package's `README.md` and in `src/tokens.ts`, which sends the tokens to a plugin's pages.
+- **A new value** (a colour, a size) is a token in `tokens.css`, listed in `src/tokens.ts`, which sends the tokens to a plugin's pages.
 - **Taking a part out** takes its file, its import and its row, in the change that takes its last use.

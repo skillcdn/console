@@ -3,14 +3,14 @@
 The single deployable of the console: the API people and agents talk to, the worker, the migrations, and the default UI, in one image whose container command selects the role, `api`, `worker`, `runner` or `migrate`, or `verify` or `admin`, which are run by hand ([ADR-0002](../../docs/adr/deploy.md)).
 What it does and how its parts fit together is in [docs/architecture.md](../../docs/architecture.md); what to build next is in [docs/roadmap.md](../../docs/roadmap.md).
 
-| Role | Command | Purpose | Status |
-|---|---|---|---|
-| `api` | `node dist/main.js api` | Serves HTTP: the probes, signing in and who is signed in, the [REST API](../../docs/specs/rest.md) of the board with its live feed, which people's pages and agents' commands both work through, and the default UI from `WEB_ROOT`. Stateless. | implemented |
-| `worker` | `node dist/main.js worker` | The schedules, each on a timer | implemented |
-| `runner` | `node dist/main.js runner` | Runs the agent accounts whose settings say that they run at the console, all in one process and with nothing listening ([ADR-0380](../../docs/adr/runner-service.md)). A deployment starts it or does not. | implemented |
-| `migrate` | `node dist/main.js migrate` | Applies pending migrations, then exits. With the word `reseal` (`migrate reseal`), no migration: seals again, under the current `AUTH_SECRET`, every value that only `AUTH_SECRET_PREVIOUS` opens, says how many of each kind and how many are left, and exits, `1` where one is left ([ADR-0127](../../docs/adr/deploy.md)). | implemented |
-| `verify` | `node dist/main.js verify [<month>...]` | Checks the transcript of the months named, or of every month whose events are there, against the chains their sessions keep ([ADR-0090](../../docs/adr/transcript-and-usage.md)): a line for every session that does not hold, a last line with the counts, and exit code 1 where one does not. Reads, and changes nothing. | implemented |
-| `admin` | `node dist/main.js admin grant <login>`, `admin revoke <login>`, `admin list` | Keeps who administers the workspace, the database's record ([ADR-0244](../../docs/adr/workspace.md)): makes a login an administrator, takes that back, or lists who administers ([the first administrator](../../deploy/README.md#the-first-administrator)). Writes to the database alone, then exits. | implemented |
+| Role | Command | Purpose |
+|---|---|---|
+| `api` | `node dist/main.js api` | Serves HTTP: the probes, signing in and who is signed in, the [REST API](../../docs/specs/rest.md) of the board with its live feed, which people's pages and agents' commands both work through, and the default UI from `WEB_ROOT`. Stateless. |
+| `worker` | `node dist/main.js worker` | The schedules, each on a timer |
+| `runner` | `node dist/main.js runner` | Runs the agent accounts whose settings say that they run at the console, all in one process and with nothing listening ([ADR-0380](../../docs/adr/runner-service.md)). A deployment starts it or does not. |
+| `migrate` | `node dist/main.js migrate` | Applies pending migrations, then exits. With the word `reseal` (`migrate reseal`), no migration: seals again, under the current `AUTH_SECRET`, every value that only `AUTH_SECRET_PREVIOUS` opens, says how many of each kind and how many are left, and exits, `1` where one is left ([ADR-0127](../../docs/adr/deploy.md)). |
+| `verify` | `node dist/main.js verify [<month>...]` | Checks the transcript of the months named, or of every month whose events are there, against the chains their sessions keep ([ADR-0090](../../docs/adr/transcript-and-usage.md)): a line for every session that does not hold, a last line with the counts, and exit code 1 where one does not. Reads, and changes nothing. |
+| `admin` | `node dist/main.js admin grant <login>`, `admin revoke <login>`, `admin list` | Keeps who administers the workspace, the database's record ([ADR-0244](../../docs/adr/workspace.md), [the first administrator](../../deploy/README.md#the-first-administrator)), then exits. `admin workspace ...` looks after the workspaces of a deployment that holds several ([its words](../../deploy/workspaces.md#the-words-of-admin-workspace)). |
 
 One of these needs more than its row:
 

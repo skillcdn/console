@@ -21,7 +21,7 @@ The console's page and the frame speak over `postMessage`, every message `{ v: 1
 | the frame | `download` | `id` of a file, which the page downloads |
 | the frame | `subscribe` | `kinds`, to receive `event` |
 
-One of these needs more than its row:
+Three of these need more than their row:
 
 - `init`: `workspace: { name, language, languages, timeZone, weekStart, firstDay }` (`language` the workspace's language, `en` where none is set, first in `languages`;
   `firstDay` the day a week begins on as the console's own calendars have it, the workspace's setting or, on `auto`, the device's, 1 for Monday to 7 for Sunday, for a calendar to start from), `roles`, `path` (what follows the page in the address), `language`, `theme: { [token]: value }`.

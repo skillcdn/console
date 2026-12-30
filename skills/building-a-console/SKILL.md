@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: A shell with Node.js 24 or newer and npm or pnpm, and an agent that reads and writes files. For looking at the pages against a board, the console command signed in by a person. A browser the agent can drive is optional. No key of the agent's own is needed, and it never sees a token.
 metadata:
   author: skillcdn
-  version: "1.14"
+  version: "1.15"
 skillcdn:
   translations:
     ko:
@@ -43,7 +43,7 @@ Nothing of the server is built: a console shows an organization's board through 
 Nothing here restates them: they are the contract, current at the version installed.
 
 1. **The package's README**: `node_modules/@skillcdn/console/README.md` once installed, [`packages/console/README.md`](/packages/console/README.md) in the console's repository.
-   Every export by layer and what each takes, the styles, the languages, and "A console of your own" with two of the four files to write.
+   The exports to begin with, by layer and by page, the styles, the languages, and "A console of your own" with two of the four files to write.
 2. **The types**: `node_modules/@skillcdn/console/dist/index.d.ts`, `api.d.ts`, `cli.d.ts` and `web.d.ts`: the exact props of every component and the shape of every answer, with the comment that says what each is for.
 3. **The sources**, shipped with the package under `src/`: `console.tsx` (how the default console composes the pages from the components, routes, and loads its data), `components/*.tsx` (each component and what it renders),
    `data.ts` (how the workspace and a project are loaded, with `kept.ts`, which keeps every piece a page shows current, and `changes-stream.ts`, by which the console names what changed), `styles/` (the tokens, `--sc-*`, in `tokens.css`;
@@ -68,7 +68,7 @@ Nothing here restates them: they are the contract, current at the version instal
 | The name | Not asked: the server names the board (`WORKSPACE_NAME`, conventionally the organization or the person it is for, then Console: `Acme Console`), and `title` is only what the page says until the server answers. `index.html` gets the board's name, as `console whoami` prints it, for its `<title>`, and the organization's language for `lang`. |
 | The console's address | For running one's own, what `console whoami` says. A script takes `CONSOLE_URL` and `CONSOLE_TOKEN` from the environment, never from a file in the repository. |
 
-One of these needs more than its row:
+Two of these need more than their row:
 
 - Where the organization's build goes: the source in `console-ui/` of that repository, which its workflow builds on every push, an existing `console-ui/` there being the console to change, not to start over; a repository of its own whose build goes beside the Dockerfile of [deploy/README.md](/deploy/README.md) "A custom console in the image"; or the build in the directory.
 
