@@ -80,6 +80,21 @@ describe("people", () => {
     );
   });
 
+  it("offers an agent account that administers everyone's manager but its own (ADR-0180)", () => {
+    const mira = agentAccount({ login: "carol", role: "admin", managerId: BOB.id });
+    const change = drawPeopleList({
+      people: [ALICE, BOB, mira],
+      me: mira,
+      onChangeManager: nothing,
+    });
+    expect(change.match(/aria-label="Manager of [^"]*"/g)).toEqual([
+      'aria-label="Manager of Alice Example"',
+      'aria-label="Manager of bob"',
+    ]);
+    // It reads whom it reports to, as everyone does.
+    expect(change).toMatch(/<dt>Manager<\/dt><dd><span class="sc-person"[^>]*>.*?bob/);
+  });
+
   it("says on an agent account's card how much of its product's allowance is used, as the agents' list does (ADR-0156, board #981)", () => {
     const mira = agentAccount({ login: "carol" });
     const rae: RestPerson = { ...mira, id: idOf("a"), handle: "rae" };

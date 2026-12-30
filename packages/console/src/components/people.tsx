@@ -370,7 +370,8 @@ export function PeopleList(props: PeopleListProps) {
           <div className="sc-person-fact">
             <dt>{people.manager}</dt>
             <dd>
-              {props.onChangeManager === undefined ? (
+              {/* An agent account that administers names everyone's manager but its own (ADR-0180). */}
+              {props.onChangeManager === undefined || (agent && props.me?.id === person.id) ? (
                 manager === undefined ? (
                   <span className="sc-muted">{people.nobody}</span>
                 ) : (
