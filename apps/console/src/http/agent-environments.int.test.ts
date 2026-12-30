@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import process from "node:process";
 import {
   agentPath,
@@ -15,8 +16,9 @@ import {
   restSessionsSchema,
 } from "@skillcdn/console/api";
 import { WITHHELD } from "@skillcdn/console/runner";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { hashToken } from "../auth/secrets.js";
 import { COMMAND_SESSION_PREFIX } from "../auth/sessions.js";
 import { drizzleOf } from "../db/client.js";
 import { findSessionsStanding, sweepSessions } from "../db/queries/sessions.js";
@@ -355,15 +357,31 @@ describe("a sign-in of an agent account for an environment", () => {
       403,
       "auth.deactivated",
     ]);
+    // A runner's of the console's own as well, which is moved on while its run lasts.
+    await drizzleOf(h.database)
+      .insert(sessions)
+      .values({
+        personId: mira,
+        kind: "command",
+        madeFor: "runner",
+        tokenHash: hashToken(randomUUID()),
+        expiresAt: new Date(Date.now() + DAY),
+        lastSeenAt: new Date(),
+      });
+    const left = async () =>
+      (
+        await drizzleOf(h.database)
+          .select({ madeFor: sessions.madeFor })
+          .from(sessions)
+          .where(isNotNull(sessions.madeFor))
+      ).map((row) => row.madeFor);
+    expect(await left()).toEqual(expect.arrayContaining(["environment", "runner"]));
+    // With the history of past sign-ins a deployment keeps unless it says otherwise: neither is one.
     await sweepSessions(
       h.database,
       new Date(Date.now() + (DEFAULT_ENVIRONMENT_DAYS + 1) * DAY),
-      DAY,
+      90 * DAY,
     );
-    const left = await drizzleOf(h.database)
-      .select({ id: sessions.id })
-      .from(sessions)
-      .where(eq(sessions.madeFor, "environment"));
-    expect(left).toEqual([]);
+    expect(await left()).toEqual([]);
   });
 });

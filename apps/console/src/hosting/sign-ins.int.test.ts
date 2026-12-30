@@ -259,7 +259,7 @@ describe("the sign-ins of two workspaces with four accounts each", () => {
       await link(account);
     }
     const dir = join(root, "mixed");
-    /** The writings the products made, by the account: the last kept is one of them. */
+    /** How many writings of each account's sign-in there were, each numbered as it was written. */
     const written = new Map(every().map((account) => [account.personId, 1]));
     const answers = (handed: Handed, child: Fake): void => {
       const how = draw(8);
@@ -376,13 +376,26 @@ describe("the sign-ins of two workspaces with four accounts each", () => {
       expect(CALL_ENVIRONMENT).toEqual(expect.arrayContaining(Object.keys(handed.env)));
       expect(existsSync(handed.folder)).toBe(false);
     }
-    // What each account is left with opens, is its own, and is what its product wrote last of
-    // what was kept: no writing of another's, and none older than one that a call began with.
+    // What each account is left with opens, is its own, and is no older than what any of its
+    // calls began with: a writing that was kept is never lost to one before it.
     const last = await roleOver(dir, () => undefined);
+    const writingIn = (account: SendAccount, text: string | undefined): number =>
+      Number(new RegExp(`invented-${account.personId}-([0-9]+)"`).exec(text ?? "")?.[1]);
+    let renewed = 0;
     for (const account of every()) {
-      const text = (await opened(account, last.instance))?.files[first(account)] ?? "";
-      expect(text).toContain(`invented-${account.personId}-`);
+      const left = writingIn(
+        account,
+        (await opened(account, last.instance))?.files[first(account)],
+      );
+      const { folder } = HOMES[account.driver];
+      const begunWith = calls
+        .filter((handed) => whoseSignIn(handed, account.driver) === account.personId)
+        .map((handed) => writingIn(account, handed.files[`home/${folder}/${first(account)}`]));
+      expect(left).toBeGreaterThanOrEqual(Math.max(...begunWith));
+      expect(left).toBeLessThanOrEqual(written.get(account.personId) ?? 0);
+      renewed += left > 1 ? 1 : 0;
     }
+    expect(renewed).toBeGreaterThan(0);
     await last.sends.close();
     // Of no sign-in is anything in the log, nor in what a call said to whoever reads the account.
     expect(lines.join("\n").replaceAll("away: invented", "")).not.toContain("invented");
