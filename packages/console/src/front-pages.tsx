@@ -10,7 +10,13 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import type { RestPerson } from "./api.js";
 import { ApiError } from "./client.js";
-import { InvitationRows, InvitedForm, InviteForm, WorkspaceLinks } from "./components/front.js";
+import {
+  InvitationRows,
+  InvitedForm,
+  InviteForm,
+  OnlyThis,
+  WorkspaceLinks,
+} from "./components/front.js";
 import {
   LimitsForm,
   MakingSteps,
@@ -405,6 +411,9 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
       go(FRONT_PAGES.operator);
     }
   }, [removing, gone, go]);
+  if (gone && one.value === undefined) {
+    return <OnlyThis title={front.nothingHere.title} />;
+  }
   return (
     <Answered read={one}>
       {({ workspace, sets }) => {
@@ -937,7 +946,7 @@ function Pages(props: Drawn) {
   if (away !== undefined) {
     content = (
       <Ground>
-        <EmptyState
+        <OnlyThis
           title={words.away[away].title}
           body={words.away[away].body}
           action={
@@ -963,7 +972,7 @@ function Pages(props: Drawn) {
   } else if (route.name === "nothing") {
     content = (
       <Ground>
-        <EmptyState title={words.nothingHere.title} body={words.nothingHere.body} />
+        <OnlyThis title={words.nothingHere.title} body={words.nothingHere.body} />
       </Ground>
     );
   } else if (route.name === "root") {
@@ -978,7 +987,7 @@ function Pages(props: Drawn) {
     content = (
       <Ground>
         {route.name === "invited" && !INVITATION_CODE.test(code) ? (
-          <EmptyState title={words.invited.noCode.title} body={words.invited.noCode.body} />
+          <OnlyThis title={words.invited.noCode.title} body={words.invited.noCode.body} />
         ) : visitor === null ? (
           <SignInFirst
             me={me.value}

@@ -5,7 +5,7 @@ import { frontEn } from "../i18n/front-en.js";
 import { frontKo } from "../i18n/front-ko.js";
 import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
-import { InvitationRows, InvitedForm, InviteForm, WorkspaceLinks } from "./front.js";
+import { InvitationRows, InvitedForm, InviteForm, OnlyThis, WorkspaceLinks } from "./front.js";
 import { MakingSteps, OperatorRecordRows } from "./operator.js";
 
 // The front door's pages for whoever is signed in to nothing, and the invitations an operator
@@ -32,6 +32,14 @@ describe("the pages of the front door", () => {
     for (const path of ["/workspaces/acme", "/new/code", "/operator/invitations/1", "/%", "/p/x"]) {
       expect(matchFrontPage(path), path).toEqual({ name: "nothing" });
     }
+  });
+});
+
+describe("a page that says one thing", () => {
+  it("is headed by it, for whoever goes about a page by its headings", () => {
+    const html = drawn(<OnlyThis title={frontEn.away.nowhere.title} body="Ask." />);
+    expect(html).toContain(`>${frontEn.away.nowhere.title}</h1>`);
+    expect(html).toContain(">Ask.</p>");
   });
 });
 

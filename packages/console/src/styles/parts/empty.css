@@ -11,6 +11,11 @@
   font-weight: var(--sc-weight-bold);
 }
 
+/* Where it is all a page says, its title is the page's own. */
+h1.sc-empty-title {
+  font-size: var(--sc-text-xl);
+}
+
 .sc-empty-body {
   max-width: 34rem;
   margin: var(--sc-space-2) auto 0;

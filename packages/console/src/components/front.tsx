@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type FrontNewWorkspace,
   type FrontWorkspaces,
@@ -18,6 +18,21 @@ import { Badge, Button, Callout, CopyButton, Time } from "./ui.js";
 // What the front door shows whoever is signed in to nothing there (ADR-0368): the workspaces of
 // their account, and the form of the one an invitation makes; and, for an operator, the making
 // of such an invitation. Takes its data as props and nothing from the network.
+
+/** A page that says one thing and no more, as an empty list says it: its title is the page's heading. */
+export function OnlyThis(props: {
+  readonly title: string;
+  readonly body?: string;
+  readonly action?: ReactNode;
+}) {
+  return (
+    <div className="sc-empty">
+      <h1 className="sc-empty-title">{props.title}</h1>
+      {props.body !== undefined && <p className="sc-empty-body">{props.body}</p>}
+      {props.action !== undefined && <div className="sc-empty-action">{props.action}</div>}
+    </div>
+  );
+}
 
 /** The workspaces of whoever is there, each a link to where one signs in to it. */
 export function WorkspaceLinks(props: { readonly workspaces: FrontWorkspaces["workspaces"] }) {
