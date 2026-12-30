@@ -120,6 +120,10 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
   }: Parameters<HostedAccounts["look"]>[0]): Promise<HostedLook> => {
     const rows = await hostedAccounts(database);
     const signedIn = rows.length === 0 ? new Set<string>() : await options.signedIn(rows);
+    // Closed while it read: what a look writes is no more to be written.
+    if (closed) {
+      return { accounts: rows.length, listens: false };
+    }
     const here = new Set(rows.map((row) => row.person.id));
     for (const [id, run] of runs) {
       if (!here.has(id)) {

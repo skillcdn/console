@@ -68,6 +68,7 @@ The image ships no product ([ADR-0388](../../adr/runner-service.md)).
 The role fetches a product's command as the first account needs it, from a registry of packages to a folder of its own volume: the version its driver was tried with and no other, held to the digest of the file as it was published and to the digest of the command in it, both written in the console's code.
 Nothing of the package runs as it is put there, no script of an install's among it.
 A command whose digest is another is not run, whether it came so or was changed on the volume since: whoever operates the console removes its folder under `products/`, and it is fetched again.
+A run that is told to end while the command is fetched ends there, with nothing written of it and no session made; the fetch goes on for whoever else needs it.
 
 ## A call of the product
 

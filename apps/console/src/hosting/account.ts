@@ -26,7 +26,7 @@ import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { noSooner } from "./fetch.js";
-import type { Products } from "./products.js";
+import { findUntil, type Products } from "./products.js";
 import type { SendAccount, Sends, SignInKeeper } from "./sends.js";
 
 // One account at the console (ADR-0380): the runner of the package, the one there is, given a
@@ -103,8 +103,12 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
   const work = async (): Promise<HostedEnd> => {
     // Looked for before anything is begun: an account whose product cannot be started goes on
     // waiting for what it waits for, with no session made for it each time it is tried again.
+    // Asked to end while its command is fetched, the run ends there and writes nothing.
     if (isHostedDriver(account.driver)) {
-      const product = await host.products.find(account.driver);
+      const product = await findUntil(host.products, account.driver, ending.signal);
+      if (product === undefined) {
+        return { stopped: true };
+      }
       if (!product.ok) {
         return { waits: product.why };
       }
@@ -143,6 +147,9 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       );
     }, host.extendEveryMs ?? EXTEND_EVERY_MS);
     try {
+      if (stopping) {
+        return { stopped: true };
+      }
       const client = createClient({
         baseUrl: place.origin,
         token: secret,
@@ -185,6 +192,9 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
     const kept: Record<string, readonly (readonly [string, string])[]> = { ...keptFirst };
     while (!stopping) {
       const read = await client.agentSettings("me");
+      if (stopping) {
+        break;
+      }
       const { driver } = read.settings;
       if (read.settings.runs !== "hosted") {
         return { stopped: true };
@@ -193,7 +203,10 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       if (!isHostedDriver(driver) || make === undefined) {
         return { waits: "driver" };
       }
-      const product = await host.products.find(driver);
+      const product = await findUntil(host.products, driver, ending.signal);
+      if (product === undefined) {
+        break;
+      }
       if (!product.ok) {
         return { waits: product.why };
       }
@@ -275,9 +288,6 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
         ...(host.timing === undefined ? {} : { timing: host.timing }),
       });
       running = runner;
-      if (stopping) {
-        runner.stop();
-      }
       const how = await runner.run();
       running = undefined;
       if (how === "stopped") {

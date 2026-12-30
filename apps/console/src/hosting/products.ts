@@ -105,6 +105,33 @@ export interface Products {
   close(): void;
 }
 
+/**
+ * A product's command, waited for no longer than until `signal`: a fetch takes minutes, and goes
+ * on for whoever else needs it. Nothing once the signal came, whatever was found by then.
+ */
+export async function findUntil(
+  products: Pick<Products, "find">,
+  driver: HostedDriver,
+  signal: AbortSignal,
+): Promise<ProductFound | undefined> {
+  if (signal.aborted) {
+    return undefined;
+  }
+  const waiting = new AbortController();
+  const ended = new Promise<undefined>((resolve) => {
+    signal.addEventListener("abort", () => resolve(undefined), {
+      once: true,
+      signal: waiting.signal,
+    });
+  });
+  try {
+    const found = await Promise.race([products.find(driver), ended]);
+    return signal.aborted ? undefined : found;
+  } finally {
+    waiting.abort();
+  }
+}
+
 export interface ProductsOptions {
   /** The folder of the role's volume, or nothing where it was given none. */
   readonly dir: string | undefined;

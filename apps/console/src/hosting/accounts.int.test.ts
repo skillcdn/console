@@ -378,6 +378,46 @@ describe("an account whose settings say that it runs at the console", () => {
     expect(threadsOf("pia").flat().join("\n").split("Only once, please.")).toHaveLength(2);
   });
 
+  it("is not begun with once its run was asked to end, and ends without waiting, while its product's command is fetched", async () => {
+    signIns.link(accountOf("otto"));
+    await set("otto", { runs: "hosted", driver: "codex-cloud" });
+    const there: ProductFound = { ok: true, command: "/products/codex", version: "0.180.0" };
+    // Before the run is signed in, and with its session made: where its settings are read.
+    for (const fetchedAt of [1, 2]) {
+      let asked = 0;
+      let arrives = (_found: ProductFound): void => undefined;
+      const one = await process_({
+        products: {
+          find: () => {
+            asked += 1;
+            return asked < fetchedAt
+              ? Promise.resolve(there)
+              : new Promise((resolve) => {
+                  arrives = resolve;
+                });
+          },
+          close: () => undefined,
+        },
+      });
+      await one.accounts.look(ALL);
+      await expect.poll(() => asked, within).toBe(fetchedAt);
+      expect(await runnerSessions("otto")).toHaveLength(fetchedAt - 1);
+      const calls = handed.calls.length;
+      await one.accounts.close(false);
+      expect(one.accounts.running()).toBe(0);
+      arrives(there);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await runnerSessions("otto")).toEqual([]);
+      expect(handed.calls).toHaveLength(calls);
+      const rows = await drizzleOf(h.database)
+        .select({ heldBy: agentHosted.heldBy, waits: agentHosted.waits })
+        .from(agentHosted)
+        .where(eq(agentHosted.personId, idOf("otto")));
+      expect(rows.some((row) => row.heldBy === one.host.instance)).toBe(fetchedAt === 2);
+      expect(rows.every((row) => row.waits === null)).toBe(true);
+    }
+  });
+
   it("is signed in as itself for the run alone: no list of its sessions holds that one", async () => {
     signIns.link(accountOf("mira"));
     const mira = await h.signIn("carol");
