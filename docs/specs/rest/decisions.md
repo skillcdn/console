@@ -55,7 +55,8 @@ Those named find it among their decisions from then on, and those left out no lo
 
 ## `PATCH /api/v1/projects/<key>/decisions/<id>`
 
-Grows the record: takes any of `body` (the context) and `outcome` (what followed; empty clears it), for anyone who may work in the project, with a session from the console's own pages or a token, answered or not.
+Grows the record: takes any of `body` (the context) and `outcome` (what followed; empty clears it), for anyone who may work in the project, with a session from the console's own pages or a token.
+What was asked is changed by nobody once it is answered: another `body` than the one it has is `decision.answered` (`409`) from then on, and what else is to be decided is asked anew; `outcome` is taken answered or not ([ADR-0055](../../adr/decisions-and-notifications.md)).
 What followed records who wrote it, through which agent, and when (`outcomeBy`, `outcomeAgent`, `outcomeAt`; [ADR-0056](../../adr/board.md)), and clears with it.
 Writes a `decision.updated` event naming the `fields`; a patch that changes nothing writes nothing.
 

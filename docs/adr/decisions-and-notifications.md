@@ -31,9 +31,9 @@ Spec: [rest/decisions.md](../specs/rest/decisions.md), "`GET /api/v1/decisions/<
 
 A decision carries files, put on it in the one request that raises it: rows of their own that name a hash in the blob store, kept and read at the project's one address for files as a comment's are (ADR-0024), bounded by `MAX_FILES_PER_DECISION` and `MAX_FILE_BYTES` and counted among its project's files.
 A picture among them is shown where the decision's context names it, on every page that shows the decision.
-No file is added to a decision afterwards, though its context and its outcome may still be written; its answer and its outcome stay Markdown.
+No file is added to a decision afterwards; its context may still be written until it is answered, and is changed by nobody from then on, and what followed at any time; its answer and its outcome stay Markdown.
 Why: what a person chooses between is often a picture, and a picture in a comment beside the decision is where the person answering does not look.
-Rejected: files uploaded before the decision that names them, which leaves files nothing refers to; a decision's files as a comment of its task, since whoever answers reads the decision and a decision about no task has no thread; files added afterwards, since the record of what was asked must stay what was asked.
+Rejected: files uploaded before the decision that names them, which leaves files nothing refers to; a decision's files as a comment of its task, since whoever answers reads the decision and a decision about no task has no thread; files added afterwards, or a context rewritten under an answer, since the record of what was asked must stay what was asked.
 Open: whether an answer carries files of its own, and whether a plugin raises a decision with files.
 Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<key>/decisions`" and "`GET /api/v1/decisions/<id>/files/<file id>`".
 

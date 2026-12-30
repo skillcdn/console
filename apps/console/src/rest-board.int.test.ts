@@ -319,6 +319,40 @@ describe("decisions", () => {
     ).toBe("2");
   });
 
+  it("keep what was asked as it was once they are answered, and take what followed (ADR-0055)", async () => {
+    const asked = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions`,
+      { question: "Buy a seat?", body: "One seat.", options: [{ label: "Yes" }, { label: "No" }] },
+      201,
+    );
+    const at = `${IN}/decisions/${asked.id}`;
+    // While it waits, whoever works in the project writes its context.
+    const waiting = await sendAs(restDecisionSchema, bob, "PATCH", at, { body: "One, a month." });
+    expect(waiting.body).toBe("One, a month.");
+    expect((await send(bob, "POST", `${at}/answer`, { option: "1" })).status).toBe(200);
+    // Answered, nobody does, whoever asked and whoever answered among them, and nothing of it is kept.
+    for (const cookie of [alice, bob]) {
+      const late = await send(cookie, "PATCH", at, { body: "Ten seats.", outcome: "Bought." });
+      expect(late.status).toBe(409);
+      expect(await late.json()).toMatchObject({
+        error: { code: "decision.answered", message: expect.stringContaining("ask a new one") },
+      });
+    }
+    expect(await readAs(restDecisionSchema, alice, at)).toMatchObject({
+      body: "One, a month.",
+      outcome: null,
+    });
+    // What followed is written then, beside the context as it stands.
+    const grown = await sendAs(restDecisionSchema, bob, "PATCH", at, {
+      body: "One, a month.",
+      outcome: "Bought.",
+    });
+    expect(grown).toMatchObject({ body: "One, a month.", outcome: "Bought." });
+  });
+
   it("name the agent an answer, what followed, a task and a goal came through, and nobody when the person did it themselves (ADR-0056)", async () => {
     const { token, secret } = await sendAs(
       restTokenCreatedSchema,

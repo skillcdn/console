@@ -68,7 +68,7 @@ Below are those a project's board, its files and any route answers; those of one
 | 429 | `feed.too_many` | The person holds as many streams as one may at once (`MAX_STREAMS_PER_PERSON`), of the names of what changed, of an agent account's signals and of a session's transcript together, or the process does for everyone of the workspace (`MAX_STREAMS`); `retry-after` says when to try again. |
 | 403 | `picture.refused` | The console fetches no picture from that address: one of its own network, the loopback, a private or a link-local range, or a redirect to one ([ADR-0048](../../adr/documents-and-files.md)). |
 | 502 | `picture.unavailable` | The picture could not be fetched from where it is named: the origin answered an error or something that is not a picture, sent more than `MAX_FILE_BYTES`, or could not be reached in time. |
-| 409 | `decision.answered` | The decision has an answer already: it is answered once, and stays as it was addressed. |
+| 409 | `decision.answered` | The decision has an answer already: it is answered once, and stays as it was asked and addressed. |
 | 409 | `decision.plugin_addressed` | The decision is a plugin's, which says itself whom it is for: nobody addresses it anew ([ADR-0096](../../adr/decisions-and-notifications.md)). |
 | 409 | `document.conflict` | The page has moved on since the version the write started from (`baseVersion`), or stands at that path where the write started from none (`baseVersion: 0`), or was written there first by another write under way. |
 | 409 | `document.archived` | The page is archived: restore it before writing to it or attaching to it. |

@@ -3803,6 +3803,7 @@ export type RestDecisionInput = z.infer<typeof restDecisionInputSchema>;
 
 /** What `PATCH .../decisions/<id>` is sent: the record growing, its context or what followed; only what changes. */
 export const restDecisionPatchSchema = z.object({
+  /** Its context, while it waits: once it is answered, what was asked stays as it was (`decision.answered`). */
   body: z.optional(body),
   /** What followed the decision; empty clears it. */
   outcome: z.optional(body),

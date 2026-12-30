@@ -110,7 +110,8 @@ export class DecisionError extends DomainError {
 const DECISION_ERROR_WORDS = {
   "decision.not_found": "the decision was not found",
   "decision.invalid_task": "the task is not one of the project",
-  "decision.answered": "the decision has been answered",
+  "decision.answered":
+    "the decision has been answered and stays as it was asked: ask a new one for what else is to be decided",
   "decision.no_such_option": "the option is not one of the decision's",
   "decision.invalid_run": "the run is not the asker's, or is over",
   "decision.invalid_decider": "the person named to decide may not work in the project",
@@ -656,15 +657,17 @@ export async function addressDecision(
 
 /** Only what changes; a key that is absent leaves the field as it is. */
 export interface DecisionPatch {
+  /** Its context, while it waits: once it is answered, what was asked stays as it was. */
   readonly body?: string | undefined;
   /** What followed; empty clears it. */
   readonly outcome?: string | undefined;
 }
 
 /**
- * Grows the record of a decision (ADR-0009): its context, or what followed, and tells the
- * board which. The links its texts make are kept both ways. A patch that changes nothing
- * writes nothing.
+ * Grows the record of a decision (ADR-0009): its context while it waits, or what followed, and
+ * tells the board which. Once it is answered nobody changes what was asked (ADR-0055): the answer
+ * is to what whoever gave it read. The links its texts make are kept both ways. A patch that
+ * changes nothing writes nothing.
  */
 export async function updateDecision(
   database: Database,
@@ -684,6 +687,7 @@ export async function updateDecision(
         body: decisions.body,
         answerNote: decisions.answerNote,
         outcome: decisions.outcome,
+        answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
         raisedById: decisions.raisedById,
@@ -708,6 +712,9 @@ export async function updateDecision(
     const changed = (["body", "outcome"] as const).filter(
       (field) => next[field] !== current[field],
     );
+    if (changed.includes("body") && current.answeredAt !== null) {
+      throw new DecisionError("decision.answered");
+    }
     if (changed.length > 0) {
       // Who wrote what followed, through which agent, and when (ADR-0056): the record of the
       // outcome goes with the outcome, and clears with it.

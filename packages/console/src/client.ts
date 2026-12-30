@@ -625,7 +625,7 @@ export interface ProjectClient {
   /** Raises a decision; with `files`, the files put on it (ADR-0055) go in the one request. */
   raiseDecision(input: RestDecisionInput, files?: readonly FileUpload[]): Promise<RestDecision>;
   answerDecision(id: string, input: RestAnswerInput): Promise<RestDecision>;
-  /** Grows a decision's record: its context, or what followed. */
+  /** Grows a decision's record: its context until it is answered, or what followed. */
   updateDecision(id: string, patch: RestDecisionPatch): Promise<RestDecision>;
   /** Addresses a decision that waits anew (ADR-0096): the people named, by id, take the place of those it was for. */
   addressDecision(id: string, deciderIds: readonly string[]): Promise<RestDecision>;

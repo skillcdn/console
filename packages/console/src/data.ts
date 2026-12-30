@@ -211,7 +211,7 @@ export interface ConsoleActions {
   answerDecision(id: string, input: RestAnswerInput): Promise<RestDecision>;
   /** Answers a decision of any project the person may see, by its project's key: for the person's own page of decisions (ADR-0042). */
   answerDecisionIn(projectKey: string, id: string, input: RestAnswerInput): Promise<RestDecision>;
-  /** Grows a decision's record: its context, or what followed. */
+  /** Grows a decision's record: its context until it is answered, or what followed. */
   updateDecision(id: string, patch: RestDecisionPatch): Promise<RestDecision>;
   /** Addresses a decision that waits anew (ADR-0096): the people named, by id, take the place of those it was for. */
   addressDecision(id: string, deciderIds: readonly string[]): Promise<RestDecision>;

@@ -3827,7 +3827,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return c.json(await decisionTo(found.person, decision));
   });
 
-  // The record of a decision grows: its context, or what followed, by anyone who works in the project.
+  // The record of a decision grows, by anyone who works in the project: its context until it is
+  // answered, and what followed.
   app.patch(`${PROJECT}/decisions/:id`, tooLarge, async (c) => {
     const found = await changing(c);
     if (found instanceof Response) {
