@@ -4,7 +4,12 @@ import { createServer } from "node:http";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { REST_ROUTES } from "@skillcdn/console/api";
-import { FRONT_PAGES, FRONT_ROUTES, OPERATOR_ROUTES } from "@skillcdn/console/front-door/api";
+import {
+  FRONT_PAGES,
+  FRONT_ROUTES,
+  OPERATOR_ROUTES,
+  operatorWorkspacePath,
+} from "@skillcdn/console/front-door/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { listOpenInvitations, revokeInvitation } from "../db/control/invitations.js";
@@ -459,6 +464,19 @@ describe("a browser at the front door", () => {
     const deletion = operator.getByRole("form", { name: "Delete it" });
     await deletion.getByText("Type harbor-lab to go on").waitFor();
     await deletion.getByRole("textbox").fill("harbor-lab");
+    // It may be over before the page asks how it goes, and is then gone at once. The first time it
+    // asks it is told that it goes on, so that both are walked however quick the server is.
+    const path = operatorWorkspacePath("harbor-lab");
+    const one = await (await operator.request.get(`${ORIGIN}${path}`)).json();
+    const removing = { stopped: false, why: null };
+    await operator.route(
+      `${ORIGIN}${path}`,
+      (route) =>
+        route.fulfill({
+          json: { ...one, workspace: { ...one.workspace, state: "deleting", removing } },
+        }),
+      { times: 1 },
+    );
     await operator.getByRole("button", { name: "Delete the workspace" }).press("Enter");
     await heading(operator, "Being deleted").waitFor();
     expect(await focused(operator)).toBe("Being deleted");
