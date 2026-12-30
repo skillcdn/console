@@ -131,13 +131,11 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0370: A workspace is taken in, left with everything and taken away whole, by words said again until they are done
 
-`suspend` keeps a workspace as it is, read and not changed, with no job run; `resume` serves it again.
-`export` says how one is copied out, and writes its secret, which no copy carries, to a file its owner alone reads: a console of its own on the copy takes it as the secret before its own and goes on with everything.
-It names the files in a bucket one by one and never as a prefix, which may be the deployment's own, over everybody's; and a store asks its bucket for nothing that is not named as its own files are.
-`adopt` takes such a console in where its database is: all that can refuse it is read first, its secret and its files too; then everything there is the workspace's role's, every earlier grant is taken away, and it is sealed again under a secret of its own.
+`suspend` keeps a workspace as it is, read and not changed; `resume` serves it again.
+`export` says how one is copied out, with its secret, which no copy carries, and each of its files by name: never by a prefix, which may be the deployment's own, over everybody's.
+`adopt` takes a console in where its database is: what can refuse it is read first, then everything there is the workspace's role's alone, sealed again under a secret of its own.
 No session opens a console's database with more than its own plain role holds, not to read, hand over or copy it: what was left there may run for whoever opens it.
-A superuser, a role that makes roles and a member of either are refused first.
-`delete`, the short name said twice, serves a workspace to nobody, then removes its database, its roles, its files and its row, which names it while anything of it is left but a role, shut for good, that another workspace may keep by naming it.
+`delete` serves a workspace to nobody, then removes its database, its roles, its files and last its row, which names it while anything of it is left but a role that is shut for good.
 Each step goes on from what the server and the bucket show, never from a list kept beside them, so the same words finish a run that stopped anywhere, and what could not be removed is said.
 One line of the operator's record outlives it.
 Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
@@ -147,12 +145,11 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/
 ## ADR-0371: The wall between workspaces is held by tests that take what there is from the code, never from a list
 
 What must not cross from one workspace to another is asked of everything there is, taken from the code: every route from the routers as the process makes them, every table from the schema and the database, every source by reading it.
-Two workspaces are seeded alike. Each route of one is asked with every sign-in of the other's, and by its own people with each thing of the other's it can name: the answer is what a made-up sign-in and a made-up id get, status, headers and body, and a digest of the other's whole database is the same after.
-A query that leaves its condition out, run through one workspace's own handle over every table, reads and changes its rows alone, and its role is refused at the other's database by the server.
+Each route of one workspace is asked with every sign-in of another seeded alike, and by its own people with each thing of the other's it can name: the answer is what a made-up sign-in and a made-up id get, and a digest of the other's whole database is the same after.
+A query that leaves its condition out reads and changes its own workspace's rows alone, and its role is refused at the other's database by the server.
 A module keeps nothing at its top but what a list names with its reason, and no file a unit is built from names what holds every workspace.
-What is new and asked by nothing fails, with words that say what to add; each test was seen to fail over the mistake it is for.
-An answer counts only where it says something of its own workspace, or the other's in its place would not be known: one that cannot is named with why.
-One thing is left to whoever adds it: a field of a body that names a thing by a new word. An id is known by its type and the words a query has by their name; any other word looks like every other, and goes into the route's line by hand.
+What is new and asked by nothing fails, with words that say what to add, and so does an answer in whose place the other's would not be known; each test was seen to fail over the mistake it is for.
+One thing is left to whoever adds it: a field of a body that names a thing by a new word, which looks like every other word.
 Why: the wall is the database's refusal, and what goes round it is a cache or a route written by somebody who never thought of a second workspace.
 Rejected: a list of what to ask, which the next route is left out of; a review as the only reader, which has to remember every time.
 Spec: [apps/console/AGENTS.md](../../apps/console/AGENTS.md), "Rules"; [apps/console/README.md](../../apps/console/README.md), "Tests".
