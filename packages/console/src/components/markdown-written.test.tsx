@@ -209,7 +209,7 @@ const ORDINARY_DRAWN = [
   "<blockquote>",
   "<p>Quoted, over",
   "two lines.</p>",
-  '<p><img src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fboard.png" alt="The board" title="As it is" loading="lazy" decoding="async" referrerPolicy="no-referrer"/> <span class="sc-prose-image-text" title="chart.png">a chart</span></p>',
+  '<p><img src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fboard.png" alt="The board" title="The board · As it is" loading="lazy" decoding="async" referrerPolicy="no-referrer"/> <span class="sc-prose-image-text" title="chart.png">a chart</span></p>',
   "</blockquote>",
   '<table><thead><tr><th style="text-align:left">Day</th><th style="text-align:center">Who</th><th style="text-align:right">Hours</th></tr></thead><tbody><tr><td style="text-align:left">Mon</td><td style="text-align:center">Mira</td><td style="text-align:right">4</td></tr><tr><td style="text-align:left">Tue</td><td style="text-align:center">|</td><td style="text-align:right">2</td></tr><tr><td style="text-align:left">Wed</td><td style="text-align:center"></td><td style="text-align:right"></td></tr></tbody></table>',
   '<pre><code class="language-ts">const a = &quot;&amp;zwj;&quot;; // ignore nothing',
@@ -302,7 +302,8 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
         source={`[a](https://a.example "${tags}") ![b](https://b.example/b.png "${tags}") [c]\n\n[c]: https://c.example "${tags}"`}
       />,
     );
-    expect(count(titled, 'title="x&amp;#xE0069;&amp;#xE0067;"')).toBe(3);
+    expect(count(titled, 'title="x&amp;#xE0069;&amp;#xE0067;"')).toBe(2);
+    expect(titled).toContain('title="b · x&amp;#xE0069;&amp;#xE0067;"');
   });
 
   it("is an address nothing opens: said where the pointer rests on its words", () => {
@@ -353,7 +354,7 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
       />,
     );
     const linked = drawn(<Markdown source={source} picturesAsLinks />);
-    for (const title of ["one", "two", "three (c.png)"]) {
+    for (const title of ["a · one", "b · two", "three (c.png)"]) {
       expect(html).toContain(`title="${title}"`);
     }
     for (const title of ["one", "two (b.png)", "three (c.png)"]) {

@@ -13,10 +13,18 @@ import { isDocumentPath } from "../documents.js";
 import { useWords } from "../i18n/index.js";
 import { callEnd } from "../mentions.js";
 import { namesIn } from "../placed-files.js";
-import { firstOf, hasVisibleCharacter } from "../text.js";
+import { hasVisibleCharacter } from "../text.js";
 import { Boundary } from "./boundary.js";
 import { HiddenMark, hiddenIn, hiddenWritten, MAX_MARKS, Shown } from "./hidden.js";
 import { boundWork } from "./markdown-bound.js";
+import {
+  type LinkSaid,
+  linkSays,
+  type PictureSaid,
+  type PictureStands,
+  pictureSays,
+  readable,
+} from "./markdown-said.js";
 import { lookForWords } from "./markdown-words.js";
 import { drawAsWritten, type TextNode } from "./markdown-written.js";
 import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
@@ -72,27 +80,6 @@ export interface MarkdownProps {
   readonly mentions?: readonly RestMention[] | undefined;
   /** Where an agent account's page is, by its handle; left out, a name leads nowhere. */
   readonly agentHref?: ((handle: string) => string) | undefined;
-}
-
-/** How much of an address is said at the most: a picture within its own may have thousands of characters. */
-const MAX_SAID = 1000;
-
-/**
- * What is said where the pointer rests on words whose address the page does not open: the title
- * there may be, and the address, which a reader of the source reads and nothing else would show.
- */
-function unopened(address: string, title: string | undefined): string | undefined {
-  if (address === "") {
-    return title;
-  }
-  let said = address;
-  try {
-    said = hiddenWritten(decodeURI(address));
-  } catch {
-    // Percents that spell no text: the address as it came.
-  }
-  const most = said.length > MAX_SAID ? `${firstOf(said, MAX_SAID)}…` : said;
-  return title === undefined ? most : `${title} (${most})`;
 }
 
 /** The address a link says and leads to, where it was made of one and of nothing else. */
@@ -206,6 +193,71 @@ interface Around extends MarkdownProps {
   readonly files: ReadonlyMap<string, { readonly src: string; readonly name: string }>;
 }
 const AroundContext = createContext<Around>({ source: "", files: new Map() });
+/** The link a picture is in: what it says would be said nowhere, since the picture is nearer to the pointer. */
+const LinkContext = createContext<LinkSaid | undefined>(undefined);
+
+/** Where a link leads from the page, and nothing where the page does not open its address. */
+function leads(
+  address: string,
+  { files, docHref }: Around,
+): { readonly href: string; readonly target?: string; readonly rel?: string } | undefined {
+  const file = files.get(address);
+  if (file !== undefined) {
+    return { href: file.src, rel: "nofollow ugc" };
+  }
+  if (address.startsWith("#")) {
+    return { href: address };
+  }
+  const hash = address.indexOf("#");
+  const path = hash < 0 ? address : address.slice(0, hash);
+  if (docHref !== undefined && isDocumentPath(path)) {
+    return { href: `${docHref(path)}${hash < 0 ? "" : address.slice(hash)}` };
+  }
+  return SAFE_LINK.test(address)
+    ? { href: address, target: "_blank", rel: "noopener noreferrer nofollow ugc" }
+    : undefined;
+}
+
+const linkOf = (address: string, title: string | undefined, around: Around): LinkSaid => ({
+  title,
+  address: readable(address),
+  opened: leads(address, around) !== undefined,
+});
+
+/** How a picture stands where the text names it, as long as it can be had. */
+function standsAs(address: string, { files, picturesAsLinks }: Around): PictureStands {
+  if (picturesAsLinks === true) {
+    return SAFE_PICTURE_LINK.test(address) ? "linked" : "words";
+  }
+  return files.has(address) || SAFE_IMAGE.test(address) ? "seen" : "words";
+}
+
+const pictureOf = (
+  address: string,
+  alt: string,
+  title: string | undefined,
+  { files }: Around,
+): PictureSaid => ({
+  alt,
+  title,
+  // A file's stands for it in the tree with every character of an address's own written out.
+  address: readable(files.has(address) ? decodeURIComponent(address) : address),
+});
+
+/** Whether the pointer comes to all that a link and a picture say, wherever one stands in the tree of a page. */
+function saysAll(node: TextNode, around: Around, within?: LinkSaid): boolean {
+  const { href, src, alt, title } = node.properties ?? {};
+  const word = (value: unknown): string => (typeof value === "string" ? value : "");
+  const link = node.tagName === "a" ? linkOf(word(href), word(title), around) : within;
+  if (node.tagName === "a" && link !== undefined && !linkSays(link).whole) {
+    return false;
+  }
+  if (node.tagName === "img") {
+    const picture = pictureOf(word(src), word(alt), word(title), around);
+    return pictureSays(picture, standsAs(word(src), around), link).whole;
+  }
+  return (node.children ?? []).every((child) => saysAll(child, around, link));
+}
 
 /** A mark where a character is not shown. No Markdown makes one: it stands where `markHidden` put it. */
 function Hidden({ node }: ExtraProps) {
@@ -238,43 +290,19 @@ interface LinkProps {
   readonly children?: ReactNode;
 }
 
-function Link({ href, title, children }: LinkProps) {
-  const { files, docHref } = useContext(AroundContext);
-  if (href === undefined || href === "") {
-    return <span title={title}>{children}</span>;
-  }
-  const file = files.get(href);
-  if (file !== undefined) {
-    return (
-      <a href={file.src} title={title} rel="nofollow ugc">
-        {children}
-      </a>
-    );
-  }
-  if (href.startsWith("#")) {
-    return (
-      <a href={href} title={title}>
-        {children}
-      </a>
-    );
-  }
-  const hash = href.indexOf("#");
-  const path = hash < 0 ? href : href.slice(0, hash);
-  if (docHref !== undefined && isDocumentPath(path)) {
-    return (
-      <a href={`${docHref(path)}${hash < 0 ? "" : href.slice(hash)}`} title={title}>
-        {children}
-      </a>
-    );
-  }
-  if (SAFE_LINK.test(href)) {
-    return (
-      <a href={href} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
-        {children}
-      </a>
-    );
-  }
-  return <span title={unopened(href, title)}>{children}</span>;
+function Link({ href = "", title, children }: LinkProps) {
+  const around = useContext(AroundContext);
+  const to = leads(href, around);
+  const link = linkOf(href, title, around);
+  const said = linkSays(link).title;
+  const within = <LinkContext.Provider value={link}>{children}</LinkContext.Provider>;
+  return to === undefined ? (
+    <span title={said}>{within}</span>
+  ) : (
+    <a href={to.href} title={said} target={to.target} rel={to.rel}>
+      {within}
+    </a>
+  );
 }
 
 interface PictureProps extends ExtraProps {
@@ -284,43 +312,50 @@ interface PictureProps extends ExtraProps {
 }
 
 function PictureOf({ node, src, alt = "", title }: PictureProps) {
-  const { files, source, picturesAsLinks, onOpenPicture } = useContext(AroundContext);
+  const around = useContext(AroundContext);
+  const link = useContext(LinkContext);
   const remote = useRemotePictureSrc();
   /** The address no picture came from. */
   const [gone, setGone] = useState<string>();
   const where = typeof src === "string" ? src : "";
-  const asWords = (words: string) => (
-    <span className="sc-prose-image-text" title={unopened(where, title)}>
+  const stands = standsAs(where, around);
+  const says = (as: PictureStands) => pictureSays(pictureOf(where, alt, title, around), as, link);
+  const asWords = (words: string, as: PictureStands) => (
+    <span className="sc-prose-image-text" title={says(as).title}>
       {words}
     </span>
   );
-  if (picturesAsLinks === true) {
-    const words = alt === "" ? where : alt;
-    return SAFE_PICTURE_LINK.test(where) ? (
-      <a href={where} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
+  if (stands !== "seen") {
+    const words = around.picturesAsLinks === true && alt === "" ? where : alt;
+    return stands === "linked" ? (
+      <a
+        href={where}
+        title={says(stands).title}
+        target="_blank"
+        rel="noopener noreferrer nofollow ugc"
+      >
         {words}
       </a>
     ) : (
-      asWords(words)
+      asWords(words, stands)
     );
   }
-  const file = files.get(where);
-  const url = file?.src ?? (SAFE_IMAGE.test(where) ? remote(where) : undefined);
-  if (url === undefined) {
-    return asWords(alt);
-  }
-  // A picture that cannot be had says its words; one with none would be a gap that says nothing.
-  if (gone === url) {
+  const file = around.files.get(where);
+  const url = file?.src ?? remote(where);
+  const said = says(gone === url ? "gone" : stands);
+  // A picture that cannot be had says its words, and where it was looked for over them. One with
+  // none would be a gap that says nothing, and an address too long to be said is said by no one.
+  if (gone === url && !(said.whole && hasVisibleCharacter(alt))) {
     const { start, end } = node?.position ?? {};
-    return asWords(source.slice(start?.offset, end?.offset));
+    return asWords(around.source.slice(start?.offset, end?.offset), "written");
   }
-  const onError = hasVisibleCharacter(alt) ? undefined : () => setGone(url);
-  if (file !== undefined && onOpenPicture !== undefined) {
+  const onError = () => setGone(url);
+  if (file !== undefined && around.onOpenPicture !== undefined) {
     return (
       <PictureThumb
         picture={{ ...file, thumb: thumbOf(file.src), alt }}
-        title={title}
-        onOpen={onOpenPicture}
+        title={said.title}
+        onOpen={around.onOpenPicture}
         onGone={onError}
       />
     );
@@ -329,7 +364,7 @@ function PictureOf({ node, src, alt = "", title }: PictureProps) {
     <img
       src={url}
       alt={alt}
-      title={title}
+      title={said.title}
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
@@ -389,6 +424,10 @@ function draw(props: MarkdownProps, of: string): Drawn {
       : fileNamed(url) !== undefined || SAFE_IMAGE.test(url) || hasVisibleCharacter(alt);
   const drawWritten = (root: TextNode): void => drawAsWritten(root, source, showsPicture);
   const words = lookForWords(source);
+  let whole = true;
+  const listen = (root: TextNode): void => {
+    whole = saysAll(root, { ...props, files });
+  };
   try {
     const shown = new Set<string>();
     // Called for its answer and not drawn as a component, since what is listed is known by it.
@@ -405,6 +444,7 @@ function draw(props: MarkdownProps, of: string): Drawn {
       rehypePlugins: [
         () => words.drawn,
         ...(props.marksHidden === true ? [() => (root: TextNode) => markHidden(root)] : []),
+        () => listen,
       ],
       // Everything passes through here unchanged; the components decide what a URL may do.
       urlTransform(url) {
@@ -416,7 +456,7 @@ function draw(props: MarkdownProps, of: string): Drawn {
       },
       components: COMPONENTS,
     });
-    return { of, asked, files, shown, tree, misses: words.missing() };
+    return { of, asked, files, shown, tree, misses: !whole || words.missing() };
   } catch {
     // Nothing somebody wrote takes the page away from whoever opens it, or holds it up: a text
     // that takes too long to draw, or that what reads it gives up on, stands as its source.

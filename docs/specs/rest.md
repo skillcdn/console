@@ -98,9 +98,10 @@ Read the conventions below, then the page of the resource at hand.
   What Markdown leaves out of what it draws they draw as it was written, as plain text where it stands ([ADR-0359](../adr/documents-and-files.md)):
   a definition nothing uses, or whose label is several words no link shows; a footnote nothing refers to; a link or a picture with nothing seen in it;
   the words behind the language of a block of code, above the block; the cells of a row past the columns of its table, where they hold anything, in the last of them; and a character the console takes in no text, written by its number or its name (`&#x200B;`, `&zwj;`).
-  A link and a picture say their title where the pointer rests on them, and one whose address the page does not open says the address there.
+  A link says its title where the pointer rests on it, and its address where the page does not open that.
+  A picture says all there is to say of it there, each once: its words where it is seen, its title and the title of the link it is in, then its own address where it is not seen and that of the link where the page does not open it, since a browser says the title nearest to the pointer and never a picture's words.
   A picture without words that cannot be had stands as it was written.
-  Where a word of a text is still on the page nowhere, where a link within a picture's words leads say, a line under the text says so and shows the source once pressed;
+  Where a word of a text is still on the page nowhere, where a link within a picture's words leads say, or where what is said over a link or a picture is cut, past a thousand characters, a line under the text says so and shows the source once pressed;
   it says nothing of what a page may leave out: the address of a link or a picture that shows, a block of code's language, a label of one word, the number of an item, and marks of punctuation.
   A text stands as its source where drawing it would take longer than about a second, told by what is done over it and not by the clock, so that it is the same on every machine; where quotes, lists or marked words nest deeper than a hundred; and where it cannot be read as Markdown at all.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.

@@ -527,9 +527,10 @@ describe("a page that breaks as it is drawn", () => {
       // Read only once it is near the window.
       await written.nth(1).scrollIntoViewIfNeeded();
       await written.nth(1).getByText(gone).waitFor();
+      await written.nth(2).scrollIntoViewIfNeeded();
       await expect
-        .poll(() => written.nth(2).locator("img").getAttribute("alt"), { timeout: 10_000 })
-        .toBe("the board");
+        .poll(() => written.nth(2).locator("img").getAttribute("title"), { timeout: 10_000 })
+        .toBe("the board (https://picture.invalid/board.png)");
     } finally {
       await page.context().close();
     }
