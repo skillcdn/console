@@ -70,7 +70,7 @@ describe("the look at a desk, by git itself", () => {
     await commit(folder, files);
     await git(folder, "push", "--quiet", "origin", "main");
   };
-  const looks = async (): Promise<Readonly<Record<string, Omit<Left, "what">>>> =>
+  const looks = async (root = desk): Promise<Readonly<Record<string, Omit<Left, "what">>>> =>
     Object.fromEntries(
       (
         await lookBehind({
@@ -79,7 +79,7 @@ describe("the look at a desk, by git itself", () => {
           settings: {},
           agent: { state: undefined, work: undefined } as never,
           environments: undefined,
-          desk: { machine, root: desk },
+          desk: { machine, root },
         })
       ).map(({ what, ...left }) => [what, left]),
     );
@@ -117,6 +117,34 @@ describe("the look at a desk, by git itself", () => {
           "work/app/.claude/worktrees/",
         ].join(", "),
       },
+    });
+  });
+
+  it("finds a file left out by its name in a folder that holds nothing else, on every git", async () => {
+    write(join(desk, "work/app"), {
+      "data/one/.env": "",
+      "packages/web/node_modules/thing/index.js": "",
+    });
+    write(desk, { "work/a note.md": "" });
+    await commit(desk, { ".gitignore": "/work/\n/.claude/worktrees/\n*.local\n" });
+    await git(desk, "push", "--quiet", "origin", "main");
+    write(desk, { "keys/a b.local": "", "keys/열쇠.local": "" });
+    expect(await looks()).toEqual({
+      work: { looked: "none" },
+      ignored: {
+        looked: "found",
+        found: "keys/a b.local, keys/열쇠.local, work/a note.md, work/app/data/one/.env",
+      },
+    });
+  });
+
+  it("names them from the desk where the desk is a folder of a larger checkout", async () => {
+    const all = join(dir, "all");
+    await pushed(all, { "desk/runner.json": "{}", ".gitignore": "/desk/work/\n*.local\n" });
+    write(all, { "desk/work/plan.md": "", "desk/keys/a.local": "", "other/b.local": "" });
+    expect(await looks(join(all, "desk"))).toEqual({
+      work: { looked: "none" },
+      ignored: { looked: "found", found: "keys/a.local, work/plan.md" },
     });
   });
 

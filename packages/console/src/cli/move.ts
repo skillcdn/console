@@ -126,18 +126,27 @@ interface Tree {
   locked?: boolean;
 }
 
-/** Each folder that one of these paths lies in, a folder written with its slash. */
-function foldersAround(paths: readonly string[]): ReadonlySet<string> {
-  const around = new Set<string>();
-  for (const path of paths) {
-    let end = path.lastIndexOf("/", path.length - 2);
-    while (end > 0 && !around.has(path.slice(0, end + 1))) {
-      around.add(path.slice(0, end + 1));
-      end = path.lastIndexOf("/", end - 1);
-    }
-  }
-  return around;
-}
+/**
+ * What git is asked for the files a checkout leaves out: each by itself, or the folder a pattern
+ * names, with its slash. Not `git ls-files`: an older one passes over a folder that holds nothing
+ * else, and a newer one names such a folder beside what is in it.
+ */
+const LEFT_OUT = [
+  "-c",
+  "core.quotePath=false",
+  "status",
+  "--porcelain",
+  "--ignored=matching",
+  "--",
+  ".",
+];
+
+/** The paths it answers, from the folder asked: git says them from the top of its checkout. */
+const leftOutOf = (lines: readonly string[], within: string): readonly string[] =>
+  lines
+    .filter((line) => line.startsWith("!! "))
+    .map((line) => line.slice("!! ".length).replace(/^"(.*)"$/, "$1"))
+    .map((path) => (path.startsWith(within) ? path.slice(within.length) : path));
 
 /** The worktrees `git worktree list --porcelain` names, each by a few lines. */
 function treesIn(lines: readonly string[]): readonly Tree[] {
@@ -241,8 +250,8 @@ async function deskLooks(
   let whole = under.whole;
   const found: string[] = [];
   const asked = new Set<string>();
-  /** The folders whose files were asked for, each by the name it is said by: none for the desk itself. */
-  const looked: { readonly folder: string; readonly name: string }[] = [];
+  /** The folders whose files were asked for, each by the name it is said by, none for the desk itself, and where it is in its checkout. */
+  const looked: { readonly folder: string; readonly name: string; readonly within: string }[] = [];
   const nameOf = (folder: string): string =>
     folder.startsWith(`${top}/`) ? `${folder.slice(`${top}/`.length)}/` : `${folder}/`;
   const say = (name: string, held: string | undefined): void => {
@@ -267,7 +276,7 @@ async function deskLooks(
     }
     asked.add(own);
     const name = checkout === "." ? "" : checkout;
-    looked.push({ folder, name });
+    looked.push({ folder, name, within: within ?? "" });
     say(name, await notPushed(folder));
     whole &&= listed.whole;
     for (const tree of treesIn(listed.lines)) {
@@ -277,7 +286,7 @@ async function deskLooks(
       asked.add(tree.at);
       const here = await desk.exists(tree.at);
       if (here) {
-        looked.push({ folder: tree.at, name: nameOf(tree.at) });
+        looked.push({ folder: tree.at, name: nameOf(tree.at), within: "" });
       }
       say(nameOf(tree.at), await apart(folder, tree, here));
     }
@@ -289,23 +298,10 @@ async function deskLooks(
     at.set("work", look(found.join("; "), whole));
   }
   const files: string[] = [];
-  for (const { folder, name } of looked) {
-    const ignored = await git(
-      folder,
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "--directory",
-    );
+  for (const { folder, name, within } of looked) {
+    const ignored = await git(folder, ...LEFT_OUT);
     whole &&= ignored?.whole === true;
-    const lines = ignored?.lines ?? [];
-    const around = foldersAround(lines);
-    for (const file of lines) {
-      // A folder that holds nothing but what is left out is a line beside what it holds.
-      if (around.has(file)) {
-        continue;
-      }
+    for (const file of leftOutOf(ignored?.lines ?? [], within)) {
       // A folder git leaves out whole is one line, the desk's `work/` among them: that one is
       // said by what is in it.
       if (name === "" && file === "work/") {

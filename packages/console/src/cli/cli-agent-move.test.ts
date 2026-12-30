@@ -399,7 +399,8 @@ describe("the account itself, at its desk", () => {
     const { io, asked } = machineWith(
       {
         [`-C ${DESK}/work/acme-web/ log`]: "abc1234\ndef5678\n",
-        [`-C ${DESK}/. ls-files`]: "node_modules/\nwork/\nnotes.local\n",
+        [`-C ${DESK}/. -c core.quotePath=false status`]:
+          " M AGENTS.md\n!! node_modules/\n!! work/\n!! notes.local\n",
         [`-C ${DESK}/. status`]: " M AGENTS.md\n",
         [`-C ${DESK}/. stash`]: "aaa1111\n",
       },
