@@ -215,6 +215,38 @@ export default {
       ctx.log.warn("y".repeat(12 * 1024 * 1024), { of: "one line" });
       return { text: "logged" };
     }),
+    oddLines: command("Logs what is no text, with what are no fields.", async (ctx) => {
+      ctx.log.info({ not: "a text" }, "no fields");
+      ctx.log.info(undefined, ["none", "either"]);
+      return { text: "logged" };
+    }),
+    pour: command(
+      "Logs lines of a mebibyte for a while, and says what its process held at most, in MiB.",
+      async (ctx, { ms }) => {
+        const line = "y".repeat(1024 * 1024);
+        const until = Date.now() + ms;
+        let most = 0;
+        while (Date.now() < until) {
+          ctx.log.info(line);
+          most = Math.max(most, process.memoryUsage().rss);
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        return { text: "logged", data: { most: Math.round(most / 1024 / 1024) } };
+      },
+    ),
+    handOver: command(
+      "Hands over payloads of a length one after another, and keeps none of them.",
+      async (ctx, { mb, times }) => {
+        for (let turn = 0; turn < times; turn += 1) {
+          ctx.secrets
+            .sign("token", new Uint8Array(mb * 1024 * 1024), "hmac-sha256")
+            .catch(() => undefined);
+          await rest(20);
+        }
+        await rest(30_000);
+        return { text: "handed over" };
+      },
+    ),
     log: command("Logs more than the bound.", async (ctx) => {
       for (let i = 0; i < 150; i += 1) {
         ctx.log.info(`line ${i}`);

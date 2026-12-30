@@ -50,6 +50,7 @@ const KEPT: Readonly<Record<string, string>> = {
   // begun by the unit whose plugins they run and ended with it.
   "plugins/plugin-host.ts out": "the host process's own",
   "plugins/plugin-host.ts leaving": "the host process's own",
+  "plugins/plugin-host.ts written": "the host process's own",
   "plugins/plugin-host.ts thread": "the host process's own",
   "plugins/plugin-host.ts running": "the host process's own",
   "plugins/plugin-host.ts reader": "the host process's own",

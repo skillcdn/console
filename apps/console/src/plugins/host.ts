@@ -19,6 +19,8 @@ import {
   FrameReader,
   frameWithin,
   fromHostOf,
+  LOG_MESSAGE_CHARS_AT_MOST,
+  lineKept,
   sizeOfValue,
 } from "./frames.js";
 import { type HostRoom, type Lodger, NO_PLACE, WORK_ENDED } from "./host-room.js";
@@ -33,7 +35,13 @@ import type {
   ToHost,
   WireError,
 } from "./protocol.js";
-import { MESSAGE_BYTES_AT_MOST, TIMEOUT, UNAVAILABLE } from "./protocol.js";
+import {
+  MESSAGE_BYTES_AT_MOST,
+  THREAD_ENDED_EXIT,
+  THREAD_ENDS,
+  TIMEOUT,
+  UNAVAILABLE,
+} from "./protocol.js";
 
 /** A call on `ctx`, as the handler decides it: which plugin, in which call, asks what. */
 export interface ContextCall {
@@ -146,10 +154,6 @@ const STOP_MS = 5_000;
 const ANSWER_TIMES = 3;
 /** How much of what a host writes to its own output is logged, in characters, per chunk. */
 const OUTPUT_CHARS_AT_MOST = 2_000;
-/** How much of a line a plugin logs is kept, in characters: its message alike. */
-const LOG_MESSAGE_CHARS_AT_MOST = 2_000;
-/** What the fields of a line a plugin logs may come to; past it the line is logged without them. */
-const LOG_FIELDS_SIZE_AT_MOST = 16 * 1024;
 
 interface Pending<T> {
   readonly resolve: (value: T) => void;
@@ -352,7 +356,8 @@ class HostProcess {
     });
     // A rejection nobody awaits yet is the exit's to report.
     ready.catch(() => undefined);
-    child.on("exit", (code, signal) => {
+    // Once what it wrote last is read, which its exit does not wait for.
+    child.on("close", (code, signal) => {
       if (this.child === child) {
         this.died(code, signal);
       }
@@ -373,16 +378,10 @@ class HostProcess {
     }
     this.told = true;
     this.up = false;
-    const said = reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST);
-    // The console's own line, once a host: not one of those the plugin may log a minute.
-    this.side.options.logger.warn(
-      { plugin: this.key, why, reason: said },
-      "a plugin's thread ended, and its host with it",
-    );
-    this.side.options.onThreadEnded?.(this.key, why, said);
+    this.tell(why, reason.slice(0, LOG_MESSAGE_CHARS_AT_MOST));
     this.leaving = new Promise((resolve) => {
       const timer = setTimeout(() => child.kill("SIGKILL"), LEAVE_MS);
-      child.once("exit", () => {
+      child.once("close", () => {
         clearTimeout(timer);
         resolve();
       });
@@ -391,6 +390,13 @@ class HostProcess {
       this.settle(late, { ok: false, error: TIMEOUT });
     }
     this.failEverything();
+  }
+
+  /** Says why the thread is over: the console's own line, once a host, and none of those the plugin may log a minute. */
+  private tell(why: ThreadEnd, reason: string): void {
+    const { logger, onThreadEnded } = this.side.options;
+    logger.warn({ plugin: this.key, why, reason }, "a plugin's thread ended, and its host with it");
+    onThreadEnded?.(this.key, why, reason);
   }
 
   /** The host's process is gone, and nobody here ended it. */
@@ -402,7 +408,11 @@ class HostProcess {
     if (this.stopping) {
       return;
     }
-    if (!this.told) {
+    // What it said last is lost where much was left to read before it; its exit says why too.
+    const why = THREAD_ENDS[(code ?? 0) - THREAD_ENDED_EXIT];
+    if (!this.told && why !== undefined) {
+      this.tell(why, "");
+    } else if (!this.told) {
       logger.error(
         { plugin: this.key, code, signal },
         "the plugin's host ended; the plugin is unavailable until it is back",
@@ -614,17 +624,9 @@ class HostProcess {
         return;
       }
       case "log": {
-        // A line within bounds whatever the thread wrote past its host: the message cut, and
-        // fields that come to more than a line holds left out.
-        const own = message.fields ?? {};
-        const fields =
-          (sizeOfValue(own) ?? Number.POSITIVE_INFINITY) > LOG_FIELDS_SIZE_AT_MOST
-            ? { fieldsLeftOut: true, plugin: key }
-            : { ...own, plugin: key };
-        const text =
-          message.message.length > LOG_MESSAGE_CHARS_AT_MOST
-            ? `${message.message.slice(0, LOG_MESSAGE_CHARS_AT_MOST)}…`
-            : message.message;
+        const kept = lineKept(message.message, message.fields);
+        const fields = { ...kept.fields, plugin: key };
+        const text = kept.message;
         this.side.log(key, (log) => {
           if (message.level === "error") {
             log.error(fields, text);

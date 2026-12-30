@@ -9,7 +9,14 @@
 import { Socket } from "node:net";
 import process from "node:process";
 import { Worker } from "node:worker_threads";
-import { encodeFrame, FRAME_BYTES_AT_MOST, FrameReader, frameWithin } from "./frames.js";
+import {
+  encodeFrame,
+  FRAME_BYTES_AT_MOST,
+  FrameReader,
+  frameWithin,
+  LOG_MESSAGE_CHARS_AT_MOST,
+  lineKept,
+} from "./frames.js";
 import type {
   CallResult,
   FromHost,
@@ -21,7 +28,13 @@ import type {
   ToHost,
   ToWorker,
 } from "./protocol.js";
-import { tooLarge, UNAVAILABLE } from "./protocol.js";
+import {
+  LOG_LINES_A_MINUTE,
+  THREAD_ENDED_EXIT,
+  THREAD_ENDS,
+  tooLarge,
+  UNAVAILABLE,
+} from "./protocol.js";
 
 /** How long a server module gets to load and describe itself. */
 const LOAD_MS = 10_000;
@@ -29,8 +42,6 @@ const LOAD_MS = 10_000;
 const ABORT_GRACE_MS = 500;
 /** How long what was written gets to reach the parent before the host is gone. */
 const LEAVE_MS = 500;
-/** How much is handed on of what a thread said as it crashed, or logged over what a frame holds, in characters. */
-const LINE_CHARS_AT_MOST = 2_000;
 
 /**
  * How long a thread may work on with no call running in it before it is ended: what a plugin
@@ -48,26 +59,40 @@ const MEMORY_LOOK_MS = 500;
  * the process, which gives back late what nobody holds any longer.
  */
 const MEMORY_BESIDE_BYTES = 256 * 1024 * 1024;
-
-/**
- * What the process holds that is not this thread's, which reads and writes the frames and is slow
- * to let go of them. Read of the process, since a thread's own figures leave out shared memory.
- */
-function heldBeside(): number {
-  const { rss, heapTotal, external } = process.memoryUsage();
-  return rss - heapTotal - external;
-}
+/** How much the host writes to its parent before it looks at what it holds, however soon after the last look. */
+const LOOK_BYTES = 64 * 1024 * 1024;
 
 /** The parent's end of what the host says: the descriptor the parent opened for it. */
 const out = new Socket({ fd: 3, readable: false, writable: true });
 /** Whether the host is on its way out: what it had to say is said. */
 let leaving = false;
+/** What was written to the parent since what the host holds was looked at, in bytes. */
+let written = 0;
 
-const send = (message: FromHost) => {
-  if (!leaving) {
-    out.write(encodeFrame(message));
+/**
+ * What the process holds that is not this thread's, which reads and writes the frames and is slow
+ * to let go of them; what the parent has not read yet is the plugin's all the same, which can
+ * hand over more, and faster, than anybody reads. Read of the process, since a thread's own
+ * figures leave out shared memory.
+ */
+function heldBeside(): number {
+  const { rss, heapTotal, external } = process.memoryUsage();
+  return rss - heapTotal - external + out.writableLength;
+}
+
+function write(frame: Buffer): void {
+  if (leaving) {
+    return;
   }
-};
+  out.write(frame);
+  written += frame.length;
+  if (written >= LOOK_BYTES) {
+    written = 0;
+    thread?.look();
+  }
+}
+
+const send = (message: FromHost) => write(encodeFrame(message));
 
 /**
  * Writes a message to the parent and answers true, or writes nothing and answers false where no
@@ -75,13 +100,14 @@ const send = (message: FromHost) => {
  * hands its host is the plugin's to make as long as it likes (ADR-0284).
  */
 const sendWithin = (message: FromHost): boolean => {
+  if (leaving) {
+    return true;
+  }
   const frame = frameWithin(message);
   if (frame === undefined) {
     return false;
   }
-  if (!leaving) {
-    out.write(frame);
-  }
+  write(frame);
   return true;
 };
 
@@ -98,17 +124,20 @@ let thread: PluginThread | undefined;
 /** The plugin's thread. */
 class PluginThread {
   private readonly worker: Worker;
-  private readonly memoryMb: number;
   private readonly strayMs: number;
   /** Whether the module said what it is, or did not load, which the parent ends the host for. */
   private state: "loading" | "loaded" | "failed" = "loading";
   /** Whether a call was made since the thread was last looked at. */
   private called = false;
+  /** What the process may hold beside this thread's own, once the plugin's is there. */
+  private readonly heldAtMost: number;
+  /** The minute whose lines are counted, and how many it has. */
+  private minute = 0;
+  private lines = 0;
 
   constructor(plugin: HostPlugin, loadMs = LOAD_MS, strayMs = STRAY_MS) {
-    this.memoryMb = plugin.memoryMb;
     this.strayMs = strayMs;
-    const heldBefore = heldBeside();
+    this.heldAtMost = heldBeside() + plugin.memoryMb * 1024 * 1024 + MEMORY_BESIDE_BYTES;
     this.worker = new Worker(new URL("./plugin-worker.js", import.meta.url), {
       workerData: { key: plugin.key, server: plugin.server },
       env: {},
@@ -119,7 +148,7 @@ class PluginThread {
     // What the plugin prints goes nowhere: it has ctx.log.
     this.worker.stdout.resume();
     this.worker.stderr.resume();
-    this.watch(heldBefore);
+    this.watch();
     const timer = setTimeout(() => {
       this.described({
         ok: false,
@@ -142,7 +171,7 @@ class PluginThread {
         outOfMemory ? "memory" : "itself",
         outOfMemory
           ? "the thread grew past its memory"
-          : `the thread crashed: ${String(error?.message).slice(0, LINE_CHARS_AT_MOST)}`,
+          : `the thread crashed: ${String(error?.message).slice(0, LOG_MESSAGE_CHARS_AT_MOST)}`,
       );
     });
     this.worker.on("exit", (code) => {
@@ -200,24 +229,23 @@ class PluginThread {
           });
         }
         return;
-      case "log":
-        if (
-          !sendWithin({
-            t: "log",
-            level: message.level,
-            message: message.message,
-            fields: message.fields,
-          })
-        ) {
-          // What the parent keeps of a line is far shorter than a frame.
+      case "log": {
+        const minute = Math.floor(Date.now() / 60_000);
+        if (minute !== this.minute) {
+          this.minute = minute;
+          this.lines = 0;
+        }
+        this.lines += 1;
+        // One more than are kept, by which the parent says that the rest of them is not.
+        if (this.lines <= LOG_LINES_A_MINUTE + 1) {
           send({
             t: "log",
             level: message.level,
-            message: String(message.message).slice(0, LINE_CHARS_AT_MOST),
-            fields: { fieldsLeftOut: true },
+            ...lineKept(String(message.message), message.fields),
           });
         }
         return;
+      }
       default:
         return;
     }
@@ -236,7 +264,7 @@ class PluginThread {
    * Ends the thread where it works on with no call running, and where it holds more than its
    * plugin may: bytes are outside the heap that has its bound of V8's, and as much the machine's.
    */
-  private watch(heldBefore: number): void {
+  private watch(): void {
     const { performance } = this.worker;
     let last = performance.eventLoopUtilization();
     let strays = 0;
@@ -253,14 +281,9 @@ class PluginThread {
         this.over("stray", "the thread worked on with no call running");
       }
     }, this.strayMs / STRAY_LOOKS);
-    const atMost = heldBefore + this.memoryMb * 1024 * 1024 + MEMORY_BESIDE_BYTES;
     let asked = false;
     const memory = setInterval(() => {
-      const past = heldBeside() - atMost;
-      if (past > (asked ? 0 : MEMORY_BESIDE_BYTES)) {
-        this.over("memory", "the thread grew past its memory");
-        return;
-      }
+      const past = this.look(asked ? 0 : MEMORY_BESIDE_BYTES);
       // Much of it may be what nobody holds any more and the engine has not looked for: it is
       // told to, and what is there at the next look is the thread's.
       asked = past > 0;
@@ -272,6 +295,15 @@ class PluginThread {
       clearInterval(work);
       clearInterval(memory);
     });
+  }
+
+  /** Ends the thread where it is over what it may hold by more than `by` bytes, and answers by how many it is. */
+  look(by = MEMORY_BESIDE_BYTES): number {
+    const past = heldBeside() - this.heldAtMost;
+    if (past > by) {
+      this.over("memory", "the thread grew past its memory");
+    }
+    return past;
   }
 
   post(message: ToWorker): void {
@@ -371,10 +403,11 @@ function leave(why: ThreadEnd, reason: string, late?: string): void {
   if (leaving) {
     return;
   }
-  send({ t: "ended", why, reason, late });
   leaving = true;
-  out.end(() => process.exit(0));
-  setTimeout(() => process.exit(0), LEAVE_MS);
+  const gone = () => process.exit(THREAD_ENDED_EXIT + THREAD_ENDS.indexOf(why));
+  const last: FromHost = { t: "ended", why, reason, late };
+  out.end(encodeFrame(last), gone);
+  setTimeout(gone, LEAVE_MS);
 }
 
 const reader = new FrameReader();

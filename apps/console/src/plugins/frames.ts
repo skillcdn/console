@@ -156,6 +156,35 @@ export function sizeOfValue(value: unknown): number | undefined {
   return walk(value, 0) && size <= VALUE_SIZE_AT_MOST ? size : undefined;
 }
 
+/** How much of the message of a line a plugin logs is kept, in characters. */
+export const LOG_MESSAGE_CHARS_AT_MOST = 2_000;
+/** What the fields of a line a plugin logs may come to; past it the line is kept without them. */
+const LOG_FIELDS_SIZE_AT_MOST = 16 * 1024;
+
+/**
+ * What is kept of a line a plugin logs: its message cut, and fields that come to more than a
+ * line holds, or are none, left out. The thread cuts a line as it hands it over and the host as it
+ * writes it, so that none waits anywhere as long as the plugin made it, and the parent cuts what
+ * it reads once more, since a thread can write past its host.
+ */
+export function lineKept(
+  message: string,
+  fields: unknown,
+): { readonly message: string; readonly fields: Readonly<Record<string, unknown>> } {
+  const kept = fields ?? {};
+  const size = isRecord(kept) ? sizeOfValue(kept) : undefined;
+  return {
+    message:
+      message.length > LOG_MESSAGE_CHARS_AT_MOST
+        ? `${message.slice(0, LOG_MESSAGE_CHARS_AT_MOST)}…`
+        : message,
+    fields:
+      isRecord(kept) && size !== undefined && size <= LOG_FIELDS_SIZE_AT_MOST
+        ? kept
+        : { fieldsLeftOut: true },
+  };
+}
+
 /** The arguments a call on `ctx` may carry: no method of it takes more. */
 export const CONTEXT_ARGS_AT_MOST = 32;
 

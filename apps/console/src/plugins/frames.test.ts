@@ -1,6 +1,10 @@
 import { deserialize, serialize } from "node:v8";
 import { MAX_FILE_BYTES } from "@skillcdn/console/api";
-import { MAX_PLUGIN_MESSAGE_BYTES, MAX_PLUGIN_OUTBOUND_BYTES } from "@skillcdn/console/plugin";
+import {
+  MAX_PLUGIN_MESSAGE_BYTES,
+  MAX_PLUGIN_OUTBOUND_BYTES,
+  PLUGIN_LOG_LINES_PER_MINUTE,
+} from "@skillcdn/console/plugin";
 import { describe, expect, it } from "vitest";
 import {
   CONTEXT_ARGS_AT_MOST,
@@ -10,12 +14,15 @@ import {
   FrameReader,
   frameWithin,
   fromHostOf,
+  LOG_MESSAGE_CHARS_AT_MOST,
+  lineKept,
   sizeOfValue,
   VALUE_PLACES_AT_MOST,
 } from "./frames.js";
 import {
   ANSWER_BYTES_AT_MOST,
   CALL_BYTES_AT_MOST,
+  LOG_LINES_A_MINUTE,
   MESSAGE_BYTES_AT_MOST,
   tooLarge,
   weigh,
@@ -39,6 +46,29 @@ function sparse(length: number): unknown[] {
   value.length = length;
   return value;
 }
+
+describe("a line a plugin logs", () => {
+  it("is kept as it is within its bounds, and cut once however often it is asked", () => {
+    expect(lineKept("read", { rows: 3 })).toEqual({ message: "read", fields: { rows: 3 } });
+    expect(lineKept("read", undefined)).toEqual({ message: "read", fields: {} });
+    const cut = lineKept("x".repeat(1024 * 1024), { page: "y".repeat(20_000) });
+    expect(cut.message).toHaveLength(LOG_MESSAGE_CHARS_AT_MOST + 1);
+    expect(cut.fields).toEqual({ fieldsLeftOut: true });
+    expect(lineKept(cut.message, cut.fields)).toEqual(cut);
+  });
+
+  it("is kept without fields that are none, and those the parent takes for none of a host's messages", () => {
+    for (const fields of ["a text", 7, ["a", "list"], shared(40), sparse(2 ** 31)]) {
+      const kept = lineKept("read", fields);
+      expect(kept.fields).toEqual({ fieldsLeftOut: true });
+      expect(fromHostOf({ t: "log", level: "info", ...kept })).toBeDefined();
+    }
+  });
+
+  it("is one of as many a minute as the package says", () => {
+    expect(LOG_LINES_A_MINUTE).toBe(PLUGIN_LOG_LINES_PER_MINUTE);
+  });
+});
 
 describe("frames between the console and a plugin's host", () => {
   it("reads values back across any split of the bytes, with what V8 carries that JSON does not", () => {

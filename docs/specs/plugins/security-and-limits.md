@@ -68,14 +68,14 @@ An `api` call between plugins is a line there too, with the plugin called, the n
 | a command; a query or an endpoint; a hook; a job; `onEnable`, `onDisable`, an upgrade | 30 s; 10 s; 30 s; 5 min; 10 min |
 | a message between host and parent, as JSON with its bytes counted as bytes; the bytes a call on `ctx` carries beside it; a query's answer, its export among it; an endpoint's body and answer | 4 MiB; 10 MiB; 4 MiB; 1 MiB and 4 MiB |
 | a command line sent to `invoke`; one word of it; the files of one command | 200 words; 50,000 characters; 20 |
-| a plugin's memory; what it may hold beside, bytes among it | `PLUGIN_MEMORY_MB_AT_MOST`, 256 unless set; 256 MiB |
+| a plugin's memory; what it may hold beside, its bytes and what it handed over and the console has not read yet | `PLUGIN_MEMORY_MB_AT_MOST`, 256 unless set; 256 MiB |
 | a thread's work with no call running in it; the console's time for one host, what it writes and what it is answered | half a minute; a fifth of one thread's, a second at once |
 | records in a plugin; a record; versions of a record; the files' bytes in a plugin | 100,000; 64 KiB; 100; `PLUGIN_FILE_BYTES_AT_MOST`, none unless set |
 | a plugin's own events | 100,000 kept, 90 days |
 | a collection's retention | 1 to 3650 days; swept hourly |
 | outbound requests; a request's body; an answer, as it came and with its marks in it; its time | 60 a minute per plugin; 10 MiB; 10 MiB; 10 s |
 | webhook requests | 600 a minute per plugin |
-| `ctx.log` | 100 lines a minute |
+| `ctx.log` | 100 lines a minute, each 2,000 characters and 16 KiB of fields |
 | calls on `ctx` | 4 at once per plugin, the rest waiting in order within their call's time; 1,000 waiting per plugin, their arguments 64 MiB together; 32 arguments a call; half of `DATABASE_POOL_MAX`, 1 at least, at once across the plugins of a role, `ctx.fetch` and `ctx.plugins` apart |
 | collections; commands and queries; endpoints; pages; widgets; roles; settings; groups of settings; indexes of a collection | 50; 100; 20; 12; 4; 10; 50; 10; 8 |
 | notices of a plugin; items of one at once for a member; people a call shows one to, or clears it for; values in its description, and as much of one as is shown; its item and its occasion ([Notices](notices.md#how-much-a-plugin-may-say)) | 20; 20; 5,000; 5, 80 characters; 200 and 100 characters |

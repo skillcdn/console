@@ -40,7 +40,9 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   an answer to a call on `ctx` that no frame holds is refused to the plugin as `plugin.too_many`, a call into a plugin that none holds is not made, and the host stays up ([ADR-0266](../../adr/plugins.md)).
   Nor does the host: a call on `ctx` that no frame holds is refused to the plugin as `plugin.too_many`, and an answer that none holds fails its call so ([ADR-0284](../../adr/plugins.md)).
   Every value read is walked first, each place it stands counted, a shared reference and a cycle each time they are met: past a million places, 256 levels, or twice a frame's bytes in characters and binary bytes, or of a kind V8 does not read back, it is no message; a call on `ctx` carries 32 arguments at most.
-  An answer over the bound of a message fails its call, and a line a plugin logs is cut to 2,000 characters, its fields left out past 16 KiB, wherever in the host it was written.
+  An answer over the bound of a message fails its call.
+  A line a plugin logs is cut to 2,000 characters, its fields left out past 16 KiB, as its thread hands it over, and counted among its lines a minute before the host writes it; both once more as the console reads it, wherever in the host it was written.
+  What a thread hands over is its own until the console has read it: what waits in its host's channel counts with the bytes the thread holds, and is looked at for every 64 MiB that are written besides.
   Whose a host is stands in the machine's list of processes, `--plugin=<key>` at the end of its line and, where a deployment holds several workspaces, `--workspace=<id>` after it.
   With `LOG_LEVEL=debug` the log says each start and end of one, `the plugin's host is started` and `the plugin's host is gone`, with the process's number as `hostPid`.
   A message is the plugin's whose host it came from, whatever it names; what a host writes to its standard output and error is logged under its plugin, within its lines a minute.
@@ -60,6 +62,7 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
 - A thread is over when a call runs past its time (`ctx.signal` fires first, half a second before), when it grows past its memory, when it works on for half a minute with no call running in it, and when it crashes or ends itself.
   It is past its memory with more in its heap than `PLUGIN_MEMORY_MB_AT_MOST`, which V8 bounds, and with more than that and 256 MiB in all with its bytes, which are outside the heap and are read of its host's process twice a second.
   Before bytes end a thread it is told once to let go of what nobody holds, and what is there half a second later counts; past twice the 256 MiB it is ended at once.
+  The host says which of these it was, and says it by its exit as well (64 and after, in the order of `THREAD_ENDS`), since what it wrote last may not have been read.
 - **A host ends with its thread, whatever ended that**, and the next one is a new process: a process keeps much of what its thread let go, which would count against the thread after it.
   The call that ran past its time fails as `plugin.timeout`, whatever else ran as `plugin.unavailable`.
   Module-level state does not survive; state is in records.

@@ -25,6 +25,12 @@ export const CALL_BYTES_AT_MOST = 10 * 1024 * 1024;
  */
 export const ANSWER_BYTES_AT_MOST = 10 * 1024 * 1024;
 
+/**
+ * The lines a plugin logs a minute: `PLUGIN_LOG_LINES_PER_MINUTE` of the package, written here for
+ * the host's own process as the bytes above are, and held to it by `frames.test.ts`.
+ */
+export const LOG_LINES_A_MINUTE = 100;
+
 /** A refusal or a failure as it crosses: the console's code, a message a person may read. */
 export interface WireError {
   readonly code: string;
@@ -109,6 +115,12 @@ export type LoadReply =
 export const THREAD_ENDS = ["memory", "time", "stray", "itself"] as const;
 
 export type ThreadEnd = (typeof THREAD_ENDS)[number];
+
+/**
+ * What a host whose thread is over ends with: this and the place of its reason among
+ * {@link THREAD_ENDS}. What it wrote last is lost where its parent had much of it left to read.
+ */
+export const THREAD_ENDED_EXIT = 64;
 
 /**
  * What the host sends the parent. Nothing in it names a plugin: a host holds one plugin, and the

@@ -1,7 +1,10 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 import { Serializer } from "node:v8";
 import { MAX_FILE_BYTES } from "@skillcdn/console/api";
 import {
@@ -26,6 +29,7 @@ import { type ContextCall, HOST_GONE, HOST_STARTED, PluginHost, restartWait } fr
 import { HostShare } from "./host-share.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
+import { THREAD_ENDED_EXIT, THREAD_ENDS } from "./protocol.js";
 
 /** Objects that share one reference `levels` deep: a few hundred bytes, 2^levels leaves spread. */
 function shared(levels: number): unknown {
@@ -426,6 +430,109 @@ describe("the plugin host", () => {
     expect(logs.filter((line) => String(line.msg).includes("wrote what is no message"))).toEqual(
       [],
     );
+  }, 60_000);
+
+  it("lets a thread log what is no text, with what are no fields, and keeps a line of it", async () => {
+    const before = threadsEnded.length;
+    expect(await host.call("victim", callOf("command", "oddLines"))).toMatchObject({ ok: true });
+    expect(await host.call("victim", callOf("command", "ok"))).toMatchObject({ ok: true });
+    expect(threadsEnded.slice(before)).toEqual([]);
+    expect(
+      logs.filter((line) => line.plugin === "victim" && line.fieldsLeftOut === true),
+    ).toHaveLength(2);
+  });
+
+  it("cuts and counts the lines a thread logs before they wait for anybody: a thread that pours them fills no memory", async () => {
+    const before = threadsEnded.length;
+    const poured = await host.call("victim", callOf("command", "pour", { ms: 4_000 }, 30_000));
+    expect(poured).toMatchObject({ ok: true, value: { text: "logged" } });
+    expect(threadsEnded.slice(before)).toEqual([]);
+    // Its host takes some 60, and it may hold 320 beside that. Held as they are made, the lines
+    // came to 1,200 within two seconds.
+    const { most } = (poured as { value: { data: { most: number } } }).value.data;
+    expect(most).toBeLessThan(400);
+    const kept = logs.filter((line) => line.plugin === "victim" && /^y+…$/.test(String(line.msg)));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(new Set(kept.map((line) => String(line.msg).length))).toEqual(new Set([2_001]));
+    expect(
+      logs.some(
+        (line) =>
+          line.plugin === "victim" && String(line.msg).includes("more than 100 lines a minute"),
+      ),
+    ).toBe(true);
+  }, 60_000);
+
+  it("counts what its parent has not read yet as its thread's, and says by its exit why it ended", async () => {
+    const child = spawn(process.execPath, ["--expose-gc", HOST_ENTRY], {
+      env: hostEnvironment(process.env),
+      stdio: ["pipe", "ignore", "ignore", "pipe"],
+      windowsHide: true,
+    });
+    try {
+      const gone = once(child, "exit");
+      const say = (message: unknown) => child.stdin?.write(encodeFrame(message));
+      say({
+        t: "load",
+        plugin: {
+          key: "evil",
+          server: join(root, "node_modules", "console-plugin-evil", "server", "index.js"),
+          version: "0.0.1",
+          memoryMb: 64,
+        },
+        withinMs: 60_000,
+      });
+      // Some 800 MiB, of which the thread holds the last at most; nobody reads what the host writes.
+      say({
+        t: "call",
+        id: "1",
+        call: callOf("command", "handOver", { mb: 8, times: 100 }, 120_000),
+      });
+      const [code] = (await gone) as [number | null];
+      expect(code).toBe(THREAD_ENDED_EXIT + THREAD_ENDS.indexOf("memory"));
+    } finally {
+      child.kill("SIGKILL");
+    }
+  }, 90_000);
+
+  it("knows by how a host exits why its thread is over, where what it said last was not read", async () => {
+    // A host that says it is ready and loaded, and is gone with the next call, with no word of why.
+    const entry = join(root, "silent-host.mjs");
+    await writeFile(
+      entry,
+      `import { Socket } from "node:net";
+import { encodeFrame, FrameReader } from ${JSON.stringify(new URL("./frames.js", pathToFileURL(HOST_ENTRY)).href)};
+const out = new Socket({ fd: 3, readable: false, writable: true });
+const reader = new FrameReader();
+process.stdin.on("data", (chunk) => {
+  for (const message of reader.push(chunk)) {
+    if (message.t === "load") {
+      out.write(encodeFrame({ t: "loaded", reply: { ok: true, description: {} } }));
+    } else {
+      process.exit(${THREAD_ENDED_EXIT + THREAD_ENDS.indexOf("stray")});
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+out.write(encodeFrame({ t: "ready" }));
+`,
+    );
+    const ends: string[] = [];
+    const silent = new PluginHost({
+      entry,
+      allowRead: await allowedReadRoots(root),
+      env: hostEnvironment(process.env),
+      logger: pino({ level: "silent" }),
+      onThreadEnded: (plugin, why) => ends.push(`${plugin}: ${why}`),
+      onContext: () => Promise.reject(new Error("nothing is asked here")),
+    });
+    try {
+      const plugin = { key: "evil", server: "nowhere", version: "0.0.1", memoryMb: 64 };
+      expect(await silent.load(plugin)).toMatchObject({ ok: true });
+      expect(await silent.call("evil", callOf("command", "ok"))).toMatchObject({ ok: false });
+      expect(ends).toEqual(["evil: stray"]);
+    } finally {
+      await silent.stop();
+    }
   }, 60_000);
 
   it("takes whatever a plugin's thread writes into its host's channel as that plugin's alone (ADR-0238)", async () => {

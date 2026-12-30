@@ -28,6 +28,7 @@ import {
   type PluginSqlClient,
   type RecordSchema,
 } from "@skillcdn/console/plugin";
+import { lineKept } from "./frames.js";
 import type { FromWorker, PluginCall, ToWorker, WireError } from "./protocol.js";
 import { CALL_BYTES_AT_MOST, tooLarge } from "./protocol.js";
 
@@ -295,10 +296,14 @@ function contextOf(
         return asCaller(undefined);
       },
     },
+    // Cut here already: what is handed over as it was made waits for the host's main thread as long as it is.
     log: {
-      info: (message, fields) => post({ t: "log", level: "info", message, fields }),
-      warn: (message, fields) => post({ t: "log", level: "warn", message, fields }),
-      error: (message, fields) => post({ t: "log", level: "error", message, fields }),
+      info: (message, fields) =>
+        post({ t: "log", level: "info", ...lineKept(String(message), fields) }),
+      warn: (message, fields) =>
+        post({ t: "log", level: "warn", ...lineKept(String(message), fields) }),
+      error: (message, fields) =>
+        post({ t: "log", level: "error", ...lineKept(String(message), fields) }),
     },
     now: () => new Date(),
     language: call.language,
