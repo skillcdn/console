@@ -448,6 +448,23 @@ describe("an invitation", () => {
     expect((await bob.make({ code, name: "Late", label: "late" })).status).toBe(404);
   });
 
+  it("is listed with all the others that open, and once it is over no more with whom it was for", async () => {
+    const ask = await operating();
+    const read = async () => {
+      const listed = await ask("GET", OPERATOR_ROUTES.invitations);
+      const { items } = operatorInvitationsSchema.parse(listed.json());
+      return { text: listed.text, open: items.filter(({ standing }) => standing === "open") };
+    };
+    const { open: before } = await read();
+    await Promise.all(Array.from({ length: 60 }, () => invited()));
+    // Over already, before the worker has looked: its row holds the login still.
+    await invited({ login: "whoever-it-was-for", days: -1 });
+    const after = await read();
+    expect(after.open).toHaveLength(before.length + 60);
+    expect(after.text).toContain('"standing":"over"');
+    expect(after.text).not.toContain("whoever-it-was-for");
+  });
+
   it("takes a name and a label nobody has, and says no more of one that is not to be had", async () => {
     const code = await invited();
     const bob = await visiting("bob");

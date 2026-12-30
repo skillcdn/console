@@ -15,6 +15,44 @@ const within = { timeout: 30_000, interval: 50 };
 /** What the making's statement waits for, in the workspace's own database. */
 const HELD = 7302;
 
+describe("one link that asks for a workspace more than once at a moment", () => {
+  it("waits for the lock once, whatever that comes to, and holds up nobody else's link", async () => {
+    let asked = 0;
+    const open = Promise.withResolvers<void>();
+    const makings = createMakings({
+      config: deployment.config,
+      control: deployment.control,
+      logger: pino({ level: "silent" }),
+      clock: systemClock,
+      over: new AbortController().signal,
+      takeLock: async () => {
+        asked += 1;
+        await open.promise;
+        return { holder: "another process" };
+      },
+    });
+    const by = { provider: "gh", accountId: "1002" } as const;
+    const begin = (id: string) =>
+      makings.begin(undefined, {
+        slug: "hog",
+        name: "Hog",
+        host: "hog.example.test",
+        administrator: "bob",
+        goesOnWith: null,
+        invitation: { id, by, limitSet: null },
+      });
+    const begun = Promise.all(["one", "one", "one", "another"].map(begin));
+    open.resolve();
+    expect((await begun).map((each) => ("why" in each ? each.why : undefined))).toEqual(
+      Array.from({ length: 4 }, () => "busy"),
+    );
+    expect(asked).toBe(2);
+    // Nor is the next press on it taken for the one that is over.
+    await begin("one");
+    expect(asked).toBe(3);
+  });
+});
+
 describe("a making that the end of its process cuts off", () => {
   it("leaves no session at the server, whatever it stood on there, and is gone on with", async () => {
     const lines: string[] = [];

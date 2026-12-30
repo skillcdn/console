@@ -765,6 +765,8 @@ describe("what an operator changes", () => {
       ["limits", { workspace, from: first.limits.mark, set: "large", bounds: {}, until: null }],
       ["standing", { workspace, state: "suspended" }],
       ["name", { workspace, from: name, name: "Alice's Fig" }],
+      // Nor where both are called the same: it is the id that says which one is meant.
+      ["name", { workspace, from: second.name, name: "Alice's Fig" }],
       ["host", { workspace, from: host, host: "figs.example.org" }],
     ] as const) {
       const path = operatorWorkspacePath("fig", part);
