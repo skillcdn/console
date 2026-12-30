@@ -259,6 +259,50 @@ describe("taking a workspace away", () => {
     expect((await deployment.make("gone")).id).not.toBe(gone.id);
   }, 180_000);
 
+  it("ends its roles' sessions wherever they stand, and what they held of another's goes with them", async () => {
+    const leaves = await deployment.make("leaves");
+    const beside = await deployment.make("beside");
+    const address = new URL(workspaceConfigOf(deployment.config, leaves)?.database.url ?? "");
+    address.pathname = "/postgres";
+    // Whoever got its password: in no database of its, at its own door and at another's.
+    const [holds, waits] = [address.href, address.href].map(
+      (connectionString) => new Client({ connectionString }),
+    ) as [Client, Client];
+    for (const session of [holds, waits]) {
+      session.on("error", () => {});
+      await session.connect();
+    }
+    try {
+      await holds.query("begin");
+      for (const { databaseName } of [leaves, beside]) {
+        await holds.query(
+          `alter role current_user in database ${databaseName} set work_mem = '4MB'`,
+        );
+      }
+      const dropping = waits
+        .query(`drop database ${beside.databaseName}`)
+        .catch((error: { code?: string }) => error.code);
+      expect(await remove("leaves")).toEqual({
+        said: "leaves is deleted: its database, its role, 0 files in the bucket and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep",
+        refused: false,
+      });
+      // One waits no longer than the other's end, and is then refused what is not its role's to do.
+      expect(["57P01", "42501"]).toContain(await dropping);
+      const { rows } = await deployment.admin.query(
+        "select 1 from pg_locks l join pg_database d on d.oid = l.objid where l.classid = 'pg_database'::regclass and d.datname = $1",
+        [beside.databaseName],
+      );
+      expect(rows).toEqual([]);
+      expect(beyondTheRecord(await found(leaves))).toEqual([]);
+      const checked = await say("check");
+      expect(checked).toMatchObject({ refused: false });
+      expect("said" in checked && checked.said).not.toContain(leaves.databaseName);
+    } finally {
+      await holds.end().catch(() => {});
+      await waits.end().catch(() => {});
+    }
+  }, 180_000);
+
   it("takes a database away whether it is the control database's role's or the workspace's own, and leaves one that is neither", async () => {
     const id = (name: string) => deployment.admin.escapeIdentifier(name);
     for (const [slug, owner] of [

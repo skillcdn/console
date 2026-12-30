@@ -1,3 +1,4 @@
+import { setTimeout as after } from "node:timers/promises";
 import { type Name, type SQL, sql } from "drizzle-orm";
 import {
   createDatabase,
@@ -751,17 +752,43 @@ async function ownDatabase(
   return there;
 }
 
+/** How long the sessions of a role that is shut may take to end, once the server was told. */
+const SESSIONS_END_MS = 5_000;
+
 /**
- * Shuts a workspace's role for good: it signs in no more, has no password and no session to
- * have, holds nothing on a database but its own, which goes, and nobody the control database's
- * role lent it to acts as it, that one itself among them. Nothing of the workspace then rests on
- * whether it can be dropped. Safe to run again.
+ * Ends every session of a role that signs in no more, in whatever database of the server it
+ * stands: one that is left holds what it had, the lock on another workspace's database among it.
+ * The control database's role lends itself what the role holds, which it takes to end them and
+ * which the shutting takes back. One that was signing in is looked for again, and one that does
+ * not end in time is left to the drop of the role, which then says so.
+ */
+async function endSessionsOf(control: ControlDatabase, name: string): Promise<void> {
+  const db = controlDrizzleOf(control);
+  const deadline = Date.now() + SESSIONS_END_MS;
+  await db.execute(sql`grant ${roleNamed(name)} to current_user with inherit true`);
+  for (;;) {
+    const { rows } = await db.execute(
+      sql`select pg_terminate_backend(a.pid) from pg_stat_activity a join pg_roles r on r.oid = a.usesysid where r.rolname = ${name}`,
+    );
+    if (rows.length === 0 || Date.now() > deadline) {
+      return;
+    }
+    await after(50);
+  }
+}
+
+/**
+ * Shuts a workspace's role for good: it signs in no more, has no password, and no session
+ * anywhere at the server, holds nothing on a database but its own, which goes, and nobody the
+ * control database's role lent it to acts as it, that one itself among them. Nothing of the
+ * workspace then rests on whether it can be dropped. Safe to run again.
  */
 async function shutWorkspaceRole(control: ControlDatabase, name: string): Promise<void> {
   const db = controlDrizzleOf(control);
   const role = roleNamed(name);
   await made("the workspace's role could not be shut", async () => {
     await db.execute(sql`alter role ${role} with nologin connection limit 0 password null`);
+    await endSessionsOf(control, name);
     const { rows: members } = await db.execute<{ member: string }>(
       sql`select distinct r.rolname::text as member from pg_auth_members m join pg_roles r on r.oid = m.member where m.roleid = (select oid from pg_roles where rolname = ${name}) and m.grantor = (select oid from pg_roles where rolname = current_user)`,
     );
@@ -782,8 +809,8 @@ async function shutWorkspaceRole(control: ControlDatabase, name: string): Promis
 
 /**
  * Shuts a workspace out of the server before it is taken away: none of its roles signs in from
- * here on, and its database takes no connection. What is open at that moment stays open until
- * the database goes. Safe to run again, and where some of it is gone already.
+ * here on or has a session left, and its database takes no connection. Safe to run again, and
+ * where some of it is gone already.
  */
 export async function shutWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
   const db = controlDrizzleOf(control);

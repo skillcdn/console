@@ -909,7 +909,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   [moving.md](moving.md) has the steps, what is refused beforehand, and what an adoption changes.
   One that stopped halfway is served to nobody, and the same words again finish it.
 - **`admin workspace delete <slug> --confirm <slug>`** takes a workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
-  It is served to nobody from the first step on; then its roles are shut for good, its sessions end, and its database, its roles, its files in the bucket and its row go, in that order.
+  It is served to nobody from the first step on; then its roles are shut for good, their sessions end, in whatever database of the server they stand, and its database, its roles, its files in the bucket and its row go, in that order.
   With a bucket it takes about two minutes: none is begun once the database is gone, and one that was begun before is looked for again once the bucket must have taken it.
   What it cannot take away it says, and ends with `1`: mend what it names and run the same words again, as after a run that was stopped, until it says the workspace deleted.
   A role is the one thing that may stay: PostgreSQL drops none that something still names, and any user of the server, another workspace's among them, may name any other in a grant on a table of its own.
