@@ -412,6 +412,7 @@ entry ./api
 ./api momentOn
 ./api nameOf
 ./api namedServicesOf
+./api needsCloudSession
 ./api normalizeConnectCode
 ./api notificationKindFor
 ./api notificationSettingsOf

@@ -1,6 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ConsoleClient, FetchLike, HostedDriver, HostedWait } from "@skillcdn/console/api";
-import { createClient, HOSTED_DRIVERS, HOSTED_MACHINE } from "@skillcdn/console/api";
+import {
+  createClient,
+  HOSTED_DRIVERS,
+  HOSTED_MACHINE,
+  needsCloudSession,
+} from "@skillcdn/console/api";
 import {
   createRunner,
   DEFAULT_RUNNER_CONFIG,
@@ -266,6 +271,9 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       const make = isHostedDriver(driver) ? host.modules.drivers.get(driver) : undefined;
       if (!isHostedDriver(driver) || make === undefined) {
         return { waits: "driver" };
+      }
+      if (needsCloudSession(driver) && read.settings.cloud?.session === undefined) {
+        return { waits: "session" };
       }
       const product = await findUntil(host.products, driver, ending.signal);
       if (product === undefined) {

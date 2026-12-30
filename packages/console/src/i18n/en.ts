@@ -3001,8 +3001,8 @@ export const en = {
         },
         /** An account that is to run at the console (ADR-0380): no machine, and a sign-in of its product. */
         hosted: {
-          says: "It runs at the console, with no machine. Once a sign-in of its product is linked, it works.",
-          goOn: "Link it under Settings",
+          says: "It runs at the console, with no machine. It begins once a sign-in of its product is linked and, for Claude Code, the session it works in is named.",
+          goOn: "Do both under Settings",
         },
         orHosted: {
           says: "This console runs agent accounts itself: with a product that works in the cloud, this one needs no machine and none of the steps below.",
@@ -3913,7 +3913,7 @@ export const en = {
           title: "Its product's sign-in",
           linked: (by: string) => `Linked by ${by}`,
           until: "good until",
-          none: "No sign-in is linked: link one, and the account works from then on.",
+          none: "No sign-in is linked, and the account does not work without one.",
           out: "The product signed this one out, or it ended. Link it again: what came meanwhile waits in order.",
           left: "Whoever linked this sign-in does not supervise the account any more, so it is not used. Link one of your own.",
           begin: "Link a sign-in",
@@ -3987,6 +3987,8 @@ export const en = {
               machine:
                 "Its runner on a machine still says that it runs. The console takes over once that one is quiet.",
               sign_in: "No sign-in of its product is linked, or the one that was has ended.",
+              session:
+                "Its product works in a session a person makes at its page, and none is named. Put it under Session below.",
               volume:
                 "The console has nowhere to keep the product's command, and the account cannot run here until it does. Whoever operates the console adds the folder.",
               network:
@@ -4025,6 +4027,8 @@ export const en = {
           cloudName:
             "Letters, digits, dots, hyphens and underscores, as the product's page gives it.",
           cloudSessionName: "The session's name, or its address at the product's page.",
+          cloudSessionNeeded:
+            "It needs one: make a session at the product's page, and write its name or its address here.",
           cloudRepositoryName: "Written as owner/name.",
           gathered: "How often messages reach it",
           gatherEvery: "Handed over, every (minutes)",

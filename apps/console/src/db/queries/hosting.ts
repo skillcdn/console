@@ -22,6 +22,8 @@ import { isErased, type PersonRecord, personColumns, toPerson } from "./people.j
 export interface HostedRow {
   readonly person: PersonRecord;
   readonly driver: string | undefined;
+  /** The session at the product that its settings name. */
+  readonly session: string | undefined;
   /** The wake sources it listens to beside the console's own, which a runner at rest hears nothing of. */
   readonly wake: readonly string[];
   /** Whether a signal waits that its runner did not take, and that no supervisor's stop holds back. */
@@ -69,6 +71,7 @@ export async function hostedAccounts(database: Database): Promise<HostedRow[]> {
     return {
       person: toPerson(row.person),
       driver: settings.driver,
+      session: settings.cloud?.session,
       wake: settings.wake ?? [],
       waiting:
         row.nextSignal !== null &&

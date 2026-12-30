@@ -1,5 +1,4 @@
-import type { HostedWait } from "@skillcdn/console/api";
-import { HOSTED_MACHINE } from "@skillcdn/console/api";
+import { HOSTED_MACHINE, type HostedWait, needsCloudSession } from "@skillcdn/console/api";
 import {
   forgetUnhosted,
   type HostedRow,
@@ -104,6 +103,9 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
     }
     if (!signedIn.has(row.person.id)) {
       return "sign_in";
+    }
+    if (needsCloudSession(row.driver) && row.session === undefined) {
+      return "session";
     }
     const last = ended.get(row.person.id);
     if (last !== undefined) {

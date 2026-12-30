@@ -48,6 +48,7 @@ The role looks every fifteen seconds at which accounts are to run.
   | `driver` | Its product works on a machine |
   | `machine` | Its runner on a machine was heard within the last ninety seconds: one runner works for an account |
   | `sign_in` | No sign-in of its product is linked, or the one that was has ended |
+  | `session` | Its product works in a session a person made at its page, `claude-cloud` that is, and its settings name none (`cloud.session`) |
   | `volume` | The role was given no folder to keep the product's command in, or cannot write there |
   | `network` | The product's command could not be fetched |
   | `platform` | The product ships no command for the system the role runs on |
@@ -55,7 +56,7 @@ The role looks every fifteen seconds at which accounts are to run.
   | `room` | As many workspaces have accounts running as one process looks after |
   | `start` | It could not be begun |
 
-  All but `driver`, `machine` and `sign_in` are the operator's to mend or pass by themselves: the role tries again every minute and says why in its log.
+  All but `driver`, `machine`, `sign_in` and `session` are the operator's to mend or pass by themselves: the role tries again every minute and says why in its log.
 - **A runner on a machine stands back** while the settings say `hosted`: started there, or running as they change, it hands its agent nothing, says so once and asks for the settings again every minute.
   It goes on by itself once they say a machine again.
 

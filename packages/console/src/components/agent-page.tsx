@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { HOSTED_MACHINE, type RestAgentHosting } from "../agent-hosting.js";
+import { HOSTED_MACHINE, needsCloudSession, type RestAgentHosting } from "../agent-hosting.js";
 import { machineInUse, machineMeasured, partOf } from "../agent-machines.js";
 import {
   AGENT_CONVERSATIONS,
@@ -4581,6 +4581,7 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
   );
   /** A name the provider gives, held to what the settings take of one before it is sent. */
   const named = (key: CloudKey, label: string, wrong: string) => {
+    const needed = key === "session" && needsCloudSession(fields.driver);
     const name = CLOUD_FIELDS[key];
     const value = fields[name].trim();
     const problem =
@@ -4588,7 +4589,12 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
         ? undefined
         : wrong;
     return (
-      <Field key={key} label={label} problem={problem}>
+      <Field
+        key={key}
+        label={label}
+        problem={problem}
+        hint={needed ? words.cloudSessionNeeded : undefined}
+      >
         {(field) => (
           <input
             {...field}

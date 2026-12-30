@@ -7,7 +7,8 @@ import * as z from "zod/mini";
 /**
  * Why an account that is to run at the console does not, in one word: its product works on a
  * machine (`driver`); its runner on a machine still says that it runs (`machine`); no sign-in of
- * its product is linked, or the one that was is out (`sign_in`); the role has nowhere to keep the
+ * its product is linked, or the one that was is out (`sign_in`); its product works in a session
+ * a person made, and its settings name none (`session`); the role has nowhere to keep the
  * product's command (`volume`), could not fetch it (`network`), runs on a system the product
  * ships no command for (`platform`), or holds one that is not what was fetched (`changed`); more
  * accounts are at work than the role runs at once (`room`); or it could not be begun, and is
@@ -17,6 +18,7 @@ export const HOSTED_WAITS = [
   "driver",
   "machine",
   "sign_in",
+  "session",
   "volume",
   "network",
   "platform",
@@ -29,6 +31,9 @@ export type HostedWait = (typeof HOSTED_WAITS)[number];
 /** The drivers whose product works at its provider, which are those an account at the console runs with. */
 export const HOSTED_DRIVERS = ["codex-cloud", "claude-cloud"] as const;
 export type HostedDriver = (typeof HOSTED_DRIVERS)[number];
+
+/** Whether a driver's product works in a session a person made at its page, so that nothing begins until the settings name one (`cloud.session`). */
+export const needsCloudSession = (driver: string | undefined): boolean => driver === "claude-cloud";
 
 /** Whether a driver's product works at its provider, and on no machine a runner is on. */
 export const worksInCloud = (driver: string | undefined): driver is HostedDriver =>

@@ -991,6 +991,16 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(off(drawRunSettings({ busy: true }))).toBe(9);
   });
 
+  it("says of a product that works in a session a person made that it needs one, and of no other", () => {
+    const needs = "It needs one: make a session at the product's page";
+    expect(textOf(drawRunSettings({ settings: { driver: "claude-cloud" } }))).toContain(
+      needs.replace("'", "&#x27;"),
+    );
+    expect(textOf(drawRunSettings({ settings: { driver: "codex-cloud" } }))).not.toContain(
+      "It needs one",
+    );
+  });
+
   it("holds a name the provider gives to what the settings take of one, and says what that is", () => {
     const wrong = drawRunSettings({
       settings: {

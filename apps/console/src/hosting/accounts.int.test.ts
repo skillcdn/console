@@ -194,6 +194,7 @@ beforeAll(async () => {
     ["noor", "Noor"],
     ["otto", "Otto"],
     ["pia", "Pia"],
+    ["quin", "Quin"],
     ["rosa", "Rosa"],
   ] as const) {
     // One of them has a sign-in at the git host as well, to look at its own sessions with.
@@ -267,6 +268,27 @@ describe("an account whose settings say that it runs at the console", () => {
     // Where the process runs as many as it does, whoever is to begin waits for its turn.
     await missing.accounts.look({ all: true, room: false });
     signIns.unlink(accountOf("mira"));
+  });
+
+  it("waits for a session where its product works in one that a person made, and says so again once that is taken out", async () => {
+    const quin = accountOf("quin", "claude-cloud");
+    signIns.link(quin);
+    signIns.link(accountOf("quin"));
+    await set("quin", { runs: "hosted", driver: "claude-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    expect((await hostingOf("quin")).waits).toBe("session");
+    expect(one.accounts.running()).toBe(0);
+    await set("quin", { cloud: { session: "cse_01ABCDEFGHJKLMNPQRSTUVW2" } });
+    await one.accounts.look(ALL);
+    expect(one.accounts.running()).toBe(1);
+    await expect.poll(async () => (await hostingOf("quin")).waits, within).toBeNull();
+    // Taken out while it runs, it is let go of.
+    await set("quin", { cloud: null });
+    await one.accounts.look(ALL);
+    await expect.poll(() => one.accounts.running(), within).toBe(0);
+    await one.accounts.look(ALL);
+    expect((await hostingOf("quin")).waits).toBe("session");
   });
 
   it("runs with its own sign-in, says that it is at the console, and goes on in one conversation over the end of a process", async () => {

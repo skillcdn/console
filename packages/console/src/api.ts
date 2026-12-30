@@ -26,6 +26,7 @@ export {
   HOSTED_WAITS,
   type HostedDriver,
   type HostedWait,
+  needsCloudSession,
   type RestAgentHosting,
   type RestAgentPlace,
   type RestHosting,
