@@ -8,7 +8,7 @@ import {
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Protect } from "./config/limit-sets.js";
-import { apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
+import { apiOf, bearer, boardOf, errorOf, formOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, type HarnessOptions } from "./testing/harness.js";
 
@@ -131,6 +131,40 @@ describe("a request over what the workspace's set lets through", () => {
     expect(refused.status).toBe(429);
     // One point is left of six, and four more are four seconds away.
     expect(refused.headers.get("retry-after")).toBe("4");
+  });
+
+  it("costs what a file does where a comment carries one, and a write's five where it is words", async () => {
+    await h.project(alice, { key: "form", name: "Form", visibility: "workspace" });
+    const task = await apiOf(h).sendAs(
+      restTaskSchema,
+      alice,
+      "POST",
+      `${projectPath("form")}/tasks`,
+      { title: "Hand in the drawing" },
+    );
+    const says = (body: string | FormData) =>
+      guarded.request(
+        `${projectPath("form")}/tasks/${task.number}/comments`,
+        {
+          method: "POST",
+          headers: {
+            ...fromPages(alice),
+            ...(typeof body === "string" ? { "content-type": "application/json" } : {}),
+          },
+          body,
+        },
+        { peer: ALICE_AT },
+      );
+    const next = async () => (await read({ cookie: alice }, ALICE_AT)).status;
+    rest();
+    expect((await says(JSON.stringify({ body: "Here it is." }))).status).toBe(201);
+    // One point is left of six.
+    expect(await next()).toBe(200);
+    rest();
+    const file = { name: "drawing.txt", type: "text/plain", bytes: "a line" };
+    expect((await says(formOf({ body: "Here it is." }, [file]))).status).toBe(201);
+    // None is: a file is all six and more.
+    expect(await next()).toBe(429);
   });
 
   it("never counts a probe", async () => {
