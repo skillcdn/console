@@ -26,7 +26,7 @@ import {
   taskFollows,
 } from "../schema.js";
 import { tellPeople } from "./changes.js";
-import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
+import { isErased, type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // What a member is told of what happens on the board (ADR-0157): the notifications the worker
 // makes as it reads the feed, what a member made of one task for themselves, and what they
@@ -174,12 +174,16 @@ export interface NotificationToMake {
 
 /**
  * Makes a notification, once for a member and an event: whether it was made, false where the
- * member was told of that event already, by a pass that ended before it kept its place.
+ * member was told of that event already, by a pass that ended before it kept its place, or was
+ * erased since the pass read whom to tell (ADR-0352).
  */
 export async function makeNotification(
   tx: Transaction,
   input: NotificationToMake,
 ): Promise<boolean> {
+  if (await isErased(tx, input.personId)) {
+    return false;
+  }
   const made = await tx
     .insert(notifications)
     .values({

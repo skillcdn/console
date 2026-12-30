@@ -473,7 +473,12 @@ export async function clearNoticeForAll(
   );
 }
 
-/** Those of some people who are of the workspace, in one order whoever writes of them, so that two that write of the same people wait for each other. */
+/**
+ * Those of some people who are of the workspace, in one order whoever writes of them, so that two
+ * that write of the same people wait for each other. A member who was erased is none of them
+ * (ADR-0352): a plugin may name for as long as it likes the id it knew them by, and no row is
+ * written for it.
+ */
 async function peopleHere(
   tx: Transaction,
   workspaceId: string,
@@ -482,7 +487,13 @@ async function peopleHere(
   const rows = await tx
     .select({ id: people.id })
     .from(people)
-    .where(and(eq(people.workspaceId, workspaceId), inArray(people.id, [...personIds])))
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        inArray(people.id, [...personIds]),
+        isNull(people.erasedAt),
+      ),
+    )
     .orderBy(asc(people.id));
   return rows.map((row) => row.id);
 }
@@ -994,7 +1005,8 @@ export async function tellOfNotice(
     if (install?.state !== "enabled" || input.everyone !== items.size > 0) {
       return 0;
     }
-    const personIds = input.personIds.toSorted();
+    // Read as members by whoever asks, and perhaps erased since.
+    const personIds = await peopleHere(tx, ref.workspaceId, input.personIds);
     const held = await holdRows(
       tx,
       ref,

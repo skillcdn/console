@@ -104,7 +104,10 @@ export interface PluginKeyedSecretRow extends PluginKeyedSecretSummary {
 
 /** What is wrong with a change to what the console keeps of a plugin. `code` is what the API answers with. */
 export class PluginStoreError extends DomainError {
-  constructor(code: "plugin.not_found" | "plugin.conflict" | "plugin.too_many", message: string) {
+  constructor(
+    code: "plugin.not_found" | "plugin.conflict" | "plugin.too_many" | "plugin.invalid_args",
+    message: string,
+  ) {
     super(code, message);
   }
 }
@@ -681,10 +684,28 @@ export interface GrantInput {
   readonly boardProjectId: string | undefined;
 }
 
-/** Gives a role to a person, to the members of a project, or to everyone, once; tells the board. */
+/**
+ * Gives a role to a person, to the members of a project, or to everyone, once; tells the board.
+ * A person is a member of the workspace who was not erased (ADR-0352), in or let go.
+ */
 export async function addGrant(database: Database, input: GrantInput): Promise<PluginGrantRecord> {
   return drizzleOf(database).transaction(async (tx) => {
     await lockWorkspace(tx, input.workspaceId);
+    if (input.personId !== undefined) {
+      const [person] = await tx
+        .select({ id: people.id })
+        .from(people)
+        .where(
+          and(
+            eq(people.workspaceId, input.workspaceId),
+            eq(people.id, input.personId),
+            isNull(people.erasedAt),
+          ),
+        );
+      if (person === undefined) {
+        throw new PluginStoreError("plugin.invalid_args", "the member was not found");
+      }
+    }
     const same = await tx
       .select({ id: pluginGrants.id })
       .from(pluginGrants)

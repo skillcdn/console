@@ -13,36 +13,55 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
+import { makeEnvironment } from "./db/queries/agent-environments.js";
 import { makeInvitation } from "./db/queries/agent-invitations.js";
+import { sayListens } from "./db/queries/agent-listens.js";
 import { keepReport } from "./db/queries/agent-reports.js";
 import { calledInWords, sendSignal } from "./db/queries/agent-runners.js";
+import { offerSecret } from "./db/queries/agent-secret-offers.js";
 import { setSecret } from "./db/queries/agent-secrets.js";
 import { changeSettings } from "./db/queries/agent-settings.js";
 import { keepOwnWake } from "./db/queries/agent-wakes.js";
+import { recordAgentAccounts } from "./db/queries/agents.js";
 import { approveConnectRequest } from "./db/queries/connect.js";
 import { erasePerson } from "./db/queries/erasure.js";
-import { setFollow } from "./db/queries/notifications.js";
+import { beginHosted, sayHosted } from "./db/queries/hosting.js";
+import { putMessengerAccount } from "./db/queries/messenger-accounts.js";
+import { makeNotification, setFollow } from "./db/queries/notifications.js";
 import { startPackConnect } from "./db/queries/pack-connects.js";
 import { closePackNote, leavePackNote } from "./db/queries/pack-notes.js";
-import { findPerson } from "./db/queries/people.js";
-import { recordPluginCommand } from "./db/queries/plugins.js";
+import { findPerson, updatePersonStatus } from "./db/queries/people.js";
+import { settleNotice, showNoticeTo, tellOfNotice } from "./db/queries/plugin-notices.js";
+import { addGrant, recordPluginCommand } from "./db/queries/plugins.js";
+import {
+  answerLinking,
+  beginLinking,
+  linkSignIn,
+  unlinkSignIn,
+} from "./db/queries/product-sign-ins.js";
+import { addMember, createProject, updateMember } from "./db/queries/projects.js";
 import { createSession } from "./db/queries/sessions.js";
+import { addTeamMember, createTeam } from "./db/queries/teams.js";
+import { createToken } from "./db/queries/tokens.js";
 import {
   agentSecretOffers,
   agentSignals,
   comments,
   events,
   people,
+  pluginInstalls,
+  projects,
   runs,
   tasks,
   tokens,
   workspaces,
 } from "./db/schema.js";
-import { MemberOutError } from "./errors.js";
+import { DomainError, MemberOutError } from "./errors.js";
 import { RecordStore } from "./plugins/records.js";
 import { apiOf, bearer, boardOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { heldRequest } from "./testing/held-request.js";
+import { HELD, tablesKept } from "./testing/kept-writers.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
 // Whose name it is that an erasure takes out (ADR-0352): a name another member carries too, the
@@ -150,6 +169,27 @@ const accountOf = async (id: string) => {
     throw new Error("the account was not found");
   }
   return found;
+};
+/** Which columns of the tables an erasure empties say the member in some row, as `<table>.<column>`. */
+const keptFor = async (id: string): Promise<string[]> => {
+  const tables = tablesKept().map((name) =>
+    name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`),
+  );
+  const columns = await db().execute<{ of: string; at: string }>(sql`
+    select c.conrelid::regclass::text as of, a.attname as at
+    from pg_constraint as c join pg_attribute as a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+    where c.contype = 'f' and c.confrelid = 'people'::regclass
+    order by 1, 2`);
+  const known = new Set(columns.rows.map((one) => one.of));
+  expect(tables.filter((table) => !known.has(table))).toEqual([]);
+  const said: string[] = [];
+  for (const { of, at } of columns.rows.filter((one) => tables.includes(one.of))) {
+    const rows = await db().execute(
+      sql`select 1 from ${sql.identifier(of)} where ${sql.identifier(at)} = ${id}::uuid limit 1`,
+    );
+    said.push(...(rows.rows.length > 0 ? [`${of}.${at}`] : []));
+  }
+  return said;
 };
 /** A plugin's command as the feed keeps it, with the arguments it was asked with; answers how to read them again. */
 const commandWith = async (args: Record<string, unknown>) => {
@@ -459,6 +499,33 @@ describe("a name another member carries too", () => {
     expect((await erase(namesake)).namesLeft).toBe(false);
     expect((await signalsTo(readerId)).at(-1)?.text).toBe(`${ERASED_LOGIN} offers you a secret.`);
   });
+
+  it("is not answered as left where a message after the erasure alone says it, which is the other's", async () => {
+    const other = await makeAgent(alice, { login: "acme-bea", handle: "acme-cyd", name: "Bea" });
+    const id = await makeAgent(alice, { login: "acme-cyd", handle: "cyd", name: "Cyd" });
+    const readerId = await makeAgent(alice, { login: "acme-dov", handle: "dov", name: "Dov" });
+    const text = "@acme-cyd offers you a secret.";
+    await sendSignal(h.database, {
+      account: await accountOf(readerId),
+      kind: "tell",
+      by: undefined,
+      source: "console",
+      key: undefined,
+      text,
+      names: [],
+      set: undefined,
+      now: clock.now(),
+    });
+    // As a version that kept no names beside a message wrote it, an hour after they were erased.
+    await asOfBefore(readerId);
+    await db()
+      .update(agentSignals)
+      .set({ createdAt: new Date(clock.now().getTime() + 3_600_000) })
+      .where(eq(agentSignals.personId, readerId));
+    expect((await erase(id)).namesLeft).toBe(false);
+    expect((await signalsTo(readerId)).at(-1)?.text).toBe(text);
+    expect(await accountOf(other)).toMatchObject({ handle: "acme-cyd" });
+  });
 });
 
 describe("the agents of a run that somebody else ended or took over", () => {
@@ -594,6 +661,25 @@ describe("a request under way while its member is erased", () => {
       const now = clock.now();
       const later = new Date(now.getTime() + 60_000);
       const actor = { id, agent: "late-laptop-3301" };
+      const mine = { id: aliceId };
+      const secrets = createSecrets("a secret of this test, long enough to be one");
+      const [project] = await db()
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.key, "web"));
+      const projectId = project?.id ?? "";
+      await createTeam(h.database, { workspaceId, actor: mine, key: "tardies", name: "Late", now });
+      await db()
+        .insert(pluginInstalls)
+        .values({
+          workspaceId,
+          key: "late",
+          packageName: "console-plugin-late",
+          version: "1.0.0",
+          state: "enabled",
+          notices: { all: { "": { occasion: "", shownAt: now.toISOString() } } },
+        });
+      const notice = { workspaceId, plugin: "late" };
       const everything = { readable: sql`true`, visible: sql`true` };
       const records = new RecordStore({
         database: h.database,
@@ -713,7 +799,7 @@ describe("a request under way while its member is erased", () => {
             kind: "command",
           }),
         secret: () =>
-          setSecret(h.database, createSecrets("a secret of this test, long enough to be one"), {
+          setSecret(h.database, secrets, {
             accountId: other.id,
             name: "late.key",
             value: "a value nobody reads",
@@ -727,19 +813,254 @@ describe("a request under way while its member is erased", () => {
         "record changed": () => records.update(notes, kept.id, { said: "Too late" }, {}, writer),
         "record's file": () => records.attachFile(notes, kept.id, file, {}, writer),
         upload: () => records.upload(workspaceId, "late", id, tinyPng(), "b.png", "image/png"),
+        token: () =>
+          createToken(h.database, {
+            personId: id,
+            name: "late",
+            tokenHash: "late-token",
+            expiresAt: later,
+            now,
+            limit: 10,
+          }),
+        project: () =>
+          createProject(h.database, {
+            workspaceId,
+            actor,
+            person: late,
+            project: { key: "tardy", name: "Too late" },
+            now,
+          }),
+        listens: () =>
+          sayListens(h.database, {
+            account: late,
+            listens: [{ source: "chat", place: "T1/C1", off: true }],
+            writers: [{ source: "chat", writer: "U1", how: "others" }],
+            agent: actor.agent,
+            conversations: 10,
+            threads: 10,
+            followed: 10,
+            now,
+          }),
+        "accounts elsewhere": () =>
+          recordAgentAccounts(h.database, {
+            workspaceId,
+            actor,
+            account: late,
+            accounts: { "mail.example": "tardy@mail.example" },
+            limit: 10,
+            now,
+          }),
+        // What another writes for the account, who is in: an environment, a sign-in of a product
+        // and what leads to one, a secret, a message.
+        environment: () =>
+          makeEnvironment(h.database, {
+            account: late,
+            name: "Too late",
+            tokenHash: "late-environment",
+            expiresAt: later,
+            by: other,
+            now,
+          }),
+        "sign-in linked": () =>
+          linkSignIn(h.database, secrets, {
+            account: late,
+            driver: "codex-cloud",
+            form: "file",
+            files: { "auth.json": "{}" },
+            by: other,
+            now,
+          }),
+        "sign-in unlinked": () =>
+          unlinkSignIn(h.database, { account: late, driver: "codex-cloud", by: other, now }),
+        "linking begun": () =>
+          beginLinking(h.database, { account: late, driver: "claude-cloud", by: other, now }),
+        "linking answered": () =>
+          answerLinking(h.database, secrets, { account: late, by: other, code: "late", now }),
+        "secret given": () =>
+          setSecret(h.database, secrets, {
+            accountId: id,
+            name: "late.key",
+            value: "a value nobody reads",
+            expiresOn: null,
+            actor: mine,
+            seeded: true,
+            limit: 10,
+            now,
+          }),
+        "secret offered": () =>
+          offerSecret(h.database, secrets, {
+            accountId: id,
+            name: "late.key",
+            value: "a value nobody reads",
+            note: null,
+            expiresOn: null,
+            actor: mine,
+            waiting: 10,
+            byOne: 10,
+            days: 7,
+            kept: 10,
+            now,
+          }),
+        message: () =>
+          sendSignal(h.database, {
+            account: late,
+            kind: "tell",
+            by: mine,
+            source: "person",
+            key: undefined,
+            text: "Are you there?",
+            names: [],
+            set: undefined,
+            now,
+          }),
       };
+      // These find nobody there, and say so in words of their own, or nothing at all.
+      const finds: Readonly<Record<string, () => Promise<unknown>>> = {
+        "taken back in": () =>
+          updatePersonStatus(h.database, {
+            workspaceId,
+            actor: mine,
+            personId: id,
+            status: "active",
+            now,
+          }),
+        "hosted, begun": () =>
+          beginHosted(h.database, {
+            personId: id,
+            instance: "late",
+            tokenHash: "late-hosted",
+            expiresAt: later,
+            now,
+          }),
+        "hosted, said": () =>
+          sayHosted(h.database, {
+            personId: id,
+            instance: "late",
+            waits: undefined,
+            rests: false,
+            now,
+          }),
+        "messenger account": () =>
+          putMessengerAccount(h.database, {
+            workspaceId,
+            plugin: "late",
+            messenger: "chat",
+            team: "T1",
+            account: "U1",
+            personId: id,
+            actor: undefined,
+            loaded: ["late"],
+            most: 10,
+            now,
+          }),
+        team: () =>
+          addTeamMember(h.database, {
+            workspaceId,
+            actor: mine,
+            key: "tardies",
+            personId: id,
+            now,
+          }),
+        "project's member": () =>
+          addMember(h.database, {
+            workspaceId,
+            projectId,
+            actor: mine,
+            personId: id,
+            role: "owner",
+            now,
+          }),
+        "project's owner": () =>
+          updateMember(h.database, {
+            workspaceId,
+            projectId,
+            actor: mine,
+            personId: id,
+            role: "owner",
+            now,
+          }),
+        grant: () =>
+          addGrant(h.database, {
+            workspaceId,
+            key: "late",
+            role: "member",
+            personId: id,
+            everyone: false,
+            actor: mine,
+            now,
+            boardProjectId: undefined,
+          }),
+        notification: async () => {
+          const [event] = await db()
+            .select({ id: events.id })
+            .from(events)
+            .orderBy(desc(events.id))
+            .limit(1);
+          return db().transaction((tx) =>
+            makeNotification(tx, {
+              workspaceId,
+              personId: id,
+              eventId: event?.id ?? 0,
+              kind: "assigned",
+              followed: false,
+              woken: false,
+              projectId: undefined,
+              taskId: undefined,
+              decisionId: undefined,
+              aboutId: undefined,
+              createdAt: now,
+            }),
+          );
+        },
+        "notice shown": () =>
+          showNoticeTo(h.database, { ...notice, notice: "named" }, "", [id], { occasion: "" }, now),
+        "notice settled": () =>
+          settleNotice(h.database, { ...notice, notice: "all" }, [id], "closedAt", {}, now),
+        "notice told": () =>
+          tellOfNotice(
+            h.database,
+            { ...notice, notice: "all" },
+            {
+              personIds: [id],
+              notice: { key: "all", name: { en: "Late" } },
+              everyone: true,
+              now,
+            },
+          ),
+      };
+      // Each place that writes a row kept for a member is asked here, or says why it needs not be.
+      const asked = Object.values(HELD).flatMap((one) => ("asked" in one ? [one.asked] : []));
+      expect(asked.filter((name) => !(name in writes) && !(name in finds))).toEqual([]);
       await erase(id);
+      expect(await keptFor(id)).toEqual([]);
       const written: string[] = [];
       for (const [name, write] of Object.entries(writes)) {
         const refusal = await write().then(
           () => undefined,
           (error: unknown) => error,
         );
-        if (!(refusal instanceof MemberOutError)) {
+        if (!(refusal instanceof MemberOutError) || refusal.personId !== id || !refusal.erased) {
           written.push(name);
         }
       }
+      for (const [name, write] of Object.entries(finds)) {
+        await write().catch((error: unknown) => {
+          // A refusal of the console's own, never a statement that failed.
+          expect(error, name).toBeInstanceOf(DomainError);
+        });
+        const kept = await keptFor(id);
+        if (kept.length > 0) {
+          written.push(name);
+        }
+        // Taken away, so that the next is asked by what it writes itself.
+        for (const [table = "", column = ""] of kept.map((one) => one.split("."))) {
+          await db().execute(
+            sql`delete from ${sql.identifier(table)} where ${sql.identifier(column)} = ${id}::uuid`,
+          );
+        }
+      }
       expect(written).toEqual([]);
+      expect(await keptFor(id)).toEqual([]);
       // The record is as it was, by a member nobody is told of and through an agent nobody is.
       expect((await records.get(notes, kept.id))?.data).toEqual({ said: "In time" });
     },
