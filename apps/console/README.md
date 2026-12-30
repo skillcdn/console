@@ -727,8 +727,8 @@ Some tables need more than their row:
   `made_by_id`, that person, set for such a one and no other (checked): it is good while they supervise the account, and the row goes with either;
   the person reads these of their own sessions, living and past, and ends any that lives (board #309).
   Rows go with their person (`on delete cascade`).
-- `connect_requests`: the `code` a person approves, the SHA-256 of the secret the command claims the token with (`secret_hash`), what the agent calls itself (`agent`), `client_address`, where the request came from as the trusted proxies resolve it (null when the console could not tell), by which the live requests are bounded,
-  the oldest not yet approved of an address making way at the bound ([ADR-0047](../../docs/adr/sign-in.md));
+- `connect_requests`: the `code` a person approves, the SHA-256 of the secret the command claims the token with (`secret_hash`), what the agent calls itself (`agent`), `client_address`,
+  where the request came from as the trusted proxies resolve it (null when the console could not tell), by whose network the live requests nobody approved are counted, an older one making way at the bound ([ADR-0047](../../docs/adr/sign-in.md));
   `client_country`, `client_region` and `client_city`, its place as a trusted proxy named it, and `user_agent`, what the client called itself, cut to 200 characters, each null when unknown, which the page of the request shows ([ADR-0240](../../docs/adr/sign-in.md));
   and once approved who (`approved_by_id`), the token's `name` and `token_days` (null for one that does not expire) and `approved_at`; `expires_at`, fifteen minutes after it began.
   The row goes when the token is claimed, when it makes way, or with the sweep once expired; the token itself is never here.

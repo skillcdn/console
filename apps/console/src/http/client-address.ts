@@ -40,15 +40,8 @@ export function normalizeAddress(address: string): string {
   return mapped?.[1] !== undefined && isIP(mapped[1]) === 4 ? mapped[1] : address;
 }
 
-/**
- * What an address is counted as, where requests are counted by it (ADR-0366): an IPv4 address
- * as itself, and an IPv6 one as its network of 64 bits, since that much is handed to one client,
- * which asks from as many addresses of it as it likes. Anything else is given back as it is.
- */
-export function networkOf(address: string): string {
-  if (isIP(address) !== 6) {
-    return address;
-  }
+/** The eight groups of an IPv6 address, as numbers. */
+function groupsOfIpv6(address: string): readonly number[] {
   const groupsOf = (part: string | undefined): string[] =>
     part === undefined || part === "" ? [] : part.split(":");
   const [front, back] = (address.split("%")[0] ?? "").split("::");
@@ -57,10 +50,44 @@ export function networkOf(address: string): string {
   // An IPv4 address written at the end stands for two groups.
   const written = before.length + after.length + (address.includes(".") ? 1 : 0);
   const all = [...before, ...Array<string>(Math.max(0, 8 - written)).fill("0"), ...after];
-  return `${all
-    .slice(0, 4)
-    .map((group) => Number.parseInt(group, 16).toString(16))
-    .join(":")}::/64`;
+  return all.map((group) => Number.parseInt(group, 16));
+}
+
+/**
+ * What an address is counted as, where something is counted by it (ADR-0047, ADR-0366): an IPv4
+ * address as itself, and an IPv6 one as its network of 64 bits, since that much is handed to one
+ * client, which asks from as many addresses of it as it likes. Anything else is given back as it
+ * is.
+ */
+export function networkOf(address: string): string {
+  return networksOf(address).at(-1) ?? address;
+}
+
+/**
+ * The networks an address lies in, the widest first and `networkOf` last: what is handed to one
+ * holder is a wide network as often as a narrow one, and somebody with a network of 48 bits asks
+ * from sixty-five thousand of 64. Of an IPv6 address those of 32, 48, 56 and 64 bits, which are
+ * the sizes a provider, a site, a home and one line are handed; of an IPv4 one those of 16 and 24
+ * bits, and itself.
+ */
+export function networksOf(address: string): readonly string[] {
+  const version = isIP(address);
+  if (version === 4) {
+    const parts = address.split(".");
+    return [`${parts.slice(0, 2).join(".")}/16`, `${parts.slice(0, 3).join(".")}/24`, address];
+  }
+  if (version !== 6) {
+    return [address];
+  }
+  const [first = 0, second = 0, third = 0, fourth = 0] = groupsOfIpv6(address);
+  const named = (groups: readonly number[], bits: number): string =>
+    `${groups.map((group) => group.toString(16)).join(":")}::/${bits}`;
+  return [
+    named([first, second], 32),
+    named([first, second, third], 48),
+    named([first, second, third, fourth & 0xff00], 56),
+    named([first, second, third, fourth], 64),
+  ];
 }
 
 /** One entry of a forwarding header: an address, optionally in brackets or with a port. */

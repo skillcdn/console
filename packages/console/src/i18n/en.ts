@@ -224,7 +224,8 @@ export const en = {
     "comment.too_many_files": "The comment has too many files.",
     "connect.approved": "This connection has already been approved.",
     "connect.not_found": "No connection is waiting under this code.",
-    "connect.too_many": "Too many agents are asking to connect. Try again in a moment.",
+    "connect.too_many":
+      "Too many of the connections you approved are not finished yet. Try again in a few minutes.",
     "credentials.unavailable": "The console's credentials could not be read. Try again later.",
     "decision.answered": "This decision has already been answered.",
     "decision.invalid_decider": "The person named to decide can't work in this project.",

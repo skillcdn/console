@@ -173,7 +173,8 @@ export const ko: Messages = {
     "comment.too_many_files": "댓글에 파일이 너무 많습니다.",
     "connect.approved": "이미 승인된 연결입니다.",
     "connect.not_found": "이 코드로 기다리는 연결이 없습니다.",
-    "connect.too_many": "연결을 요청하는 에이전트가 너무 많습니다. 잠시 후 다시 시도하세요.",
+    "connect.too_many":
+      "승인한 연결 중 아직 끝나지 않은 것이 너무 많습니다. 몇 분 뒤에 다시 시도하세요.",
     "credentials.unavailable": "콘솔의 인증 정보를 읽을 수 없습니다. 잠시 후 다시 시도하세요.",
     "decision.answered": "이미 답한 결정입니다.",
     "decision.invalid_decider": "결정할 사람으로 지정한 사람이 이 프로젝트에서 일할 수 없습니다.",

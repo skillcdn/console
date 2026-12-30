@@ -673,8 +673,8 @@ None is on by default: a console of one organization needs none of them.
 - **The organization's pack** is read by every member the workspace lets in ([ADR-0113](../docs/adr/pack.md)): a pack that is not for all of them is named as a project's own address, read by that project's members, and `SKILLS_ADDRESS` is left for what every member may read.
 - **The client address.**
   `TRUSTED_PROXIES` names the proxy or the tunnel in front, and `CLIENT_IP_HEADER` where it writes the client's address ([Behind a reverse proxy](#behind-a-reverse-proxy)).
-  The bound on connection requests per address ([ADR-0047](../docs/adr/sign-in.md)), the access log, the list of a person's sessions and the page of a request to connect read the address from them;
-  without them every request is the proxy's own, one address's bound is everyone's, and every request to connect looks as if it came from the browser's own address.
+  Which connection requests make way for new ones ([ADR-0047](../docs/adr/sign-in.md)), the access log, the list of a person's sessions and the page of a request to connect read the address from them;
+  without them every request is the proxy's own, ten connection requests are all that wait at once and anybody pushes the others' out, and every request to connect looks as if it came from the browser's own address.
   `PROXY_HEADERS` names a known proxy's headers at once, the place of an address among them.
 - **What a project may hold.**
   The package's bounds hold the rows of every project ([docs/specs/rest/refusals.md](../docs/specs/rest/refusals.md), "The refusals", the `too_many` ones); the bytes of a project's files together are the one bound the deployment sets, since they are what a bucket costs: `PROJECT_FILE_BYTES_AT_MOST`, at what one project may reasonably hold, say a gibibyte (`1073741824`).

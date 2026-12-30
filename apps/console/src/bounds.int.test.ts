@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import process from "node:process";
 import {
   agentPath,
+  connectPath,
   MAX_AGENT_SECRETS,
   MAX_ARTIFACTS_PER_RUN,
   MAX_CATEGORIES,
@@ -16,13 +17,14 @@ import {
   pluginPath,
   projectPath,
   REST_ROUTES,
+  restConnectionSchema,
   restDocumentSchema,
   restRunSchema,
   restTaskSchema,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { MAX_WAITING } from "./auth/connect.js";
+import { MAX_APPROVED_PER_PERSON } from "./auth/connect.js";
 import { drizzleOf } from "./db/client.js";
 import { MAX_GRANTS_PER_PLUGIN } from "./db/queries/plugins.js";
 import {
@@ -305,9 +307,9 @@ const BOUNDS: readonly Bound[] = [
     },
   },
   {
-    // Nobody has to sign in to ask, so what bounds one address (rest-tokens.int.test.ts) is not all.
-    what: "the requests to connect that wait in the workspace, wherever they come from",
-    most: MAX_WAITING,
+    // Those nobody approved make way for one another (rest-tokens.int.test.ts), and these never go.
+    what: "the connections a person approved that no command took up",
+    most: MAX_APPROVED_PER_PERSON,
     code: "connect.too_many",
     status: 429,
     fill: async (count) => {
@@ -320,9 +322,16 @@ const BOUNDS: readonly Bound[] = [
             secretHash: randomBytes(32).toString("hex"),
             agent: "an agent",
             expiresAt: new Date(Date.now() + 600_000),
+            approvedById: adminId,
+            approvedAt: new Date(),
+            name: "an agent",
           })),
         );
-      return () => send({}, "POST", REST_ROUTES.connect, { agent: "one more" });
+      return async () => {
+        const body = { agent: "one more" };
+        const { code } = await sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, body);
+        return send(admin, "POST", connectPath(code, "approve"), { name: "one more" });
+      };
     },
   },
 ];

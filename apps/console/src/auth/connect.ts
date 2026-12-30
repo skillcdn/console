@@ -42,14 +42,22 @@ export const REQUEST_TTL_MS = 15 * 60_000;
 const MAX_REQUEST_USER_AGENT_LENGTH = 200;
 /** How many seconds the command waits between claims. */
 const CLAIM_INTERVAL_SECONDS = 3;
-/** How many requests a workspace holds at once: an unauthenticated route is bounded. */
+/**
+ * How many requests nobody approved yet a workspace holds at once: an unauthenticated route is
+ * bounded. Past it the oldest of the network that holds most makes way (`makingWay`).
+ */
 export const MAX_WAITING = 100;
 /**
- * How many requests one address holds at once (ADR-0047): a machine's agents, or an office's
- * behind one address, each asking within the quarter of an hour; past it, the oldest not yet approved
- * makes way, so that one address fills nobody's room.
+ * How many of those one network holds (ADR-0047), an IPv4 address or the 64 bits of an IPv6 one
+ * that one client is handed: a machine's agents, or an office's behind one address, each asking
+ * within the quarter of an hour. Past it, its own oldest makes way.
  */
-export const MAX_WAITING_PER_ADDRESS = 10;
+export const MAX_WAITING_PER_NETWORK = 10;
+/**
+ * How many requests one person approved that no command took up yet: each is claimed within
+ * seconds, by a command that asks every few, and nothing else makes one go before its time.
+ */
+export const MAX_APPROVED_PER_PERSON = 10;
 const DAY_MS = 86_400_000;
 const GROUP = CONNECT_CODE_LENGTH / 2;
 
@@ -192,8 +200,7 @@ export class Connections {
           userAgent: from?.said.userAgent?.slice(0, MAX_REQUEST_USER_AGENT_LENGTH),
           expiresAt,
           now,
-          limit: MAX_WAITING,
-          perAddressLimit: MAX_WAITING_PER_ADDRESS,
+          room: { inAll: MAX_WAITING, ofOneNetwork: MAX_WAITING_PER_NETWORK },
         });
         return {
           code: made.code,
@@ -219,7 +226,8 @@ export class Connections {
 
   /**
    * Notes that the person approves: the agent will act as them, under the name given, for the
-   * days given or without end. Nothing for a code no live request has.
+   * days given or without end. Nothing for a code no live request has; refused where as many of
+   * theirs are approved and not yet claimed as may be.
    */
   async approve(
     code: string,
@@ -234,6 +242,7 @@ export class Connections {
       name: input.name,
       tokenDays: input.days,
       now: clock.now(),
+      limit: MAX_APPROVED_PER_PERSON,
     });
     if (approved !== undefined) {
       // The code stays out of the log: it is the credential a person approves, while it lasts.

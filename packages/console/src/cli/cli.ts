@@ -12242,7 +12242,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "listing.unknown_host":
       return "Nobody signs in through that provider here. console whoami --json names the ways in.\n";
     case "connect.too_many":
-      return "The console holds as many connections as it may at once. Try again in a few minutes.\n";
+      // A console before 0.9 refuses the one that begins; from 0.9 on, whoever approves too many.
+      return "Too many connections wait at the console. Try again in a few minutes.\n";
     case "request.limited":
       // One too many in a short time (ADR-0366): the console said when, where it named a time.
       return error.retryAfter === undefined

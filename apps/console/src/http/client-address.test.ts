@@ -3,6 +3,7 @@ import {
   acceptRequestId,
   createClientAddressResolver,
   networkOf,
+  networksOf,
   normalizeAddress,
   parseCidr,
 } from "./client-address.js";
@@ -108,6 +109,18 @@ describe("the client address", () => {
     expect(networkOf("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
     expect(networkOf("::1")).toBe("0:0:0:0::/64");
     expect(networkOf("no address")).toBe("no address");
+  });
+
+  it("names the networks an address lies in, the widest first and the one it is counted by last (ADR-0047)", () => {
+    expect(networksOf("203.0.113.5")).toEqual(["203.0/16", "203.0.113/24", "203.0.113.5"]);
+    expect(networksOf("2001:db8:1:abcd::1")).toEqual([
+      "2001:db8::/32",
+      "2001:db8:1::/48",
+      "2001:db8:1:ab00::/56",
+      "2001:db8:1:abcd::/64",
+    ]);
+    expect(networksOf("::1")).toEqual(["0:0::/32", "0:0:0::/48", "0:0:0:0::/56", "0:0:0:0::/64"]);
+    expect(networksOf("no address")).toEqual(["no address"]);
   });
 
   it("normalizes mapped addresses and accepts only ids that look like one", () => {

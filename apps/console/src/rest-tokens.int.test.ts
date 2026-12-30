@@ -20,7 +20,7 @@ import {
   restTokensSchema,
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
-import { MAX_WAITING_PER_ADDRESS } from "./auth/connect.js";
+import { MAX_WAITING, MAX_WAITING_PER_NETWORK } from "./auth/connect.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { apiOf, bearer, boardOf, errorOf, fromPages, JSON_HEADERS } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -299,13 +299,14 @@ describe("connecting an agent", () => {
     sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, { agent }, 201);
   const claim = (secret: string) => send({}, "POST", CLAIM_PATH, { secret });
 
+  const from = (peer: string) =>
+    h.request(
+      REST_ROUTES.connect,
+      { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ agent: "an agent" }) },
+      { peer },
+    );
+
   it("holds a bounded number of requests from one address, the oldest not yet approved making way (ADR-0047)", async () => {
-    const from = (peer: string) =>
-      h.request(
-        REST_ROUTES.connect,
-        { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ agent: "an agent" }) },
-        { peer },
-      );
     const first = restConnectionSchema.parse(await (await from("203.0.113.7")).json());
     // Approved, it stays whatever comes after it from the same address: it is about to be claimed.
     const approve = await send(bob, "POST", connectPath(first.code, "approve"), {
@@ -314,7 +315,8 @@ describe("connecting an agent", () => {
     });
     expect(approve.status).toBe(200);
     const second = restConnectionSchema.parse(await (await from("203.0.113.7")).json());
-    for (let made = 2; made < MAX_WAITING_PER_ADDRESS; made += 1) {
+    // The approved one takes nobody's room.
+    for (let made = 1; made < MAX_WAITING_PER_NETWORK; made += 1) {
       expect((await from("203.0.113.7")).status).toBe(201);
     }
     // One past the bound from the same address: the second, the oldest not approved, goes.
@@ -330,6 +332,37 @@ describe("connecting an agent", () => {
     }
     // Another address has room of its own.
     expect((await from("203.0.113.8")).status).toBe(201);
+  });
+
+  it("lets a person's connection begin, wait and be claimed however many a stranger begins, from one line or from a network of their own", async () => {
+    // Ten addresses of what any line is handed, ten times each: they would be all there are.
+    for (let n = 0; n < MAX_WAITING; n += 1) {
+      expect((await from(`2001:db8:77:1::${(n % 10) + 1}`)).status).toBe(201);
+    }
+    const early = await from("203.0.113.200");
+    expect(early.status).toBe(201);
+    // And as many networks as a hosted machine is handed, each with one.
+    const flood = async (first: number) => {
+      for (let n = first; n < first + 2 * MAX_WAITING; n += 1) {
+        expect((await from(`2001:db8:78:${n.toString(16)}::1`)).status).toBe(201);
+      }
+    };
+    await flood(0);
+    const late = await from("203.0.113.201");
+    expect(late.status).toBe(201);
+    await flood(2 * MAX_WAITING);
+    for (const begun of [early, late]) {
+      const { code, secret } = restConnectionSchema.parse(await begun.json());
+      expect((await claim(secret)).status).toBe(202);
+      const approved = await send(bob, "POST", connectPath(code, "approve"), { name: code });
+      expect(approved.status).toBe(200);
+      const claimed = restClaimSchema.parse(await (await claim(secret)).json());
+      if (claimed.status !== "connected") {
+        throw new Error("expected the token");
+      }
+      const removed = await send(bob, "DELETE", `${REST_ROUTES.tokens}/${claimed.token.id}`);
+      expect(removed.status).toBe(204);
+    }
   });
 
   it("is begun by nobody, approved by a person signed in, claimed once with the secret, and acts as the approver", async () => {

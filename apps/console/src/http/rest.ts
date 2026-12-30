@@ -2851,7 +2851,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     notFound(
       c,
       "connect.not_found",
-      "No agent asks to connect under this code: it was never asked, it expired, the person said no, or the token was handed over already.",
+      "No agent asks to connect under this code: it was never asked, it expired, it made way for others, the person said no, or the token was handed over already.",
     );
   // What asks to connect, for the person signed in who may approve it (ADR-0240): with where it
   // came from, the command that sent it, and whether that is the address the person asks from.

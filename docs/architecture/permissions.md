@@ -25,7 +25,7 @@
   scoped to that person, revocable, expiring unless the person chose otherwise and the organization allows it (`TOKEN_DAYS_AT_MOST`), stored as a hash, and presented as `Authorization: Bearer` to the REST API and the feed, where it is the credential and needs no origin ([ADR-0004](../adr/sign-in.md)).
   A token can do what its person can do and nothing on anyone else's behalf; it cannot make, list or remove tokens, which only a person signed in does, on the console's own pages, except to give itself up (`console logout`).
   An agent gets its token without anyone copying one ([ADR-0011](../adr/sign-in.md)): the command asks to connect and shows a short code and an address, the person approves on the console's own pages, signed in, and the command claims the token, made then and handed over once;
-  the console holds a bounded number of such requests at once, and a bounded number from one address as the trusted proxies resolve it, where the oldest not yet approved makes way for the next ([ADR-0047](../adr/sign-in.md)); a token made by hand on the Agents page remains for scripts.
+  the console holds a bounded number of such requests that nobody approved yet, where an older one of whichever network holds most makes way for the next ([ADR-0047](../adr/sign-in.md)); a token made by hand on the Agents page remains for scripts.
   An administrator sees and disconnects anyone's agents.
 - An agent account ([ADR-0084](../adr/agent-accounts.md)) is who the identity provider says it is, as a person is: an administrator makes it, which lets its login in as a listing does ([ADR-0022](../adr/workspace.md)), and it signs in with an account of its own there.
   In a browser it holds what a person holds.

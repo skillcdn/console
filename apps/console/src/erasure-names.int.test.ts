@@ -550,6 +550,7 @@ describe("a request under way while its member is erased", () => {
             name: "late",
             tokenDays: undefined,
             now,
+            limit: 1,
           }),
         follow: () =>
           setFollow(h.database, { taskId: task.id, personId: id, state: "following", now }),

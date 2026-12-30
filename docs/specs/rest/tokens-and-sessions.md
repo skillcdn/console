@@ -20,9 +20,11 @@ when the request expires (fifteen minutes after it began, [ADR-0240](../../adr/s
 The answer is read within bounds (`restConnectionSchema`):
 the code up to 64 characters, the page's address up to `MAX_URL_LENGTH`, the secret up to `MAX_SECRET_LENGTH`, the instant up to 40 characters and the wait up to 600 seconds, none empty, each no wider than the command's credentials file reads back,
 since the route answers nobody and the command keeps the answer while it waits ([ADR-0129](../../adr/sign-in.md)); an answer beyond them is not a console's, and is refused.
-A deployment holds a hundred requests at once (`connect.too_many`), and ten from one address, as the trusted proxies resolve it: at that bound the oldest request of the address not yet approved makes way for the new one, and its claim is `connect.not_found`;
-an address whose requests are all approved is `connect.too_many` ([ADR-0047](../../adr/sign-in.md)).
-A request whose address the console cannot tell is bounded by the deployment's count alone.
+A workspace holds a hundred requests at once that nobody approved yet, and ten of them from one network: an IPv4 address, or the 64 bits of an IPv6 one, as the trusted proxies resolve it ([ADR-0047](../../adr/sign-in.md)).
+Whoever begins one is let in all the same, and an older one makes way, whose claim is `connect.not_found` from then on: past ten the oldest of the same network, and past a hundred the oldest of the network that holds most,
+looked for among the widest networks first, so that somebody who begins from many networks of one provider or one site is counted as one.
+Requests whose address the console cannot tell are counted as one network's.
+A request its person approved makes way for nothing and takes nobody's room; a person holds ten of those that no command claimed yet, and approving one more is `connect.too_many` (`429`) until one is claimed or out of time.
 On a deployment where nobody signs in, `POST /api/v1/connect` and the claim are answered `auth.required`.
 
 `GET /api/v1/connect/<code>`, for a person signed in, answers what asks: `{ "code", "agent", "createdAt", "expiresAt", "approved", "as", "from", "command", "sameAddress" }`.

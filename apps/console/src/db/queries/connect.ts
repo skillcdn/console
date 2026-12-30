@@ -1,5 +1,6 @@
 import type { ConnectAs } from "@skillcdn/console/api";
-import { and, asc, count, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { type ConnectRoom, makingWay } from "../../auth/connect-room.js";
 import { DomainError } from "../../errors.js";
 import type { ClientPlace } from "../../http/client-place.js";
 import { type Database, drizzleOf } from "../client.js";
@@ -44,7 +45,7 @@ export class ConnectError extends DomainError {
         ? "no connection waits under this code"
         : code === "connect.approved"
           ? "the connection was approved already"
-          : "as many agents are asking to connect as the console holds at once",
+          : "as many connections of the person's are approved and not yet taken up as may be at once",
     );
   }
 }
@@ -115,12 +116,13 @@ const toRecord = (row: Row): ConnectRequestRecord => ({
 const live = (now: Date) => gt(connectRequests.expiresAt, now);
 
 /**
- * Writes a request down, unless the workspace holds as many live ones as it may. An address
- * holds a bounded number too (ADR-0047): at its bound, the oldest of its requests not yet
- * approved makes way for the new one, since an approved request is about to be claimed and
- * stays; an address whose requests are all approved is refused. The counts and the insert
- * happen under the lock on the workspace's row, so that two asked at once cannot both be the
- * last one allowed. A code taken by a live request fails the insert.
+ * Writes a request down. The workspace holds a bounded number that nobody approved yet, and one
+ * network a bounded number of those (ADR-0047): at either bound older ones make way for the new
+ * one, as `makingWay` says, so that nobody who begins one is ever refused for what others hold.
+ * An approved request is about to be claimed: it stays, and takes nobody's room
+ * (`approveConnectRequest` bounds those). What waits is read and the new one written under one
+ * lock, so that two asked at once cannot both be the last one there is room for. A code taken by
+ * a live request fails the insert.
  */
 export async function createConnectRequest(
   database: Database,
@@ -131,7 +133,7 @@ export async function createConnectRequest(
     readonly agent: string;
     /** What it asks to be; an agent of the approver's when left out. */
     readonly as?: ConnectAs | undefined;
-    /** The address the request came from; nothing when the console could not tell, which bounds it by the workspace alone. */
+    /** The address the request came from; nothing when the console could not tell, which counts it with the others it could not tell of. */
     readonly clientAddress: string | undefined;
     /** The place of that address, as a trusted proxy named it; nothing when none did. */
     readonly clientPlace?: ClientPlace | undefined;
@@ -139,10 +141,8 @@ export async function createConnectRequest(
     readonly userAgent?: string | undefined;
     readonly expiresAt: Date;
     readonly now: Date;
-    /** How many requests may wait at once in the workspace, this one included. */
-    readonly limit: number;
-    /** How many requests may wait at once from one address, this one included. */
-    readonly perAddressLimit: number;
+    /** How many may wait at once that nobody approved, this one included. */
+    readonly room: ConnectRoom;
   },
 ): Promise<ConnectRequestRecord> {
   return drizzleOf(database).transaction(async (tx) => {
@@ -159,38 +159,27 @@ export async function createConnectRequest(
     if (workspace === undefined) {
       throw new Error("the workspace was not found");
     }
-    if (request.clientAddress !== undefined) {
-      const fromAddress = and(
-        eq(connectRequests.workspaceId, request.workspaceId),
-        eq(connectRequests.clientAddress, request.clientAddress),
-        live(request.now),
-      );
-      const [theirs] = await tx.select({ count: count() }).from(connectRequests).where(fromAddress);
-      const excess = (theirs?.count ?? 0) - request.perAddressLimit + 1;
-      if (excess > 0) {
-        const oldest = await tx
-          .select({ id: connectRequests.id })
-          .from(connectRequests)
-          .where(and(fromAddress, isNull(connectRequests.approvedAt)))
-          .orderBy(asc(connectRequests.createdAt), asc(connectRequests.id))
-          .limit(excess);
-        if (oldest.length < excess) {
-          throw new ConnectError("connect.too_many");
-        }
-        await tx.delete(connectRequests).where(
-          inArray(
-            connectRequests.id,
-            oldest.map((row) => row.id),
-          ),
-        );
-      }
-    }
-    const [held] = await tx
-      .select({ count: count() })
+    const waiting = await tx
+      .select({ id: connectRequests.id, address: connectRequests.clientAddress })
       .from(connectRequests)
-      .where(and(eq(connectRequests.workspaceId, request.workspaceId), live(request.now)));
-    if ((held?.count ?? 0) >= request.limit) {
-      throw new ConnectError("connect.too_many");
+      .where(
+        and(
+          eq(connectRequests.workspaceId, request.workspaceId),
+          isNull(connectRequests.approvedAt),
+          live(request.now),
+        ),
+      )
+      .orderBy(asc(connectRequests.createdAt), asc(connectRequests.id));
+    const makes = makingWay(
+      waiting.map((one) => ({ id: one.id, address: one.address ?? undefined })),
+      request.clientAddress,
+      request.room,
+    );
+    if (makes.length > 0) {
+      // One approved since it was read stays: it is its person's by now.
+      await tx
+        .delete(connectRequests)
+        .where(and(inArray(connectRequests.id, [...makes]), isNull(connectRequests.approvedAt)));
     }
     // A code is unique among the live requests; one that expired makes way for it.
     await tx
@@ -246,7 +235,8 @@ export async function findConnectRequest(
 /**
  * Notes the approval on the live request under the code: who, what the token is to be called,
  * and for how many days. Nothing for a code no live request has; a request approved already
- * stays as it was and says so.
+ * stays as it was and says so. A person holds a bounded number that are approved and not yet
+ * claimed, refused beyond it, since nothing makes those go before their time.
  */
 export async function approveConnectRequest(
   database: Database,
@@ -258,10 +248,16 @@ export async function approveConnectRequest(
     /** Nothing for a token that does not expire. */
     readonly tokenDays: number | undefined;
     readonly now: Date;
+    /** How many of the person's may be approved and not yet claimed, this one included. */
+    readonly limit: number;
   },
 ): Promise<ConnectRequestRecord | undefined> {
   return drizzleOf(database).transaction(async (tx) => {
     await stillIn(tx, approval.personId);
+    // One approval of a person's at a time, so that two at once are not both the last one allowed.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`connect_approvals:${approval.personId}`}))`,
+    );
     const [found] = await tx
       .select(columns)
       .from(connectRequests)
@@ -278,6 +274,19 @@ export async function approveConnectRequest(
     }
     if (found.approvedAt !== null) {
       throw new ConnectError("connect.approved");
+    }
+    const [theirs] = await tx
+      .select({ count: count() })
+      .from(connectRequests)
+      .where(
+        and(
+          eq(connectRequests.approvedById, approval.personId),
+          isNotNull(connectRequests.approvedAt),
+          live(approval.now),
+        ),
+      );
+    if ((theirs?.count ?? 0) >= approval.limit) {
+      throw new ConnectError("connect.too_many");
     }
     const [row] = await tx
       .update(connectRequests)
