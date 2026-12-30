@@ -12,8 +12,8 @@ A role builds one and serves it; a process that holds several workspaces keeps t
 It keeps a bounded number: past that the one unused the longest gives way, then one that is only listened to for a minute, whose workspace goes behind the others for three minutes.
 Meanwhile its pages keep what they show and what is done there is refused, half the time with twice as many pages as places, no longest promised: then the number is raised.
 A unit keeps what it opened in itself: a module keeps state only under the pool it belongs to, and what a process makes once, the loaded UI and the thread that draws previews, is handed to a unit and stays its maker's to close; the thread takes the units in turn, one picture each, and what it drew, what failed and what waits is each unit's, within one bound in bytes for all that waits.
-Why: two workspaces in one process must share no connection, no cache and no timer, and one that is closed must leave nothing behind; every deployment tries the start and shutdown of a unit the roles themselves run; a page that is cut comes back and stays, where agents need a place for a moment at a time.
-Rejected: a unit used lately kept as a stream's is, which shuts agents out where they are many; a workspace's id carried through one pool and every query, where each query may read one workspace's rows for another; a process a workspace, which keeps one for a workspace nobody uses; a second composition beside the roles' own, which would drift from it.
+Why: two workspaces in one process must share no connection, no cache and no timer, and one that is closed must leave nothing behind; a page that is cut comes back and stays, where agents need a place for a moment at a time.
+Rejected: a unit used lately kept as a stream's is, which shuts agents out where they are many; a workspace's id carried through one pool and every query, where each query may read one workspace's rows for another; a process a workspace, which keeps one for a workspace nobody uses.
 Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles", "Several workspaces in one deployment".
 
 ## ADR-0361: A workspace is an origin of its own, and a request is its host's
@@ -25,7 +25,7 @@ A suspended workspace is read and takes no change, no read writing anything ther
 The probes are the process's own: answered at every name, waking no workspace.
 A unit asks no provider who anyone is: people arrive signed in.
 Why: an origin is the one line a browser holds itself, and a host is read before anything a client may forge.
-Rejected: a path a workspace, where all share one origin's cookies and storage; a header or a token that names the workspace, which whoever sends it writes; `X-Forwarded-Host` from a trusted proxy, which hands on what a client wrote there, past what the proxy holds by name; a workspace's own readiness as the process's, where one workspace's database takes every other out of service.
+Rejected: a path a workspace, where all share one origin's cookies and storage; a header or a token that names the workspace, which whoever sends it writes; a workspace's own readiness as the process's, where one workspace's database takes every other out of service.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0362: People sign in to a workspace at the front door, proved by a ticket read once
@@ -41,19 +41,19 @@ Why: a provider's app has one callback, and a workspace made tomorrow must not n
 a seal proves what a ticket says, never that one was issued: the secret alone would sign anyone in.
 So both secrets of a rotation open a ticket ([ADR-0127](deploy.md)): neither makes one good, and refusing the older would only turn away sign-ins between two processes.
 Rejected: a callback address a workspace, registered one by one at the provider; a session cookie over a parent domain, which every workspace's pages would carry to the others; a ticket spent only once its browser is confirmed, which a sign-in begun by another could still use for the rest of its minute;
-a row named by an id in the ticket, which whoever holds the secret copies from one issued to themselves; its row in the control database, which a sign-in would wait on.
+a row named by an id in the ticket, which whoever holds the secret copies from one issued to themselves.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0363: A deployment that holds several workspaces names a control database in place of its one database
 
 A deployment holds several workspaces where it names a control database in place of its one database, never beside it; without one it is a single console, configured and migrated as before.
-The control database is a registry and a record: which workspaces there are, the host each answers at, what opens each one's database and its own secret, sealed under the deployment's secret, and what an operator did, a row an act, which a trigger keeps from being changed or removed.
+It is a registry and a record: which workspaces there are, the host each answers at, what opens each one's database and its own secret, sealed under the deployment's secret, and what an operator did, a row an act, which a trigger keeps from being changed or removed.
 It keeps no person, no session, no token and nothing a workspace holds.
 Its migrations are a set of their own, applied by `migrate` under a lock of their own.
 A process reads the registry once and answers from memory, sealed values still sealed, and an unknown host costs it no question; it reads again when told of a change and on a timer, and goes on answering while the control database is away.
 A request is routed by its host, read strictly, and a workspace keeps the host it was given, never the deployment's own.
 Why: a single console must not pay for a mode it does not use; a request must not wait on a second database, nor fail with it.
-Rejected: a list of workspaces in every board's database, which shows each the others; asking the control database at each request, or of each unknown host, which makes it every request's dependency; a path a workspace, where all share one origin and its cookies.
+Rejected: a list of workspaces in every board's database, which shows each the others; asking the control database at each request, or of each unknown host, which makes it every request's dependency.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
