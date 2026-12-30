@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import type { PersonRecord } from "../db/queries/people.js";
@@ -86,6 +87,16 @@ describe("the policy", () => {
     expect(administers(member)).toBe(false);
     expect(configuresWorkspace(admin)).toBe(true);
     expect(configuresWorkspace(member)).toBe(false);
+  });
+
+  it("is what a route asks for a role: none compares one itself", () => {
+    const routes = new URL("../http/", import.meta.url);
+    const comparing = readdirSync(routes)
+      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+      .filter((name) =>
+        /\.role\s*[!=]==\s*"admin"/.test(readFileSync(new URL(name, routes), "utf8")),
+      );
+    expect(comparing).toEqual([]);
   });
 
   it("sees every project as an administrator, and as a member only where the membership condition holds", () => {

@@ -71,15 +71,9 @@ import { ProviderError } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { Quotas } from "../quotas.js";
 import { statusOf } from "../refusals.js";
-import { noHosting } from "./agent-guards.js";
+import { createAgentGuards, noHosting } from "./agent-guards.js";
 import { errorBody } from "./app.js";
-import {
-  type Access,
-  administratorRequired,
-  foreignOrigin,
-  sessionRequired,
-  signInRequired,
-} from "./auth.js";
+import { type Access, administratorRequired, foreignOrigin, signInRequired } from "./auth.js";
 import { type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
@@ -257,48 +251,10 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     return c.json(body);
   });
 
-  /**
-   * The agent account a supervisor asks about on the console's own pages, or the refusal: where
-   * an account is signed in is seen and ended as a person's own sessions are, by a person signed
-   * in and never with a token (board #309), so that a credential which leaks reaches nobody's
-   * sessions; and of an agent account by its supervisors alone (ADR-0084).
-   */
-  const supervising = async (
-    c: Context<AppEnv>,
-    changes: boolean,
-  ): Promise<{ readonly person: PersonRecord; readonly agent: PersonRecord } | Response> => {
-    if (access.presentsToken(c)) {
-      return sessionRequired(c);
-    }
-    const caller = await (changes ? changing(c) : asking(c));
-    if (caller instanceof Response) {
-      return caller;
-    }
-    const handle = handleOf(c);
-    const settings = await readWorkspaceSettings(database, caller.person.workspaceId);
-    const found =
-      handle === undefined
-        ? undefined
-        : await findAgent(
-            database,
-            caller.person.workspaceId,
-            handle,
-            readerOf(caller.person, settings),
-          );
-    if (found === undefined) {
-      return notFound(c);
-    }
-    if (!found.supervised) {
-      return c.json(
-        errorBody("auth.forbidden", "Only a supervisor of the agent account may do this."),
-        403,
-      );
-    }
-    return { person: caller.person, agent: found.person };
-  };
+  const { supervising } = createAgentGuards(database, access);
 
   app.get(`${REST_ROUTES.agents}/:handle/sign-ins`, async (c) => {
-    const found = await supervising(c, false);
+    const found = await supervising(c, false, "in a browser");
     if (found instanceof Response) {
       return found;
     }
@@ -313,7 +269,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
   });
 
   app.delete(`${REST_ROUTES.agents}/:handle/sign-ins/:id`, async (c) => {
-    const found = await supervising(c, true);
+    const found = await supervising(c, true, "in a browser");
     if (found instanceof Response) {
       return found;
     }
@@ -327,7 +283,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     }
     logger.info(
       {
-        person: found.person.id,
+        person: found.caller.person.id,
         agent: found.agent.id,
         sessionId: id,
         requestId: c.get("requestId"),

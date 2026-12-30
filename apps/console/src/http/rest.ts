@@ -1694,7 +1694,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return caller;
     }
     const { person } = caller;
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const input = await bodyOf(c, restListingInputSchema);
@@ -1731,7 +1731,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return caller;
     }
     const { person } = caller;
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const id = c.req.param("id");
@@ -1777,7 +1777,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (caller instanceof Response) {
       return caller;
     }
-    return caller.person.role === "admin" ? caller : administratorRequired(c);
+    return configuresWorkspace(caller.person) ? caller : administratorRequired(c);
   };
 
   /** The team's key in the path (ADR-0074), or the refusal. */
@@ -1954,7 +1954,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return caller;
     }
     const { person } = caller;
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const input = await bodyOf(c, restProjectInputSchema);
@@ -1991,7 +1991,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (person instanceof Response) {
       return person;
     }
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const used = await workspaceUsageOf(database, person.workspaceId);
@@ -2028,7 +2028,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return caller;
     }
     const { person } = caller;
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const input = await bodyOf(c, restCategoryInputSchema);
@@ -2064,7 +2064,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return caller;
     }
     const { person } = caller;
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const patch = await bodyOf(c, restCategoryPatchSchema);
@@ -2095,7 +2095,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return caller;
     }
     const { person } = caller;
-    if (person.role !== "admin") {
+    if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
     const key = categoryKeyOf(c);
@@ -2547,7 +2547,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return notFound(c, "person.not_found", "The person was not found.");
     }
     if (
-      asker.role !== "admin" &&
+      !configuresWorkspace(asker) &&
       !(await ownsProjectWith(database, asker.workspaceId, asker.id, subject.id))
     ) {
       return c.json(
@@ -2823,7 +2823,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (admin instanceof Response) {
       return admin;
     }
-    if (admin.role !== "admin") {
+    if (!configuresWorkspace(admin)) {
       return administratorRequired(c);
     }
     const id = c.req.param("id") ?? "";
@@ -5008,7 +5008,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (caller instanceof Response) {
       return caller;
     }
-    if (caller.person.role !== "admin") {
+    if (!configuresWorkspace(caller.person)) {
       return administratorRequired(c);
     }
     const input = await bodyOf(c, restRulesInputSchema);
@@ -5035,7 +5035,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (caller instanceof Response) {
       return caller;
     }
-    if (caller.person.role !== "admin") {
+    if (!configuresWorkspace(caller.person)) {
       return administratorRequired(c);
     }
     const rules = await archiveRules(database, {

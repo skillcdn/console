@@ -11,7 +11,6 @@
 // lists them and takes one back; the account, on a session of its own, lists them.
 
 import {
-  isHandle,
   isSecretName,
   MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRETS,
@@ -20,7 +19,6 @@ import {
   MAX_SECRET_OFFERS_BY_ONE,
   MAX_SECRET_OFFERS_KEPT,
   MAX_SECRET_OFFERS_WAITING,
-  RESERVED_HANDLES,
   REST_ROUTES,
   type RestAgentSecret,
   type RestAgentSecretAccesses,
@@ -40,7 +38,6 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { type AccessSettings, personVisibleTo, supervises } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
 import { calledInWords, sendSignal } from "../db/queries/agent-runners.js";
@@ -73,13 +70,12 @@ import {
   seedSecret,
   setSecret,
 } from "../db/queries/agent-secrets.js";
-import { findAgent } from "../db/queries/agents.js";
 import type { Actor } from "../db/queries/events.js";
 import type { PersonRecord } from "../db/queries/people.js";
-import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
+import { createAgentGuards, noSuchAgent, type Seen } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
 import { askedOf, takes } from "./query.js";
@@ -166,8 +162,6 @@ export function registerAgentSecretsRest(
     c.json(errorBody("request.invalid", message), 400);
   const noSuchSecret = (c: Context<AppEnv>): Response =>
     c.json(errorBody("secret.not_found", "The account keeps no secret of that name."), 404);
-  const noSuchAgent = (c: Context<AppEnv>): Response =>
-    c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof SecretError) {
       return c.json(errorBody(error.code, error.message), statusOf(error.code));
@@ -238,84 +232,19 @@ export function registerAgentSecretsRest(
     return { caller, secrets };
   };
 
-  /** The agent account a supervisor asks about, with a session or a token, or the refusal. */
-  const supervising = async (
-    c: Context<AppEnv>,
-    changes: boolean,
-  ): Promise<
-    | { readonly caller: AccessCaller; readonly agent: PersonRecord; readonly secrets: Secrets }
-    | Response
-  > => {
-    if (changes && !access.presentsToken(c) && !access.fromOwnPages(c)) {
-      return foreignOrigin(c);
-    }
-    const caller = await access.caller(c);
-    if (caller === undefined || secrets === undefined) {
-      return signInRequired(c);
-    }
-    const handle = c.req.param("handle") ?? "";
-    if (!isHandle(handle) || RESERVED_HANDLES.includes(handle)) {
-      return noSuchAgent(c);
-    }
-    const settings: AccessSettings = await readWorkspaceSettings(
-      database,
-      caller.person.workspaceId,
-    );
-    const found = await findAgent(database, caller.person.workspaceId, handle, {
-      visible: personVisibleTo(caller.person, settings),
-      supervises: supervises(caller.person),
-    });
-    if (found === undefined) {
-      return noSuchAgent(c);
-    }
-    if (!found.supervised) {
-      return c.json(
-        errorBody("auth.forbidden", "Only a supervisor of the agent account may do this."),
-        403,
-      );
-    }
-    return { caller, agent: found.person, secrets };
+  const guards = createAgentGuards(database, access);
+  /** What a guard found, and the store beside it: none on a console nobody signs in to. */
+  const withStore = (c: Context<AppEnv>, found: Seen): (Seen & { secrets: Secrets }) | Response =>
+    secrets === undefined ? signInRequired(c) : { ...found, secrets };
+  /** The agent account a supervisor asks about, with a session or a token, and the store; or the refusal. */
+  const supervising = async (c: Context<AppEnv>, changes: boolean) => {
+    const found = await guards.supervising(c, changes);
+    return found instanceof Response ? found : withStore(c, found);
   };
-
-  /**
-   * The agent account a member asks about, with a session or a token, and whether they
-   * supervise it; or the refusal. An account the member may not see is none there is.
-   */
-  const seeing = async (
-    c: Context<AppEnv>,
-    changes: boolean,
-  ): Promise<
-    | {
-        readonly caller: AccessCaller;
-        readonly agent: PersonRecord;
-        readonly supervised: boolean;
-        readonly secrets: Secrets;
-      }
-    | Response
-  > => {
-    if (changes && !access.presentsToken(c) && !access.fromOwnPages(c)) {
-      return foreignOrigin(c);
-    }
-    const caller = await access.caller(c);
-    if (caller === undefined || secrets === undefined) {
-      return signInRequired(c);
-    }
-    const handle = c.req.param("handle") ?? "";
-    if (!isHandle(handle) || RESERVED_HANDLES.includes(handle)) {
-      return noSuchAgent(c);
-    }
-    const settings: AccessSettings = await readWorkspaceSettings(
-      database,
-      caller.person.workspaceId,
-    );
-    const found = await findAgent(database, caller.person.workspaceId, handle, {
-      visible: personVisibleTo(caller.person, settings),
-      supervises: supervises(caller.person),
-    });
-    if (found === undefined) {
-      return noSuchAgent(c);
-    }
-    return { caller, agent: found.person, supervised: found.supervised, secrets };
+  /** The same of a member who sees the account, and whether they supervise it. */
+  const seeing = async (c: Context<AppEnv>, changes: boolean) => {
+    const found = await guards.seeing(c, changes);
+    return found instanceof Response ? found : withStore(c, found);
   };
 
   /**

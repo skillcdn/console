@@ -19,6 +19,13 @@ import type { AppEnv } from "./request-context.js";
 // ADR-0085, ADR-0086), decided on every request and refused when it cannot be confirmed: the
 // account's own runner, the account itself, a supervisor of it.
 
+/** Who asks about an agent account, the account, and whether they supervise it. */
+export interface Seen {
+  readonly caller: AccessCaller;
+  readonly agent: PersonRecord;
+  readonly supervised: boolean;
+}
+
 export interface AgentGuards {
   /**
    * The account's own runner asking, or the refusal: an agent account, on the session of its
@@ -28,11 +35,21 @@ export interface AgentGuards {
   running(c: Context<AppEnv>): Promise<AccessCaller | Response>;
   /** The account itself asking for its own: on a session of its own, a browser's or its command's. */
   own(c: Context<AppEnv>): Promise<AccessCaller | Response>;
-  /** The agent account `:handle` names, asked about by a supervisor of it, with a session or a token; or the refusal. */
+  /**
+   * The agent account `:handle` names, asked about by a member who sees it, with a session or a
+   * token, and whether they supervise it; or the refusal. One they may not see is none there is.
+   */
+  seeing(c: Context<AppEnv>, changes: boolean): Promise<Seen | Response>;
+  /**
+   * The same by a supervisor of it, or the refusal: with a session or a token, or `"in a
+   * browser"` on a session alone. Where an account is signed in is seen and ended as a person's
+   * own sessions are, never with a token, so that one which leaks reaches nobody's sessions.
+   */
   supervising(
     c: Context<AppEnv>,
     changes: boolean,
-  ): Promise<{ readonly caller: AccessCaller; readonly agent: PersonRecord } | Response>;
+    from?: "in a browser",
+  ): Promise<Seen | Response>;
   /**
    * The agent account `:handle` names, by a person who supervises it at the console's own pages;
    * or the refusal. What is a person's alone to give an account, a sign-in of theirs or one of
@@ -122,7 +139,7 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
     return caller;
   };
 
-  const supervising: AgentGuards["supervising"] = async (c, changes) => {
+  const seeing: AgentGuards["seeing"] = async (c, changes) => {
     if (changes && !access.presentsToken(c) && !access.fromOwnPages(c)) {
       return foreignOrigin(c);
     }
@@ -131,14 +148,22 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
       return signInRequired(c);
     }
     const agent = await found(c, caller);
-    if (agent === undefined) {
-      return noSuchAgent(c);
+    return agent === undefined
+      ? noSuchAgent(c)
+      : { caller, agent: agent.person, supervised: agent.supervised };
+  };
+
+  const supervising: AgentGuards["supervising"] = async (c, changes, from) => {
+    if (from === "in a browser" && access.presentsToken(c)) {
+      return sessionRequired(c);
     }
-    return agent.supervised ? { caller, agent: agent.person } : notSupervised(c);
+    const seen = await seeing(c, changes);
+    return seen instanceof Response || seen.supervised ? seen : notSupervised(c);
   };
 
   return {
     own,
+    seeing,
     supervising,
 
     async byHand(c) {
