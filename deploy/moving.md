@@ -1,6 +1,6 @@
 # Moving a console
 
-For whoever operates a deployment that holds several workspaces ([README.md](README.md#several-workspaces)), for whoever leaves one, and for whoever brings a console of their own ([ADR-0370](../docs/adr/workspaces.md)).
+For whoever operates a deployment that holds several workspaces ([workspaces.md](workspaces.md)), for whoever leaves one, and for whoever brings a console of their own ([ADR-0370](../docs/adr/workspaces.md)).
 Either way everything goes along: the rows, the files, the people signed in, the tokens and what was sealed go on working where it runs next.
 
 ## A workspace becomes a console of its own
@@ -112,8 +112,8 @@ An agent account that ran at the console itself goes on once this one runs a `ru
 
 ### Afterwards, at the deployment
 
-Say the workspace deleted, `admin workspace delete acme --confirm acme`, once whoever took it along has seen that all of it is there; it is not undone ([README.md](README.md#several-workspaces)).
-One that stays is served again with `admin workspace resume acme`, and its secret, which somebody else now holds, is turned ([README.md](README.md#several-workspaces), `admin workspace rotate`).
+Say the workspace deleted, `admin workspace delete acme --confirm acme`, once whoever took it along has seen that all of it is there; it is not undone ([workspaces.md](workspaces.md)).
+One that stays is served again with `admin workspace resume acme`, and its secret, which somebody else now holds, is turned ([workspaces.md](workspaces.md), `admin workspace rotate`).
 
 ### What a copy does not hold
 

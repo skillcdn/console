@@ -19,7 +19,8 @@ A future session starts with no memory of this one; the repository must be enoug
 | A decision future contributors might reasonably undo | its entry on the page of its area in `docs/adr/`: a new one under the number `node scripts/check-decisions.mjs --next` prints, or the entry that stands, edited where it stands ([`docs/adr/README.md`](../adr/README.md) says what gets one and how it is written) |
 | Environment variables or configuration | the config module, `.env.example`, the table in `deploy/README.md` |
 | Database schema | migration, the data model in the workspace's `README.md` |
-| Build, image or CI | `deploy/README.md` |
+| Build, image or CI | `deploy/releasing.md`, and `deploy/README.md` where an operator meets it |
+| Several workspaces in one deployment | `deploy/workspaces.md`, `docs/architecture/workspaces.md` |
 | A workspace's entry points or how it is used | that workspace's `README.md`, which names the entry points and what each is for, never every export: a constant, a helper or a type beside them is described where it is declared, in its doc comment |
 | An item of the roadmap is started, finished or dropped | `docs/roadmap.md`, kept as its "How this page is kept" says: a few sentences an entry, no history |
 | A document is added or retired (a spec, a workspace's README) | its row in `docs/README.md`, the map of the documents |

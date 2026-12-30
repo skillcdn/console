@@ -3,8 +3,7 @@
 For whoever keeps a console running: what an installation holds, the backup that comes before every move, the way to a newer release and the way back, and how a backup is restored, on the same host or on a new one ([ADR-0345](../docs/adr/deploy.md)).
 The commands are those of the smallest install, the one [`install.sh`](install.sh) makes from [`compose.yaml`](compose.yaml) ([README.md](README.md#the-smallest-install-and-a-closed-network)).
 They are run in the directory that holds `compose.yaml` and the settings file `.env`, where the script is `./install.sh`: `deploy/` of a checkout, or the directory an installation without internet was made in.
-Each was run as it is written here against an installation made for the purpose, with work in it that was read back after each move and each restore; images built from the repository stood in for the releases that were not published yet.
-The move from files of a release before 0.9.0 was run from a clone of the tag of 0.8.3, to a tag made for the rehearsal, since the tag it names is made with that release.
+Each was run as it is written here against an installation made for the purpose, with work in it that was read back after each move and each restore.
 A deployment on a platform holds the same things in the platform's services and keeps the same order with the platform's tools; for the reference deployment that is [running-it-again.md](../skills/deploying-a-console/references/running-it-again.md) of its skill.
 
 ## What an installation holds
@@ -131,7 +130,7 @@ cp -R <the new bundle>/. .
 Run from the new bundle's own directory instead, the script finds no settings and makes new ones, whose database password the database that is there refuses: the script fails, `migrate` logs `password authentication failed`, and the console is down until the script is run in the installation's directory.
 Nothing is lost by it.
 
-Every change to the console is tried this way before it is released: an installation of the release before, with work in it, is moved to the image of the change and held to what it kept ([Testing a move between releases](README.md#testing-a-move-between-releases)).
+Every change to the console is tried this way before it is released: an installation of the release before, with work in it, is moved to the image of the change and held to what it kept ([Testing a move between releases](releasing.md#testing-a-move-between-releases)).
 
 ## Moving back
 
@@ -145,7 +144,7 @@ What the later release wrote and the earlier one does not know is left as it is.
 
 The files and the image go back, the `migrate` of the earlier release finds nothing to apply, and the script names the release that answers.
 Moving back is always asked for by name: run with nothing asked from files older than the release that runs, the script stops and says the two ways on, and `--update` goes to no release older than the one that runs.
-An installation with an image of its own names that of before in the same line, `./install.sh --release 0.9.0 --image <the image of before>`, and one without internet puts the files of the bundle of before over its own and runs `./install.sh --offline`.
+An installation with an image of its own names that of before in the same run, `./install.sh --release 0.9.0 --image <the image of before>`, and one without internet puts the files of the bundle of before over its own and runs `./install.sh --offline`.
 
 What moving back costs beside the console, the commands on the agents' machines and the plugins in the image, is in the [rollout contract](README.md#rollout-contract).
 

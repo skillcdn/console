@@ -204,19 +204,19 @@ jobs:
           docker logs api
       # What a release keeps for whoever runs an installation (ADR-0344), held on the image just
       # built by a script that drives docker from Node.js, in a database, a network and containers
-      # of its own (deploy/README.md, "Testing a move between releases"). The release before is
+      # of its own (deploy/releasing.md, "Testing a move between releases"). The release before is
       # the newest one the registry of the releases has an image of, which is public: nothing
       # signs in, so a pull request from a fork runs this too.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       # A role told to stop has ended when its grace is over, though the database holds it up
-      # (deploy/README.md, "Testing a stop"): the signal only a container or Linux delivers.
+      # (deploy/releasing.md, "Testing a stop"): the signal only a container or Linux delivers.
       - name: Stop the roles while another session holds the tables they wait for
         run: node deploy/test-stop.mjs --image skillcdn-console:ci
       - name: Move an installation up from the release before, and back where that is promised
         run: node deploy/test-installation.mjs upgrade --image skillcdn-console:ci
-      # A restore never loses the board that is live (deploy/README.md, "Testing a restore"): the
+      # A restore never loses the board that is live (deploy/releasing.md, "Testing a restore"): the
       # script is refused, stopped after each of its steps and undone, on an installation of its own.
       - name: Restore a backup beside the live board, whatever stops it
         run: node deploy/test-restore.mjs --image skillcdn-console:ci

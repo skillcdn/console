@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests an installation the way its operator moves it (deploy/upgrading.md), against an image
 // that is built already: CI runs it on the image of its run, and a developer on one built here
-// (deploy/README.md, "Testing a move between releases").
+// (deploy/releasing.md, "Testing a move between releases").
 //
 // Usage: node deploy/test-installation.mjs upgrade --image REF [--from REF] [--back]
 //

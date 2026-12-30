@@ -411,7 +411,7 @@ function main() {
   }
   if (found.length > 0) {
     fail(
-      `a migration takes nothing from a release that may run on the database it leaves (deploy/README.md, "Rollout contract"). Each of these answers for itself in a comment above its statement, or goes:\n  ${found.join("\n  ")}\nA statement that changes rows says why the release before runs on them: "-- backfill: <reason>". One that takes something away, or binds what a release before writes, comes with the first release of a line and names the release that stopped needing it: "-- contract: since <release>, <reason>". What the check has no word for, or cannot prove to be harmless to the release before, says why it is, with any release: "-- harmless: <reason>".`,
+      `a migration takes nothing from a release that may run on the database it leaves (apps/console/README.md, "Working on the schema"). Each of these answers for itself in a comment above its statement, or goes:\n  ${found.join("\n  ")}\nA statement that changes rows says why the release before runs on them: "-- backfill: <reason>". One that takes something away, or binds what a release before writes, comes with the first release of a line and names the release that stopped needing it: "-- contract: since <release>, <reason>". What the check has no word for, or cannot prove to be harmless to the release before, says why it is, with any release: "-- harmless: <reason>".`,
     );
     return;
   }

@@ -494,7 +494,7 @@ pnpm --filter @skillcdn/console-app run generate --name <what-changed>
 
 Migrations follow expand, then contract, a line apart: a migration takes away nothing that a release of its own line or of the line before reads or writes, so that an installation runs the release it ran before on the database as it now is ([what a release keeps](../../docs/specs/stability.md#an-installation)).
 From 0.9.0 on `pnpm check` holds each new one to it ([ADR-0344](../../docs/adr/deploy.md)): within a line of versions a migration only adds, and a statement that changes rows says above itself why the release before runs on them, `-- backfill: <reason>`.
-The upgrade test compares every value before and after, so what such a statement changes is named in its list as well ([deploy/README.md](../../deploy/README.md#testing-a-move-between-releases)).
+The upgrade test compares every value before and after, so what such a statement changes is named in its list as well ([deploy/releasing.md](../../deploy/releasing.md#testing-a-move-between-releases)).
 What takes something away, or binds what a release before writes, waits for the first release of the next line, and names the release that stopped needing it: `-- contract: since <release>, <reason>`.
 Whatever the check does not know to be harmless to the release before says why it is, `-- harmless: <reason>`, with any release; what it knows and what it refuses is said at the head of `scripts/check-migrations.mjs`.
 An index on a table the board writes all the time (`events` above all, and `runs`) is never built in a migration, whose transaction would hold every write for the length of the build:

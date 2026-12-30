@@ -14,7 +14,7 @@ Meanwhile its pages keep what they show and what is done there is refused, half 
 A unit keeps what it opened in itself: a module keeps state only under the pool it belongs to, and what a process makes once, the loaded UI and the thread that draws previews, is handed to a unit and stays its maker's to close; the thread takes the units in turn, one picture each, and what it drew, what failed and what waits is each unit's, within one bound in bytes for all that waits.
 Why: two workspaces in one process must share no connection, no cache and no timer, and one that is closed must leave nothing behind; a page that is cut comes back and stays, where agents need a place for a moment at a time.
 Rejected: a unit used lately kept as a stream's is, which shuts agents out where they are many; a workspace's id carried through one pool and every query, where each query may read one workspace's rows for another; a process a workspace, which keeps one for a workspace nobody uses.
-Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles", "Several workspaces in one deployment".
+Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles"; [workspaces.md](../architecture/workspaces.md), "Serving them".
 
 ## ADR-0361: A workspace is an origin of its own, and a request is its host's
 
@@ -26,7 +26,7 @@ The probes are the process's own: answered at every name, waking no workspace.
 A unit asks no provider who anyone is: people arrive signed in.
 Why: an origin is the one line a browser holds itself, and a host is read before anything a client may forge.
 Rejected: a path a workspace, where all share one origin's cookies and storage; a header or a token that names the workspace, which whoever sends it writes; a workspace's own readiness as the process's, where one workspace's database takes every other out of service.
-Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+Spec: [workspaces.md](../architecture/workspaces.md), "Serving them"; [deploy/workspaces.md](../../deploy/workspaces.md), "`api`".
 
 ## ADR-0362: People sign in to a workspace at the front door, proved by a ticket read once
 
@@ -42,7 +42,7 @@ a seal proves what a ticket says, never that one was issued: the secret alone wo
 So both secrets of a rotation open a ticket ([ADR-0127](deploy.md)): neither makes one good, and refusing the older would only turn away sign-ins between two processes.
 Rejected: a callback address a workspace, registered one by one at the provider; a session cookie over a parent domain, which every workspace's pages would carry to the others; a ticket spent only once its browser is confirmed, which a sign-in begun by another could still use for the rest of its minute;
 a row named by an id in the ticket, which whoever holds the secret copies from one issued to themselves.
-Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+Spec: [workspaces.md](../architecture/workspaces.md), "The way in"; [deploy/workspaces.md](../../deploy/workspaces.md), "Signing in".
 
 ## ADR-0363: A deployment that holds several workspaces names a control database in place of its one database
 
@@ -54,7 +54,7 @@ A process reads the registry once and answers from memory, sealed values still s
 A request is routed by its host, read strictly, and a workspace keeps the host it was given, never the deployment's own.
 Why: a single console must not pay for a mode it does not use; a request must not wait on a second database, nor fail with it.
 Rejected: a list of workspaces in every board's database, which shows each the others; asking the control database at each request, or of each unknown host, which makes it every request's dependency.
-Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+Spec: [workspaces.md](../architecture/workspaces.md), "The databases"; [deploy/workspaces.md](../../deploy/workspaces.md), "The control database".
 
 ## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
 
@@ -68,7 +68,7 @@ What that role lends itself for a mend it gives back in the same transaction, an
 What is amiss at a workspace's own database, or its role let in at the control database, keeps that workspace from being made and from being served, and no other: one whose database is open is named in the log by whichever process finds it.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query can forget.
 Rejected: the workspace's role as its database's owner, which lets in whom it likes and so stopped every other's making; a schema a workspace with row security, where one missed policy shows another's rows; one role for every database.
-Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+Spec: [workspaces.md](../architecture/workspaces.md), "The databases"; [deploy/workspaces.md](../../deploy/workspaces.md), "What keeps them apart".
 
 ## ADR-0365: What a workspace may hold is a named set of numbers the deployment writes
 
@@ -104,7 +104,7 @@ What a page shows of a workspace has its limit in the code, which is handed `Wor
 Looking wakes nothing, and is not a use of it.
 Why: an operator can read a database with their own hands, and that is theirs to answer for; a page that could show a title would be a door into every workspace behind one browser.
 Rejected: an operator as an administrator of every workspace, a member nobody in it invited; entering a workspace in somebody's place; granting operators from a page, where one stolen session makes another.
-Spec: [deploy/README.md](../../deploy/README.md), "The operator's pages"; [security.md](../architecture/security.md).
+Spec: [deploy/workspaces.md](../../deploy/workspaces.md), "The operator's pages"; [security.md](../architecture/security.md).
 
 ## ADR-0368: The front door has pages of its own, lists somebody's workspaces, and makes one by an invitation
 
@@ -120,7 +120,7 @@ Every code that opens nothing for somebody is answered the same.
 Why: people in several workspaces had no place to find them from; and a team starts without the operator at a terminal, while who may start one stays the operator's word.
 Rejected: one cookie that holds every attempt, which two answers at once write over each other; a session at the front door, one more thing to take; asking every workspace who is in it, which wakes them all; making a workspace for whoever comes.
 Known limits: whoever holds `AUTH_SECRET` seals such a word of who they are, as they seal everything; the codes tried are counted by each process.
-Spec: [runtime.md](../architecture/runtime.md); [deploy/README.md](../../deploy/README.md), "Several workspaces".
+Spec: [workspaces.md](../architecture/workspaces.md), "The way in"; [deploy/workspaces.md](../../deploy/workspaces.md), "The front door's pages".
 
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
 
@@ -133,7 +133,7 @@ In a suspended one the erasures alone go on (ADR-0352), and the word of who is i
 A word turns that secret, and forgets the one before only once the turn is minutes old and a sealing finds nothing it opens.
 Why: a rollout waits for one command and one exit code already; a workspace made by another build would be at a schema no rollout looks at again; a workspace nobody uses must cost no connection.
 Rejected: stopping at the first failure, where one broken database keeps the others from a release; migrating a workspace when it is first served, where a person meets the failure; timers for every workspace, which spend connections on the idle.
-Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
+Spec: [workspaces.md](../architecture/workspaces.md), "The jobs"; [deploy/workspaces.md](../../deploy/workspaces.md), "The roles over every workspace".
 
 ## ADR-0370: A workspace is taken in, left with everything and taken away whole, by words said again until they are done
 
@@ -147,7 +147,7 @@ Each step goes on from what the server and the bucket show, never from a list ke
 One line of the operator's record outlives it.
 Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
 Rejected: a superuser's session after a look for what is hostile, which finds no end of ways, or with `set role`, which what runs there sets back; an archive the console writes; copying a console in, a moment behind it; a grace period, which suspending is for; removing the row first, which forgets where the rest is.
-Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/moving.md](../../deploy/moving.md).
+Spec: [deploy/workspaces.md](../../deploy/workspaces.md), "The words of `admin workspace`"; [deploy/moving.md](../../deploy/moving.md).
 
 ## ADR-0371: The wall between workspaces is held by tests that take what there is from the code, never from a list
 

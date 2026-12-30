@@ -5,31 +5,28 @@ The image of each release is published beside the repository, and a script insta
 What is built from and run is named by its digest, and the image of a release is attested as built by the release workflow ([ADR-0249](../docs/adr/deploy.md)).
 A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and rollout live outside this repository ([ADR-0002](../docs/adr/deploy.md), [AGENTS.md](../AGENTS.md) rule 8).
 
+## Where to begin
+
+| You want to | Read |
+|---|---|
+| run it on one machine, or where there is no internet | [The smallest install](#the-smallest-install-and-a-closed-network): a script does it, signing in and the first administrator with it |
+| run it on a cloud or a platform of your own | [What a platform must provide](#what-a-platform-must-provide), [Environment contract](#environment-contract), [The bucket](#the-bucket), [Behind a reverse proxy](#behind-a-reverse-proxy), then [Signing in](#signing-in) and [The first administrator](#the-first-administrator); on AWS behind Cloudflare an agent does all of it ([The reference deployment](#the-reference-deployment)) |
+| move to a newer release, back up, restore, or change the host | [upgrading.md](upgrading.md) |
+| put your own pages or plugins in | [A custom console in the image](#a-custom-console-in-the-image), [Plugins in the image](#plugins-in-the-image) |
+| run agent accounts that have no machine | [Agent accounts at the console](#agent-accounts-at-the-console) |
+| open one console to many people | [A shared console](#a-shared-console) and the two sections after it |
+| serve several organizations from one deployment | [workspaces.md](workspaces.md), and [moving.md](moving.md) for a workspace that leaves or a console that comes in |
+| see who built an image | [Verifying a release](#verifying-a-release) |
+| build, test or release the image itself | [releasing.md](releasing.md) |
+
 | File | Purpose |
 |---|---|
-| [`Dockerfile`](Dockerfile) | The one multi-stage image, from a base named by its version and its digest. Roles `api`, `worker` and `migrate`, `runner` where the console runs agent accounts itself, `verify` for whoever keeps the database and `admin` for whoever operates the image, are selected by the container command. |
-| [`compose.dev.yaml`](compose.dev.yaml) | Local development dependencies (PostgreSQL 18 on `127.0.0.1:5433`, next to a SkillCDN development database on 5432; a second one for the integration tests on 5434, held in memory; and a bucket with the S3 API on 7070). Not a production topology. |
-| [`compose.yaml`](compose.yaml) | The smallest install: the image next to PostgreSQL on one machine, the worker inside the api, the files in the database, the packs read from a directory. For a trial, one machine, or a closed network ([below](#the-smallest-install-and-a-closed-network)). |
-| [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)); with `--update`, to a newer release. |
-| [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
+| [`Dockerfile`](Dockerfile) | The one multi-stage image, from a base named by its version and its digest; its role is selected by the container command ([The image](#the-image)). |
+| [`compose.yaml`](compose.yaml) | The smallest install: the image next to PostgreSQL on one machine, the worker inside the api, the files in the database, the packs read from a directory. |
+| [`install.sh`](install.sh) | Makes the smallest install on one host and moves it to another release ([Installing with the script](#installing-with-the-script)). |
+| [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from ([An installation without internet](#an-installation-without-internet)). |
 | [`restore.sh`](restore.sh) | Restores a backup of the smallest install beside the board that is live, which it puts aside and never removes, and undoes that ([upgrading.md](upgrading.md#restoring-a-backup)). |
-| [`upgrading.md`](upgrading.md) | For whoever keeps an installation: what it holds, the backup, the way to a newer release and the way back, restoring a backup, a new host. |
-| [`moving.md`](moving.md) | For whoever operates several workspaces, and whoever leaves one: a workspace copied out with everything in it, and a console of its own started on the copy. |
-| [`test-installation.mjs`](test-installation.mjs) | Moves an installation with work in it from the release before to an image, and back where that is promised, and holds it to what it kept ([Testing a move between releases](#testing-a-move-between-releases)). |
-| [`test-restore.mjs`](test-restore.mjs) | Holds `restore.sh` to losing no board, on an installation of its own: where it must refuse, stopped after each of its steps, and undone ([Testing a restore](#testing-a-restore)). |
-| [`test-stop.mjs`](test-stop.mjs) | Stops an `api` and a `worker` of an image while each waits for a table another session holds, and holds them to the end the contract promises ([Testing a stop](#testing-a-stop)). |
-| [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised, an installation of the release before moved up to it |
-| [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
-
-Two files need more than their rows:
-
-- [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml): exit codes, `migrate`, readiness, the page, the license and the console's own pack in the image, non-root user, clean shutdown, and then a bundle made of that image and the smallest install brought up from it with nothing fetched, and refused where the bundle's digests are missing, a file differs or a verified image is asked for.
-  Before the bundle, an installation of the release before, with work in it, is moved up to the image ([Testing a move between releases](#testing-a-move-between-releases)), and a backup is restored under it ([Testing a restore](#testing-a-restore)).
-  Before those, its roles are stopped while the database holds them up ([Testing a stop](#testing-a-stop)).
-  It needs no secrets.
-  On `main` every commit has a run of its own, which no later push cancels, since a release waits for the run of its commit; on any other ref a newer push cancels the run before it ([ADR-0343](../docs/adr/deploy.md)).
-- [`../.github/workflows/release.yml`](../.github/workflows/release.yml): It publishes only from a commit whose checks passed, which it waits for ([Building a release](#building-a-release)).
-  Then the image of that release, built from the same commit and pushed to this repository's own container registry with the token of its job ([Building a release](#building-a-release)), and attested as built by this workflow ([Verifying a release](#verifying-a-release)).
+| [`compose.dev.yaml`](compose.dev.yaml) | What developing and the integration tests need: PostgreSQL 18 on `127.0.0.1:5433`, one for the tests on 5434 held in memory, and a bucket with the S3 API on 7070. No topology to run a console on. |
 
 ## The image
 
@@ -38,7 +35,7 @@ It carries the server, the migrations and the default UI (`WEB_ROOT=/app/web`;
 set it to an empty value to run without a UI), and the console's own skills as a pack served from the machine, at `/app/packs/skillcdn/console` under `SKILLS_DIR=/app/packs` ([ADR-0031](../docs/adr/pack.md)), with an organization's packs mounted beside it;
 the pack is the manifest, the skills and the documents, with the files of the repository their pages link to, each at its own path, so that it reads in a deployed console as it reads at a deployment, with no link that leads nowhere (`pnpm check:skills` holds the image's copies to the links).
 It writes nothing to its own filesystem at runtime, so a platform may mount the root filesystem read-only.
-The image of each release is published as `ghcr.io/skillcdn/console:<version>`, the package's version, and `latest`, for `linux/amd64` and `linux/arm64` ([Building a release](#building-a-release)), with an attestation of who built it ([Verifying a release](#verifying-a-release)): the console as this repository has it, with the default pages and no plugin.
+The image of each release is published as `ghcr.io/skillcdn/console:<version>`, the package's version, and `latest`, for `linux/amd64` and `linux/arm64` ([Building a release](releasing.md#building-a-release)), with an attestation of who built it ([Verifying a release](#verifying-a-release)): the console as this repository has it, with the default pages and no plugin.
 The container command selects the role:
 
 ```sh
@@ -69,17 +66,17 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `CLIENT_IP_HEADER`, `REQUEST_ID_HEADER` | `api` | no | no | Defaults `x-forwarded-for` (or what `PROXY_HEADERS` names) and `x-request-id`. Read only from trusted proxies. |
 | `CLIENT_COUNTRY_HEADER`, `CLIENT_REGION_HEADER`, `CLIENT_CITY_HEADER` | `api` | no | no | The headers in which a trusted proxy or CDN names the client's country (ISO 3166-1 alpha-2), region and city ([ADR-0241](../docs/adr/sign-in.md)). A person sees the place with the address beside each of their sessions and beside a request to connect ([ADR-0240](../docs/adr/sign-in.md)); it decides nothing. Default: none, and the address is shown alone. |
 | `PROXY_HEADERS` | `api` | no | no | The proxy in front, whose headers are named at once: `cloudflare` (`cf-connecting-ip`, `cf-ipcountry`, `cf-region`, `cf-ipcity`) or `cloudfront` (`cloudfront-viewer-address`, `cloudfront-viewer-country`, `cloudfront-viewer-country-region-name`, `cloudfront-viewer-city`). A header named in the settings above wins over the set. Default: none. Still read only from `TRUSTED_PROXIES` ([Behind a reverse proxy](#behind-a-reverse-proxy)). |
-| `DATABASE_URL` | all | yes | **yes** | PostgreSQL connection string. |
+| `DATABASE_URL` | all | yes, or `CONTROL_DATABASE_URL` | **yes** | PostgreSQL connection string. |
 | `DATABASE_POOL_MAX` | `api`, `runner` | no | no | Default `10` connections per process. Refused with `CONTROL_DATABASE_URL`, where `WORKSPACE_POOL_MAX` is set. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
 | `DATABASE_CA` | all | no | no | The authority the database's certificate is checked against, as PEM, one certificate or a bundle, where the platform's authority is its own: the chain and the host name are verified, as `sslmode=verify-full` does. For a platform that hands a container no files; also as `DATABASE_CA_FILE`. With it, `DATABASE_URL` carries no `ssl` parameters of its own. |
-| `CONTROL_DATABASE_URL` | all | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Its form is held at boot: one host, a user and a password before it, a database after it, none of them among the parameters. Also as `CONTROL_DATABASE_URL_FILE`. |
+| `CONTROL_DATABASE_URL` | all | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](workspaces.md)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Its form is held at boot: one host, a user and a password before it, a database after it, none of them among the parameters. Also as `CONTROL_DATABASE_URL_FILE`. |
 | `WORKSPACE_HOST_PATTERN` | `api`, `admin` | no | no | Read only with `CONTROL_DATABASE_URL`: the host a new workspace is given where none is said, `{label}` standing for its short name (`{label}.console.example.com`). Without it nobody is invited to make one. |
-| `WORKSPACE_CONNECTION_LIMIT` | every role | no | no | Read only with `CONTROL_DATABASE_URL`: how many connections a workspace's database user may hold at once, default `50`. A process that would hold more by itself is refused at its start ([Several workspaces](#several-workspaces)). It reaches a workspace's user when the workspace is made; `admin workspace check` says, as a thing to know, one that holds another. |
-| `WORKSPACE_POOL_MAX`, `WORKSPACE_IDLE_SECONDS`, `WORKSPACES_AWAKE_AT_MOST` | `api`, `runner`; the last `worker` too | no | no | Read only with `CONTROL_DATABASE_URL`: what one process keeps of the workspaces it serves ([Several workspaces](#several-workspaces)). Defaults `4` connections a workspace, two at the most in the `runner`, `300` seconds unused before they are closed, `100` workspaces kept at once, which is also of how many at once a process runs the worker's jobs or accounts. |
+| `WORKSPACE_CONNECTION_LIMIT` | every role | no | no | Read only with `CONTROL_DATABASE_URL`: how many connections a workspace's database user may hold at once, default `50`. A process that would hold more by itself is refused at its start ([Several workspaces](workspaces.md)). It reaches a workspace's user when the workspace is made; `admin workspace check` says, as a thing to know, one that holds another. |
+| `WORKSPACE_POOL_MAX`, `WORKSPACE_IDLE_SECONDS`, `WORKSPACES_AWAKE_AT_MOST` | `api`, `runner`; the last `worker` too | no | no | Read only with `CONTROL_DATABASE_URL`: what one process keeps of the workspaces it serves ([Several workspaces](workspaces.md)). Defaults `4` connections a workspace, two at the most in the `runner`, `300` seconds unused before they are closed, `100` workspaces kept at once, which is also of how many at once a process runs the worker's jobs or accounts. |
 | `ADOPT_DATABASE_URL`, `ADOPT_AUTH_SECRET` | `admin` | no | **yes** | Read only with `CONTROL_DATABASE_URL`, and by `admin workspace adopt` alone: the address of the database of the single console it takes in, signed in as the plain role that owns it and never as a superuser, and the `AUTH_SECRET` that console ran with ([moving.md](moving.md)). Set for that one run. Also as `ADOPT_DATABASE_URL_FILE` and `ADOPT_AUTH_SECRET_FILE`. |
-| `WORKSPACES_PLUGIN_HOSTS_AT_MOST` | `api`, `worker`, `migrate` | no | no | Read only with `CONTROL_DATABASE_URL`: how many plugin hosts one process has up at once, every workspace's together ([Several workspaces](#several-workspaces)). Default `8`, `2` at least. |
+| `WORKSPACES_PLUGIN_HOSTS_AT_MOST` | `api`, `worker`, `migrate` | no | no | Read only with `CONTROL_DATABASE_URL`: how many plugin hosts one process has up at once, every workspace's together ([Several workspaces](workspaces.md)). Default `8`, `2` at least. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Refused with `CONTROL_DATABASE_URL`, where each workspace is named as it is made. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
-| `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. With `CONTROL_DATABASE_URL` it is the work of every workspace ([Several workspaces](#several-workspaces)). |
+| `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. With `CONTROL_DATABASE_URL` it is the work of every workspace ([Several workspaces](workspaces.md)). |
 | `RUNNER_DATA_DIR` | `runner` | with the role | no | The folder of the role's volume ([Agent accounts at the console](#agent-accounts-at-the-console)). Without it the role runs and no account works: the account's page says that the console was given nowhere to keep the product's command. |
 | `RUNNER_REGISTRY_URL` | `runner` | no | no | Default `https://registry.npmjs.org`. The registry of packages the products' commands are fetched from, or a mirror of it: each is held to a digest written in the image, whoever answers. |
 | `RUNNER_CALLS_AT_ONCE`, `RUNNER_CALLS_A_WORKSPACE` | `runner` | no | no | Defaults `8` and `4`: how many calls of the products run at once, in all and of one workspace; turns leave one of each to the calls that hand a message over, where there is more than one. Each is a process of its own. |
@@ -109,15 +106,15 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `PLUGINS_DIR` | `api`, `worker`, `migrate` | no | no | The directory the image installed the plugins into ([Plugins in the image](#plugins-in-the-image); [ADR-0049](../docs/adr/plugins.md), [docs/specs/plugins.md](../docs/specs/plugins.md)): a `package.json` naming each as a dependency, each under `node_modules/<name>`, as `npm ci --omit=dev --ignore-scripts` lays them out. |
 | `PLUGIN_MEMORY_MB_AT_MOST` | `api`, `worker`, `migrate` | no | no | Default `256`. The memory the thread of one plugin may hold, in megabytes, and 256 more with the bytes it holds, which are outside its heap; a thread that grows past either is ended with its plugin's host, which is started anew, and nothing else is. |
 | `PLUGIN_FILE_BYTES_AT_MOST` | `api` | no | no | The most bytes the files of one plugin may hold together. Unset: no bound. |
-| `S3_ENDPOINT` | `api` | no | no | The origin of the store with the S3 API that files go to, such as `https://s3.us-east-1.amazonaws.com`. With `S3_BUCKET`: both or neither. Unset: the bytes of files are kept in PostgreSQL. See [The bucket](#the-bucket). |
-| `S3_BUCKET` | `api` | no | no | The bucket, which must exist: the console makes none, and refuses to start when it is not there. |
-| `S3_CREDENTIALS` | `api` | no | no | How requests to the bucket are signed. `keys`, the default: the pair below. |
-| `S3_ACCESS_KEY_ID` | `api` | no | no | The access key id of the pair the console signs with. With `S3_SECRET_ACCESS_KEY`: both, required with `S3_CREDENTIALS=keys`. |
-| `S3_SECRET_ACCESS_KEY` | `api` | no | **yes** | Its secret. |
-| `S3_REGION` | `api` | no | no | The region the signature names. Default `us-east-1`, which a store without regions accepts. |
-| `S3_SESSION_TOKEN` | `api` | no | **yes** | The token that comes with temporary credentials, when the pair is one. The console does not renew it; credentials the platform renews are `S3_CREDENTIALS=platform`. |
-| `S3_KEY_PREFIX` | `api` | no | no | What every key begins with: folders ending with a slash, such as `console/`, for a bucket shared with something else. Default: nothing. |
-| `S3_PATH_STYLE` | `api` | no | no | Default `true`: the bucket in the path (`endpoint/bucket/key`), which every store accepts. `false` puts it in the host (`bucket.endpoint`), as some require. |
+| `S3_ENDPOINT` | `api`, `worker`, `migrate`, `admin` | no | no | The origin of the store with the S3 API that files go to, such as `https://s3.us-east-1.amazonaws.com`. With `S3_BUCKET`: both or neither. Unset: the bytes of files are kept in PostgreSQL. See [The bucket](#the-bucket). |
+| `S3_BUCKET` | `api`, `worker`, `migrate`, `admin` | no | no | The bucket, which must exist: the console makes none, and refuses to start when it is not there. |
+| `S3_CREDENTIALS` | `api`, `worker`, `migrate`, `admin` | no | no | How requests to the bucket are signed. `keys`, the default: the pair below. |
+| `S3_ACCESS_KEY_ID` | `api`, `worker`, `migrate`, `admin` | no | no | The access key id of the pair the console signs with. With `S3_SECRET_ACCESS_KEY`: both, required with `S3_CREDENTIALS=keys`. |
+| `S3_SECRET_ACCESS_KEY` | `api`, `worker`, `migrate`, `admin` | no | **yes** | Its secret. |
+| `S3_REGION` | `api`, `worker`, `migrate`, `admin` | no | no | The region the signature names. Default `us-east-1`, which a store without regions accepts. |
+| `S3_SESSION_TOKEN` | `api`, `worker`, `migrate`, `admin` | no | **yes** | The token that comes with temporary credentials, when the pair is one. The console does not renew it; credentials the platform renews are `S3_CREDENTIALS=platform`. |
+| `S3_KEY_PREFIX` | `api`, `worker`, `migrate`, `admin` | no | no | What every key begins with: folders ending with a slash, such as `console/`, for a bucket shared with something else. Default: nothing. |
+| `S3_PATH_STYLE` | `api`, `worker`, `migrate`, `admin` | no | no | Default `true`: the bucket in the path (`endpoint/bucket/key`), which every store accepts. `false` puts it in the host (`bucket.endpoint`), as some require. |
 
 Some variables need more than their row:
 
@@ -161,7 +158,7 @@ An organization's own console, built from `@skillcdn/console` in a repository of
 
 ```dockerfile
 # From the console image, the published one of a release (ghcr.io/skillcdn/console:<version>) or
-# one the organization builds (see "Building a release"), with the build of its own console in
+# one the organization builds (releasing.md), with the build of its own console in
 # place of the default UI.
 ARG CONSOLE_IMAGE=skillcdn-console
 FROM ${CONSOLE_IMAGE}
@@ -350,7 +347,8 @@ deploy/bundle.sh                 # writes ./skillcdn-console-bundle
 deploy/bundle.sh --verify        # the same, only if the release workflow built the image
 ```
 
-The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, `restore.sh`, this file, [`upgrading.md`](upgrading.md), [`moving.md`](moving.md), `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
+The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, `restore.sh`, this file, [`upgrading.md`](upgrading.md), [`moving.md`](moving.md), [`workspaces.md`](workspaces.md), `.env.example` and the license;
+the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
 `VERSION`, which names what was taken along, the release, the console's image with the digest it was pulled under and what verified it, and the database's image; and `SHA256SUMS`, the digest of every file.
 `--platform linux/arm64` takes the images of another platform than the machine's, `--image` another console image with `--no-pull` for one this host built, `--no-command` leaves the command out, and `--verify` makes the bundle only of an image the release workflow built ([Verifying a release](#verifying-a-release)).
 Nothing of an installation's own is in a bundle: no settings, no secret, no pack.
@@ -523,7 +521,7 @@ What to know beside the steps:
   | either | a new one | an old one | `sign_in=failed` |
   | a new one | an old one | none | `sign_in.expired` |
 
-  The third column is of a deployment that holds [several workspaces](#several-workspaces), where the front door hands the sign-in on to its workspace; one console signs the person in as the provider's answer comes, or tells them `sign_in=expired`.
+  The third column is of a deployment that holds [several workspaces](workspaces.md), where the front door hands the sign-in on to its workspace; one console signs the person in as the provider's answer comes, or tells them `sign_in=expired`.
   Whoever tries again may be told the same until the last old replica is gone, and from then on goes through.
   Where those minutes matter, roll out twice: first the new value as `AUTH_SECRET_PREVIOUS` under the old `AUTH_SECRET`, and once every replica has both, the two swapped.
   At every moment of the two rollouts each replica then opens what any other sealed, and every sign-in goes through, whichever replicas it meets; go on with step 2 after the second.
@@ -578,7 +576,8 @@ A detach of PostgreSQL's that was cut short is finished by the next pass.
 The detached tables stay in the database, every row of them, under the names above: read them there, dump them, move them to other storage, as your procedure says.
 Nothing is deleted, and the objects under the month's prefix in a bucket stay where they are, for the bucket's own tools to move, a lifecycle rule to a colder class say.
 Where a class hands an object out only once it was restored, the removal of what someone outside the workspace wrote does not reach those texts while the month's tables stay in the database:
-it goes on past them and names in its answer each month with how many (`textsLeft`), as it does of objects moved out of the prefix or under a key that is off. Restore the month's objects, or put them back, and have the same removal asked for again: only then is it whole.
+it goes on past them and names in its answer each month with how many (`textsLeft`), as it does of objects moved out of the prefix or under a key that is off.
+Restore the month's objects, or put them back, and have the same removal asked for again: only then is it whole.
 A detach takes the lock that an `analyze` of the three tables takes, as attaching does: one that waits past the database's lock timeout is tried again by the next pass.
 `TRANSCRIPT_PUT_AWAY_AFTER_DAYS=0` turns it off, and a month is then put away by hand.
 
@@ -638,14 +637,15 @@ A request can be refused before its body was read: nobody is signed in, or a fil
 Its connection is good for the next request all the same, the proxy's for another client too: the console first lets the rest of the body go by, unread and kept nowhere, for up to 2 seconds and 20 MiB, and answers then.
 Where there is more to come, the answer says `Connection: close` and the console closes the connection behind it, so the proxy sends nothing else there.
 
-A file handed in (`POST /api/v1/runs/<id>/files`) arrives in one request of up to 10 MiB and a little more, so the proxy's limit on a request body must allow it.
+A file handed in (`POST /api/v1/projects/<key>/runs/<id>/files`) arrives in one request of up to 10 MiB and a little more, so the proxy's limit on a request body must allow it.
 
 **The proxy bounds how many connections one client address keeps open**, or takes an answer in whole ahead of whoever reads it, the streams below apart.
 What the system holds for a connection whose client reads nothing, up to a megabyte, is in the container's memory and not the console's to bound: some hundred of them fill a small container, and each stands for up to ten minutes and a little more.
 [`protect`](#how-much-of-a-process-a-workspace-may-take) bounds what the console's own process holds of such answers.
 
 **Some answers are streams, held open for as long as someone listens** (server-sent events).
-A window of the console in view holds one, on which the console names what changed ([`GET /api/v1/changes`](../docs/specs/rest/events-and-notifications.md#get-apiv1changesaway)), and a page that shows a session of an agent account as it happens holds a second; a window lets go of both half a minute after it went out of view. An account's runner holds one for its signals.
+A window of the console in view holds one, on which the console names what changed ([`GET /api/v1/changes`](../docs/specs/rest/events-and-notifications.md#get-apiv1changesaway)), and a page that shows a session of an agent account as it happens holds a second; a window lets go of both half a minute after it went out of view.
+An account's runner holds one for its signals.
 They ask three things of the proxy:
 
 - **It passes each on as it is written.**
@@ -657,7 +657,7 @@ They ask three things of the proxy:
   Over HTTP/1.1 a browser opens six connections to a host at once, counted over all windows of a profile, and each stream keeps one of them for itself: measured on a bare page that holds one stream, the seventh window in view no longer loads in Chromium and WebKit, and the tenth in Firefox.
   A console reached without TLS on one's own machine is HTTP/1.1 and has this limit.
 
-**A deployment that holds several workspaces asks one thing more: the proxy sends the `Host` the client named, unchanged** ([Several workspaces](#several-workspaces)).
+**A deployment that holds several workspaces asks one thing more: the proxy sends the `Host` the client named, unchanged** ([Several workspaces](workspaces.md)).
 Many send the name of the server behind them unless they are told otherwise.
 
 The client address and the request id are read from the proxy's headers only when the proxy's address is in `TRUSTED_PROXIES`; from anyone else, the headers are ignored and the client is the peer.
@@ -795,21 +795,24 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
   The probes are never counted; a file of the pages and a read that waits for an answer cost their points and are not counted in flight; a stream that stays open is, until it begins, and is held by the bound on streams from then on.
   The refusals of a minute are one line of the log with their number, `requests were refused: more than the workspace's limits let through`, which names no member and no address, and none of them is in the access log.
   What a flood left unsaid is said a minute after the line before it, with the workspace's next request of any kind, or the next probe of a console over one database.
-- **What is on its way holds memory.** An answer is held in the process until whoever asked has taken it, or what stands in front of the process for them.
+- **What is on its way holds memory.**
+  An answer is held in the process until whoever asked has taken it, or what stands in front of the process for them.
   So a member who asks for files and reads none of them holds `atOnce` files, of 10 MB each at most, and one more for each of their tokens the process had not seen yet; the members of a workspace hold its own `atOnce` together.
   Each takes some 15 MB of the container's memory, with what the system holds of it: by the figures above 450 MB for one member who does so and 900 MB for a whole workspace.
   Where a container has less beside what it runs in, `atOnce` is the figure to narrow.
-  An answer nobody reads is ended with its connection after ten minutes, on every console, whether a set says `protect` or not. One that is read at three kilobytes a second or more never is.
+  An answer nobody reads is ended with its connection after ten minutes, on every console, whether a set says `protect` or not.
+  One that is read at three kilobytes a second or more never is.
   A file of the pages is held once however many are being sent it, and is not counted in flight, since a page opens with dozens at once; ten times `atOnce` of them may be on their way to a member, or to an address.
   What the system took of one stands in its own memory, which is the container's too, up to a megabyte a connection, and a file it took whole is on its way no more: some hundred connections of one address that read nothing fill a container of 512 MB.
   How many connections one address keeps is the proxy's to bound.
   A proxy that takes an answer in before its client does holds it in the process's place: the process is free at once, and how many unread ones there are, and for how long, is then the proxy's to bound too.
-- **With several workspaces** ([Several workspaces](#several-workspaces)) each is counted by itself, by the set its row names.
+- **With several workspaces** ([Several workspaces](workspaces.md)) each is counted by itself, by the set its row names.
   The front door is no workspace's: whoever signs in there is counted by address, by the set `default`.
 - **It counts in each process**, in its memory: behind several replicas a bound is that many times looser, and a process started again begins from nothing.
   Set the figures for one process.
   The [`runner`](#agent-accounts-at-the-console) role is a process of its own here: what the agent accounts it runs ask of the console is counted in it by the same figures, each account a member.
-- **Choosing them.** Count who may be at work at the same moment: figures that are met in ordinary work are felt as a page that does not open.
+- **Choosing them.**
+  Count who may be at work at the same moment: figures that are met in ordinary work are felt as a page that does not open.
   - A person with the pages open costs the workspace some forty points a minute on a busy board: a list read again as it changes, eight reads or so for a page opened, a write now and then.
     The dozens of files of a page are counted by that person alone, and come in a moment: a member's `burst` under a few hundred is felt at once, and so is an `atOnce` under five.
   - An agent account at work costs far more: its runner hands in what a session does once a second at most, and each time is a write, 300 points a minute; with its heartbeat and what the agent itself asks, 350.
@@ -823,242 +826,8 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
 
 ## Several workspaces
 
-One deployment may hold several workspaces, each a console of its own with its own people, board and files, where an operator serves more than one organization from one installation ([ADR-0363](../docs/adr/workspaces.md), [ADR-0364](../docs/adr/workspaces.md)).
-It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with `DATABASE_URL` is one console, and nothing here concerns it.
-
-- **The control database** is named in place of `DATABASE_URL`, never beside it.
-  Its address names one host, a user and a password before it and a database after it (`postgres://user:password@host:5432/database`).
-  Several hosts, or `host` (a socket's path is given so), `hostaddr`, `port`, `user`, `password`, `dbname` or `service` among its parameters, are refused at boot: the console makes each workspace's own address from this one, and signs in to a workspace's database as that workspace's user alone.
-  Any other parameter is the database driver's to read or to ignore, as it ignores `database`.
-  It keeps which workspaces there are, the host each answers at, and, sealed under `AUTH_SECRET`, what opens each one's own database; and the record of what the operator did.
-  It keeps nobody's token and nothing a workspace holds: those are in the workspace's database.
-  Of people it keeps these:
-  - Of whoever operates the deployment, the login, its provider and that provider's id for the account, for good, since the record names who did what; and while they are signed in, twelve hours at most, the hash of what their browser holds.
-  - Which account signs in to which workspace, by the provider and its id for the account, until the `worker` next looks at the workspace once they are out of it, or until the workspace is deleted.
-  - Of an invitation made for one login, that login, until the invitation is used, taken back or over; and of one that was used, the provider's id for the account that used it, until that account signs in to the workspace it made, or the workspace is deleted.
-    What an operator noted on an invitation, which may name somebody, stays until that workspace is deleted.
-    The row goes a month after the invitation's end, with whatever is left in it.
-- **A database and a user a workspace**, at the control database's server, both under one name drawn at random (`cw_` and sixteen digits), which says nothing of whose it is.
-  The database is its user's alone: every other user of the server is refused at it, another workspace's among them, and so is each workspace's user at the control database.
-  It is copied from `template0`: nothing a user left in `template1` or the maintenance database, which every user of a server may open, comes into it.
-  The control database's user owns it, so that a workspace's user lets nobody in, not even at its own.
-  A workspace's user makes neither databases nor users; one made by a build before this rule may, and `admin workspace check` names it with the statement that takes that away.
-- **What one server does not keep apart** is who gets in at a database's door, and when.
-  Any user of a PostgreSQL server may hold or ask for the lock on any of its databases, by name: with a setting of its own there, changed in a transaction that is left open, or with a `DROP DATABASE`, which is refused only once it has the lock.
-  While it waits, nobody new connects to that database, be it another workspace's or the control database, and no right the server knows takes that away; at `template0`, which every workspace's database is copied from, it keeps each deployment at that server from making one.
-  Only the console's own processes sign in as a workspace's user, and they do nothing of the kind: it takes a user whose password got out.
-  `admin workspace check` looks for whoever stands there before it signs in to any workspace, by the lock and whatever the user is called, signs in to none whose database is held, and names each with the statements that end its sessions and who runs them.
-  The control database's user runs them for every user it made: a workspace's, at its own database's door too, and one that stayed of a workspace that is gone.
-  `ALTER ROLE "<user>" NOLOGIN;` after them, and then the same statements once more, keeps a workspace's from coming back, and its workspace from being served, until `LOGIN` is given again: before them it may wait for one of those very sessions, which holds its user while a change of its own password is open.
-  Anyone else is named as somebody at the server, with the statement a superuser runs, or the control database's user where it is a member of `pg_signal_backend`, as a managed server's first user may be.
-  Where you have neither, whoever that user belongs to ends its sessions: another deployment's own check says what its control database's user runs.
-  `migrate`, `admin workspace new`, `adopt` and `delete` say the same of whoever they waited for in vain at a door.
-  A server that keeps prepared transactions (`max_prepared_transactions` above `0`, which the console has no use for) lets one hold a lock with no session left; it is said as one.
-  Where the database is the control database itself, no `admin workspace` word gets in.
-  Run the same as the control database's user, connected to `postgres`, or to any other database that lets it in, a workspace's among them, which it owns: this says who stands there,
-  `SELECT a.usename, a.pid, d.datname FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid JOIN pg_database d ON d.oid = l.objid WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass;`
-  and these end it, in one transaction, so that nothing stays lent where the session ends before the last: `BEGIN;`, `GRANT "<user>" TO CURRENT_USER WITH INHERIT TRUE, SET FALSE;`, `SELECT pg_terminate_backend(<pid>);` for each, `REVOKE "<user>" FROM CURRENT_USER;` and `COMMIT;`.
-  A workspace that has to be kept from that too is one to run as a console of its own ([moving.md](moving.md)).
-- **The server** is PostgreSQL 18, as one console's is.
-  What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles, as the control database's must, may give itself any role of the server.
-  The control database's user may make databases and roles, and needs no more.
-  A superuser, or a user that may become one through a role it is a member of, is refused, by `migrate` before it writes anything and by `admin workspace new`, and named by `admin workspace check`: what every process of the console signs in with would be the whole server's.
-  What else it holds, as a managed server's first user does (replication, no row security, a role the server predefines), is refused nowhere, and said by the check as something to know.
-  On a server whose first user is a superuser, as the compose file's is, that user makes it once: `CREATE ROLE console_control LOGIN CREATEROLE CREATEDB PASSWORD '<password>';` then `CREATE DATABASE console_control OWNER console_control;`, and `CONTROL_DATABASE_URL` names that user and that database.
-  It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
-- **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
-  It logs `workspace migrated` for each, with the schema it is at (`latest`) and, where this run brought it there, the one it was at (`from`), and ends with `workspaces migrated`.
-  One it could not migrate is left behind while the others go on: it logs `workspace left behind` with the workspace's short name (`slug`) and `why`, ends with `workspaces left behind`, whose `behind` names each, and exits with `1`.
-  `why` is what the database said, with who stands at its door where it let nobody in, that another run held the workspace's migrations' lock, or that what the control database keeps sealed of the workspace does not open under `AUTH_SECRET`.
-  Where that workspace's database answers, the run writes the schema it holds into the registry, so that `admin workspace list` says of it what `admin workspace check` says.
-  Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
-  A workspace half made is not migrated, and is said as a warning, whose `finish` is the command that finishes it, whole but for the login.
-  `migrate reseal` reads what the control database keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
-- **`worker`** does the worker's work for every workspace, from one process or several; with `WORKER_IN_PROCESS=true` the `api` does it itself, as here, from when it is ready.
-  A workspace that was used in the last ten minutes is awake: its jobs run by their own timers, as one console's do, and start at once when it is used again.
-  A quiet one holds no connection: every five minutes each quiet workspace gets one pass of every job, four at a time, and its pool is closed after it.
-  The hooks and jobs of its plugins get a pass after that one, four workspaces at a time too, so that a plugin at work for minutes keeps no other job waiting.
-  A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once: one that wakes past that takes no other's place, and gets the quiet ones' pass until there is room, which is said with every such pass as a warning (`passedOver` says how many).
-  A workspace that is half made or being taken away gets no job.
-  One that is suspended gets a pass of two things alone, as often as a quiet one: the erasure of a member that was begun goes on, and the front door is told who belongs to it.
-  Before every start and every pass it asks the workspace's own database what the `api` asks before it serves one, whatever the registry says of it:
-  one that does not answer, one behind this build's schema, and one that is not held apart from the others get no job until that is mended, and neither does one whose sealed values do not open.
-  Each is said once, `no job runs for a workspace` with `why`: the first two as a warning, the others as an error.
-  One workspace whose database is away or whose jobs fail keeps no other waiting.
-  It logs `worker running over the workspaces` at its start, `workspace awake: its jobs run` and `workspace's jobs stopped` as each comes and goes, with the workspace's short name (`slug`) on every line of its jobs.
-- **A rollout** is one console's: `migrate` with the new image first, then the roles that serve.
-  From the moment `migrate` begins, its image alone makes a workspace, so that none is made at a schema the rollout has passed.
-  `admin workspace new` from the image before is refused, and says to make the workspace with the image `migrate` last ran with; from a newer image whose `migrate` has not run, it says to run that first.
-  The version only moves forward: `migrate` of an image older than the one that rolled out last migrates no workspace and writes nothing.
-  What a run writes of a workspace is what that workspace's database holds, read while the run holds the lock of its migrations: an older image's run that was under way as the later one's began says nothing of a workspace the later one reached first.
-  It logs `the deployment's workspaces are at a later image's schema` as a warning and ends with `0`, as `migrate` of one console does over a database that is ahead.
-- **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
-  Its host is its own: `PUBLIC_URL`'s host is the deployment's front door, and no workspace's, so a workspace asked for there is refused, and `admin workspace check` names one found there after `PUBLIC_URL` was changed.
-  Give the workspaces a domain that holds none of your own services: a name under it that has a DNS record of its own leads there and never to the console, so that a workspace made at such a name is served to nobody, and whoever is invited to make one may choose any name that is free here.
-  Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
-  Finished under another login than the run before named, it lists that one alone: whoever the run before listed is listed no more, and the answer says so.
-  One making runs at a time in a deployment: a second waits for the first to end, two minutes at most, and answers for what it then finds, so that a workspace that is made is never said half made.
-  One that waited in vain has begun nothing: it names the process at the database that holds on, and leaves no line in the operator's record.
-  A run whose machine left the network holds nobody up for long: the server lets go of it within about a minute, and what it goes on with once it is back changes nobody another run let in.
-- **The `api`** serves every workspace from one process, each at its own host: a request is its `Host`'s, and no path, cookie or token says otherwise ([ADR-0361](../docs/adr/workspaces.md)).
-  Each workspace's host is a name of its own in DNS and in the certificate, at the same scheme and port as `PUBLIC_URL`, which is a name and never an address in numbers; `PUBLIC_URL` itself is the front door, where people sign in.
-  A proxy in front passes the client's `Host` on unchanged: `X-Forwarded-Host` is not read, whoever sends it, so that no client chooses a workspace past what the proxy holds by name ([Behind a reverse proxy](#behind-a-reverse-proxy)).
-  Behind one that sends a name of its own, every address, the front door's too, answers `404` with `There is nothing at this path.`, while the probes are answered and the `api` is ready.
-  A name that is no workspace's, and a workspace being made, is answered `404`; one that cannot be served, `503` with `Retry-After`, and why is in the log by the workspace's id.
-  A browser is shown a page that says so, with a way to the list at the front door; a program is told where that list is, as `workspacesUrl`.
-- **What a process keeps of a workspace** is opened when someone asks something of it and closed `WORKSPACE_IDLE_SECONDS` after the last request or open stream: `WORKSPACE_POOL_MAX` connections to its database and one that listens.
-  A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once and never more, and closes the one unused the longest for another.
-  Beside those it looks at workspaces it could not open, whether they can be opened now: up to four more connections, one a workspace.
-  One that is only listened to, by a page, by a runner or by an agent that waits for a person's decision, counts as in use until it has been open a minute; past that it may be closed for another, and they connect and ask again, after those that were not cut for the next three minutes.
-  A request counts until its answer has been taken, and for a minute at most while its client takes none of it.
-  While its workspace waits for a place, a page keeps what it shows and says in a project that it is reconnecting; what a person does on it waits five seconds and is refused, "This workspace cannot be reached for now", and so is the page where it is opened anew.
-  In a simulation of an hour over ten places, a page was connected for nine tenths of the time with one workspace too many, and for three fifths of it with fifteen that have a page open and two whose agents ask every ten seconds.
-  With twice as many pages as places it was half of the time, and with three times as many a third, the least served of them a quarter.
-  No longest time is promised: one page of twenty was away for half an hour at a stretch.
-  Where every one is in use, another workspace waits five seconds and is then answered `503` with `retry-after`, and the log warns once a minute, "more workspaces are in use at once than this process keeps", with `open` and `waiting`: where that comes back minute after minute, give the process more, or run another process.
-  A process holds a thousand streams for each workspace (`MAX_STREAMS`) and counts no further across them: what it may hold in all is that for as many as it keeps open.
-  A process that does the worker's work holds up to four connections to the database of each workspace whose jobs it runs, and four more where `PLUGINS_DIR` is set, for a moment, where a workspace wakes while its plugins' pass runs; an `api` that does it (`WORKER_IN_PROCESS`) holds them beside those it serves with.
-  Every process of the deployment holds its own, and what all of them may hold at one workspace's database stays within `WORKSPACE_CONNECTION_LIMIT`.
-  That is (`WORKSPACE_POOL_MAX` + 1) for each `api`, 4 for each process that does the worker's work, 8 where `PLUGINS_DIR` is set, 4 for the `runner`, of which one works at a time, and 2 for one `migrate`, `verify` or `admin` beside them.
-  Two `api`, one `worker` with plugins and the `runner` at the defaults hold 2 × (4 + 1) + 8 + 4 + 2, 24 of 50, and 42 while a rollout has the new `api` and `worker` up before the old ones end.
-  A rollout that starts the new processes before the old ones end counts both, and so does a workspace whose row changed, whose new connections open while the last requests of the old ones finish.
-  A process by itself that would hold more than the limit is refused at its start, with the sum.
-  The workspaces in use at once times what each holds, and the four looks of each `api`, stay under what the server takes.
-- **The probes** `/healthz` and `/readyz` are answered at any host and open no workspace.
-  The `api` listens before the control database answers, and is ready once it has read which workspaces there are, which needs `migrate` to have run; from then on it serves who is signed in while the control database is away.
-- **`admin workspace list`** says which workspaces there are, each with its database, whose name is its user's too, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
-  Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is; and so is whoever may act as a workspace's user or as the control database's.
-  The control database's user is among them: it administers the workspaces' users, and where it still holds what one of them holds, as a statement of a mend that was run by itself leaves it, the check says so with what takes that back.
-  A workspace whose database lets anyone else in, as one put back from a copy may, is served to nobody until that is mended, while the others are served beside it: the log names its database in an error, and the check names it whatever the workspace is doing.
-  Its log says at once what it reads, and names a workspace whose database takes more than two seconds to let its user in.
-  One whose user was not let in is said with the server's own reason, or, where the server said nothing for fifteen seconds, with that.
-  A line of what does not hold names the workspace and its database, and ends with the statements that mend it, where any do.
-  Statements that belong together are one transaction, from `begin` to `commit`: run them all in one session, and one that is cut off leaves nothing done.
-  Run them as the user the line says, connected to the database it says; where it says neither, as the control database's user, or as a superuser where the server refuses that one.
-  A role given to another is taken back with the statement as it stands: it names who gave it, and without that name the server only warns, and takes nothing back.
-- **`admin workspace limits <slug>`** says what a workspace is held to ([What a workspace may hold](#what-a-workspace-may-hold)), and with flags changes it.
-  `--set <name>` puts it in a set the setting names, `none` for `default`; a name the setting does not hold is refused, with the names it holds.
-  `--limit <bound>=<number>`, once for each bound, gives it bounds of its own over its set's, and adds to those it has; `--clear` takes them away first, and their end with them.
-  `--until <day>` ends them at the end of that day by the universal clock, as `2027-03-31`, or at a moment as ISO 8601 writes one; `none` holds them without end, which is how they are held unless said.
-  Bounds that ended are over: one given after their end stands alone, and without an end where none is said with it.
-  A bound the row keeps and this image does not read, one a later image wrote or one over what the package allows, holds nothing and leaves the others as they are; `limits`, `list` and `check` name it.
-  A process reads a change within a minute, as it reads every change of the registry; bounds of its own that end, end by the clock in a process that never reads the row again.
-  A workspace whose row names a set the setting holds no more is held to `default` and never refused: `admin workspace check` says it under `to know:`, and `admin workspace list` names the set of a workspace that is in one.
-  Each change is written to the operator's record with what the workspace was held to before, and what after.
-- **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
-  One thing goes on in it: a member whose erasure was begun is erased ([ADR-0352](../docs/adr/workspace.md)), and is taken off the front door's list of who belongs to it.
-  **`admin workspace resume <slug>`** serves it again.
-  Said of one that stands so already, either changes nothing and ends with `0`.
-- **`admin workspace export <slug> --to <file>`** says how a workspace is copied out, so that whoever leaves runs it as a console of their own with everything in it, and writes its secret, which no copy carries and nothing else says, to a file only its owner reads.
-  With files in a bucket it lists beside that file, in `<file>.keys`, which objects are the workspace's: those are copied and no other, since other workspaces' files may lie under the same prefix.
-  [moving.md](moving.md) has the steps in order, and what a copy does not hold.
-  Where a plugin keeps rows there under row security, it says the statements a copy needs before it and after it.
-  Where the files are objects and the erasure of a member goes on, which takes some of them away, it says to wait for its end.
-  It changes nothing, reads nothing the workspace holds but the names of its files, whether such an erasure goes on and what its database's catalogue says of such tables, and works on a suspended one.
-  A file is there once it is whole, and none is written over; a run that failed leaves nothing in the way of the next.
-- **`admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]`** takes a single console in as a workspace, its database where it is, at the control database's server, and its files where they lie ([ADR-0370](../docs/adr/workspaces.md)).
-  Whoever is in it stays in and signed in, the tokens and the agent accounts' sign-ins go on, and what it keeps sealed is sealed again under a secret of its own.
-  The address of its database and the secret it ran with are read from the environment of that one run (`ADOPT_DATABASE_URL`, `ADOPT_AUTH_SECRET`), and are neither said nor written down.
-  An address that signs in as a role with more than a console's own needs is refused before it signs in, since what was left in the database could run with it: a superuser, one that may make roles, or a member of either.
-  Every file it names is looked for in the bucket where the console's are to be, which its keys must be able to list, and where any is not there it is refused with how many of which kind.
-  They are copied there first; how many were lost before, and stay so, is said with `--missing`, as `--unopened` says it of sealed values.
-  What the control database's role was lent for it is taken back by whoever lent it, and `admin workspace check` names it until then.
-  [moving.md](moving.md) has the steps, what is refused beforehand, and what an adoption changes.
-  One that stopped halfway is served to nobody, and the same words again finish it.
-- **`admin workspace delete <slug> --confirm <slug>`** takes a workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
-  It is of the workspace called so as the words are run: one that took the short name while they waited for another making or deletion is left alone, and the words say so.
-  It is served to nobody from the first step on; then the sessions of its roles end, in whatever database of the server they stand, the roles are shut for good, and its database, its roles, its files in the bucket and its row go, in that order.
-  With a bucket it takes about two minutes: none is begun once the database is gone, and one that was begun before is looked for again once the bucket must have taken it.
-  One that was still being taken in goes without the files its console had, which stay where they lie for the console that is put back from its backup, and it says where that is.
-  A role whose sessions come back while something keeps it from being shut has them ended three times.
-  Then the words name the sessions that are there, or, with none, the transaction it prepared to be ended later and the statement that ends one, or say that somebody else's change of it has not ended.
-  What it cannot take away it says, and ends with `1`: mend what it names and run the same words again, as after a run that was stopped, until it says the workspace deleted.
-  A role is the one thing that may stay: PostgreSQL drops none that something still names, and any user of the server, another workspace's among them, may name any other in a grant on a table of its own.
-  It then stands with no password, no right on any database and nobody acting as it, and no other workspace is given its name.
-  The words say in which database it is named and the statement that ends that, as `admin workspace check` does from then on, and each later deletion drops it once nothing names it.
-  One connection anywhere at the server that has begun to sign in and not ended it holds up every drop of a database there, until the server ends it (`authentication_timeout`, a minute unless you set it): the step waits longer than that, and its log says what for.
-  A session in its database that is a superuser's, a person's at a terminal or a backup under way, is not the control database's role's to end: the step waits five seconds for it to leave, and then says so with the statement that ends it.
-  Until then `admin workspace list` and `check` say it is being taken away, and what is left of it.
-  - **What is left** is the operator's record, which nothing rewrites: one line of the deletion with the workspace's id and the moment, and the lines before it, which hold its short name and its host.
-    The row of the invitation it was made by stays too, until a month after the invitation's end, as the hash of its link and the workspace's id, with nobody's login or account and without its note.
-    The console reaches nothing else: the backups you keep of the server and of the bucket, a bucket's older versions of an object where it keeps versions, and a log you send elsewhere hold what they held until you let them go.
-- **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.
-  A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
-  The proof is good only by a row the front door has written in that workspace's database once the provider said who signed in, and the workspace deletes the row as it reads the proof: `AUTH_SECRET` by itself signs nobody in, whoever holds it, and neither does the secret it replaced.
-  The provider's app lets any account of the provider authorize, not those of the operator's organization alone: who is in a workspace is listed in it.
-  The command signs in at a workspace's own origin, as at one console.
-  A suspended workspace still lets in whoever has signed in to it before: they read it, and nothing in it is changed, what it says of them included.
-  No agent is woken there, and none is handed a secret it keeps there: what an agent may still do elsewhere is ended where its credentials were made.
-  Nobody signs in to it for the first time while it is suspended, listed or not, and the page says so.
-- **The plugins** are the operator's to choose and each workspace's to turn on ([ADR-0372](../docs/adr/workspaces.md)): `PLUGINS_DIR` names what the image carries, as for one console ([Plugins in the image](#plugins-in-the-image)), and the administrators of a workspace consent, configure and disable for their workspace alone.
-  A plugin's host works for one workspace and is started as the plugin is called, about 50 MiB each beside what its thread holds.
-  A process has `WORKSPACES_PLUGIN_HOSTS_AT_MOST` of them up at once and ends the one unused the longest for the next: the container's memory leaves room for that many, each with up to `PLUGIN_MEMORY_MB_AT_MOST`.
-  A workspace whose plugins find every host at work is told that as many plugins are at work as the deployment runs at once: where people read that, or the log says `a plugin job waits for the next pass` again and again, raise the bound.
-  A plugin that asks `storage:sql` has a schema in the workspace's database and a user named after that database, made by the control database's user, with four connections of its own beside `WORKSPACE_CONNECTION_LIMIT`, which the server's count leaves room for.
-  `admin workspace check` reads such a user back with the rest, and it goes with the workspace.
-  A workspace whose database is kept at another server has no `storage:sql`.
-  `migrate` upgrades the plugins of each workspace after its schema: `plugin upgrades applied` with the workspace's `slug` is an error where a plugin was left behind its code, which holds up neither the rollout nor another workspace, and the last line sums them up (`pluginUpgrades`).
-- **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`) and `GOOGLE_WORKSPACE_DOMAIN` stop the process at boot, and so do `DATABASE_POOL_MAX` and `WORKSPACE_NAME`, which are of one console.
-  Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them.
-- **A workspace's own secret** seals what its database keeps, and is rotated by itself, `AUTH_SECRET` staying as it is, in three steps and in this order.
-  `admin workspace rotate <slug>` turns it: a new secret is drawn, and the one it had is kept beside it, so that every value still opens.
-  A minute later, once every process has read the registry again, `migrate reseal --workspace <slug>` seals the workspace's values again under the new secret, and logs `sealed again` with `left` as it does for one console ([Rotating the secret](#rotating-the-secret)).
-  `admin workspace rotate <slug> --forget` ends the rotation: the secret before is kept no more.
-  A value sealed under a secret that is forgotten opens under nothing, so the word keeps that secret wherever it cannot show that nobody writes under it.
-  It refuses for five minutes after the turn, whatever is asked: a process the control database answers reads the turn within half a minute.
-  Then it seals again, itself, what the secret before still opens, and where that was anything it says how many and keeps the secret: run it again a few minutes later, and it forgets once a sealing finds none.
-  What it cannot know is a process that has not read the control database since the turn: one the control database does not answer goes on with what it read, and seals under the secret before for as long.
-  See that every process of the deployment reaches the control database, or restart it, before these words.
-  `migrate reseal --workspace` and `--forget` ask the workspace's database for its schema first: one behind the image's is refused with what to run, before a value is read, and its secret before is kept.
-  What any of the three refuses is in the operator's record too, and no other workspace's secret or value is read by any of them.
-- **`verify --workspace <slug> [<month>...]`** checks the transcript of the workspace named, as `verify` checks one console's; without the name it is a usage error (`64`).
-- **`admin list`, `admin grant <login>` and `admin revoke <login>`** keep who administers the workspace `--workspace <slug>` names ([The first administrator](#the-first-administrator)), and are a usage error without it.
-  Each is written to the operator's record with the workspace, and without the login.
-
-Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
-
-### The operator's pages
-
-The same work from a browser, at `PUBLIC_URL/operator` ([ADR-0367](../docs/adr/workspaces.md)).
-They are served from the image's own build (`front.html` in `WEB_ROOT`); an image whose `WEB_ROOT` is a console of the organization's own, built without them, signs people in at the front door as before, shows no page there, and says so in the log at its start.
-
-- **`admin operator grant <login>`** lets a login operate the deployment, one at the git host or an address at Google; **`admin operator revoke <login>`** takes it back and ends their sign-in at once, and **`admin operator list`** says who may.
-  No page grants it.
-  Here, as wherever a login is named from a page or at the server, one at a provider the deployment signs nobody in through is refused.
-  Grant a login its owner holds already: whoever first signs in with it is bound to the grant, and nobody after them who takes the login.
-- **Signing in** is at the front door, for twelve hours, and is no sign-in to any workspace: an operator is a member only where a workspace lists them.
-- **Looking:** each workspace with its address, how it stands, what it holds against its limits, how far its database is, the versions its agent accounts' runners run from, what goes wrong in it by kind and in numbers, and when it was last used.
-  Nothing anybody wrote in a workspace is shown there, nor who its people are; opening the page is not counted as using the workspace.
-- **Making** a workspace asks for a name, a short name, an address where `WORKSPACE_HOST_PATTERN` makes none, and the login of its first administrator; it goes on in the `api` process whether or not the page stays open.
-  One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
-  Asked for while another workspace is made or deleted, it waits ten seconds for that and then says to try again in a minute or two; a deletion does the same.
-  However many are asked for at once, a process waits for its turn on one connection to the control database.
-  A console that is being taken in (`admin workspace adopt`) is shown with the words that go on with it at the server, which no page does.
-  A stop of the process waits for a making under way within `SHUTDOWN_GRACE_SECONDS`, and one cut off is half made, as an interrupted word leaves it: its sessions at the database server end with the process.
-- **Changing** a workspace: what it is called; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
-  A change is made to what the page showed, and refused where a colleague changed that meanwhile; the page then reads it again.
-  Of its own limits the page changes those of projects, people, agent accounts, files and plugins, and names the others it has, which `admin workspace limits` changes.
-- **Suspending** a workspace, serving it again and **deleting** it do what `admin workspace suspend`, `resume` and `delete` do.
-  Deleting asks for the short name typed again and is of the workspace the page showed, as it stood there: where another has that short name by then, or people have come into one that was half made, nothing is deleted and the page says so.
-  It goes on in the `api` process, whether or not the page stays open; one that stopped, or was cut off by a stop of the process, says why and is gone on with from the same page.
-- **Inviting** somebody to make a workspace of their own, under Invitations ([ADR-0368](../docs/adr/workspaces.md)): name the set of limits it is made in, the days the link is open, and the one login it is for where it is for one; a note of your own, for operators alone, tells one link from the next.
-  The link is shown once and kept as its hash; one that was lost is taken back, and another made.
-  Whoever opens it signs in, gives a name and a label, and is the first administrator of the workspace made while they watch, at the host `WORKSPACE_HOST_PATTERN` makes of the label: without that setting nobody is invited.
-  A link makes one workspace.
-  Every link that still opens is on the page, whoever made it and however many were made since; the ones that do not come after them, a page at a time, and say which workspace they made and not who did.
-  One that stopped half-way is gone on with by whoever began it, from the same link, or by an operator in their place, who names its administrator then.
-  Labels somebody would take for the deployment itself (`www`, `api`, `admin` and the like) are refused as taken ones are, and so are those programs ask by themselves for how they are set up (`wpad`, `autodiscover`, `mta-sts` and the like) and one that begins with `xn--`; an operator may still use them.
-  Where the database server has fewer connections free than `WORKSPACE_CONNECTION_LIMIT`, the making is refused before anything is begun, and the link stays good: give the server room, and tell them.
-  The page says beside the invitation that this happened and when, and the log how many were free and how many are needed.
-- **The record** of all of it, from the pages and from these words alike, is read there, and only ever added to.
-
-### The front door's pages
-
-`PUBLIC_URL` itself says what the address is, and leads whoever is in a workspace to `/workspaces`: they sign in, and find each workspace their account signs in to, with its address.
-A workspace is listed once somebody has signed in to it, and is off their list within minutes of their removal from it, or at the next pass of the `worker` where nobody uses the workspace; the menu of every workspace's pages leads there too.
-It lists and opens nothing: who is let in is each workspace's to say, at its own address.
-A browser that opens the address of a workspace that is not there, or is not served now, is shown a page that says so in its own language, with the status the answer has, `404` or `503`; one that is not served now opens there by itself once it is.
-Serve the front door's host and every workspace's from the same image, as those pages are its files.
+One deployment may hold several workspaces, each a console of its own with its own people, board and files, where an operator serves more than one organization from one installation.
+It is optional, and off unless `CONTROL_DATABASE_URL` is set in place of `DATABASE_URL`: [workspaces.md](workspaces.md) says how it is set up, what keeps them apart, and how each is made, bounded, suspended, copied out and deleted.
 
 ## Agent accounts at the console
 
@@ -1067,14 +836,16 @@ It is for a product that works at its provider's cloud: the console hands it its
 A deployment that does not start the role runs no account itself, and its pages do not offer it.
 The name of the role is kept from release to release; what it does stands outside what 0.9 promises ([stability](../docs/specs/stability.md)).
 
-- **One container.** It takes the settings of the `api`: the database, or the control database and with it every workspace, `PUBLIC_URL`, `AUTH_SECRET` and at least one provider to sign in through, without which it ends with `78`.
+- **One container.**
+  It takes the settings of the `api`: the database, or the control database and with it every workspace, `PUBLIC_URL`, `AUTH_SECRET` and at least one provider to sign in through, without which it ends with `78`.
   It listens at no port, and a probe asks nothing of it.
 - **One works at a time**, by a lock in the database: a second waits until the first is gone, so that a rollout may start the new one before the old one ends.
   One whose connection to the database is lost lets go of every account and asks for the lock again.
 - **A volume of its own**, named by `RUNNER_DATA_DIR`, that the image's user may write to and no other container mounts.
   It holds the products' commands, several hundred megabytes each, and for as long as a call lasts the folder the call works in, with that account's sign-in to its product in it, open to the image's user alone.
   So it is kept as the database is, and copied nowhere; nothing in it needs a backup, and an empty one is filled again.
-- **The products' commands are not in the image.** Each is its maker's, under its maker's terms.
+- **The products' commands are not in the image.**
+  Each is its maker's, under its maker's terms.
   The role fetches the one version its driver was tried with from `RUNNER_REGISTRY_URL` as the first account needs it, runs nothing of the package's own at its install, and refuses a file whose digest is not the one written in the image.
   Without a way there, the files may be put on the volume beforehand by whoever keeps it, unpacked as `products/<name>-<version>/`.
 - **The products' sign-ins** are the people's own: whoever supervises an account links one for it on its page, and it is kept sealed under `AUTH_SECRET`, for that account alone.
@@ -1085,7 +856,7 @@ The name of the role is kept from release to release; what it does stands outsid
   One of Codex lasts as long as the turn, one of Claude Code as long as it takes to hand a message over.
 - **In a deployment of several workspaces** the one role serves them all, each workspace's accounts over its own database and under its own secret.
   A workspace in use has its accounts running; a quiet one is looked at every five minutes, and keeps only those something waits for.
-  It holds up to four connections at the database of a workspace whose accounts run, whatever `WORKSPACE_POOL_MAX` says, and has accounts of `WORKSPACES_AWAKE_AT_MOST` workspaces running at once at the most ([Several workspaces](#several-workspaces) adds them up).
+  It holds up to four connections at the database of a workspace whose accounts run, whatever `WORKSPACE_POOL_MAX` says, and has accounts of `WORKSPACES_AWAKE_AT_MOST` workspaces running at once at the most ([Several workspaces](workspaces.md) adds them up).
 - **No plugin** runs in it: it reads no `PLUGINS_DIR`, though the image may set one, and starts none of their hosts.
 
 It logs `runner running: the accounts at the console` at its start, or `runner running over the workspaces`, and `an account runs at the console` for each, by the account's id.
@@ -1094,7 +865,7 @@ Why one does not run is on its page, and in the log where it is the operator's t
 ## Process contract
 
 - Exit codes: `64` for a usage error (no role, an unknown one, or a word a role does not read), `78` for invalid configuration, `70` for a failure the process could not recover from, and `1` where `verify` found a transcript that does not hold, `migrate reseal` left a value under the secret before, or `admin` refused a grant or a revoke ([The first administrator](#the-first-administrator)).
-  `admin workspace` ends with `1` too, where it refused what was asked, left something of it undone, or found something that does not hold ([Several workspaces](#several-workspaces)).
+  `admin workspace` ends with `1` too, where it refused what was asked, left something of it undone, or found something that does not hold ([Several workspaces](workspaces.md)).
 - Over a control database the codes mean the same, role by role:
   - `migrate` ends with `1` where it left a workspace behind, one whose migrations' lock another run held for five minutes among them, and every other workspace is migrated.
     It ends with `70`, and no workspace is migrated, where the control database does not answer or its own migrations' lock is not got; with `78` where that database's user is a superuser; and with `0`, nothing written, where a later image rolled the deployment out.
@@ -1163,46 +934,12 @@ The check is of the console's image alone; the database's image is another proje
 
 The package carries a provenance attestation of the same kind, made by the registry's trusted publishing ([ADR-0007](../docs/adr/repository.md)): the page of a version on the registry shows the commit and the run it was built from, and `npm audit signatures` checks it for what a project installed.
 
-## Building a release
-
-Nothing is published from a commit whose checks did not pass ([ADR-0343](../docs/adr/deploy.md)).
-The release workflow starts on the same push as CI does, and before it packs anything a job of it asks for the CI run of that commit and waits, up to 45 minutes (`scripts/await-checks.mjs`): it goes on where that run ended in success, and ends the release where the run failed, was cancelled or did not end in time.
-The newest run of the commit counts, and its newest attempt: where a run failed for a reason outside the change, run its failed jobs again (`gh run rerun <run id> --failed`), and then those of the release's run.
-The runs of the release workflow go one at a time, in the order of the pushes, and none is dropped while another waits for its checks.
-The pull request that bumps the version waits for nothing, since it publishes nothing.
-
-CI builds the image on every change and exercises it, and publishes nothing.
-The release workflow does, once the package of a release is published ([ADR-0092](../docs/adr/deploy.md)):
-it builds the image from the same commit and pushes it to this repository's own container registry as `ghcr.io/skillcdn/console:<version>` and `latest`, for `linux/amd64` and `linux/arm64`, with the build's provenance and a list of what it contains, signed in with the token of its own job, so that no secret is stored for it.
-A version the registry has is never built again.
-The image is built by the run that published the package and by no later one: where its job fails, run that run's failed jobs again (`gh run rerun <run id> --failed`), since a later push to `main` finds the version on the registry of packages and builds nothing.
-The image's version is the package's, and the command and the console of one version go together.
-
-A job of its own then attests the image under its digest ([above](#verifying-a-release)), once it has read that the release's name means, in the registry, the image the job before it pushed.
-The job that builds holds no identity to sign with; the one that attests holds one, the right to write the attestation, and nothing else.
-Where it fails, the release has its image and no attestation, and `--verify` refuses it: run that run's failed jobs again, as above, which attests what the run built.
-No later run does, because a run attests only what it built.
-A build job that pushed the image and then failed leaves a release that is never attested, since running it again builds nothing: the next release is the way on.
-
-A deployment may run that image, or one of its own:
-built from the commit of a release (its tag, `@skillcdn/console@<version>`) with `docker build -f deploy/Dockerfile`, and not from a commit of `main` between a change that raised the oldest command the console takes and the release that carries it,
-which refuses every published command ([the gotchas](../docs/agreement/gotchas.md)), or from the published image with the organization's plugins and pages in it ([Plugins in the image](#plugins-in-the-image)), tagged and pushed to whatever registry the deployment uses, by whoever operates it; none of that lives here.
-
 ## Rollout contract
 
 1. Build the image from the commit, and run its `migrate` role once against the database, before anything else of the new version starts.
    Where it ends with anything but `0`, start nothing of the new version: read why, and run it again, which goes on from where it stopped.
    Migrations only add (expand); what the previous version reads is removed in a later release (contract), so the old `api` and `worker` keep working while the new ones roll out.
-   From 0.9.0 on `pnpm check` holds every new migration to it, and fails closed ([ADR-0344](../docs/adr/deploy.md)): it passes the statements it knows to be harmless to the release before, and refuses every other one, a form it has no word for among them, unless a comment above the statement answers for it.
-   A statement that changes rows, or adds some where the release before reads them, says why that release runs on them, with any release: `-- backfill: <reason>`.
-   One that takes something away, a drop of anything, rows deleted, a right, or that binds what a release before writes, a column that must be filled, a type or a name changed, a constraint or a unique index over columns that release writes, is a break.
-   So is a condition on a new column that a row without a value of it fails, `IS NOT NULL` in whatever words, since the release before fills no such column.
-   A break comes only with the first release of a line, and names the release that stopped needing what goes, the first release of the line before at the latest: `-- contract: since <release>, <reason>`.
-   Within a line every migration only adds, so an installation runs any release of its own line, and any of the line before, on the database as it is.
-   Whatever else is not known to be harmless says why it is, with any release: `-- harmless: <reason>`.
-   That is a block, a function's body, a word, a type or a function the check does not know; an index over a text of any length; and a unique index over a column of before beside a new one, since the release before changes its own in rows the later one filled.
-   It is a key, too, that keeps the release before from deleting a row, or from changing what the key points to where that is no id: it says `on delete set null`, or `cascade` where it is of a table the release makes.
-   What the key does then has to succeed: it empties no column that must be filled, nor one that a condition or a unique index may refuse empty.
+   From 0.9.0 on every new migration is held to it before it is released ([ADR-0344](../docs/adr/deploy.md), [what a migration may do](../apps/console/README.md#working-on-the-schema)): within a line of versions it only adds, and what goes waits for the first release of the next line, so an installation runs any release of its own line, and any of the line before, on the database as it is.
    After the migrations it builds, concurrently, the indexes made beside a running console, which hold no write of the board: the first time, about a second for a million events on a development machine.
 2. Start the new `api` replicas; the platform sends traffic once `GET /readyz` answers `200`, which it does only with the schema of this build applied and the workspace found.
 3. Stop the old replicas with `SIGTERM` and a stop timeout above `SHUTDOWN_GRACE_SECONDS`: readiness fails at once, requests in flight finish, the streams end (the pages open them again on the new replicas, a few seconds later and each after a wait of its own, and are told first what changed meanwhile), and the process exits `0`.
@@ -1217,7 +954,7 @@ Where one machine's command serves several consoles, the consoles move first and
 The move from 0.8 to 0.9 is the last within 0.x that is made in one sitting, as the one to 1.0 will be again: a console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8 ([versions](../docs/specs/versions.md#from-08-to-09)).
 
 Going back to the image before is promised from 0.9.0 on: an installation runs any release of its line, and any of the line before, on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
-CI moves an installation up to the image of every change, and back again where the release before is 0.9.0 or later ([Testing a move between releases](#testing-a-move-between-releases)).
+CI moves an installation up to the image of every change, and back again where the release before is 0.9.0 or later ([Testing a move between releases](releasing.md#testing-a-move-between-releases)).
 To a release before 0.9.0 nothing is promised: roll forward, or restore the backup taken before the move and take the files of that release after it ([upgrading.md](upgrading.md#moving-back)).
 Under such a release each desk's `runner.json` says again how its account runs, its driver and its wake sources among it: whoever took those keys out of it since writes them back by hand ([an agent account's settings](../docs/specs/runner/settings.md)).
 A console that goes back within its line, or to the line before, needs no command moved: it takes the commands of the line after its own as it takes those of the line before.
@@ -1231,87 +968,6 @@ Such a move back thus costs each machine a command put back by hand, and each su
 The plugins follow the console's line both ways: a console leaves off a plugin whose `console` range does not admit its version, so one gone back a line runs with the plugins published for that line, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
 
 The definitions of a particular deployment (accounts, networks, hostnames, sizes) are not in this repository and must not be added to it.
-
-## Testing a move between releases
-
-What a release keeps for whoever runs an installation is tried on the image itself ([ADR-0344](../docs/adr/deploy.md)).
-[`test-installation.mjs`](test-installation.mjs) starts the release before as an installation of its own, a database, a network and the roles `api` and `worker`, and puts work into it:
-a person with a token, a project, a goal, a task, a comment with a file, a page, a run with a report and a link, a decision that waits, an agent account, a secret sealed for it and a session of its own.
-It has that release make, change and take away the plain things of a board, a team, a person taken out and a plugin's rows among them, with texts too long for an index, and keeps what each write was answered.
-It does not write everything a release can: some thirty tables are met by none of its writes, and the head of the script lists what is written and what is not, of which it proves nothing.
-It first runs the `migrate` of the image under test on a copy of that database, and compares the copy with one left alone: every row of every table must be there after it, with the value it had in every column both schemas have, and a table or a column that is gone is a difference too.
-A difference fails the test, unless the list the script keeps (`ANSWERED`) answers for it by table and column, with the reason and the release whose migrations make it: a statement that changes rows, or takes something away, wants its entry there as well as its comment in the migration.
-Rows a migration adds are no difference.
-It proves this of the tables that hold a row, and names the ones that hold none, of which it proves nothing: work of a new kind is put in where a migration is to be held to it.
-It then runs that `migrate` beside the running roles, starts the image on the same database, and holds it to what was written: every read answers it, the file byte for byte, the secret opened by the account, the events of before in the feed, and the release that answers is the one of the checkout.
-Where the way back is promised, from a release before that is 0.9.0 or later, it also holds the release before on the migrated database, before the new image starts and again after it wrote, and holds that release's own `migrate` there to the same comparison.
-Each time that release writes all of it again, changes and takes away what stood there while the database moved and what the new image made, and every answer must be the one it gave before the move.
-
-```sh
-docker build -f deploy/Dockerfile -t skillcdn-console .
-node deploy/test-installation.mjs upgrade --image skillcdn-console            # from the release before
-node deploy/test-installation.mjs upgrade --image skillcdn-console --back     # and back, promised or not
-node deploy/test-installation.mjs upgrade --image skillcdn-console --from ghcr.io/skillcdn/console:0.9.0
-```
-
-The release before is the newest version of the changelog that the registry of the releases has an image of, which is public: the test signs in nowhere, and needs docker, Node.js 24 and nothing else.
-What it starts carries the name of its run and is removed however it ends; it publishes no port but on the loopback, and touches no installation of the host.
-CI runs it in the image job on every change, so a change whose migrations lose a row or a value of what this installation holds, or that the release before cannot run beside, fails before it is merged or released.
-The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrading.md).
-
-## Testing a restore
-
-[`test-restore.mjs`](test-restore.mjs) makes an installation of its own from the files of the checkout, takes its backup with the commands of [upgrading.md](upgrading.md#a-backup), read out of that page, writes to the board after it, and runs [`restore.sh`](restore.sh).
-It runs it where it must refuse: a backup cut short, spoiled, or of another database, one with a role the server refuses, one that lost a row on the way, a disk with too little room, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, one that opens another database, a database put aside by hand.
-It restores a workspace's copy with the commands of [moving.md](moving.md), in the place of a database that is a role's of the operator's own, and a backup as the plain role an adoption asks for, both with what a plugin keeps under row security.
-It stops the script after every step that changes something, by a signal, with the `runner` beside the `api`, and by a kill, and runs it again; and it undoes it, stopped after each step the same way, over a board that was itself restored.
-It strikes it as Ctrl-C does in the middle of a call, the change of names among them, and again and again on its way out, and holds its last words to what the database says then and later.
-It restores a backup a second time with `--no-start`, over a board that a later release has migrated since too, and asks docker whether the console is stopped.
-It runs a second restore, and an undo, while the first waits for the console to stop.
-Each time it asks the database which board is live and whether the other is there whole.
-
-```sh
-node deploy/test-restore.mjs --image skillcdn-console           # all of it; or name parts: refuses copy signals kills once rests two undo
-```
-
-It needs docker, Node.js 24 and bash, touches no installation of the host, and removes what it made however it ends; CI runs it in the image job on every change.
-
-## Testing a stop
-
-[`test-stop.mjs`](test-stop.mjs) starts a database and an `api` and a `worker` of the image on it, with `SHUTDOWN_GRACE_SECONDS=2`, and has another session hold every table, as a long migration does.
-Once a request of the `api` and the first pass of the `worker` wait for one, it stops each as a platform does, with `SIGTERM`: it must have ended with `0` in under four seconds, have said that it was cut off, and have left no session at the database.
-
-```sh
-node deploy/test-stop.mjs --image skillcdn-console
-```
-
-It needs docker and Node.js 24, takes about half a minute, publishes no port but on the loopback, and removes what it made however it ends; CI runs it in the image job on every change.
-
-## Repository settings checklist
-
-Set once in GitHub and on the registry; none of it can be expressed in files here.
-
-- Branch protection on `main` is intentionally off for now: maintainers push directly ([AGENTS.md](../AGENTS.md)).
-  When the team moves to pull requests, require them together with the `CI` checks and a linear history.
-- Enable secret scanning with push protection, Dependabot alerts and private vulnerability reporting.
-  The version updates Dependabot proposes are configured in the repository itself ([`.github/dependabot.yml`](../.github/dependabot.yml)), nothing to set here.
-- Actions: default `GITHUB_TOKEN` permission read-only; require approval before running workflows from first-time contributors.
-  Allow GitHub Actions to create and approve pull requests (`Actions > General`): the release workflow opens its version pull request with that, and fails at that step without it.
-- On npm, `@skillcdn/console` has this repository registered as its trusted publisher, and then requires two-factor authentication with tokens disallowed.
-  The publisher is GitHub Actions with organization `skillcdn`, repository `console`, workflow filename `release.yml` (the file name alone, not its path) and no environment name, and its allowed actions include `publish`.
-  The four fields must match the run exactly: otherwise the registry answers the publish with `404 Not Found`.
-  Without the `publish` action it answers `403 OIDC permission denied for this action`, since only staged publishes are allowed by default.
-  Either way the Publish job fails within a second and nothing is published, so the run can be repeated once the publisher is right.
-  A registration is pending until the workflow publishes through it once, and expires after two days unused: a package that saw no release in that time needs it registered again before its next one.
-- A new package's first version is published by a maintainer by hand, before its publisher can be registered; `@skillcdn/console` is past that since 0.1.0 ([ADR-0007](../docs/adr/repository.md)):
-  from a clean checkout of the commit on `main` that the version pull request made, `pnpm install --frozen-lockfile`, `pnpm turbo run build --filter=@skillcdn/console`, then `pnpm --filter @skillcdn/console publish --access public` with the registry's one-time password.
-  The Publish job of that commit fails, as expected, with `404`; register the publisher right after, and make the next release within two days so that the registration is used.
-- The image's package at the repository's host, `console` under Packages, is public, and the repository may write it: the first run of the release workflow's image job makes the package, private as every new one is, so a maintainer sets its visibility to public once, and under its settings, Manage Actions access, gives this repository the role Write.
-  Nothing else is stored for it: the job signs in with its own token.
-  The attestation of the image needs no setting: it is signed with the identity of its job and written with that job's token.
-- The repository's About is set: a description of one sentence, the website pointing at the pack's page on SkillCDN (`https://skillcdn.ai/gh/skillcdn/console`), and the topics `skillcdn`, `ai-agents`, `mcp`, `console` and `typescript`, by which the repository is found.
-- No cloud credentials, environments or deployment secrets belong to this repository.
-  If a workflow here ever asks for one, that is a mistake.
 
 ## Gotchas
 

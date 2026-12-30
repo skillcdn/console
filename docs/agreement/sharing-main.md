@@ -8,7 +8,7 @@ Read this page before you write a changeset, work beside another agent, land a p
 A changeset is `patch` within a line of SkillCDN; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](../adr/repository.md)).
 A patch takes away nothing a release keeps ([stability.md](../specs/stability.md)): what goes is announced with an entry that begins `Deprecated:` and taken away in a line's first release with one that begins `Breaking:` and names the release that announced it, which `pnpm check` refuses in a patch;
 `Security:` and `Forced:` begin what could not wait.
-What goes under any of the three is named, line by line as `pnpm check` prints it, in `scripts/taken-away.json` under the changeset's file name ([ADR-0342](../adr/repository.md)); before 0.9.0 is out nothing is held and nothing is named.
+What goes under any of the three is named, line by line as `pnpm check` prints it, in `scripts/taken-away.json` under the changeset's file name ([ADR-0342](../adr/repository.md)).
 So is what stands from now on where something was left out and stood for nothing: a variable, a key of a manifest or of `runner.json` that gets a default.
 Where the line `left out =` only writes down what stood there before, `scripts/surface-widened.json` says so instead, with a sentence of why.
 A floor of `compat.ts` is raised by the entry that says so, and by no other that is pending ([ADR-0341](../adr/repository.md)).
@@ -53,7 +53,7 @@ From 0.9.0 a line is never skipped: where SkillCDN made two meanwhile, a release
 A console takes the commands of the line before, so a line nobody released would leave every command in use refused; `pnpm check` refuses a version, a line before and a floor that the changelog does not name ([ADR-0341](../adr/repository.md)).
 The version is written by `pnpm version-packages` alone, never by hand.
 The same step writes what the release holds, its migrations, its REST schemas, its names and its floors, into the baselines under `scripts/`, and nobody else writes those ([ADR-0344](../adr/deploy.md), [ADR-0342](../adr/repository.md)).
-The first version is published by a maintainer by hand ([deploy/README.md](../../deploy/README.md#repository-settings-checklist)).
+The first version is published by a maintainer by hand ([deploy/releasing.md](../../deploy/releasing.md#repository-settings-checklist)).
 The image of a release follows its package: the same workflow builds it from the same commit and pushes it to the repository's own container registry, at the package's version, with the token of its job ([ADR-0092](../adr/deploy.md)).
 A deployment's own images are built and pushed outside this repository.
 

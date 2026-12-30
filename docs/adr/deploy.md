@@ -88,7 +88,7 @@ The smallest install is the image beside PostgreSQL on one host, with its packs 
 An installation without internet is made from a bundle: one directory with the images, the files an installation runs, the command as a cache npm installs from and the digest of every file, and nothing of an installation's own.
 Why: building the image puts a toolchain before trying the console; a closed network needs what arrives checked, and the command's tarball alone installs nowhere without a registry.
 Rejected: an image for every commit of `main`, one deployment's cadence; an installer piped into a shell from a URL, since the script must travel with the files it runs.
-Spec: [deploy/README.md](../../deploy/README.md), "Building a release", "Installing with the script" and "An installation without internet".
+Spec: [deploy/releasing.md](../../deploy/releasing.md), "Building a release"; [deploy/README.md](../../deploy/README.md), "Installing with the script" and "An installation without internet".
 
 ## ADR-0249: What is built from and run is named by its digest, and the image of a release is attested
 
@@ -124,7 +124,7 @@ The pull request that bumps the version waits for nothing, since it publishes no
 Why: every push to `main` may ship, and the two workflows started side by side, so a release could be published while the checks of its commit failed, or after the next push had cancelled them.
 Rejected: the checks as jobs of the release workflow, which runs them twice on every push from two lists to keep equal;
 starting the release when the checks end (`workflow_run`), which runs as the head of the default branch and not as the commit that was checked; a required check on `main`, which ends the direct pushes the agreement has for now; cancelling the checks of an older commit of `main`, which leaves the commit a release is made from without a verdict.
-Spec: [deploy/README.md](../../deploy/README.md), "Building a release".
+Spec: [deploy/releasing.md](../../deploy/releasing.md), "Building a release".
 
 ## ADR-0344: Moving up is tested from the release before, the way back is promised from 0.9.0, and migrations only add
 
@@ -138,7 +138,7 @@ Why: what an installation holds is lost by one migration nobody tried against da
 Rejected: a test on an empty database, which finds what fails and not what loses; a dump of an old database as a fixture, which ages and holds what nothing writes any more;
 the way back promised before 0.9.0, whose migrations were written under no such rule; down migrations, which lose what the later release wrote and are run by nobody until the day they must work; refusing every contraction, since what a line of before read goes some day;
 a removal within a line under a reviewed comment, which leaves the way back to one reading; a list of the statements to refuse, which passes what it does not name.
-Spec: [deploy/README.md](../../deploy/README.md), "Testing a move between releases" and "Rollout contract".
+Spec: [deploy/releasing.md](../../deploy/releasing.md), "Testing a move between releases"; [deploy/README.md](../../deploy/README.md), "Rollout contract".
 
 ## ADR-0345: An installation moves to another release with its own script, which never moves it back unasked
 
