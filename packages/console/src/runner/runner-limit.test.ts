@@ -65,6 +65,22 @@ describe.concurrent("the runner", () => {
     expect(console.begun).toHaveLength(1);
   });
 
+  it("tries what the account sends itself at once too, as whoever signed its product in again has it do (ADR-0145)", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const { console, begun } = setup({ now: time.now, account: MIRA.id });
+    const session = await begun();
+    const failed = time.hold();
+    session.emit(...STARTED, { type: "cannot_go_on", state: "failed", reason: "sign_in" });
+    await until("the state", () => console.beats.at(-1)?.state === "failed");
+    console.signal({ kind: "wake", by: MIRA, source: "person", text: "You are signed in again." });
+    // The moment the runner groups a word in passes, and the cool-down does not.
+    time.hold(failed + 50);
+    await until("the account's own word", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("You are signed in again.");
+  });
+
   it("tries again what a product that did not start never took, after the cool-down, and says it failed", async ({
     setup,
   }) => {

@@ -3209,15 +3209,13 @@ export function createRunner(options: RunnerOptions): Runner {
     ) {
       return;
     }
-    // An agent that could not go on is tried at once for a supervisor, and after the cool-down
-    // for the rest, what the account sent itself among it: for one a usage limit stopped, when
-    // the limit resets. Under a usage limit a supervisor's signal is tried so once: one the
+    // An agent that could not go on is tried at once for what a person or the account itself
+    // sent, and after the cool-down for the rest: for one a usage limit stopped, when the limit
+    // resets. Under a usage limit it is a supervisor's signal alone, and tried so once: one the
     // product refused waits with the rest, or everything that arrived afterwards would hand it
     // to a product that refuses again.
     const ahead = (signal: RestSignal): boolean =>
-      saidBySupervisor(signal) &&
-      !signalWaits(signal) &&
-      limited?.tried.has(signal.number) !== true;
+      triedAtOnce(signal) && !signalWaits(signal) && limited?.tried.has(signal.number) !== true;
     if (waits !== undefined && !due.some(ahead)) {
       if (options.now() < waits.until) {
         scheduleDeliver(waits.until);
@@ -4145,9 +4143,14 @@ export function createRunner(options: RunnerOptions): Runner {
   /** Whether the account sent a signal itself: a wake it keeps, or a reset of its own. */
   const sentByItself = (signal: RestSignal): boolean =>
     options.account !== undefined && signal.by?.id === options.account;
-  /** Whether a signal is a person's word and not the account's own, which its runner tries at once where the agent could not go on. */
-  const saidBySupervisor = (signal: RestSignal): boolean =>
-    signal.source === "person" && !sentByItself(signal);
+  /**
+   * Whether a signal is tried at once where the agent could not go on: a supervisor's, and what
+   * the account sent itself, which is how whoever signed its product in again has it go on
+   * (ADR-0145). Not the account's own under a usage limit, which no word of its own lifts: a
+   * wake that comes again would be refused each time it comes (ADR-0397).
+   */
+  const triedAtOnce = (signal: RestSignal): boolean =>
+    signal.source === "person" && (limited === undefined || !sentByItself(signal));
 
   const onSignal = async (signal: RestSignal): Promise<void> => {
     handled = Math.max(handled, signal.number);
@@ -4327,7 +4330,7 @@ export function createRunner(options: RunnerOptions): Runner {
         if (signalWaits(signal)) {
           // Held, or handed into a turn under way: the delivery says which (ADR-0214).
           scheduleDeliver();
-        } else if (waits !== undefined && saidBySupervisor(signal)) {
+        } else if (waits !== undefined && triedAtOnce(signal)) {
           await deliver("next");
         } else {
           scheduleDeliver();

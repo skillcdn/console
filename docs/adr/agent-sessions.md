@@ -39,12 +39,12 @@ Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-
 
 ## ADR-0145: An agent account wakes itself, now or at a moment to come
 
-An account raises a wake for itself, signed in as itself on its command or from the console's own pages in its browser, and never with a token it made: a signal of its record of the kind `wake`, told from a supervisor's by who sent it.
-With a moment it is kept at the console, one under a name at a time, read by the account and its supervisors, and raised by the worker once, as the account's own signal.
+An account raises a wake for itself, signed in as itself on its command or in its browser, and never with a token it made: a signal of its record of the kind `wake`, told from a supervisor's by who sent it.
+With a moment it is kept at the console, one under a name at a time, read by the account and its supervisors, and raised by the worker once.
 One bound an hour holds however a wake is raised, a job's among them (ADR-0295) and what its runner raises from a wake source apart, and one due while the hour is full stays kept.
 Beside the new conversation of ADR-0154, every other kind is a supervisor's: an account gives itself no instruction in anyone's name and changes nothing of how it stands.
-Nothing on the board wakes its own author, and an own wake is tried at once where the agent could not go on, as a supervisor's signal is.
-Why: whoever prepared the account's machine, a person who signed something in there and the agent that waits for a deploy, a reply or a long job have no other way to reach a resting account than the next day's briefing or a person's act on the board.
+Nothing on the board wakes its own author, and an own wake is tried at once where the agent could not go on, as a supervisor's signal is, but not under a usage limit (ADR-0397).
+Why: whoever prepared the account's machine or signed something in there, and the agent that waits for a deploy, a reply or a long job, could else reach a resting account by the next day's briefing or an act on the board alone.
 Spec: [runner/an-accounts-own-wakes.md](../specs/runner/an-accounts-own-wakes.md), "An account's own wakes"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages".
 
 ## ADR-0154: An agent account begins a new conversation for itself, when its turn is over

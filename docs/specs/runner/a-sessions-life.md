@@ -92,7 +92,7 @@ A page of [the runner's specification](../runner.md).
 - **An agent that cannot go on waits.**
   The driver says that the model refused or that the product failed, and why.
   The runner reports the state and restarts nothing.
-  A supervisor's signal (`source: "person"`) is tried at once, in the same conversation.
+  A supervisor's signal (`source: "person"`) is tried at once, in the same conversation, and so is a wake the account raised itself, but [under a usage limit](a-usage-limit.md).
   What arrives by itself waits out a cool-down, fifteen minutes at first and twice as long after each try that ends the same way, four hours at most, and then goes together as one message.
   A turn that completes ends the waiting.
   The cool-down is not kept across the runner's own end, that of an agent cut more than once alone: a runner started again tries what arrives by itself once.
