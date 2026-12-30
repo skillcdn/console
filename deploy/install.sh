@@ -317,15 +317,20 @@ free_number() {
 # Stops where docker has another installation of this one's name on this host (ADR-0171): compose
 # would put this folder's containers in the place of that one's, on its database, which these
 # settings do not open, and neither console would run. Before anything is pulled, written or
-# started. What cannot be told stops nothing: an installation made by hand keeps its password
-# where only its operator knows.
+# started. An installation made by hand keeps its password where only its operator knows: in the
+# folder its containers were made from it goes on. Where no console is found in that folder it may
+# be this one, moved, which cannot be told: it is said, with what is missing, and no way to
+# delete the board.
 not_anothers() {
-  local project=$1 folder volume="" line others="" i number
+  local project=$1 folder volume="" line others="" i number untold=false password_first
   [ -n "$project" ] || return 0
   [ "$(these_settings_open "$project")" != yes ] || return 0
   folder=$(folder_of "$project")
   [ "$folder" != "$here" ] || return 0
-  if [ -n "$folder" ]; then
+  [ -f "$folder/compose.yaml" ] || untold=true
+  if [ -n "$folder" ] && $untold; then
+    line="docker has a console called $project on this host already, made in $folder, where none is found now: it may be this one, moved, and nothing here opens its database"
+  elif [ -n "$folder" ]; then
     line="docker has a console called $project on this host already, and it is another folder's: $folder"
   else
     # Its containers are gone and its database is not: a first run, which would make a password
@@ -337,13 +342,16 @@ not_anothers() {
     line="docker has the database of a console called $project on this host already ($volume), and this folder has no settings: its password, which alone opens it, is in neither a .env beside this script nor the environment"
   fi
   number=$(free_number)
+  password_first="say the password of its database: put the .env it ran with beside this script, or set POSTGRES_PASSWORD in the environment, and run this again."
   {
     echo "install: $line"
     # restore.sh, which asks this first, came to bring a board back: it is told of no way to give
     # one up.
     if $whose; then
       echo "  Nothing was changed. A restore from here would put the backup in the place of that console's board."
-      if [ -f "$folder/restore.sh" ]; then
+      if $untold; then
+        echo "  To restore its board, $password_first"
+      elif [ -f "$folder/restore.sh" ]; then
         echo "  To restore that one's board, run the script of its own folder, with the backup:"
         echo "    bash $(printf '%q' "$folder/restore.sh")"
       else
@@ -354,7 +362,9 @@ not_anothers() {
       exit 1
     fi
     echo "  Nothing was changed. Begun from here, this console would take the place of that one on its database, and neither would run."
-    if [ -n "$folder" ] && [ -f "$folder/install.sh" ]; then
+    if $untold; then
+      echo "  To go on with that one, $password_first"
+    elif [ -n "$folder" ] && [ -f "$folder/install.sh" ]; then
       echo "  To go on with that one, run its own script:"
       echo "    bash $(printf '%q' "$folder/install.sh")"
     else
@@ -369,8 +379,8 @@ not_anothers() {
     done
     echo "  To have a second console beside it, give this one a name and a port of its own:"
     echo "    $me$others --name console-$number --port $((11099 + number * 100))"
-    echo "  To give that one up: this deletes its containers and its database, with everything on its board, and nothing brings it back:"
-    echo "    docker compose -p $project down -v"
+    $untold || echo "  To give that one up: this deletes its containers and its database, with everything on its board, and nothing brings it back:
+    docker compose -p $project down -v"
   } >&2
   exit 1
 }

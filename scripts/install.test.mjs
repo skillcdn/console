@@ -928,21 +928,38 @@ describe("install.sh, beside another installation on the host", { concurrency: 8
   });
 
   test("it stops the same where that folder is gone, where its containers are, and where this one has settings of its own", async () => {
-    // The containers alone: their folder was deleted, so there is no script to name.
-    const gone = await refused(installed("gone", "0.9.0", null), [], {
-      RIG_FOLDER: `${root}/deleted/deploy`,
-      RIG_DATABASE: "refuses",
-    });
-    assert.match(gone[0], /another folder's: \S+\/deleted\/deploy$/);
-    assert.doesNotMatch(gone.join("\n"), /deleted\/deploy\/install\.sh/);
-    assert.match(gone.join("\n"), /put that folder's \.env beside this script/);
+    // The containers alone, their folder gone: deleted, or this one, moved, with a password only
+    // its operator knows. It asks for that, and prints no way to delete what may be their board.
+    const lost = [
+      /^install: .*, made in \S+\/deleted\/deploy, where none is found now: it may be this one, moved/,
+      /^ {2}To go on with that one, say the password of its database: .*POSTGRES_PASSWORD/,
+      /^ {4}\.\/install\.sh --name console-2 --port 11299$/,
+    ];
+    const deleted = { RIG_FOLDER: `${root}/deleted/deploy` };
+    const gone = await refused(installed("gone", "0.9.0", null), [], deleted);
     // The volume alone, after the containers were taken away: its password is nowhere here.
     const volume = await refused(installed("volume", "0.9.0", null), []);
     assert.match(volume[0], new RegExp(`the database of a console called ${NAME} .*postgres-data`));
     assert.match(volume[0], /this folder has no settings: its password, .* is in neither/);
+    // A password that does not open it may be mistyped.
+    const mistyped = await refused(installed("mistyped", "0.9.0", null), [], {
+      ...deleted,
+      POSTGRES_PASSWORD: "by-hnad",
+      RIG_OPENS_WITH: "by-hand",
+    });
+    for (const [said, ways] of [
+      [gone, lost],
+      [volume, lost.slice(1)],
+      [mistyped, lost],
+    ]) {
+      for (const way of ways) {
+        assert.equal(said.filter((line) => way.test(line)).length, 1, `${way}\n${said.join("\n")}`);
+      }
+      assert.doesNotMatch(said.join("\n"), /down -v|give that one up|deleted\/deploy\/install/);
+    }
     // Settings that were written for another database open this one as little.
     const settled = await refused(installed("settled", "0.9.0"), [], {
-      RIG_FOLDER: `${root}/deleted/deploy`,
+      RIG_FOLDER: `${installed("its folder", "0.9.0")}/deploy`,
       RIG_DATABASE: "refuses",
     });
     assert.match(settled[0], /another folder's/);

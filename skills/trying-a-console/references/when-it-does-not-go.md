@@ -36,12 +36,13 @@ What it prints never holds a secret, so its lines may be read to the person as t
 
 Docker knows a console by its name, `skillcdn-console`, and not by its folder.
 An earlier install may be there though its folder was deleted, where it was not taken down first.
-The script says which folder it is of, and three ways on; the person chooses:
+The script says which folder it is of, and the ways on; the person chooses:
 
 - **Going on with that one:** its own script, in its folder, and nothing of this one's.
 - **A second one beside it:** the line it prints with `--name` and `--port`, which names what is free here: `--name console-2 --port 11299` for the first.
   The name is said this once, and the port is then the one of every later address.
-- **Giving that one up:** the `docker compose -p skillcdn-console down -v` it prints, which deletes that board with everything on it: on their word alone.
+- **Giving that one up:** `docker compose -p skillcdn-console down -v`, which deletes that board with everything on it: on their word alone.
+  The script does not print it where that console's folder is gone and nothing here opens its database: it may be the person's own, moved, and is asked about first.
   Then step 2 is run again.
 
 ## Registering by hand
