@@ -3817,7 +3817,7 @@ export const en = {
           ready: (name: string) => `The sign-in for ${name}`,
           putThere:
             "Put these two variables into the environment, at the product's page. Never into a repository, and not into a message.",
-          once: "They are shown this once. Whoever holds them is this account, its secrets included. They work for as long as you supervise the account.",
+          once: "They are shown this once. Whoever holds them is this account, with its secrets and any role it is given. They work for as long as you supervise the account.",
         },
         // The sign-in of its product, for an account at the console (ADR-0387).
         signIn: {

@@ -35,7 +35,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   clock,
   providers: [createFixtureProvider("gh")],
   admins: ["alice"],
-  listed: ["alice", "bob", "dana", "eli"],
+  listed: ["alice", "bob", "dana", "eli", "gus"],
 });
 const { get, send, readAs, sendAs, makeAgent, idOf, tokenOf, commandOf } = apiOf(h);
 const PATH = agentPath("mira", "environments");
@@ -255,6 +255,51 @@ describe("a sign-in of an agent account for an environment", () => {
     // Whoever supervises the account ends it, whoever made it.
     expect((await send(alice, "DELETE", `${PATH}/${made.environment.id}`)).status).toBe(204);
     expect(await lets()).toBe(401);
+  });
+
+  it("asks whether its maker supervises the account and no more, whatever role either is given or loses", async () => {
+    const [dana, gus] = [await h.signIn("dana"), await h.signIn("gus")];
+    const [danas, gusId] = [await idOf(dana), await idOf(gus)];
+    const person = async (id: string, change: Readonly<Record<string, string>>) => {
+      const answer = await send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, change);
+      expect(answer.status, await answer.clone().text()).toBe(200);
+    };
+    const by = async (as: string, name: string) =>
+      sendAs(restAgentEnvironmentMadeSchema, as, "POST", PATH, { name }, 201);
+    const lets = async (made: { readonly secret: string }) =>
+      (await get(bearer(made.secret), agentPath("me", "secrets"))).status;
+    // The manager is a member, the account administers: made before the role was given and after it.
+    const before = await by(bob, "Before the role");
+    await person(mira, { role: "admin" });
+    const after = await by(bob, "After the role");
+    expect([await lets(before), await lets(after)]).toEqual([200, 200]);
+    // One who supervises as an administrator does while they are one, and again once they are.
+    expect(await refusal(await send(dana, "POST", PATH, { name: "Not yet" }))).toEqual([
+      403,
+      "auth.forbidden",
+    ]);
+    await person(danas, { role: "admin" });
+    const danaMade = await by(dana, "An administrator's");
+    expect(await lets(danaMade)).toBe(200);
+    await person(danas, { role: "member" });
+    expect(await lets(danaMade)).toBe(401);
+    await person(danas, { role: "admin" });
+    expect(await lets(danaMade)).toBe(200);
+    // Two reasons to supervise it: one of them is enough, whichever goes first.
+    await person(mira, { managerId: danas });
+    await person(danas, { role: "member" });
+    expect([await lets(danaMade), await lets(before)]).toEqual([200, 401]);
+    // Above it further up: whoever manages its manager supervises it, and not once either is moved.
+    await person(danas, { managerId: gusId });
+    const above = await by(gus, "From above");
+    expect(await lets(above)).toBe(200);
+    await person(mira, { managerId: await idOf(bob) });
+    expect([await lets(above), await lets(danaMade), await lets(before)]).toEqual([401, 401, 200]);
+    await person(mira, { role: "member" });
+    expect([await lets(before), await lets(after)]).toEqual([200, 200]);
+    for (const { environment } of [before, after, danaMade, above]) {
+      expect((await end(environment.id)).status).toBe(204);
+    }
   });
 
   it("has a name in one line and an end, and an account has so many", async () => {

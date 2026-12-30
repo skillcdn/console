@@ -139,7 +139,7 @@ What a runner leaves undone is done where the agent works, and the desk says how
 A person who supervises the account makes it, on the account's page under Settings, for one environment ([ADR-0390](../../adr/runner-service.md), [REST](../rest/agent-runner.md#an-accounts-environments)).
 
 - It is a session of the account's, and opens what the account's own command opens: the secrets of the account and the report of a turn, which a token the account made does not.
-  Whoever holds it is the account.
+  Whoever holds it is the account, in the projects it is in, whose work they read in its transcript already, and with every role it has or is given later: a role given to an account is given to whoever supervises it, and no role of the maker's is asked for.
 - It has a name, which marks the runs begun there, and an end: ninety days where nobody says another, a year at the most.
   The end stands whatever use is made of it.
 - Its secret is shown once, as the two lines the environment's page takes, and kept as a hash.

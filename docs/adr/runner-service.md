@@ -137,9 +137,10 @@ It opens what the session of a command on a machine opens, and stands in no list
 Why: there is no machine to approve a sign-in on, and the role holds the database and the secret everything is sealed with already, so that a session it asked a person to approve would guard nothing; one that ends within minutes of a process that was cut leaves nothing to find.
 Rejected: a way into the API for the role with no session, a second set of rules beside the guards every request passes; a session that lasts, kept sealed; a token of the account's, which opens less than its runner needs.
 
-An environment a product works in, away from every machine, is given a session of the account too, made for it by a person who supervises the account: named, shown once, ending on a day, listed with who made it and its last use, and ended where it was made.
-It is good while whoever made it supervises the account, as a sign-in of the product's is (ADR-0387): they alone were shown it, and whoever holds it reads the account's secrets, which no supervisor does.
-Why: nothing there can approve a sign-in, since a setup script runs before anybody looks; and a session that lives by its use would never end in a place nobody looks at.
+An environment a product works in, away from every machine, is given a session of the account too, made for it by a person who supervises the account: named, shown once, ending on a day, listed with its maker and last use.
+Whoever holds it is the account, its secrets among it, and a role given to an account is given to whoever supervises it.
+It is good while whoever made it is in and supervises the account, asked at every request, as a sign-in of the product's is (ADR-0387): they alone were shown it.
+Why: a setup script runs before anybody could approve a sign-in, and a session that lives by its use would never end where nobody looks.
 It is made by hand on the console's own pages and by no command: a person's command holds what their agent works with, and no agent of a person's holds another member's credential (ADR-0084).
-Rejected: a token the account makes, which reads no secret and reports no turn, a guard that stays; a sign-in that lasts for as long as it is used; one that outlives the supervision of whoever made it, which the next manager would have to think of; one listed among the account's own sign-ins, which an agent that signs out everywhere else would end without knowing what it stops.
+Rejected: a token the account makes, which reads no secret and reports no turn; a sign-in that lasts while it is used, or outlives its maker's supervision; one among the account's own, which signing out everywhere else would end; one held to the roles its maker holds, which keeps little from whoever tells it what to do and may lock out the last administrator.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Signed in as itself, by the deployment".
