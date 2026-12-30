@@ -18,6 +18,7 @@ import {
   restAgentSettingsSchema,
   SUPERVISED_SETTING_KEYS,
   settingAt,
+  settingsSaid,
   settingWith,
 } from "./agent-settings.js";
 
@@ -455,6 +456,62 @@ describe("an agent account's settings (ADR-0385)", () => {
       expect(Object.keys(settings).sort()).toEqual(["conversation", "driver", "runs", "wake"]);
       expect([...notRead].sort()).toEqual(later);
     }
+
+    // A page left open while its console went on, or one built on an older package, reads less
+    // than the console it says a change to: what it was answered and did not read stands too,
+    // each word and each group there is, whichever other word beside it is cleared.
+    const all = [...words, ...groups.map(([one]) => one).filter((one) => one.includes("."))];
+    const under = (path: string, group: string) => path === group || path.startsWith(`${group}.`);
+    let pairs = 0;
+    for (const unknown of all) {
+      const known = structuredClone(kept);
+      const [name, ...above] = unknown.startsWith("secrets.files.")
+        ? ["keys/deploy.json", "files", "secrets"]
+        : unknown.split(".").reverse();
+      const holder = settingAt(known, above.reverse().join(".")) as object;
+      expect(Reflect.deleteProperty(holder, name ?? ""), unknown).toBe(true);
+      const answered = restAgentSettingsSchema.parse({
+        settings: readAgentSettings(known).settings,
+        revision: 4,
+        moved: true,
+        updatedAt: null,
+        notRead: [...later, unknown],
+      });
+      for (const path of all.filter((one) => !under(one, unknown) && !under(unknown, one))) {
+        const said = settingWith(answered.settings, path, undefined);
+        const input = restAgentSettingsInputSchema.parse(
+          settingsSaid(answered, { [said?.key ?? ""]: said?.whole }),
+        );
+        expect(input.revision).toBe(4);
+        expect(
+          changedSettings(kept, input.settings, input.notRead).settings,
+          `${path} beside ${unknown}`,
+        ).toEqual(cleared(kept, path));
+        pairs += 1;
+      }
+    }
+    expect(pairs).toBeGreaterThan(200);
+  });
+
+  it("take a key whole all the same, whatever whoever says so did not read of it", () => {
+    const kept = { runs: "hosted", gather: { every: 20, outsiders: { day: 40 } } } as const;
+    const notRead = ["runs", "gather.outsiders"];
+    expect(changedSettings(kept, { runs: "machine", gather: null }, notRead).settings).toEqual({
+      runs: "machine",
+    });
+    // Nor does a name of nothing that is there, or of no place at all, keep or add a thing.
+    for (const none of ["gather.quiet", "gather.every.day", "tone", "", ".", "__proto__.x"]) {
+      expect(changedSettings(kept, { gather: { every: 30 } }, [none]).settings, none).toEqual({
+        runs: "hosted",
+        gather: { every: 30 },
+      });
+    }
+    // One who read all there is says so by naming nothing.
+    const answered = { revision: 2, notRead: [] };
+    expect(settingsSaid(answered, { wake: null })).toEqual({
+      settings: { wake: null },
+      revision: 2,
+    });
   });
 
   it("say whose word each key is: the account's as its supervisors may, but for what is one's alone", () => {

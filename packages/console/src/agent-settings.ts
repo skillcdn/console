@@ -301,6 +301,9 @@ export function maySetSetting(who: "account" | "supervisor", key: AgentSettingKe
 
 /** The most an account's settings are, as JSON: they name a few things. */
 export const MAX_AGENT_SETTINGS_LENGTH = 32 * 1024;
+/** The most words of them somebody names as not read, and the most the path of one is. */
+const MAX_NOT_READ = 1000;
+const MAX_NOT_READ_LENGTH = 512;
 
 // What the console answers is read by a command that may be older than the console, and what it
 // keeps by a release that may be older than the one that wrote it: a word that is not known there
@@ -448,7 +451,9 @@ export type RestAgentSettings = z.infer<typeof restAgentSettingsSchema>;
  * What `PATCH /api/v1/agents/<handle>/settings` takes: the keys to change, each whole, `null`
  * for one put back to its default, `{}` for one emptied of all that is read of it, a key left
  * out staying as it is; and, where whoever asks read them first, the `revision` they read, so
- * that a change made meanwhile is not written over.
+ * that a change made meanwhile is not written over, and what they were answered and did not
+ * read (`notRead`), which stays as it stands: they may be older than the console they ask
+ * (`settingsSaid`).
  */
 export const restAgentSettingsInputSchema = z.strictObject({
   settings: z.strictObject({
@@ -464,6 +469,9 @@ export const restAgentSettingsInputSchema = z.strictObject({
     runs: z.optional(z.nullable(z.enum(AGENT_RUNS))),
   }),
   revision: z.optional(count),
+  notRead: z.optional(
+    z.array(z.string().check(z.maxLength(MAX_NOT_READ_LENGTH))).check(z.maxLength(MAX_NOT_READ)),
+  ),
 });
 export type RestAgentSettingsInput = z.infer<typeof restAgentSettingsInputSchema>;
 
@@ -532,15 +540,20 @@ function written(held: unknown, read: unknown, next: unknown): unknown {
  * The settings with `change` taken into them: a key that is `null` is left out from then on, as
  * is one emptied with nothing left in it, and one not named stays. `before` may be the document
  * as it is kept, with what a later release wrote into it: that stays as it is, a word under a key
- * that is changed or emptied among it, until the key is put back to its default (`null`).
+ * that is changed or emptied among it, until the key is put back to its default (`null`). So does
+ * what whoever says the change did not read (`notRead`), who is older than this release.
  * Answers which keys are another than they were.
  */
 export function changedSettings(
   before: AgentSettings | Readonly<Record<string, unknown>>,
   change: RestAgentSettingsInput["settings"],
+  notRead: readonly string[] = [],
 ): { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] } {
   const held = before as Readonly<Record<string, unknown>>;
-  const read = readKeys(held);
+  const read = notRead.reduce<Readonly<Record<string, unknown>>>((left, path) => {
+    const known = without(left, partsOf(path));
+    return isObject(known) ? known : left;
+  }, readKeys(held));
   const next: Record<string, unknown> = { ...held };
   const keys: AgentSettingKey[] = [];
   for (const key of AGENT_SETTING_KEYS) {
@@ -589,6 +602,21 @@ export function filledSettings(
     }
   }
   return changedSettings(before, unset as RestAgentSettingsInput["settings"]);
+}
+
+/**
+ * A change as whoever read the settings says it: only on what they read, and with what they did
+ * not read of it named, so that the console keeps that also where it reads it itself.
+ */
+export function settingsSaid(
+  read: Pick<RestAgentSettings, "revision" | "notRead">,
+  settings: RestAgentSettingsInput["settings"],
+): RestAgentSettingsInput {
+  return {
+    settings,
+    revision: read.revision,
+    ...(read.notRead.length === 0 ? {} : { notRead: read.notRead }),
+  };
 }
 
 /** A path's parts. Under `secrets.env` and `secrets.files` what follows is one name, dots and all: a file's name has them. */

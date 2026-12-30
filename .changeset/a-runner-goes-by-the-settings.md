@@ -13,7 +13,7 @@ A runner takes a change by itself: its next heartbeat, within thirty seconds, te
 It takes no change to a product that does not answer on its machine, to `acp` with no command or to `claude-cloud` with no session: it goes on as it was, and says why.
 A runner that runs goes on by what it last read, kept under the desk's `work/`, while the settings cannot be read, and says so; one that starts needs the console.
 
-A word a later release wrote into the settings costs nothing else of them: an older console and an older command leave that word out alone, name it (`notRead`), and keep it as it stands, also where a word beside it is changed or cleared, the last one there among them, on the account's page, over the route or by the package's `settingWith`. `--default <key>` takes a key away whole.
+A word a later release wrote into the settings costs nothing else of them: an older console and an older command leave that word out alone, name it (`notRead`), and keep it as it stands, also where a word beside it is changed or cleared, the last one there among them, on the account's page, over the route or by the package's `settingWith`. A page older than its console says with its change what it did not read (`notRead` in the request), and that stays too. `--default <key>` takes a key away whole.
 
 Which secrets a session is handed is the account's alone to say; `gather`, which bounds what messages cost, and `runs` are its supervisors' alone.
 `runs` says whether a machine or the console's own runner keeps the account.

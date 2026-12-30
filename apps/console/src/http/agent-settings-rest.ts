@@ -167,6 +167,7 @@ export function registerAgentSettingsRest(
         actor: actorOf(found.caller),
         change: parsed.data.settings,
         revision: parsed.data.revision,
+        notRead: parsed.data.notRead,
         now: clock.now(),
       });
       return c.json(restSettings(kept));

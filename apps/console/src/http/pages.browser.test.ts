@@ -1262,6 +1262,36 @@ describe("where an agent account listens (ADR-0209)", () => {
   });
 });
 
+describe("how an agent account runs, said on its page (ADR-0385)", () => {
+  it("says with a change what it did not read of the settings, where it is older than its console", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    const at = "/api/v1/agents/mira/settings";
+    const stands = (await sent(admin, "PATCH", at, { settings: { gather: { every: 20 } } })) as {
+      readonly revision: number;
+    };
+    await answering(admin, readOf(at), {
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...stands, settings: { gather: { every: 20, later: 9 } } }),
+    });
+    await admin.goto(`${console_.origin}/agents/mira/settings`);
+    const form = admin.getByRole("region", { name: "How it runs" });
+    await form.getByText("kept as it stands: gather.later.").waitFor();
+    await form.getByLabel("Handed over, every (minutes)", { exact: true }).fill("");
+    const asked = admin.waitForRequest(
+      (request) => request.method() === "PATCH" && new URL(request.url()).pathname === at,
+    );
+    await form.getByRole("button", { name: "Save" }).click();
+    expect((await asked).postDataJSON()).toEqual({
+      settings: { gather: { outsiders: {} } },
+      revision: stands.revision,
+      notRead: ["gather.later"],
+    });
+    await admin.context().close();
+  });
+});
+
 describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () => {
   type Service = Readonly<Record<string, string>>;
   type Sent = {

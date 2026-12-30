@@ -164,8 +164,9 @@ async function write(
 /**
  * Takes a change of an account's settings: each key named whole, `null` for one put back to
  * its default, the rest as they are, also what this release does not read. Whoever read them
- * first says the revision they read, and is refused where they were changed since. A change
- * that changes nothing counts as none.
+ * first says the revision they read, and is refused where they were changed since; and what of
+ * them they did not read themselves, which stays too. A change that changes nothing counts as
+ * none.
  */
 export async function changeSettings(
   database: Database,
@@ -174,6 +175,7 @@ export async function changeSettings(
     readonly actor: Actor;
     readonly change: RestAgentSettingsInput["settings"];
     readonly revision?: number | undefined;
+    readonly notRead?: readonly string[] | undefined;
     readonly now: Date;
   },
 ): Promise<SettingsRecord> {
@@ -186,7 +188,7 @@ export async function changeSettings(
       account: input.account,
       actor: input.actor,
       before,
-      next: changedSettings(documentOf(before), input.change),
+      next: changedSettings(documentOf(before), input.change, input.notRead),
       moved: false,
       now: input.now,
     });

@@ -612,6 +612,35 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
       expect(await stored("mira")).toEqual({});
     });
 
+    it("keeps what a page older than the console did not read, and names, beside what it clears", async () => {
+      const gather = { every: 20, burst: 9, outsiders: { hour: 5, day: 40, alone: 1 } };
+      const said = async (notRead: unknown) => {
+        await wrote("mira", { gather });
+        const { revision } = await kept(alice, "mira");
+        const answer = await change(fromPages(alice), "mira", {
+          settings: { gather: { outsiders: { hour: 5 } } },
+          revision,
+          notRead,
+        });
+        return { status: answer.status, stored: await stored("mira") };
+      };
+      // How often was cleared there, and the day it does not know.
+      expect(
+        await said(["gather.burst", "gather.outsiders.alone", "gather.outsiders.day"]),
+      ).toEqual({
+        status: 200,
+        stored: { gather: { burst: 9, outsiders: { hour: 5, day: 40, alone: 1 } } },
+      });
+      // One that names nothing read all there is, and is taken at its word.
+      expect(await said([])).toEqual({
+        status: 200,
+        stored: { gather: { burst: 9, outsiders: { hour: 5, alone: 1 } } },
+      });
+      for (const wrong of ["gather.every", [1], ["a".repeat(513)], Array(1001).fill("tone")]) {
+        expect(await said(wrong)).toEqual({ status: 400, stored: { gather } });
+      }
+    });
+
     it("lets a desk's file fill nothing the console holds a word of, read or not", async () => {
       await madeBefore("mira");
       await changed(bearer(command), "me", { driver: "codex" });

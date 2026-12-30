@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { RestAgentEnvironmentMade } from "./agent-environment.js";
 import type { HostedDriver } from "./agent-hosting.js";
+import { settingsSaid } from "./agent-settings.js";
 import { needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
@@ -1155,13 +1156,12 @@ function AgentRuns(props: {
           onSave={(settings) =>
             void act(async () => {
               // The keys that were changed, each whole: refused where the settings were said
-              // anew since this page read them, which it then shows as they are.
-              await client
-                .setAgentSettings(handle, { settings, revision: kept.revision })
-                .finally(() => {
-                  found.again();
-                  hosting.again();
-                });
+              // anew since this page read them, which it then shows as they are. What this page
+              // did not read of them stays, though its console may know it.
+              await client.setAgentSettings(handle, settingsSaid(kept, settings)).finally(() => {
+                found.again();
+                hosting.again();
+              });
             })
           }
         />

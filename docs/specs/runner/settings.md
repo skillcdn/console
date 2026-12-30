@@ -26,6 +26,7 @@ They are read word by word: a key that release does not know, or whose value it 
 It is never hidden: the answer names it (`notRead`), a key or a word under one by its path and never its value, and the command, the account's page and the runner's log each say so in a line.
 A change is written onto what is kept as it stands: the keys it names, and nothing of the rest, a word under a key that is changed among it, so that the later release finds each word of its own again.
 A word is taken away in the same way: a field cleared on the account's page, or one word put back with the command (`--default gather.every`), takes that word alone.
+A page that is older than its console, left open or built on an older package, says with its change what it did not read, and that stays too, though the console knows it.
 A group such as `gather`, its `outsiders`, `cloud`, a part of `status` or of `secrets` goes only when nothing is left in it, read or not.
 Putting a key back to its default, `--default <key>` or `null` over the route, is the one thing that takes the whole of it away, read or not.
 `console agent settings` ends with a line for each of the two where it is so, what is not read and a desk's file that still counts ([A desk written before 0.9](#a-desk-written-before-09)).
