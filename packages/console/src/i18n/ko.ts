@@ -287,6 +287,7 @@ export const ko: Messages = {
     "signal.too_many": "계정의 러너가 한 시간에 올릴 수 있는 깨움을 모두 올렸습니다.",
     "agent.too_many_reports": "계정의 세션이 한 시간에 보고할 수 있는 턴을 모두 보고했습니다.",
     "wake.too_many": "계정이 나중을 위해 둘 수 있는 깨움을 모두 두었습니다.",
+    "wake.comes_again": "반복되는 깨움이 이미 그 이름을 쓰고 있습니다.",
     "agent.stopped":
       "감독자가 에이전트를 멈췄습니다. 감독자가 다시 시작할 때까지는 스스로 새 대화를 시작할 수 없습니다.",
     "wake.not_found": "계정에 그 이름의 깨움이 없습니다.",

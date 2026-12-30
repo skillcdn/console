@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WHEN } from "./testing/board.js";
-import { accounts, fakeConsole, NO_LISTENS, NO_TURNS } from "./testing/cli.js";
+import { accounts, fakeConsole, NO_LISTENS, NO_TURNS, NO_WAKES } from "./testing/cli.js";
 
 // An agent account that works in its product's cloud, as the command says it (ADR-0391).
 
@@ -39,6 +39,7 @@ const reading = (over: Record<string, unknown>) => {
       },
     },
     "GET /api/v1/agents/mira/listens": NO_LISTENS,
+    "GET /api/v1/agents/mira/wakes": NO_WAKES,
     [`GET /api/v1/agents/mira/turns?since=${encodeURIComponent(WHEN)}&limit=1`]: NO_TURNS,
   });
 };

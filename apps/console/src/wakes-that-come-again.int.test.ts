@@ -1,0 +1,397 @@
+import {
+  agentPath,
+  REST_ROUTES,
+  type RestOwnWake,
+  restAgentSessionSchema,
+  restOwnWakeRaisedSchema,
+  restOwnWakesSchema,
+  restSignalsSchema,
+  restTranscriptBatchSchema,
+} from "@skillcdn/console/api";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { agentRunners, agentWakes, people } from "./db/schema.js";
+import type { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
+import { createFixtureProvider } from "./testing/fixture-provider.js";
+
+// The wakes of an agent account's own that come again (ADR-0397): kept once, raised by the
+// worker each time by the workspace's clock, one wake however many times passed, with what the
+// console knows of how the last one went; moved and taken away by the account, and taken away by
+// a supervisor. On a database of its own, nine hours ahead of the clock everyone shares, with a
+// clock the test moves and the pass run by hand.
+
+let now = new Date("2026-11-18T01:00:00.000Z");
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  clock: { now: () => now },
+});
+const { get, send, readAs, sendAs, makeAgent, commandOf } = apiOf(h);
+
+const OWN = agentPath("me", "wakes");
+const DAILY = { at: "09:00" };
+let wakes: BoardWakes;
+let alice: string;
+let bob: string;
+let mira: string;
+let miraId: string;
+let command: string;
+
+const keep = (body: Record<string, unknown>) => send(mira, "POST", OWN, body);
+const kept = async (body: Record<string, unknown>) =>
+  await sendAs(restOwnWakeRaisedSchema, mira, "POST", OWN, body, 201);
+const list = async () => (await readAs(restOwnWakesSchema, mira, OWN)).items;
+const one = async (key: string): Promise<RestOwnWake | undefined> =>
+  (await list()).find((wake) => wake.key === key);
+/** The wakes on the account's record under a key, the oldest first. */
+const raised = async (key: string) =>
+  (await readAs(restSignalsSchema, alice, `${agentPath("mira", "signals")}?limit=100`)).items
+    .filter((signal) => signal.key === key)
+    .reverse();
+/** The pass, at a moment. */
+const at = async (moment: string) => {
+  now = new Date(moment);
+  await wakes.sweep();
+};
+/** What the account's runner says it delivered, up to a number. */
+const delivered = (number: number) =>
+  drizzleOf(h.database)
+    .update(agentRunners)
+    .set({ delivered: number })
+    .where(eq(agentRunners.personId, miraId));
+
+/** A session of the account's, with its events as its runner reports them. */
+const session = async (
+  events: readonly (readonly [string, string, Record<string, unknown>?])[],
+  resumed = false,
+) => {
+  // One session begins after another, never at once.
+  now = new Date(now.getTime() + 1000);
+  const { id } = await sendAs(
+    restAgentSessionSchema,
+    bearer(command),
+    "POST",
+    agentPath("me", "sessions"),
+    {
+      product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+      model: "opus",
+      effort: null,
+      resumed,
+      machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+    },
+  );
+  await sendAs(
+    restTranscriptBatchSchema,
+    bearer(command),
+    "POST",
+    agentPath("me", "sessions", id, "events"),
+    {
+      events: events.map(([kind, text, data], index) => ({
+        n: index + 1,
+        kind,
+        at: now.toISOString(),
+        text,
+        ...(data === undefined ? {} : { data }),
+      })),
+    },
+  );
+  return {
+    end: () =>
+      send(bearer(command), "POST", agentPath("me", "sessions", id, "end"), { how: "stopped" }),
+  };
+};
+const handed = (number: number) => ({
+  signal: number,
+  kind: "wake",
+  source: "person",
+  key: "morning-report",
+  by: "carol",
+  agent: null,
+});
+
+beforeAll(async () => {
+  alice = await h.signIn("alice");
+  bob = await h.signIn("bob");
+  await send(alice, "PATCH", REST_ROUTES.workspace, { timeZone: "Asia/Seoul" });
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
+  mira = await h.signIn("carol");
+  command = await commandOf(mira);
+  wakes = wakesOf(h, { now: () => now });
+});
+
+afterAll(async () => {
+  await wakes?.close();
+});
+
+describe("a wake of an account's own that comes again (ADR-0397)", () => {
+  it("is kept under a name of its own, its times counted by the workspace's clock", async () => {
+    // Ten in the morning in Seoul: nine has passed today, so the next is tomorrow's.
+    expect(await kept({ text: "Write the report.", every: DAILY, key: "morning-report" })).toEqual({
+      signal: null,
+      kept: {
+        key: "morning-report",
+        at: "2026-11-19T00:00:00.000Z",
+        text: "Write the report.",
+        createdAt: "2026-11-18T01:00:00.000Z",
+        every: DAILY,
+      },
+    });
+    for (const body of [
+      // No name, or the name every wake that is raised once has.
+      { text: "Without a name.", every: DAILY },
+      { text: "Under the usual one.", every: DAILY, key: "wake" },
+      // No rhythm, two at once, oftener than an hour, and a moment beside an hour of the clock.
+      { text: "Never.", every: {}, key: "other" },
+      { text: "Both.", every: { days: ["monday"], monthDay: 1, at: "09:00" }, key: "other" },
+      { text: "Both.", every: { hours: 4, at: "09:00" }, key: "other" },
+      { text: "Oftener.", every: { hours: 0 }, key: "other" },
+      { text: "A moment.", every: DAILY, at: "2026-11-19T00:00:00.000Z", key: "other" },
+      // No words, where none are kept under the name.
+      { every: DAILY, key: "other" },
+    ]) {
+      const refused = await keep(body);
+      expect([refused.status, await errorOf(refused)], JSON.stringify(body)).toEqual([
+        400,
+        "request.invalid",
+      ]);
+    }
+    expect((await list()).map((wake) => wake.key)).toEqual(["morning-report"]);
+  });
+
+  it("is raised once at its time, says so in one line, and stays kept for the next", async () => {
+    await at("2026-11-18T23:59:00.000Z");
+    expect(await raised("morning-report")).toEqual([]);
+    await at("2026-11-19T00:00:03.000Z");
+    await wakes.sweep();
+    const [first, ...more] = await raised("morning-report");
+    expect(more).toEqual([]);
+    expect(first).toMatchObject({
+      kind: "wake",
+      source: "person",
+      by: { login: "carol" },
+      text: "Write the report.\n\n(The console raises this by itself every day at 09:00: keep no wake for the next time. To end it: console agent wake me --cancel --key morning-report)",
+    });
+    expect(await one("morning-report")).toMatchObject({
+      at: "2026-11-20T00:00:00.000Z",
+      last: { signal: first?.number, at: "2026-11-19T00:00:03.000Z", how: "waiting" },
+    });
+  });
+
+  it("is one wake however often it came while its agent did not take it", async () => {
+    await at("2026-11-20T00:00:03.000Z");
+    expect(
+      (await raised("morning-report")).map((signal) => signal.text.split("\n").at(-1)),
+    ).toEqual([
+      "(It came once more while this waited, 2026-11-20 09:00: this one wake is for both.)",
+    ]);
+    await at("2026-11-21T00:00:03.000Z");
+    const waiting = await raised("morning-report");
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]?.text.split("\n").slice(2)).toEqual([
+      expect.stringMatching(/^\(The console raises this by itself every day at 09:00: /),
+      "(It came 2 more times while this waited, from 2026-11-20 09:00 on: this one wake is for them all.)",
+    ]);
+    // A supervisor reads the same beside the account's record.
+    const [seen] = (await readAs(restOwnWakesSchema, alice, agentPath("mira", "wakes"))).items;
+    expect(seen).toMatchObject({
+      at: "2026-11-22T00:00:00.000Z",
+      last: { at: "2026-11-19T00:00:03.000Z", how: "waiting" },
+      passed: { times: 2, since: "2026-11-20T00:00:00.000Z" },
+    });
+  });
+
+  it("says how the turn went that took the last one, and nothing of what the turn did", async () => {
+    const [first] = await raised("morning-report");
+    const number = first?.number ?? 0;
+    await delivered(number);
+    // Handed over by the runner's word, and its turn not begun in any transcript yet.
+    expect((await one("morning-report"))?.last?.how).toBeNull();
+    await session([
+      ["status", "The session began."],
+      ["wake", "Write the report.", handed(number)],
+      ["assistant", "Written."],
+    ]);
+    expect((await one("morning-report"))?.last?.how).toBe("under_way");
+    await session(
+      [
+        ["wake", "Once more.", handed(number)],
+        ["status", "The turn completed.", { turn: "completed" }],
+      ],
+      true,
+    );
+    // Taken in the session before, which a newer one ended: gone on with there, and completed.
+    expect((await one("morning-report"))?.last?.how).toBe("completed");
+
+    await at("2026-11-22T00:00:03.000Z");
+    const second = (await raised("morning-report")).at(-1);
+    expect(second?.number).toBeGreaterThan(number);
+    expect(second?.text).toContain(
+      "next time. Last time: 2026-11-19 09:00, its turn completed. To end it",
+    );
+    expect(await one("morning-report")).not.toHaveProperty("passed");
+
+    // This one's turn is cut, and nothing goes on with it: the next says so.
+    await delivered(second?.number ?? 0);
+    const cut = await session([["wake", "Write the report.", handed(second?.number ?? 0)]]);
+    await cut.end();
+    expect((await one("morning-report"))?.last?.how).toBe("ended");
+    // The next session begins with something else, which is not this work gone on with.
+    await session([
+      ["wake", "Something else.", { ...handed(9_999), key: "other" }],
+      ["status", "The turn completed.", { turn: "completed" }],
+    ]);
+    expect((await one("morning-report"))?.last?.how).toBe("ended");
+    await at("2026-11-23T00:00:03.000Z");
+    expect((await raised("morning-report")).at(-1)?.text).toContain(
+      "Last time: 2026-11-22 09:00, its turn was cut off: see what of it is still to do. To end it",
+    );
+  });
+
+  it("follows a turn that was cut into the one its runner went on with it in", async () => {
+    const number = (await raised("morning-report")).at(-1)?.number ?? 0;
+    await delivered(number);
+    const cut = await session([["wake", "Write the report.", handed(number)]]);
+    await cut.end();
+    expect((await one("morning-report"))?.last?.how).toBe("ended");
+    await session(
+      [
+        ["status", "The agent goes on with what was cut.", { cut: "back" }],
+        ["assistant", "Going on."],
+        ["status", "The turn completed.", { turn: "completed" }],
+      ],
+      true,
+    );
+    expect((await one("morning-report"))?.last?.how).toBe("completed");
+  });
+
+  it("is moved and said anew under its name, and never lost to a wake that is raised once", async () => {
+    // An account that keeps the next one at each raising, as it did before.
+    const chained = await keep({
+      text: "Write the report, and keep tomorrow's wake.",
+      at: "2026-11-24T00:00:00.000Z",
+      key: "morning-report",
+    });
+    expect(chained.status).toBe(409);
+    expect(await chained.json()).toMatchObject({
+      error: {
+        code: "wake.comes_again",
+        message: expect.stringMatching(/^morning-report comes again by itself every day at 09:00/),
+      },
+    });
+    // At ten and on workdays, its words staying: the one whose place it takes is said.
+    const every = { days: ["monday", "tuesday", "wednesday", "thursday", "friday"], at: "10:00" };
+    const moved = await kept({ every, key: "morning-report" });
+    expect(moved.kept).toMatchObject({
+      text: "Write the report.",
+      every,
+      at: "2026-11-23T01:00:00.000Z",
+    });
+    expect(moved.replaced).toMatchObject({ every: DAILY, text: "Write the report." });
+    expect(await list()).toHaveLength(1);
+    // A wake that is raised once gives its place to one that comes again, and is said too.
+    await keep({ text: "Look once.", at: "2026-11-24T00:00:00.000Z", key: "look" });
+    const again = await kept({ text: "Look each time.", every: { hours: 4 }, key: "look" });
+    expect(again.replaced).toMatchObject({ key: "look", text: "Look once." });
+    expect(again.kept?.at).toBe(new Date(now.getTime() + 4 * 60 * 60_000).toISOString());
+    expect((await send(mira, "DELETE", agentPath("me", "wakes", "look"))).status).toBe(200);
+  });
+
+  it("goes by the workspace's clock as it is set, whenever it was kept", async () => {
+    // Friday the 27th, ten in Seoul, is raised; the workspace moves to Berlin before the next.
+    await delivered(9_999);
+    await at("2026-11-27T01:00:00.000Z");
+    await send(alice, "PATCH", REST_ROUTES.workspace, { timeZone: "Europe/Berlin" });
+    await at("2026-11-27T01:00:05.000Z");
+    // Ten o'clock of the same Friday in Berlin is still to come.
+    expect((await one("morning-report"))?.at).toBe("2026-11-27T09:00:00.000Z");
+    await send(alice, "PATCH", REST_ROUTES.workspace, { timeZone: "Asia/Seoul" });
+    await at("2026-11-27T01:00:10.000Z");
+    expect((await one("morning-report"))?.at).toBe("2026-11-30T01:00:00.000Z");
+  });
+
+  it("is raised once for the days nobody raised it: the console down, or the account out", async () => {
+    const before = (await raised("morning-report")).length;
+    await at("2026-12-03T05:00:00.000Z");
+    const late = await raised("morning-report");
+    expect(late).toHaveLength(before + 1);
+    expect(late.at(-1)?.text.split("\n").at(-1)).toBe(
+      "(It came 3 more times while this waited, from 2026-12-01 10:00 on: this one wake is for them all.)",
+    );
+    expect((await one("morning-report"))?.at).toBe("2026-12-04T01:00:00.000Z");
+    // Out for a week: nothing is raised for it, and nothing of it is lost.
+    const stands = (status: "active" | "deactivated") =>
+      drizzleOf(h.database)
+        .update(people)
+        .set({ status, deactivatedAt: status === "active" ? null : now })
+        .where(eq(people.id, miraId));
+    await stands("deactivated");
+    await at("2026-12-10T05:00:00.000Z");
+    await stands("active");
+    expect(await raised("morning-report")).toHaveLength(before + 1);
+    await at("2026-12-10T05:00:05.000Z");
+    expect(await raised("morning-report")).toHaveLength(before + 2);
+  });
+
+  it("stays due while the hour is full, and is raised when it has room", async () => {
+    const before = (await raised("morning-report")).length;
+    const full = wakesOf(h, { now: () => now }, { ownWakesPerHour: 0 });
+    now = new Date("2026-12-11T01:00:05.000Z");
+    await full.sweep();
+    await full.close();
+    expect(await raised("morning-report")).toHaveLength(before);
+    expect((await one("morning-report"))?.at).toBe("2026-12-11T01:00:00.000Z");
+    await at("2026-12-11T01:30:00.000Z");
+    expect(await raised("morning-report")).toHaveLength(before + 1);
+  });
+
+  it("is taken away by a supervisor, which the account is told, and by nobody else", async () => {
+    const path = agentPath("mira", "wakes", "morning-report");
+    expect([401, 403, 404]).toContain((await send(bob, "DELETE", path)).status);
+    // Nobody supervises themselves: its own are taken away as `me`.
+    expect((await send(mira, "DELETE", path)).status).toBe(403);
+    expect(await list()).toHaveLength(1);
+    expect((await send(alice, "DELETE", path)).status).toBe(200);
+    expect(await list()).toEqual([]);
+    expect(await raised("wake:morning-report")).toEqual([
+      expect.objectContaining({
+        kind: "wake",
+        source: "console",
+        waits: true,
+        text: "@Alice, a supervisor of yours, took away your wake morning-report, which came again every weekday at 10:00. It is raised no more: do not keep it again by yourself. Its words: Write the report.",
+      }),
+    ]);
+    expect(await errorOf(await send(alice, "DELETE", path))).toBe("wake.not_found");
+    expect((await get(alice, agentPath("mira", "wakes"))).status).toBe(200);
+  });
+
+  it("is taken away while it is being raised, and neither waits for the other", async () => {
+    await kept({ key: "weekly-notes", every: { days: ["monday"], at: "09:00" }, text: "Notes." });
+    const db = drizzleOf(h.database);
+    const { away } = await db.transaction(async (tx) => {
+      // As a raising does: the account's runner is held, and the wake moved behind it.
+      await tx
+        .select({ delivered: agentRunners.delivered })
+        .from(agentRunners)
+        .where(eq(agentRunners.personId, miraId))
+        .for("update");
+      const answer = send(alice, "DELETE", agentPath("mira", "wakes", "weekly-notes"));
+      await vi.waitFor(async () => {
+        const { rows } = await db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        expect(rows).not.toHaveLength(0);
+      }, 10_000);
+      await tx
+        .update(agentWakes)
+        .set({ at: new Date("2027-01-04T00:00:00.000Z") })
+        .where(and(eq(agentWakes.personId, miraId), eq(agentWakes.key, "weekly-notes")));
+      return { away: answer };
+    });
+    expect((await away).status).toBe(200);
+    expect(await list()).toEqual([]);
+    expect(await raised("wake:weekly-notes")).toHaveLength(1);
+  });
+});

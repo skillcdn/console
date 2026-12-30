@@ -156,6 +156,7 @@ export const REFUSALS = {
   "setup.not_found": 404,
   "signal.not_offered": 400,
   "signal.too_many": 429,
+  "wake.comes_again": 409,
   "wake.not_found": 404,
   "wake.too_many": 409,
   "secret.not_found": 404,

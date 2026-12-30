@@ -160,6 +160,8 @@ export const MAX_OWN_WAKES = 20;
 export const MAX_OWN_WAKE_DAYS = 31;
 /** What a wake to come is called where the account names none. */
 export const OWN_WAKE_KEY = "wake";
+/** The most hours that lie between two times of a wake that comes again (ADR-0397); the least is one. */
+export const MAX_WAKE_EVERY_HOURS = MAX_OWN_WAKE_DAYS * 24;
 /**
  * Where an agent account listens by its own word (ADR-0190, ADR-0216, ADR-0323): how many
  * conversations it leaves out of what is gathered for it, where one more is refused; and how

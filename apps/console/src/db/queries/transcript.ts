@@ -47,6 +47,7 @@ import {
   transcriptSessions,
 } from "../schema.js";
 import { AGENTS_CHANNEL, signalsRecorded } from "./agent-runners.js";
+import { noteWakesTaken } from "./agent-wakes.js";
 import { tellAgent } from "./changes.js";
 import { type PersonRecord, personColumns, refuseOut, stillIn, toPerson } from "./people.js";
 
@@ -989,6 +990,18 @@ export async function appendEvents(
       // What its agent is at from here on (ADR-0332). Whether a signal waited and whose word it
       // was is the signal's record: read for a batch that hands one over, which few do.
       const signals = await signalsRecorded(tx, account.id, signalsIn(rows));
+      // Where a wake the account keeps for itself was handed over, for how its turn goes to be
+      // read from there (ADR-0397).
+      await noteWakesTaken(
+        tx,
+        account.id,
+        sessionId,
+        rows.flatMap((row) =>
+          signalsIn([row]).flatMap((signal) =>
+            signals.get(signal)?.sender?.is === "own" ? [{ signal, n: row.n }] : [],
+          ),
+        ),
+      );
       const before = workKept(locked.work, locked.events);
       const work = {
         ...workAfter(before, rows, now, {

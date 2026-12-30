@@ -140,6 +140,7 @@ import {
   type RestMember,
   type RestNotificationSettings,
   type RestOutsiderErased,
+  type RestOwnWake,
   type RestPackConnectStarted,
   type RestPerson,
   type RestPersonFound,
@@ -191,9 +192,11 @@ import {
 import type { WakePart } from "../wake-text.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
 import { workspaceLineProblem } from "../workspace-lines.js";
+import { momentOn, wallClockIn } from "../zone-clock.js";
 import { joined, own } from "./answers.js";
 import { allKept, callsCameTo } from "./calls.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
+import { rhythmOf } from "./comes-again.js";
 import {
   accountNamedAt,
   type CredentialStore,
@@ -7692,6 +7695,7 @@ const OWN_WAKE_FLAGS: OptionSpec = {
   in: { type: "string" },
   at: { type: "string" },
   on: { type: "string" },
+  every: { type: "string" },
   key: { type: "string" },
   cancel: { type: "boolean" },
 };
@@ -7699,51 +7703,9 @@ const OWN_WAKE_FLAGS: OptionSpec = {
 const ownWakeUsage = (): string =>
   `Say when, or nothing for now: ${formsToRun(
     'console agent wake me ["<words>"] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]',
+    'console agent wake me "<words>" --every <day|monday,…|month|4h> --at <HH:MM> --key <name>',
     "console agent wake me --cancel [--key <name>]",
   )}`;
-
-/**
- * What a zone's clock says at a moment, the year down to the minute, as the milliseconds of a
- * clock that knows no zone: two of them are apart by what the zone's clock says between them.
- * In the machine's own zone where the zone names none.
- */
-function wallClockIn(zone: string | undefined, at: Date): number {
-  const shape = {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  } as const;
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = new Intl.DateTimeFormat("en-GB", {
-      ...shape,
-      ...(zone === undefined ? {} : { timeZone: zone }),
-    }).formatToParts(at);
-  } catch {
-    parts = new Intl.DateTimeFormat("en-GB", shape).formatToParts(at);
-  }
-  const of = (type: string): number =>
-    Number(parts.find((part) => part.type === type)?.value ?? "0");
-  return Date.UTC(of("year"), of("month") - 1, of("day"), of("hour"), of("minute"));
-}
-
-/**
- * The moment a zone's clock says an hour and a minute on a day (ADR-0218). The zone's clock is
- * ahead of the world's by so much about then, read twice, since the first reading may lie
- * across a night the clock is put forward or back. An hour the clock skips that day is no hour
- * of it: the moment is then the one first counted, just past the hour that is not there.
- */
-function momentOn(day: string, minutes: number, zone: string | undefined): Date {
-  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  const asked = Date.UTC(year, month - 1, date, 0, minutes);
-  const ahead = (at: number): number => wallClockIn(zone, new Date(at)) - at;
-  const first = asked - ahead(asked);
-  const second = asked - ahead(first);
-  return new Date(wallClockIn(zone, new Date(second)) === asked ? second : first);
-}
 
 /**
  * The day `--on` names, as a task's `--due` takes one, today being what the zone's clock says.
@@ -7857,9 +7819,40 @@ export function ownWakeMoment(
   return undefined;
 }
 
+/** The command that takes a wake of the account's own away, as its answers print it. */
+const takesAway = (key: string): string =>
+  lineToRun(`console agent wake me --cancel${key === OWN_WAKE_KEY ? "" : ` --key ${key}`}`);
+
+/**
+ * What is said of a wake kept for later. Of one that is raised once, that it is, and what keeps
+ * one that comes again (ADR-0397): an account that keeps the next one at each raising loses its
+ * duty with the first turn that is cut, and here is where it learns that it need not. Of one
+ * that comes again, that nothing is kept for its next time, and what its words are for.
+ */
+function wakeKeptAnswer(kept: RestOwnWake, replaced: RestOwnWake | undefined): string {
+  const place =
+    replaced === undefined ? [] : [`It took the place of: ${formatOwnWakeLine(replaced)}`];
+  return (
+    kept.every === undefined
+      ? [
+          `Kept: ${formatOwnWakeLine(kept)}`,
+          ...place,
+          `Take it away: ${takesAway(kept.key)}`,
+          "It is raised once, and a second under its name takes its place. Work that comes again is kept once: --every day --at 09:00 --key <name> (or --every monday,thursday, --every month --on 1, --every 4h).",
+        ]
+      : [
+          `Kept: ${formatOwnWakeLine(kept)}`,
+          ...place,
+          "It comes by itself until it is taken away: keep nothing for its next time. The session it reaches may know nothing but its words: what to do, where the answer goes, and on whose word.",
+          `Change it: the same command under --key ${kept.key}; said without words, its words stay. Take it away: ${takesAway(kept.key)}`,
+        ]
+  ).join("\n");
+}
+
 // A wake an agent account raises for itself (ADR-0145), by its own command: now, for whoever
-// prepared its machine or signed something in there to say so and for the agent to go on; or
-// kept for a moment to come, for an agent that has something to look at again.
+// prepared its machine or signed something in there to say so and for the agent to go on; kept
+// for a moment to come, for an agent that has something to look at again; or one that comes
+// again by itself (ADR-0397), for what it was told to do each morning or each Monday.
 const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, OWN_WAKE_FLAGS);
   const [, words, ...rest] = positionals;
@@ -7870,6 +7863,17 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   if (key !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(key)) {
     throw misuse(
       `Not a name for a wake, which is up to 40 lowercase letters, digits and hyphens: ${key}`,
+    );
+  }
+  const often = text(values, "every");
+  const when = { in: text(values, "in"), at: text(values, "at"), on: text(values, "on") };
+  const rhythm = often === undefined ? undefined : rhythmOf({ every: often, ...when });
+  if (rhythm !== undefined && "problem" in rhythm) {
+    throw misuse(rhythm.problem);
+  }
+  if (rhythm !== undefined && (key === undefined || key === OWN_WAKE_KEY)) {
+    throw misuse(
+      "A wake that comes again has a name of its own, by which it is changed and taken away: --key <name>, as --key morning-report",
     );
   }
   const session = await open(io, values);
@@ -7886,20 +7890,22 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   }
   const said = ((await bodyOf(io, values, words)) ?? "").trim();
   const me = await session.client.me();
-  const at = ownWakeMoment(
-    { in: text(values, "in"), at: text(values, "at"), on: text(values, "on") },
-    me.workspace.timeZone ?? undefined,
-    new Date(io.now()),
-  );
+  // The console counts the times of one that comes again by the clock: a moment is said of one
+  // that comes every so many hours, its first, and of one that is raised once.
+  const at =
+    rhythm !== undefined && rhythm.every.hours === undefined
+      ? undefined
+      : ownWakeMoment(when, me.workspace.timeZone ?? undefined, new Date(io.now()));
   const raised = await session.client.raiseOwnWake({
     ...(said.length === 0 ? {} : { text: said }),
     ...(at === undefined ? {} : { at: at.toISOString() }),
     ...(key === undefined ? {} : { key }),
+    ...(rhythm === undefined ? {} : { every: rhythm.every }),
   });
   answer(io, session, raised, () =>
     raised.kept === null
       ? `Raised, as signal #${raised.signal?.number ?? "?"} of your record: your runner takes it as it takes any wake.`
-      : `Kept: ${formatOwnWakeLine(raised.kept)}\nTake it away: ${lineToRun(`console agent wake me --cancel${raised.kept.key === OWN_WAKE_KEY ? "" : ` --key ${raised.kept.key}`}`)}\nA second under the same name takes its place.`,
+      : wakeKeptAnswer(raised.kept, raised.replaced),
   );
   return EXIT.ok;
 };
@@ -7993,6 +7999,32 @@ function isOwnForm(args: readonly string[], flags: OptionSpec): boolean {
   return positionals[0] === "me";
 }
 
+// A wake an agent account keeps for itself, taken away by a supervisor of it (ADR-0397), as one
+// that comes again is when its work is nobody's any more. Keeping one is the account's own.
+const takeWakeAway = async (
+  io: CliIo,
+  values: Values,
+  positionals: readonly string[],
+): Promise<number> => {
+  const key = text(values, "key");
+  const [given, ...rest] = positionals;
+  if (given === undefined || rest.length > 0 || key === undefined || !on(values, "cancel")) {
+    throw misuse(
+      `What an account keeps for itself is its own to keep, and a supervisor's to take away: ${lineToRun("console agent wake <handle> --cancel --key <name>")}. To have it keep one, tell it so: ${lineToRun('console agent tell <handle> "<words>"')}`,
+    );
+  }
+  const session = await open(io, values);
+  const handle = await accountOf(session, given);
+  await supervising(session, handle, () => session.client.cancelOwnWake(key, handle));
+  answer(
+    io,
+    session,
+    own("console agent wake <handle> --cancel", { handle, cancelled: key }),
+    () => `The wake ${key} of @${handle} is taken away, and it is told so with what wakes it next.`,
+  );
+  return EXIT.ok;
+};
+
 // A supervisor's signal to an agent account (ADR-0085): a tell, an interruption, a stop, a start
 // with the same conversation or with a new one, a wake; in their own name, on the account's
 // record. What it says is given as words, or with --file, or on standard input as `-`.
@@ -8010,12 +8042,17 @@ const agentSignal = async (
   if (kind === "reset" && isOwnForm(args, { file: { type: "string" } })) {
     return ownReset(args, io);
   }
-  // A tell alone may wait (ADR-0214): the flag is no other signal's, and is refused there.
+  // A tell alone may wait (ADR-0214): the flag is no other signal's, and is refused there. And
+  // `wake` alone takes a wake the account keeps for itself away (ADR-0397).
   const { values, positionals } = parse(args, {
     file: { type: "string" },
     ...(kind === "tell" ? { waits: { type: "boolean" } } : {}),
+    ...(kind === "wake" ? { cancel: { type: "boolean" }, key: { type: "string" } } : {}),
   });
   const [given, words, ...rest] = positionals;
+  if (on(values, "cancel") || text(values, "key") !== undefined) {
+    return takeWakeAway(io, values, positionals);
+  }
   const needs = WORDED_SIGNALS[kind]?.needs === true;
   const usage = `Say whom${needs ? " and what" : ""}: ${lineToRun(`console agent ${kind} <handle> ${needs ? '"<words>"' : '["<words>"]'} [--file <path>]${kind === "tell" ? " [--waits]" : ""}`)}`;
   if (namesItself(given)) {
@@ -10910,17 +10947,25 @@ const agent: Command = async (args, io) => {
     // How large its conversation is (ADR-0233), for whoever reads its transcript: read beside
     // where it listens, and left out where the asker does not.
     // And how it takes whom there (ADR-0355), which the same answer holds.
-    const [said, conversation] = await Promise.all([
+    // And its wakes that come again (ADR-0397), with how the last of each went.
+    const reads = found.supervised || found.hours !== undefined;
+    const [said, conversation, wakes] = await Promise.all([
       session.client
         .listens(handle)
         .then((kept) => ({ listens: kept.items, writers: kept.writers ?? [] }))
         .catch(() => ({ listens: [], writers: [] })),
-      found.supervised || found.hours !== undefined
+      reads
         ? session.client
             .agentTurns(handle, { since: new Date(io.now()).toISOString(), limit: 1 })
             .then((read) => read.conversation ?? undefined)
             .catch(() => undefined)
         : undefined,
+      reads
+        ? session.client
+            .ownWakes(handle)
+            .then((kept) => kept.items.filter((wake) => wake.every !== undefined))
+            .catch(() => [])
+        : [],
     ]);
     answer(
       io,
@@ -10929,8 +10974,9 @@ const agent: Command = async (args, io) => {
         ...(said.listens.length === 0 ? {} : { listens: said.listens }),
         ...(said.writers.length === 0 ? {} : { writers: said.writers }),
         ...(conversation === undefined ? {} : { conversation }),
+        ...(wakes.length === 0 ? {} : { wakes }),
       }),
-      () => formatAgent(found, io.now(), said.listens, conversation, said.writers),
+      () => formatAgent(found, io.now(), said.listens, conversation, said.writers, wakes),
     );
     return EXIT.ok;
   }

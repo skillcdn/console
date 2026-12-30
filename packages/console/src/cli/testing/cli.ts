@@ -170,6 +170,8 @@ export const MISSING = refusalOf(404, "not_found", "Nothing here.");
 
 /** What an account that listens nowhere, that took no turn, and whose plate is empty is answered. */
 export const NO_LISTENS: Answer = { body: { items: [], revision: 0 } };
+/** An account that keeps no wake for later, as the console answers it. */
+export const NO_WAKES: Answer = { body: { items: [] } };
 export const NO_TURNS: Answer = {
   body: { items: [], more: false, since: WHEN, conversation: null },
 };

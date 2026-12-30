@@ -344,6 +344,7 @@ export const en = {
     "agent.too_many_reports":
       "The account's session reported as many turns within the hour as it may.",
     "wake.too_many": "The account keeps as many wakes for later as it may.",
+    "wake.comes_again": "A wake that comes again has that name.",
     "agent.stopped":
       "A supervisor stopped the agent: it begins no conversation for itself until a supervisor starts it again.",
     "wake.not_found": "The account keeps no wake of that name.",

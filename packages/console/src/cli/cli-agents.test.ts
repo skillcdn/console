@@ -11,6 +11,7 @@ import {
   memoryFiles,
   NO_LISTENS,
   NO_TURNS,
+  NO_WAKES,
   OPEN_RUNS,
   pageOf,
   peopleOf,
@@ -187,6 +188,7 @@ describe("configuring, as the person", () => {
       ],
       "GET /api/v1/agents/mira": { body: mira },
       "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     const listed = await cli("agents");
@@ -216,6 +218,7 @@ describe("configuring, as the person", () => {
           revision: 4,
         },
       },
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     const heard = await listening.cli("agent mira");
@@ -243,6 +246,7 @@ describe("configuring, as the person", () => {
         ...accounts("mira"),
         "GET /api/v1/agents/mira": { body: mira },
         "GET /api/v1/agents/mira/listens": { body: { items: [row], revision: 1 } },
+        "GET /api/v1/agents/mira/wakes": NO_WAKES,
         "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
       });
       expect((await one.cli("agent mira")).out().includes("is followed again once")).toBe(note);
@@ -367,6 +371,7 @@ describe("configuring, as the person", () => {
       ],
       "GET /api/v1/agents/mira": { body: waiting("member") },
       "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     const said = async () => {
@@ -790,6 +795,7 @@ describe("configuring, as the person", () => {
         "GET /api/v1/agents/mira/turns?since=2031-03-03T01%3A00%3A00.000Z&limit=1": {
           body: { items: [], more: false, since: "2031-03-03T01:00:00.000Z", conversation },
         },
+        "GET /api/v1/agents/mira/wakes": NO_WAKES,
         "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z": NO_TURNS,
         "GET /api/v1/agents/mira/listens": NO_LISTENS,
         "GET /api/v1/agents/mira": {
@@ -1007,7 +1013,11 @@ describe("configuring, as the person", () => {
       expect(later.out()).toContain(
         "Kept: to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.",
       );
-      expect(later.out()).toContain("Take it away: console agent wake me --cancel\nA second ");
+      // That it is raised once, and what keeps one that comes again (ADR-0397): here, where an
+      // account that keeps the next one at each raising reads it.
+      expect(later.out()).toContain(
+        "Take it away: console agent wake me --cancel\nIt is raised once, and a second under its name takes its place. Work that comes again is kept once: --every day --at 09:00 --key <name>",
+      );
       // At an hour of the workspace's clock, the next time it says so: 14:30 in Seoul is 05:30
       // of the same day, since it is 12:10 there; under a name of its own, with no words.
       const clock = await cli("agent wake me --at 14:30 --key deploy", at);
@@ -1085,6 +1095,87 @@ describe("configuring, as the person", () => {
       }
       // --key is read before the console is asked who is asking; the rest before the wake is sent.
       expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/agents/me/wakes");
+    });
+
+    it("comes again where it is said how often, the times left to the console to count (ADR-0397)", async () => {
+      const every = { days: ["monday"], at: "09:00" };
+      const report = kept({
+        key: "week-report",
+        at: "2026-11-23T00:00:00.000Z",
+        text: "Write the week's report.",
+        every,
+      });
+      const { calls, cli, refuses } = waking(
+        { status: 201, body: { signal: null, kept: report } },
+        {
+          status: 201,
+          body: { signal: null, kept: { ...report, every: { at: "10:00" } }, replaced: report },
+        },
+        { status: 201, body: { signal: null, kept: { ...report, every: { hours: 4 } } } },
+      );
+      const said = await cli(
+        'agent wake me "Write the week\'s report." --every monday --at 9:00 --key week-report',
+        at,
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        text: "Write the week's report.",
+        key: "week-report",
+        every,
+      });
+      expect(said.out()).toBe(
+        [
+          "Kept: comes again  week-report  every Monday at 09:00, next 2026-11-23T00:00:00.000Z; not raised yet; kept since 2026-11-20T03:10:20.000Z  Write the week's report.",
+          "It comes by itself until it is taken away: keep nothing for its next time. The session it reaches may know nothing but its words: what to do, where the answer goes, and on whose word.",
+          "Change it: the same command under --key week-report; said without words, its words stay. Take it away: console agent wake me --cancel --key week-report\n",
+        ].join("\n"),
+      );
+      // Moved without words, which stay: what it took the place of is said.
+      const moved = await cli("agent wake me --every day --at 10:00 --key week-report", at);
+      expect(calls.at(-1)?.body).toEqual({ key: "week-report", every: { at: "10:00" } });
+      expect(moved.out()).toContain(
+        "It took the place of: comes again  week-report  every Monday at 09:00, next",
+      );
+      // Every so many hours, the first at an hour of the workspace's clock where one is said.
+      await cli('agent wake me "Look." --every 4h --at 14:30 --key week-report', at);
+      expect(calls.at(-1)?.body).toEqual({
+        text: "Look.",
+        key: "week-report",
+        every: { hours: 4 },
+        at: "2026-11-20T05:30:00.000Z",
+      });
+      // What is said otherwise is answered with the form to type, before the console is asked.
+      const before = calls.length;
+      await refuses("agent wake me look --every 10m --key look", "a job of your runner looks", at);
+      await refuses("agent wake me look --every day --key look", "--every day --at 09:00", at);
+      for (const key of ["", " --key wake"]) {
+        await refuses(
+          `agent wake me look --every day --at 09:00${key}`,
+          "A wake that comes again has a name of its own",
+          at,
+        );
+      }
+      expect(calls).toHaveLength(before);
+    });
+
+    it("is taken away by a supervisor of the account, who keeps none for it", async () => {
+      const { calls, cli, refuses } = fakeConsole({
+        ...accounts("mira"),
+        "DELETE /api/v1/agents/mira/wakes/week-report": { body: { items: [] } },
+      });
+      const gone = await cli("agent wake mira --cancel --key week-report");
+      expect(calls.at(-1)?.key).toBe("DELETE /api/v1/agents/mira/wakes/week-report");
+      expect(gone.out()).toBe(
+        "The wake week-report of @mira is taken away, and it is told so with what wakes it next.\n",
+      );
+      const before = calls.length;
+      for (const args of [
+        "agent wake mira --cancel",
+        "agent wake mira --key week-report",
+        "agent wake mira words --cancel --key week-report",
+      ]) {
+        await refuses(args, "console agent wake <handle> --cancel --key <name>");
+      }
+      expect(calls).toHaveLength(before);
     });
 
     it("stands over the record while it is kept, which holds it once it is raised", async () => {
@@ -1175,6 +1266,7 @@ describe("configuring, as the person", () => {
     const { cli } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
       "GET /api/v1/agents/mira/turns?since=2026-10-09T10%3A00%3A00.000Z&limit=1": NO_TURNS,
       "GET /api/v1/agents/mira": [
@@ -1271,6 +1363,7 @@ describe("configuring, as the person", () => {
     const { cli } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
       "GET /api/v1/agents/mira/turns?since=2026-10-09T10%3A00%3A00.000Z&limit=1": NO_TURNS,
       "GET /api/v1/agents/mira": [
         {

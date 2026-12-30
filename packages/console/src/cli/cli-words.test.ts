@@ -194,7 +194,7 @@ describe("the console command", () => {
     // An account's own wake that was mistyped is answered with the options of its own form,
     // wherever `me` stands among them, and never with a supervisor's.
     const ownWake =
-      "Its own are --file, --in, --at, --on, --key, --cancel; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
+      "Its own are --file, --in, --at, --on, --every, --key, --cancel; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
     expect(await said("agent", "wake", "me", "--bogus")).toBe(
       `Not an option of this command: --bogus. ${ownWake}`,
     );
@@ -206,7 +206,7 @@ describe("the console command", () => {
     );
     // A supervisor's is answered with its own.
     expect(await said("agent", "wake", "mira", "--in", "5")).toBe(
-      "Not an option of this command: --in. Its own are --file; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n",
+      "Not an option of this command: --in. Its own are --file, --cancel, --key; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n",
     );
     // A form that is typed as a flag has its page from --help and from the line after a
     // mistake, and a folder or a name that reads as its word does not.

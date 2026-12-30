@@ -216,6 +216,7 @@ entry ./api
 ./api MAX_URL_LENGTH
 ./api MAX_USAGE_WINDOW_NAME_LENGTH
 ./api MAX_VERSIONS_PER_DOCUMENT
+./api MAX_WAKE_EVERY_HOURS
 ./api MAX_WORKERS
 ./api MAX_WORKSPACE_LINE_LENGTH
 ./api MAX_WRITERS_ASKED
@@ -325,6 +326,8 @@ entry ./api
 ./api USAGE_NEAR
 ./api USAGE_SAID_TOGETHER_MS
 ./api VERSION_HEADER
+./api WAKE_DAYS
+./api WAKE_ENDS
 ./api WAKE_SOURCE_REASONS
 ./api WAKE_SOURCE_STATES
 ./api WEEK_STARTS
@@ -353,11 +356,13 @@ entry ./api
 ./api connectPath
 ./api consoleRange
 ./api createClient
+./api daysOf
 ./api decisionFilePath
 ./api decisionPath
 ./api describeService
 ./api deskRemoteOf
 ./api documentPathsIn
+./api everyWords
 ./api fillRules
 ./api fillTemplate
 ./api filledSettings
@@ -393,6 +398,7 @@ entry ./api
 ./api isSecretHost
 ./api isSecretName
 ./api isSignInFailure
+./api isWorkdays
 ./api isWriterId
 ./api judgeClient
 ./api judgeConsole
@@ -403,6 +409,7 @@ entry ./api
 ./api mentionsKept
 ./api messengersOf
 ./api messengersProblem
+./api momentOn
 ./api nameOf
 ./api namedServicesOf
 ./api normalizeConnectCode
@@ -636,6 +643,7 @@ entry ./api
 ./api restReachedDecisionSchema
 ./api restReportInputSchema
 ./api restReportSchema
+./api restRhythmSchema
 ./api restRulesInputSchema
 ./api restRulesPluginSchema
 ./api restRulesSchema
@@ -1024,6 +1032,7 @@ entry ./api
 ./api type RestReachedDecision
 ./api type RestReport
 ./api type RestReportInput
+./api type RestRhythm
 ./api type RestRules
 ./api type RestRulesInput
 ./api type RestRulesPlugin
@@ -1140,6 +1149,8 @@ entry ./api
 ./api type UsageReading
 ./api type Version
 ./api type VersionRange
+./api type WakeDay
+./api type WakeEnd
 ./api type WakePart
 ./api type WakeSourceReason
 ./api type WakeSourceState
@@ -1159,6 +1170,7 @@ entry ./api
 ./api wakePartsOf
 ./api wakeTextOf
 ./api wakerOfSource
+./api wallClockIn
 ./api withoutForbiddenCodePoints
 ./api withoutRepeatedJoiners
 ./api worksInCloud

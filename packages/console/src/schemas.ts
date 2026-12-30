@@ -91,6 +91,7 @@ import {
   MAX_TRANSCRIPT_TEXT_BYTES,
   MAX_URL_LENGTH,
   MAX_USAGE_WINDOW_NAME_LENGTH,
+  MAX_WAKE_EVERY_HOURS,
   MAX_WORKERS,
   MAX_WORKSPACE_LINE_LENGTH,
   MIN_HANDLE_LENGTH,
@@ -149,6 +150,8 @@ import {
   TRANSCRIPT_KINDS,
   TURN_ENDS,
   UNKNOWN_WRITERS,
+  WAKE_DAYS,
+  WAKE_ENDS,
   WAKE_SOURCE_STATES,
   WEEK_STARTS,
   WRITER_HOWS,
@@ -1520,24 +1523,65 @@ export const restRunnerHeartbeatInputSchema = z.object({
 export type RestRunnerHeartbeatInput = z.infer<typeof restRunnerHeartbeatInputSchema>;
 
 /**
+ * How often a wake of an agent account's own comes again (ADR-0397): every so many `hours`; or
+ * at the hour `at` of the workspace's clock, on each of `days`, on the day `monthDay` of each
+ * month, the month's last where it has no such day, or every day where it names neither.
+ */
+export const restRhythmSchema = z.object({
+  days: z.optional(z.array(z.enum(WAKE_DAYS)).check(z.minLength(1), z.maxLength(7))),
+  monthDay: z.optional(z.int().check(z.gte(1), z.lte(31))),
+  at: z.optional(z.string().check(z.regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/))),
+  hours: z.optional(z.int().check(z.gte(1), z.lte(MAX_WAKE_EVERY_HOURS))),
+});
+export type RestRhythm = z.infer<typeof restRhythmSchema>;
+
+/**
  * A wake an agent account raises for itself (ADR-0145), by its own command: now, or at a moment
  * to come, under a name of which one stands at a time. Its words are the account's own.
  */
 export const restOwnWakeInputSchema = z.object({
+  /** Left out of one that comes again and is kept already, its words stay. */
   text: z.optional(paragraphs(MAX_SIGNAL_LENGTH)),
-  /** When it is raised; left out, now. */
+  /** When it is raised; left out, now. Of one that comes again every so many hours, the first time. */
   at: z.optional(instant),
   /** What a wake to come is called: a second under the name takes the first one's place. */
   key: z.optional(ownWakeKey),
+  /** How often it comes again (ADR-0397), under a name of its own; left out, it is raised once. */
+  every: z.optional(
+    restRhythmSchema.check(
+      z.refine(
+        (every) =>
+          every.hours === undefined
+            ? every.at !== undefined && (every.days === undefined || every.monthDay === undefined)
+            : every.at === undefined && every.days === undefined && every.monthDay === undefined,
+        "either hours alone, or an hour of the clock (at) with days, with monthDay or with neither",
+      ),
+    ),
+  ),
 });
 export type RestOwnWakeInput = z.infer<typeof restOwnWakeInputSchema>;
 
-/** A wake an agent account keeps for later: what it is called, when it is raised, and its words. */
+/**
+ * A wake an agent account keeps for later: what it is called, when it is raised, and its words.
+ * Of one that comes again (ADR-0397), `at` is the next time, and what the console knows of the
+ * last is said: when it was raised, as which signal, and how the turn that took it ended.
+ */
 export const restOwnWakeSchema = z.object({
   key: z.string(),
   at: instant,
   text: z.string(),
   createdAt: instant,
+  every: z.optional(restRhythmSchema),
+  /** The last time it was raised; left out before the first. `how` is `null` where the console does not know. */
+  last: z.optional(
+    z.object({
+      signal: z.int().check(z.positive()),
+      at: instant,
+      how: z.nullable(z.enum(WAKE_ENDS)),
+    }),
+  ),
+  /** How many times came while the last one raised waited, or while none could be raised, and the first of them. */
+  passed: z.optional(z.object({ times: z.int().check(z.positive()), since: instant })),
 });
 export type RestOwnWake = z.infer<typeof restOwnWakeSchema>;
 
@@ -1545,6 +1589,8 @@ export type RestOwnWake = z.infer<typeof restOwnWakeSchema>;
 export const restOwnWakeRaisedSchema = z.object({
   signal: z.nullable(restSignalRef),
   kept: z.nullable(restOwnWakeSchema),
+  /** The wake whose place the one kept took: the account kept it under the same name. */
+  replaced: z.optional(restOwnWakeSchema),
 });
 export type RestOwnWakeRaised = z.infer<typeof restOwnWakeRaisedSchema>;
 

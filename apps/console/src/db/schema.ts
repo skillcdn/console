@@ -27,6 +27,7 @@ import {
   type RestDecisionOption,
   type RestEventData,
   type RestHome,
+  type RestRhythm,
   type RestTaskLink,
   RUN_STATUSES,
   SECRET_ACCESSES,
@@ -825,7 +826,8 @@ export const agentRunners = pgTable(
  * A wake an agent account keeps for itself for later (ADR-0145): what it is called, of which
  * one stands for an account at a time, when it is raised and with what words, and the agent it
  * was kept through. The worker raises it as a signal when its moment has come, and the row
- * goes with it.
+ * goes with it; of one that comes again (`every`, ADR-0397) the row stays, and moves to its next
+ * time in the transaction that raises it.
  */
 export const agentWakes = pgTable(
   "agent_wakes",
@@ -838,6 +840,18 @@ export const agentWakes = pgTable(
     text: text().notNull(),
     agent: text(),
     createdAt: instant().notNull(),
+    /** How often it comes again, and the zone `at` was counted in: none of one that is raised once. */
+    every: jsonb().$type<RestRhythm>(),
+    zone: text(),
+    /** The number of the signal it was raised as last, and when. */
+    raised: integer(),
+    raisedAt: instant(),
+    /** How many times came since without a wake of their own, that one waiting still, and the first of them. */
+    passed: integer().notNull().default(0),
+    passedSince: instant(),
+    /** Where that signal was handed to the agent: the session, and the event of it that says so. */
+    takenSession: uuid(),
+    takenN: integer(),
   },
   (table) => [
     primaryKey({ columns: [table.personId, table.key] }),

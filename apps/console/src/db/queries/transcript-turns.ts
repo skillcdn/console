@@ -1,4 +1,4 @@
-import { RUNNER_WAKES, type RunnerWake } from "@skillcdn/console/api";
+import { RUNNER_SOURCE, RUNNER_WAKES, type RunnerWake, type TurnEnd } from "@skillcdn/console/api";
 import { and, asc, type Column, eq, gt, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import {
@@ -307,14 +307,15 @@ const toEvent = (row: EventRow): TurnEvent => {
   };
 };
 
-/** The events of a session that something holds of, in order. */
+/** The events of a session that something holds of, in order: the first `most` of them, where that is said. */
 async function eventsWhere(
   database: Database,
-  session: Listed,
+  session: Pick<Listed, "id" | "month">,
   holds: SQL | undefined,
+  most?: number,
 ): Promise<TurnEvent[]> {
   const { rows } = await drizzleOf(database).execute<EventRow>(
-    sql`select ${EVENT} from ${transcriptEvents} where ${and(ofSession(session), holds)} order by ${transcriptEvents.n}`,
+    sql`select ${EVENT} from ${transcriptEvents} where ${and(ofSession(session), holds)} order by ${transcriptEvents.n} ${most === undefined ? sql`` : sql`limit ${most}`}`,
   );
   return rows.map(toEvent);
 }
@@ -355,7 +356,7 @@ async function readInto(
 /** The end of a turn that lies nearest: the last up to an event's number, or the first from it on; nothing where there is none. */
 async function turnEnd(
   database: Database,
-  session: Listed,
+  session: Pick<Listed, "id" | "month">,
   side: "up to" | "from",
   n: number,
 ): Promise<number | undefined> {
@@ -781,4 +782,96 @@ async function conversationOf(
     sessions: sessions.length - reset.index,
     last,
   };
+}
+
+/** How many events that say how a turn went are read of it: more in one turn, and how it went is not said. */
+const MARKS_READ = 200;
+/** How often a turn that did not come through is followed into the one its runner went on with it in. */
+const BROUGHT_BACK = 4;
+
+/**
+ * How the turn went that a signal was handed to an account in (ADR-0397), from the event of the
+ * session that says it was: as `readTurns` tells it, by the events alone that begin and end one,
+ * and no further than the first turn that completed from there on.
+ * A turn that was cut or that an error ended is followed into the next where that is the same
+ * work gone on with: by a word of the runner's own, back from a usage limit or from a cut, or by
+ * the same signal, handed over once more. Nothing where the database keeps no such event.
+ */
+export async function howTurnWent(
+  database: Database,
+  personId: string,
+  handedAt: { readonly signal: number; readonly session: string; readonly n: number },
+): Promise<TurnEnd | undefined> {
+  const db = drizzleOf(database);
+  const months = await attachedMonths(database);
+  let place: { readonly session: string; readonly n: number } = handedAt;
+  let how: TurnEnd | undefined;
+  for (let again = 0; again <= BROUGHT_BACK; again += 1) {
+    const [session] = await db
+      .select({
+        id: transcriptSessions.id,
+        month: transcriptSessions.month,
+        startedAt: transcriptSessions.startedAt,
+        endedAt: transcriptSessions.endedAt,
+      })
+      .from(transcriptSessions)
+      .where(
+        and(eq(transcriptSessions.id, place.session), eq(transcriptSessions.personId, personId)),
+      );
+    if (session === undefined || !months.has(session.month)) {
+      return how;
+    }
+    const end = await turnEnd(database, session, "from", place.n);
+    const events = await eventsWhere(
+      database,
+      session,
+      and(
+        gte(transcriptEvents.n, place.n),
+        end === undefined ? undefined : lte(transcriptEvents.n, end),
+        saying,
+        sql`${data}->>'parent' is null`,
+      ),
+      MARKS_READ,
+    );
+    const [turn, next] = readTurns([
+      { session: { id: session.id, ended: session.endedAt !== null }, events },
+    ]);
+    const same =
+      again === 0 ||
+      turn?.woke.some(
+        (signal) =>
+          signal.number === handedAt.signal ||
+          (signal.source === RUNNER_SOURCE && (signal.kind === "back" || signal.kind === "cut")),
+      ) === true;
+    if (turn === undefined || !same) {
+      return how;
+    }
+    if (events.length === MARKS_READ && next === undefined && turn.how !== "completed") {
+      return undefined;
+    }
+    how = turn.how;
+    if (how === "completed" || how === "under_way") {
+      return how;
+    }
+    if (next !== undefined) {
+      place = { session: session.id, n: next.n };
+      continue;
+    }
+    const [after] = await db
+      .select({ id: transcriptSessions.id })
+      .from(transcriptSessions)
+      .where(
+        and(
+          eq(transcriptSessions.personId, personId),
+          gt(transcriptSessions.startedAt, session.startedAt),
+        ),
+      )
+      .orderBy(asc(transcriptSessions.startedAt), asc(transcriptSessions.id))
+      .limit(1);
+    if (after === undefined) {
+      return how;
+    }
+    place = { session: after.id, n: 1 };
+  }
+  return how;
 }

@@ -317,6 +317,19 @@ export const RUNNER_JOB_ENDS = ["ok", "failed", "timeout", "unstarted"] as const
 
 export type RunnerJobEnd = (typeof RUNNER_JOB_ENDS)[number];
 
+/** The days of the week, as a wake that comes again names those it comes on (ADR-0397). */
+export const WAKE_DAYS = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const;
+
+export type WakeDay = (typeof WAKE_DAYS)[number];
+
 /**
  * How a runner's session ended (ADR-0085, ADR-0086): a supervisor stopped the agent, restarted
  * it or reset it; the product's process died, or exited by itself; or a session begun after it
@@ -499,6 +512,14 @@ export const saysTurnUnheard = (event: {
 export const TURN_ENDS = ["completed", "failed", "ended", "under_way"] as const;
 
 export type TurnEnd = (typeof TURN_ENDS)[number];
+
+/**
+ * How it went with the last time a wake that comes again was raised (ADR-0397): `waiting`, no
+ * turn has taken it; or how the turn that took it ended, as its transcript says.
+ */
+export const WAKE_ENDS = ["waiting", ...TURN_ENDS] as const;
+
+export type WakeEnd = (typeof WAKE_ENDS)[number];
 
 /**
  * What a driver says of the tools its product calls where it does not say each as it is called

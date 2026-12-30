@@ -736,12 +736,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       wake: {
         usage:
-          'agent wake <handle> ["<words>"|--file <path>]  |  agent wake me ["<words>"|--file <path>] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me --cancel [--key <name>]',
+          'agent wake <handle> ["<words>"|--file <path>]  |  agent wake <handle> --cancel --key <name>  |  agent wake me ["<words>"|--file <path>] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me ["<words>"|--file <path>] --every <rhythm> [--on <n>] [--at <HH:MM>] --key <name>  |  agent wake me --cancel [--key <name>]',
         synopsis:
-          "Says there is something to do: a supervisor's wake, or the account's own, now or later.",
+          "Says there is something to do: a supervisor's wake, or the account's own, once or repeatedly.",
         about: [
-          "wake <handle>: a supervisor says there is something to do, in words where it helps.",
-          "wake me: the account's own (ADR-0145), on the command signed in as the account: a wake it raises for itself, which its runner takes as any wake, for whoever prepared its machine or signed something in there to say so, and for the agent to come back to something. --in <minutes> or --at <HH:MM>, the next time the workspace's clock says so, keeps it for later instead, one under a name (--key, wake where none is said), a second taking the first one's place; --cancel takes one away. --on <day> with --at names the day of that hour, as a task's --due names one: a date, today, tomorrow or +<n> days on.",
+          "wake <handle>: a supervisor says there is something to do, in words where it helps; --cancel takes away a wake the account keeps for itself, and tells it.",
+          "wake me: the account's own (ADR-0145), on the command signed in as the account, now or, with --in <minutes> or --at <HH:MM>, the next time the workspace's clock says so, once: under a name (--key, wake where none is said), a second taking the first one's place. --on <day> with --at names the day, as a task's --due does: a date, today, tomorrow or +<n>.",
+          "--every: one that comes again by itself until --cancel takes it away (ADR-0397), for what is to be done each morning or each Monday, under a --key of its own: day, weekday or monday,thursday at --at; month on the day --on says (31: the last of a shorter one) at --at; or <n>h. Said again without words, its words stay. What came while it waited is one wake; console agent signals me says how the last one went.",
           "A wake and a new conversation (console agent reset me), and nothing else, are an account's own: what tells, stops or starts an agent stays its supervisors'.",
         ].join("\n\n"),
         limits: [
@@ -749,9 +750,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         refusals: [
           "agent.not_found: no agent account has that handle, or it is not yours to see",
-          "auth.forbidden: only a supervisor of the account wakes it",
+          "auth.forbidden: only a supervisor of the account wakes it, or takes a wake of its own away",
           `signal.too_many, of wake me: the account raised as many wakes for itself within the hour as it may, ${MAX_OWN_WAKES_PER_HOUR}`,
           `wake.too_many: the account keeps as many wakes for later as it may, ${MAX_OWN_WAKES}; take one away with --cancel`,
+          "wake.comes_again: that name is one that comes again, and one raised once takes no place of it",
           "wake.not_found: the account keeps no wake of that name",
         ],
       },

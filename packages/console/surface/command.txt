@@ -142,10 +142,13 @@ console agent turns <handle|me> --before
 console agent turns <handle|me> --limit
 console agent turns <handle|me> --since
 console agent wake <handle>
+console agent wake <handle> --cancel
 console agent wake <handle> --file
+console agent wake <handle> --key
 console agent wake me
 console agent wake me --at
 console agent wake me --cancel
+console agent wake me --every
 console agent wake me --file
 console agent wake me --in
 console agent wake me --key

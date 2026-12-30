@@ -1,10 +1,18 @@
 import { MAX_OWN_WAKES_PER_HOUR } from "@skillcdn/console/api";
 import { packNoteReadableBy } from "../auth/policy.js";
+import { againLine, passedLine, zoneOf } from "../comes-again.js";
 import type { Database } from "../db/client.js";
 import { drizzleOf } from "../db/client.js";
-import { RunnerError, sendSignal } from "../db/queries/agent-runners.js";
+import { RunnerError, type SignalInput, sendSignal } from "../db/queries/agent-runners.js";
 import { lapseSecretOffers } from "../db/queries/agent-secret-offers.js";
-import { dueOwnWakes, OwnWakeGone, takeOwnWake } from "../db/queries/agent-wakes.js";
+import {
+  dueOwnWakes,
+  OwnWakeGone,
+  type OwnWakeRecord,
+  raiseAgain,
+  recountOwnWakes,
+  takeOwnWake,
+} from "../db/queries/agent-wakes.js";
 import { accountsOfAgent } from "../db/queries/agents.js";
 import {
   accountsToBrief,
@@ -29,7 +37,9 @@ import {
   packRoundsStill,
   recordPackRound,
 } from "../db/queries/pack-notes.js";
+import type { PersonRecord } from "../db/queries/people.js";
 import { forgetTelling, holdTold, noticeToldOf } from "../db/queries/plugin-notices.js";
+import { lastOf } from "../db/queries/wake-ends.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import { MemberOutError } from "../errors.js";
 import type { Logger } from "../logger.js";
@@ -295,7 +305,7 @@ export class BoardWakes {
           // An offered secret whose days ran out (ADR-0169): its value is gone from the row
           // from here on, whoever reads the account's listing or does not. Nobody is woken.
           await lapseSecretOffers(this.#database, workspaceId, now);
-          woke += await this.#own(workspaceId, now);
+          woke += await this.#own(workspaceId, settings.timeZone, now);
         }
         return { woke, more, failed };
       });
@@ -574,9 +584,13 @@ export class BoardWakes {
    * transaction that raises it. The hour's bound on an account's own wakes holds here as it
    * does for one raised at once: a wake that is due while the hour is full stays kept, and is
    * raised by a later pass, when the hour has room. One that cannot be raised costs no other.
+   * One that comes again (ADR-0397) stays kept and moves to its next time, by the workspace's
+   * clock as it is set now.
    */
-  async #own(workspaceId: string, now: Date): Promise<number> {
+  async #own(workspaceId: string, timeZone: string | null, now: Date): Promise<number> {
     const database = this.#database;
+    const zone = zoneOf(timeZone);
+    await recountOwnWakes(database, workspaceId, zone, now);
     /** The accounts whose hour is full: nothing more of theirs is tried in this pass. */
     const full = new Set<string>();
     let raised = 0;
@@ -584,19 +598,26 @@ export class BoardWakes {
       if (full.has(account.id)) {
         continue;
       }
+      const signal: SignalInput = {
+        account,
+        kind: "wake",
+        by: { id: account.id, ...(wake.agent === undefined ? {} : { agent: wake.agent }) },
+        source: "person",
+        key: wake.key,
+        text: wake.text.length === 0 ? OWN_WAKE_WORDS : wake.text,
+        names: [],
+        set: undefined,
+        perHour: this.#ownWakesPerHour,
+        now,
+      };
       try {
+        if (wake.every !== undefined) {
+          raised += (await this.#again(account, wake, wake.every, signal, zone, now)) ? 1 : 0;
+          continue;
+        }
         await sendSignal(database, {
-          account,
-          kind: "wake",
-          by: { id: account.id, ...(wake.agent === undefined ? {} : { agent: wake.agent }) },
-          source: "person",
-          key: wake.key,
-          text: wake.text.length === 0 ? OWN_WAKE_WORDS : wake.text,
-          names: [],
-          set: undefined,
-          perHour: this.#ownWakesPerHour,
+          ...signal,
           within: (tx) => takeOwnWake(tx, account.id, wake),
-          now,
         });
         raised += 1;
       } catch (error) {
@@ -609,6 +630,34 @@ export class BoardWakes {
       }
     }
     return raised;
+  }
+
+  /**
+   * Raises a wake that comes again (ADR-0397), its words with the console's line under them: how
+   * the last time went is read before the transaction, which raises nothing for a row that is no
+   * more as it was read.
+   */
+  async #again(
+    account: PersonRecord,
+    wake: OwnWakeRecord,
+    every: NonNullable<OwnWakeRecord["every"]>,
+    signal: SignalInput,
+    zone: string,
+    now: Date,
+  ): Promise<boolean> {
+    const [last] = await lastOf(this.#database, account.id, [wake]);
+    return raiseAgain(this.#database, {
+      account,
+      wake,
+      every,
+      zone,
+      signal: {
+        ...signal,
+        text: `${signal.text}\n\n${againLine({ key: wake.key, every, zone, last })}`,
+      },
+      passedLine: (passed) => passedLine({ ...passed, zone }),
+      now,
+    });
   }
 
   start(intervalMs: number = BOARD_WAKES_INTERVAL_MS): void {

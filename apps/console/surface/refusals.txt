@@ -177,6 +177,7 @@ transcript.too_fast 429
 transcript.too_many 429
 transcript.too_many_sessions 429
 transcript.unknown_file 400
+wake.comes_again 409
 wake.not_found 404
 wake.too_many 409
 workspace.identity_unavailable 400

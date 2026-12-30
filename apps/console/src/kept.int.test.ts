@@ -427,8 +427,19 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     ],
   },
   "public.agent_wakes": {
-    [TRANSCRIPT]: ["key", "at", "text", "agent"],
-    [BARE]: ["person_id", "created_at"],
+    [TRANSCRIPT]: ["key", "at", "text", "agent", "every"],
+    // With how the last raising of one that comes again went, told by its signal and its events.
+    [BARE]: [
+      "person_id",
+      "created_at",
+      "raised",
+      "raised_at",
+      "passed",
+      "passed_since",
+      "taken_session",
+      "taken_n",
+    ],
+    [WORKSPACE]: ["zone"],
   },
 };
 

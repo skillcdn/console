@@ -124,6 +124,7 @@ export {
   type TaskFilter,
   type Through,
 } from "./client.js";
+export { daysOf, everyWords, isWorkdays } from "./comes-again.js";
 export {
   CLIENT_POLICY,
   CLIENT_PRODUCT,
@@ -309,6 +310,7 @@ export {
   MAX_URL_LENGTH,
   MAX_USAGE_WINDOW_NAME_LENGTH,
   MAX_VERSIONS_PER_DOCUMENT,
+  MAX_WAKE_EVERY_HOURS,
   MAX_WORKERS,
   MAX_WORKSPACE_LINE_LENGTH,
   MIN_HANDLE_LENGTH,
@@ -661,6 +663,7 @@ export {
   type RestReachedDecision,
   type RestReport,
   type RestReportInput,
+  type RestRhythm,
   type RestRules,
   type RestRulesInput,
   type RestRulesPlugin,
@@ -880,6 +883,7 @@ export {
   restReachedDecisionSchema,
   restReportInputSchema,
   restReportSchema,
+  restRhythmSchema,
   restRulesInputSchema,
   restRulesPluginSchema,
   restRulesSchema,
@@ -1123,8 +1127,12 @@ export {
   TURN_UNHEARD_LINES,
   type TurnEnd,
   UNKNOWN_WRITERS,
+  WAKE_DAYS,
+  WAKE_ENDS,
   WAKE_SOURCE_REASONS,
   WAKE_SOURCE_STATES,
+  type WakeDay,
+  type WakeEnd,
   type WakeSourceReason,
   type WakeSourceState,
   WEEK_STARTS,
@@ -1135,3 +1143,4 @@ export {
 } from "./vocabulary.js";
 export { type WakePart, wakePartsOf, wakeTextOf } from "./wake-text.js";
 export { WORKSPACE_LINES, type WorkspaceLine } from "./workspace-lines.js";
+export { momentOn, wallClockIn } from "./zone-clock.js";

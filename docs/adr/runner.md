@@ -1,6 +1,6 @@
 # Decisions: the runner
 
-The runner as a process on an agent account's machine: its `runner.json`, jobs and bounds, how its command and product are kept current, what an update asks of the account, and the end of the product's sign-in.
+The runner as a process on an agent account's machine: its `runner.json`, jobs and bounds, the work that comes again, how its command and product are kept current, what an update asks of the account, and the end of the product's sign-in.
 The service that keeps it and what it measures of the machine are in [runner-service.md](runner-service.md); its session with the product, the signals and the drivers are in [agent-sessions.md](agent-sessions.md); how an account comes onto a machine is in [agent-accounts.md](agent-accounts.md).
 How these pages are kept is in [README.md](README.md).
 
@@ -22,6 +22,17 @@ The account's page shows what the heartbeat says of a job, and works out no next
 Why: a check at an interval costs a turn each time as a wake, and a timer of the operating system differs by system, may need an administrator and is unseen from the board; an account runs any command in a turn already, so a job only moves the running out of one.
 Rejected: leaving out an entry that does not read and running the rest, by which the file says something else than what runs; a job's output kept at the console, bulk to bound and to show as untrusted; a next run worked out on the page, which cannot tell what holds a job back.
 Spec: [runner/jobs.md](../specs/runner/jobs.md), "Jobs"; [runner/the-heartbeat.md](../specs/runner/the-heartbeat.md), "The heartbeat".
+
+## ADR-0397: What an account is to do again and again is a wake that comes again, raised by the console
+
+A wake an account keeps for itself (ADR-0145) may say how often it comes again: every day or on named days at an hour, on a day of the month, or every so many hours, an hour at the least, by the workspace's clock.
+The worker raises it each time and moves it on in the same transaction, and it stays until the account or a supervisor takes it away.
+Times that came while the last one waited are one wake, and what is known of that one, whether a turn took it and how that turn ended, stands with it on the account's record and page.
+One raised once takes no such wake's place.
+Why: a duty kept by a chain, each wake keeping the next, ends with the first turn that is cut, answered in a hurry or compacted, and nothing says so; a skill or a page of the desk leans on the memory that fails there, and a product's own timer ends with its session.
+Rejected: a table and a scheduler of its own for what columns of the row and the worker's pass do; a cron expression, which a wrong word turns into another rhythm unseen; a duty the agent marks as done, a cost at every turn and forgotten like the duty.
+Also a notification for each time not taken, since the manager is told already of whatever keeps an account from its wakes; and a form on the page, since what a duty needs in words is the account's to know.
+Spec: [runner/an-accounts-own-wakes.md](../specs/runner/an-accounts-own-wakes.md), "A wake that comes again".
 
 ## ADR-0132: What a runner writes is bounded by the hour, and its log by its size
 

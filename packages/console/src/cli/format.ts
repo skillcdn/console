@@ -15,6 +15,7 @@ import {
   usageStanding,
   usedHundredths,
 } from "../agent-usage.js";
+import { everyWords } from "../comes-again.js";
 import { describeEvent } from "../feed-words.js";
 import { MAX_COMMENT_MENTIONS } from "../limits.js";
 import { type ListenKind, listenKindOf } from "../listen-kind.js";
@@ -97,6 +98,7 @@ import {
   type RunnerWake,
   type TaskVerdict,
   UNKNOWN_WRITERS,
+  type WakeEnd,
 } from "../vocabulary.js";
 import { WORKSPACE_ADDRESSES, type WorkspaceLine } from "../workspace-lines.js";
 import type { WhyUncalled } from "./calls.js";
@@ -489,6 +491,8 @@ export function formatAgent(
   conversation?: RestAgentConversation | undefined,
   /** How it takes whom at a messenger by its own word (ADR-0355), where the asker reads that. */
   writers: NonNullable<RestListens["writers"]> = [],
+  /** The wakes it keeps that come again (ADR-0397), where the asker reads what it keeps. */
+  wakes: readonly RestOwnWake[] = [],
 ): string {
   const { runner } = agent;
   return [
@@ -550,6 +554,9 @@ export function formatAgent(
                 ...runner.jobs.map((job) => `  ${formatRunnerJob(job)}`),
               ]),
         ]),
+    ...(wakes.length === 0
+      ? []
+      : ["its wakes that come again:", ...wakes.map((wake) => `  ${formatOwnWakeLine(wake)}`)]),
     ...(agent.hours === undefined
       ? []
       : [
@@ -765,7 +772,6 @@ const LISTEN_KINDS: Readonly<Record<ListenKind, string>> = {
   eitherLeftOut: "left out of what is gathered, or the thread let go",
 };
 
-/** A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and the first words of what it says. */
 /**
  * Where an agent account listens by its own word (ADR-0190, ADR-0216, ADR-0323), a line each
  * as the command names one: a thread followed, a thread let go, a conversation followed, a
@@ -777,11 +783,37 @@ export function formatListenLine(listen: RestListen): string {
   return `${listen.source}:${listen.place}  ${LISTEN_KINDS[listenKindOf(listen)]}, since ${moment(listen.at)}`;
 }
 
+/** How it went with the last time a wake that comes again was raised (ADR-0397): never whether the work was done, which the console does not know. */
+const WAKE_WENT: Readonly<Record<WakeEnd, string>> = {
+  waiting: "still waiting to be taken",
+  completed: "its turn completed",
+  failed: "its turn failed",
+  ended: "its turn was cut off",
+  under_way: "its turn is under way",
+};
+
+/**
+ * A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and
+ * the first words of what it says; of one that comes again (ADR-0397) how often, its next time,
+ * how the last one went and since when it is kept as it is.
+ */
 export function formatOwnWakeLine(wake: RestOwnWake): string {
   const words = wake.text.replaceAll(/\s+/g, " ").trim();
   const said =
     words.length === 0 ? "" : `  ${words.length > 120 ? `${words.slice(0, 119)}…` : words}`;
-  return `to come  ${wake.key}  ${moment(wake.at)}${said}`;
+  if (wake.every === undefined) {
+    return `to come  ${wake.key}  ${moment(wake.at)}${said}`;
+  }
+  const { last, passed } = wake;
+  const went =
+    last === undefined
+      ? "not raised yet"
+      : `last ${moment(last.at)} as #${last.signal}${last.how === null ? "" : `, ${WAKE_WENT[last.how]}`}`;
+  const more =
+    passed === undefined
+      ? ""
+      : `, and came ${passed.times === 1 ? "once" : `${passed.times} times`} more meanwhile, from ${moment(passed.since)}`;
+  return `comes again  ${wake.key}  ${everyWords(wake.every)}, next ${moment(wake.at)}; ${went}${more}; kept since ${moment(wake.createdAt)}${said}`;
 }
 
 /**

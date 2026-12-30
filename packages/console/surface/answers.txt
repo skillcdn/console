@@ -75,6 +75,7 @@ console agent <handle> --json: ...
 console agent <handle> --json: listens (may be left out)
 console agent <handle> --json: writers (may be left out)
 console agent <handle> --json: conversation (may be left out)
+console agent <handle> --json: wakes (may be left out)
 console agent <handle> --avatar --json: handle
 console agent <handle> --avatar --json: file
 console agent <handle> --avatar --json: pixels
@@ -149,6 +150,8 @@ console agent signals me --files, one of files --json: name
 console agent signals me --files, one of files --json: contentType
 console agent signals me --files, one of files --json: size
 console agent signals me --files, one of files --json: path
+console agent wake <handle> --cancel --json: handle
+console agent wake <handle> --cancel --json: cancelled
 console agent wake me --cancel --json: cancelled
 console desk --json: directory
 console desk --json: written

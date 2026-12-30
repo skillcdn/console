@@ -4,6 +4,7 @@
 // bounded, and stored as data.
 
 import {
+  everyWords,
   MAX_AGENT_CONVERSATIONS_FOLLOWED,
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
@@ -44,6 +45,7 @@ import * as z from "zod";
 import { signalsReadFrom } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import { readBearer } from "../auth/tokens.js";
+import { nextTime, zoneOf } from "../comes-again.js";
 import type { Database } from "../db/client.js";
 import {
   ListenError,
@@ -79,11 +81,14 @@ import {
   listOwnWakes,
   OwnWakeError,
   type OwnWakeRecord,
+  takeWakeAway,
+  wakeTakenAway,
 } from "../db/queries/agent-wakes.js";
 import type { Actor } from "../db/queries/events.js";
 import { writersFor } from "../db/queries/messenger-accounts.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import { BoundError } from "../db/queries/usage.js";
+import { lastOf, type WakeLast } from "../db/queries/wake-ends.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import {
@@ -200,12 +205,19 @@ export const restSignal = (signal: SignalRecord): RestSignal => ({
   at: signal.at.toISOString(),
 });
 
-/** A wake kept for later as the API answers it. */
-const restOwnWake = (wake: OwnWakeRecord): RestOwnWake => ({
+/** A wake kept for later as the API answers it: of one that comes again, how often and what is known of the last time. */
+const restOwnWake = (wake: OwnWakeRecord, last?: WakeLast | undefined): RestOwnWake => ({
   key: wake.key,
   at: wake.at.toISOString(),
   text: wake.text,
   createdAt: wake.createdAt.toISOString(),
+  ...(wake.every === undefined ? {} : { every: wake.every }),
+  ...(last === undefined
+    ? {}
+    : { last: { signal: last.signal, at: last.at.toISOString(), how: last.how ?? null } }),
+  ...(wake.passed === undefined
+    ? {}
+    : { passed: { times: wake.passed.times, since: wake.passed.since.toISOString() } }),
 });
 
 /** Where an account listens by its own word, as the API answers it. */
@@ -721,7 +733,20 @@ export function registerAgentRunnerRest(
     }
     const now = clock.now();
     const text = parsed.data.text ?? "";
-    if (parsed.data.at === undefined) {
+    const { every, key } = parsed.data;
+    if (every !== undefined && (key === undefined || key === OWN_WAKE_KEY)) {
+      return invalid(
+        c,
+        `key: a wake that comes again has a name of its own, and not ${OWN_WAKE_KEY}.`,
+      );
+    }
+    if (every !== undefined && every.hours === undefined && parsed.data.at !== undefined) {
+      return invalid(
+        c,
+        "at: the hour of the clock is said in every, and the console counts the moment.",
+      );
+    }
+    if (parsed.data.at === undefined && every === undefined) {
       try {
         const sent = await sendSignal(database, {
           account: caller.person,
@@ -751,32 +776,60 @@ export function registerAgentRunnerRest(
         throw error;
       }
     }
-    const at = new Date(parsed.data.at);
+    const at = parsed.data.at === undefined ? undefined : new Date(parsed.data.at);
     if (
-      !(at.getTime() > now.getTime()) ||
-      at.getTime() > now.getTime() + MAX_OWN_WAKE_DAYS * DAY_MS
+      at !== undefined &&
+      (!(at.getTime() > now.getTime()) || at.getTime() > now.getTime() + MAX_OWN_WAKE_DAYS * DAY_MS)
     ) {
       return invalid(c, `at: a moment to come, within ${MAX_OWN_WAKE_DAYS} days.`);
     }
+    // The workspace's clock says when one that comes again is due (ADR-0397), here and at each
+    // raising, so that the hour stays the hour whatever the account's machine keeps.
+    const comes =
+      every === undefined
+        ? undefined
+        : {
+            every,
+            zone: zoneOf(
+              (await readWorkspaceSettings(database, caller.person.workspaceId)).timeZone,
+            ),
+          };
     try {
-      const kept = await keepOwnWake(database, {
+      const { kept, replaced } = await keepOwnWake(database, {
         account: caller.person,
-        key: parsed.data.key ?? OWN_WAKE_KEY,
-        at,
-        text,
+        key: key ?? OWN_WAKE_KEY,
+        at: at ?? (comes === undefined ? now : nextTime(comes.every, comes.zone, now)),
+        text: comes !== undefined && text.trim().length === 0 ? undefined : text,
         agent: actorOf(caller).agent,
+        comes,
         most: MAX_OWN_WAKES,
         now,
       });
-      const body: RestOwnWakeRaised = { signal: null, kept: restOwnWake(kept) };
+      const body: RestOwnWakeRaised = {
+        signal: null,
+        kept: restOwnWake(kept),
+        ...(replaced === undefined ? {} : { replaced: restOwnWake(replaced) }),
+      };
       return c.json(body, 201);
     } catch (error) {
       if (error instanceof OwnWakeError) {
+        if (error.code === "wake.not_found") {
+          return invalid(
+            c,
+            `text: the account keeps no wake ${key} whose words would stay: say what this one is for.`,
+          );
+        }
+        const stands = error.stands?.every;
         return c.json(
-          errorBody(
-            "wake.too_many",
-            `An account keeps at most ${MAX_OWN_WAKES} wakes for later. Take one away first.`,
-          ),
+          stands === undefined
+            ? errorBody(
+                "wake.too_many",
+                `An account keeps at most ${MAX_OWN_WAKES} wakes for later. Take one away first.`,
+              )
+            : errorBody(
+                "wake.comes_again",
+                `${key ?? OWN_WAKE_KEY} comes again by itself ${everyWords(stands)}, and a wake that is raised once does not take its place: nothing is to be kept for its next time. For something else, name this one otherwise.`,
+              ),
           409,
         );
       }
@@ -852,9 +905,11 @@ export function registerAgentRunnerRest(
   });
 
   /** The wakes an account keeps for later, the soonest first. */
-  const wakesOf = async (accountId: string): Promise<RestOwnWakes> => ({
-    items: (await listOwnWakes(database, accountId)).map(restOwnWake),
-  });
+  const wakesOf = async (accountId: string): Promise<RestOwnWakes> => {
+    const kept = await listOwnWakes(database, accountId);
+    const last = await lastOf(database, accountId, kept);
+    return { items: kept.map((wake, index) => restOwnWake(wake, last[index])) };
+  };
 
   app.get(`${OWN}/wakes`, async (c) => {
     const caller = await own(c);
@@ -879,6 +934,30 @@ export function registerAgentRunnerRest(
   app.get(`${REST_ROUTES.agents}/:handle/wakes`, async (c) => {
     const found = await supervising(c, false);
     return found instanceof Response ? found : c.json(await wakesOf(found.agent.id));
+  });
+
+  // And taken away by them (ADR-0397), who may stop the account altogether: the account is told
+  // which and by whom, in the same transaction, with whatever wakes it next. Keeping one stays
+  // the account's own.
+  app.delete(`${REST_ROUTES.agents}/:handle/wakes/:key`, async (c) => {
+    const found = await supervising(c, true);
+    if (found instanceof Response) {
+      return found;
+    }
+    const { caller, agent } = found;
+    const now = clock.now();
+    const taken = await takeWakeAway(database, agent.id, c.req.param("key"), (wake) =>
+      wakeTakenAway(agent, wake, caller.person, now),
+    );
+    if (!taken) {
+      return c.json(errorBody("wake.not_found", "The account keeps no wake of that name."), 404);
+    }
+    wakes.nudge(agent.id);
+    logger.info(
+      { agent: agent.id, by: caller.person.id, requestId: c.get("requestId") },
+      "a supervisor took a wake of an agent account's own away",
+    );
+    return c.json(await wakesOf(agent.id));
   });
 
   /**

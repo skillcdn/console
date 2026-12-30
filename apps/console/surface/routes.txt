@@ -16,6 +16,7 @@ DELETE /api/v1/agents/:handle/product-sign-ins/linking
 DELETE /api/v1/agents/:handle/secret-approvals/:id
 DELETE /api/v1/agents/:handle/secrets/:name
 DELETE /api/v1/agents/:handle/sign-ins/:id
+DELETE /api/v1/agents/:handle/wakes/:key
 DELETE /api/v1/agents/me/secret-offers/:id
 DELETE /api/v1/agents/me/secrets/:name
 DELETE /api/v1/agents/me/wakes/:key

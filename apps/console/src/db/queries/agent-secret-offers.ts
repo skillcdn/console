@@ -423,8 +423,8 @@ export async function leaveSecretOffer(
 /** A member as a wake of the console's names them. */
 const known = (person: PersonRecord): string => `@${calledInWords(person).as}`;
 
-/** Who changed something of an account's store, said as a supervisor of it, since nobody else does. */
-const supervisor = (by: PersonRecord): string =>
+/** Who changed something of an account's own, said as a supervisor of it, since nobody else does. */
+export const supervisor = (by: PersonRecord): string =>
   `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
 
 /**
