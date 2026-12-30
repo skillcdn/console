@@ -635,14 +635,15 @@ function sessionOf(
     ...more.filter((message) => message.priority !== "now"),
   ];
 
-  /** What waits and can go with a call whose words are not written yet: a picture is of its arguments, and what came after one stays behind it. */
+  /**
+   * What waits and can go with a call whose words are not written yet. A picture is of its
+   * arguments: it stays for the next call, and with it whatever came after, a message to stop for
+   * among it. The runner counts what the product took from the oldest on (`told.ts`), so a call
+   * never carries a message that came after one it leaves behind.
+   */
   const takeAlong = (): DriverMessage[] => {
-    const pictured = waiting.some((message) => message.images.length > 0);
-    const goes = (message: DriverMessage): boolean =>
-      message.images.length === 0 && (message.priority === "now" || !pictured);
-    const along = waiting.filter(goes);
-    waiting = waiting.filter((message) => !goes(message));
-    return along;
+    const pictured = waiting.findIndex((message) => message.images.length > 0);
+    return waiting.splice(0, pictured === -1 ? waiting.length : pictured);
   };
 
   /**

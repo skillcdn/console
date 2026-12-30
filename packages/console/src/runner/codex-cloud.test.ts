@@ -1199,13 +1199,70 @@ describe("the codex-cloud driver", () => {
       await session.send(message("One."));
       await until("the call", () => calls().length === 1);
       const picture: Picture = { name: "a.png", contentType: "image/png", bytes: PNG };
+      await session.send(message("Stop.", { priority: "now" }));
       await session.send(message("See this.", { images: [picture] }));
       await session.send(message("Three."));
-      await session.send(message("Stop.", { priority: "now" }));
+      await session.send(message("Stop again.", { priority: "now" }));
       begins.resolve(true);
       await until("the turns' end", () => count("turn_completed") === 2);
-      expect(calls().map((call) => call.input)).toEqual(["Stop.\n\nOne.", "See this.\n\nThree."]);
-      expect(count("taken")).toBe(4);
+      expect(calls().map((call) => call.input)).toEqual([
+        "Stop.\n\nOne.",
+        "See this.\n\nThree.\n\nStop again.",
+      ]);
+      expect(count("taken")).toBe(5);
+    });
+
+    it("takes along the oldest of what came alone, in whatever order it came, and says how many it took and is done with", async () => {
+      const picture: Picture = { name: "a.png", contentType: "image/png", bytes: PNG };
+      const kinds: readonly Partial<DriverMessage>[] = [
+        {},
+        { images: [picture] },
+        { priority: "now" },
+        { priority: "now", images: [picture] },
+      ];
+      // Every three messages of the four kinds, sent while the first call waits for its process.
+      const orders = kinds.flatMap((a) => kinds.flatMap((b) => kinds.map((c) => [a, b, c])));
+      await Promise.all(
+        orders.map(async (order) => {
+          const world = codexCloud({ environments: [ENVIRONMENT], exists: () => true });
+          const begins = Promise.withResolvers<boolean>();
+          const { session, calls, events, count } = started({
+            on: world,
+            host: {
+              spawn: (command, args, options) => {
+                const child = world.spawn(command, args, options);
+                return args[0] === "exec" ? { ...child, started: begins.promise } : child;
+              },
+            },
+          });
+          await session.send(message("m0"));
+          await until("the call", () => calls().length === 1);
+          for (const [at, over] of order.entries()) {
+            await session.send(message(`m${at + 1}`, over));
+          }
+          begins.resolve(true);
+          await until("all to be taken", () => count("taken") === 4);
+          await until("an end for the last", () =>
+            events.some((event) => event.type === "turn_completed" && event.messages === 4),
+          );
+          // What the events said by each end, against the words of the calls up to it.
+          let taken = 0;
+          let turns = 0;
+          for (const event of events) {
+            taken += event.type === "taken" ? 1 : 0;
+            if (event.type === "turn_completed") {
+              turns += 1;
+              const said = calls()
+                .slice(0, turns)
+                .flatMap((call) => call.input.split("\n\n"));
+              const oldest = ["m0", "m1", "m2", "m3"].slice(0, said.length);
+              expect([...said].sort()).toEqual(oldest);
+              expect([taken, event.messages]).toEqual([said.length, said.length]);
+            }
+          }
+          expect(turns).toBe(calls().length);
+        }),
+      );
     });
 
     it("gives a call ten minutes to name its thread, and ends it then", async () => {

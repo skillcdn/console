@@ -3,7 +3,15 @@ import { runnerStateOf } from "../cli/runner-files.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
-import { type FakeConsole, it, ownClock, TOKEN, until } from "./testing/runner.js";
+import {
+  type FakeConsole,
+  it,
+  type Made,
+  type Over,
+  ownClock,
+  TOKEN,
+  until,
+} from "./testing/runner.js";
 import type { Driver, DriverMessage } from "./types.js";
 
 // The runner over the `codex-cloud` driver as it ships, with a stand-in for the product's
@@ -1032,6 +1040,84 @@ describe.concurrent("pictures, under the codex-cloud driver", () => {
       .flat()
       .filter((event) => event.text === text)
       .map((event) => event.data?.unseen);
+
+  // At the console a call waits for its process to begin and takes along what came meanwhile, but
+  // for a picture, which is an argument of the call (ADR-0380). What the record holds as read, what
+  // is counted and what is said again are of what the call carried, whatever becomes of the next.
+  describe.concurrent("behind a call that waits for its process", () => {
+    /** One signal in the call, one with a picture after it and an interrupt after that, and the process begun. */
+    const behind = async (setup: (over: Over) => Made, ...turns: readonly CloudTurn[]) => {
+      const world = codexCloud({ environments: [ENVIRONMENT], exists: () => true });
+      const begins = Promise.withResolvers<boolean>();
+      const at = cloud(
+        {
+          scratch: scratch().make,
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return args[0] === "exec" ? { ...child, started: begins.promise } : child;
+          },
+        },
+        world,
+      );
+      world.next(...turns);
+      const made = setup({ ships: at.driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+      made.console.signal({ text: "ONE-A" });
+      await until("the call", () => at.calls().length === 1);
+      made.console.signal({ text: "SEE-B", attachments: pictures("one", 1) });
+      // By itself: two that come at once are one message of the runner's.
+      await until("the picture to be with the driver", () => at.sent.length === 2);
+      expect(at.sent[1]?.images).toHaveLength(1);
+      made.console.signal({ kind: "interrupt", text: "STOP-C" });
+      await until("all three to be with the driver", () => at.sent.length === 3);
+      begins.resolve(true);
+      return { ...at, made };
+    };
+
+    it("are said once each where the next call is refused, and none is counted that no call carried", async ({
+      setup,
+    }) => {
+      const { made, calls, turns } = await behind(
+        setup,
+        { holds: true },
+        { refuses: CLOUD_REFUSALS.signedOut },
+      );
+      await until("the turn to begin", () => (made.saved.at(-1)?.delivered ?? 0) > 0);
+      expect(made.saved.at(-1)?.delivered).toBe(1);
+      expect(calls()[0]?.input).not.toContain("STOP-C");
+      calls()[0]?.finish("done with the first");
+      await until("the rest to be taken", () => made.saved.at(-1)?.delivered === 3);
+      await until("the turn with them", () => times(turns(), "STOP-C") > 0);
+      for (const word of ["ONE-A", "SEE-B", "STOP-C"]) {
+        expect([word, times(turns(), word)]).toEqual([word, 1]);
+      }
+    });
+
+    it("are left to the runner started after where this one is stopped in the turn", async ({
+      setup,
+    }) => {
+      const { made } = await behind(setup, { holds: true });
+      await until("the turn to begin", () => (made.saved.at(-1)?.delivered ?? 0) > 0);
+      made.runner.stop();
+      await made.done;
+      expect(made.saved.at(-1)?.delivered).toBe(1);
+      expect(made.saved.at(-1)?.unsure ?? []).toEqual([]);
+      expect(recorded(made, "SEE-B")).toEqual([]);
+      expect(recorded(made, "STOP-C")).toEqual([]);
+    });
+
+    it("are not in doubt where nothing tells whether the call before them was taken", async ({
+      setup,
+    }) => {
+      const { made, turns } = await behind(setup, {
+        lost: "Error: stream closed before the turn was accepted",
+      });
+      await until("all to be counted", () => made.saved.at(-1)?.delivered === 3);
+      await until("the turn with the rest", () => times(turns(), "STOP-C") > 0);
+      expect(made.console.lines("outcome_unknown")).toEqual([{ numbers: "#1" }]);
+      expect(times(turns(), "SEE-B")).toBe(1);
+      expect(times(turns(), "STOP-C")).toBe(1);
+    });
+  });
 
   for (const [which, words, others] of [
     ["is no picture to it", CLOUD_REFUSALS.notAPicture, true],
