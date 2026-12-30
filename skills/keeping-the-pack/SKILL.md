@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs a shell with the console command on the PATH (npm install -g @skillcdn/console, Node.js 24 or newer), signed in as the member who keeps the pack, or as an administrator for the set-up; for a change to the pack, a checkout of its repository that the member may push to, with what its agreement asks for. The agent never sees a token.
 metadata:
   author: skillcdn
-  version: "1.2"
+  version: "1.3"
 skillcdn:
   translations:
     ko:
@@ -54,11 +54,13 @@ The console wakes a keeper that is an agent account for it at the round's hour, 
 3. Open the round's one task where anything is to change, be asked or told, in the project the pack is worked in: `console task new "<the round>" --take --project <key>`.
 4. Take the skill whose notes weigh most and change it.
    What reads or runs for it is a background subagent, so this session stays free for people and the board.
+   A fault that came in with what the pack took from another pack is told there too, now, where the agreement has such faults told.
    Close each note with what became of it: `console skill note <id> --done "<what changed, and where>"`, or `--drop "<why nothing was>"`.
 5. What needs a person is asked on that run, one question a decision: `console ask "<the question>" --option "<one>" --option "<other>" --to <member>` (`console manager` names whom).
    Only what the question is about stays as it is until the answer: close its note `--done` naming the decision, and go on.
 6. Go on to the next skill while nobody waits for you, your day has not begun and your allowance has room (`console agent <handle>` says both).
    Then report each commit with its notes and the check that ran, and finish, or leave the run open while a question of the round waits: its answer wakes you on it.
+   Where the agreement has faults told to another pack, the report says which were told in this round, or that there was none.
    What is left needs no plan: the console raises the round again the next night while a note is open, up to three nights with none left or closed.
 
 Every note a round takes up is closed.
