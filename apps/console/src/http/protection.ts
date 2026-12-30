@@ -57,8 +57,8 @@ const apart = (one: number, other: number): number => Math.abs(one - other);
 /**
  * How many times as many files of the pages as requests in flight may be on their way to one who
  * asks. A page opens with dozens at once and an office may be one address, so it is far more than
- * anybody who reads them comes to; whoever reads none has the system hold some half a megabyte
- * for each.
+ * anybody who reads them comes to; whoever reads none has the system hold up to a megabyte for
+ * each, and one it took whole is on its way no more.
  */
 const FILES_FOR_ONE_IN_FLIGHT = 10;
 /** The longest wait a refusal names, in seconds. */

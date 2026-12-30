@@ -796,7 +796,7 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
   Where a container has less beside what it runs in, `atOnce` is the figure to narrow.
   An answer nobody reads is ended with its connection after ten minutes, on every console, whether a set says `protect` or not. One that is read at three kilobytes a second or more never is.
   A file of the pages is held once however many are being sent it, and is not counted in flight, since a page opens with dozens at once; ten times `atOnce` of them may be on their way to a member, or to an address.
-  What is on its way of those stands in the system's memory, which is the container's too, half a megabyte or so a connection.
+  What the system took of one stands in its own memory, which is the container's too, up to a megabyte a connection, and a file it took whole is on its way no more: some hundred connections of one address that read nothing fill a container of 512 MB.
   How many connections one address keeps is the proxy's to bound.
   A proxy that takes an answer in before its client does holds it in the process's place: the process is free at once, and how many unread ones there are, and for how long, is then the proxy's to bound too.
 - **With several workspaces** ([Several workspaces](#several-workspaces)) each is counted by itself, by the set its row names.
@@ -806,7 +806,7 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
   The [`runner`](#agent-accounts-at-the-console) role is a process of its own here: what the agent accounts it runs ask of the console is counted in it by the same figures, each account a member.
 - **Choosing them.** Count who may be at work at the same moment: figures that are met in ordinary work are felt as a page that does not open.
   - A person with the pages open costs the workspace some forty points a minute on a busy board: a list read again as it changes, eight reads or so for a page opened, a write now and then.
-    The dozens of files of a page are counted by that person alone, and come in a moment: a member's `burst` under a few hundred is felt at once.
+    The dozens of files of a page are counted by that person alone, and come in a moment: a member's `burst` under a few hundred is felt at once, and so is an `atOnce` under five.
   - An agent account at work costs far more: its runner hands in what a session does once a second at most, and each time is a write, 300 points a minute; with its heartbeat and what the agent itself asks, 350.
     An agent that a person runs with a token of theirs costs what it asks, and that is the person's share, however many they run.
   - So `pointsPerMinute` is 350 for each agent account that may be at work without a pause, and 40 for each person beside them.
