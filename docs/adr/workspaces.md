@@ -83,14 +83,14 @@ Spec: [deploy/README.md](../../deploy/README.md), "What a workspace may hold"; [
 
 ## ADR-0366: What a workspace may take of a process is counted in points, in flight and in time, where its set says so
 
-Where a set names `protect`, each `api` process counts a workspace's requests and each member's (a person or an agent account, by all their sessions and tokens): points a minute with a burst, requests in flight, and milliseconds of answering; without it nothing is counted.
-A read costs 1, a write 5 and a heavy route 20; a test fails where one that takes a form or a long body is not placed in `points.ts`.
+Where a set names `protect`, each `api` process counts a workspace's requests and each member's (all their sessions and tokens): points a minute with a burst, requests in flight, each until its answer is gone, and milliseconds of answering; without it nothing is counted.
+A read costs 1, a write 5, a heavy route 20; a test fails where one with a form or a long body is not placed in `points.ts`.
 Whoever presents nothing the console knows, and everybody before sign-in, is counted by address and never against the workspace; nor is a request no route finds a member in.
-Nobody without a sign-in or let go, and no single member, takes the answering from the others (several may): a member has less than the workspace, their debt leaves the others a part, and whose a secret is stays known for a day.
+No outsider and no single member takes the answering from the others (several may): a member has less than the workspace, their debt leaves the others a part, and whose a secret is stays known for a day.
 One too many is refused before its route runs, `429 request.limited` with the seconds to wait.
-The bounds on one kind of thing, a body or a stream, stay on every console.
-Why: a database of its own keeps a workspace out of another's rows, not out of its process's time; a count in memory costs no query.
-Rejected: a share for each token, of which three were the whole; one meter for all addresses past a number, which whoever holds many empties; a counter the processes share, a service more to run; a bound on requests alone, by which an upload is a read.
+On every console a body and a stream have their bounds, and an answer nobody takes anything of for ten minutes ends.
+Why: a database of its own keeps nobody out of a process's time; a count in memory costs no query.
+Rejected: a share for each token, of which three were the whole; one meter for all addresses past a number, emptied by whoever holds many; a counter the processes share, one more service; a bound on requests alone, by which an upload is a read; a request in flight until its answer begins, by which files nobody read filled the process.
 Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a workspace may take"; [rest.md](../specs/rest.md), "Conventions".
 
 ## ADR-0367: An operator signs in at the front door, is a member of no workspace, and is shown numbers

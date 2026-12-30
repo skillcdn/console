@@ -1,10 +1,10 @@
-import type { ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
 import type { AnsweredInPlace } from "@skillcdn/console/front-door/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/error-body.js";
+import { isEventStream, type Outgoing, outgoingOf, takenOf } from "../http/outgoing.js";
 import { waitsByDesign } from "../http/points.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import { normalizeHost } from "./host.js";
@@ -188,26 +188,8 @@ const STILL_AFTER_MS = 60_000;
 /** How often it is looked at in that time; it is said a look early, so that it is never said late. */
 const LOOKS = 12;
 
-/** What the server hands over of a request's answer, as far as it is asked here. */
-type Outgoing = Pick<ServerResponse, "once" | "closed" | "socket">;
-
-/** The answer of a request, or nothing where it came over no connection. */
-function outgoingOf(env: unknown): Outgoing | undefined {
-  const { outgoing } = (env ?? {}) as { readonly outgoing?: Outgoing | null };
-  return typeof outgoing?.once === "function" ? outgoing : undefined;
-}
-
-/**
- * What went over a connection by now, either way: the bytes that came, and those the system took
- * of what was written. Of one long write Node says no more than that it is not through, and only
- * its handle how much still waits.
- */
-function wentOver(socket: Socket): number {
-  const { _handle: handle } = socket as Socket & {
-    readonly _handle?: { readonly bytesWritten: number; readonly writeQueueSize: number } | null;
-  };
-  return socket.bytesRead + (handle == null ? 0 : handle.bytesWritten - handle.writeQueueSize);
-}
+/** What went over a connection by now, either way: the bytes that came, and those the system took of what was written. */
+const wentOver = (socket: Socket): number => socket.bytesRead + takenOf(socket);
 
 /**
  * Says once that nothing went over the connection of an answer for `stillAfterMs`, and hands back
@@ -333,7 +315,7 @@ export function createFront(options: FrontOptions): Front {
     }
     try {
       const answered = await entered.unit.fetch(request, env as never);
-      if (answered.headers.get("content-type")?.startsWith("text/event-stream") === true) {
+      if (isEventStream(answered)) {
         unwatch?.();
         entered.streams();
       }

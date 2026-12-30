@@ -1,6 +1,7 @@
 import { ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { performance } from "node:perf_hooks";
+import { takenOf } from "./outgoing.js";
 
 // What is under way on each connection of the server, and how one is let go. Node has a word of
 // its own for a connection with nothing under way, and it is not the one a stop can go by: an
@@ -16,6 +17,17 @@ import { performance } from "node:perf_hooks";
  * system holds of an answer is a few megabytes, which a line of a megabit a second carries in it.
  */
 const ARRIVES_WITHIN_MS = 30_000;
+/**
+ * How long nothing of an answer may be taken before its connection is taken down: whoever asked
+ * is not there any more, or reads nothing on purpose, and what is left of the answer is held in
+ * the process for as long. Taken is what the system took, which holds up to four megabytes ahead
+ * of a client and asks for more only once a third of that is gone: somebody who reads three
+ * kilobytes a second all the time has nothing taken for seven or eight minutes on end. How many
+ * unread answers there may be is not this one's to bound (`protection.ts`).
+ */
+const STILL_AFTER_MS = 10 * 60_000;
+/** How often it is looked at in that time. */
+const LOOKS = 12;
 /** How long a connection that never asked anything may still do so once the server closes. */
 const ASKS_WITHIN_MS = 250;
 
@@ -30,6 +42,9 @@ interface Connection {
   last: boolean;
   /** Whether it was ended from this side. */
   ended: boolean;
+  /** The bytes the system had taken at the last look, and how many looks running found no more of them taken with some waiting. */
+  taken: number;
+  still: number;
 }
 
 export interface Connections {
@@ -58,12 +73,29 @@ export interface Connections {
 
 export function createConnections({
   arrivesWithinMs = ARRIVES_WITHIN_MS,
+  stillAfterMs = STILL_AFTER_MS,
 }: {
   /** {@link ARRIVES_WITHIN_MS}, for tests. */
   readonly arrivesWithinMs?: number | undefined;
+  /** {@link STILL_AFTER_MS}, for tests. */
+  readonly stillAfterMs?: number | undefined;
 } = {}): Connections {
   const kept = new Map<Socket, Connection>();
   let closing = false;
+  /** One look at every connection after another, for as long as there are any. */
+  let looking: NodeJS.Timeout | undefined;
+
+  const look = (): void => {
+    for (const [socket, connection] of kept) {
+      const taken = takenOf(socket);
+      connection.still =
+        socket.writableLength > 0 && taken === connection.taken ? connection.still + 1 : 0;
+      connection.taken = taken;
+      if (connection.still === LOOKS) {
+        socket.destroy();
+      }
+    }
+  };
 
   /** Ends the connection from this side, and has it taken down where the client does not end it. */
   const end = (socket: Socket, connection: Connection): void => {
@@ -116,9 +148,18 @@ export function createConnections({
         answered: undefined,
         last: false,
         ended: false,
+        taken: 0,
+        still: 0,
       };
       kept.set(socket, connection);
-      socket.once("close", () => kept.delete(socket));
+      looking ??= setInterval(look, stillAfterMs / LOOKS).unref();
+      socket.once("close", () => {
+        kept.delete(socket);
+        if (kept.size === 0) {
+          clearInterval(looking);
+          looking = undefined;
+        }
+      });
       // Node calls it behind an answer that says its connection closes, and would take the
       // connection down with what the system still holds of that answer.
       socket.destroySoon = () => end(socket, connection);

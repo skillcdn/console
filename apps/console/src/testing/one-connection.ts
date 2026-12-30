@@ -26,6 +26,8 @@ export interface OneConnection {
   /** Reads nothing from here on, so that what comes stays on its way; {@link OneConnection.read} goes on. */
   hold(): void;
   read(): void;
+  /** Reads from here on, and waits so long after each piece that comes. */
+  sip(everyMs: number): void;
   /** Says this side's last, and hears the other's out. */
   end(): void;
   /** Hangs up. */
@@ -163,6 +165,13 @@ export async function oneConnection(port: number): Promise<OneConnection> {
       }),
     hold: () => void socket.pause(),
     read: () => void socket.resume(),
+    sip: (everyMs) => {
+      socket.on("data", () => {
+        socket.pause();
+        setTimeout(() => socket.resume(), everyMs);
+      });
+      socket.resume();
+    },
     end: () => void socket.end(),
     destroy: () => void socket.destroy(),
   };

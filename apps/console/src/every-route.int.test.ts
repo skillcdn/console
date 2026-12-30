@@ -159,9 +159,11 @@ describe("the surface of the API", () => {
 
   it("reads the parts of a form and tells the events of a stream as the route declares them", async () => {
     // By the names a route declares (`http/form.ts`, `http/stream.ts`), which the record prints:
-    // what reads a form or writes a stream past those two is in no record.
+    // what reads a form or writes a stream past those two is in no record. What tells one by its
+    // type, where an answer is counted until it is gone, writes none.
     expect(await usesOf(/\.formData\(|\.parseBody\(/g)).toEqual({ "form.ts": 1 });
     expect(await usesOf(/\bstreamSSE\(|\.writeSSE\(|text\/event-stream/g)).toEqual({
+      "outgoing.ts": 1,
       "stream.ts": 2,
     });
   });

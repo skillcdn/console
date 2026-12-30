@@ -68,6 +68,7 @@ function anHour(protect: Protect) {
     ask: (who: Who, asked: Asked = READ): boolean => {
       const held = begin(who, asked);
       held?.done(who.member);
+      held?.gone();
       return held !== undefined;
     },
     /** Asks as somebody calm does, who is to be let in whatever goes on: written down where not. */
@@ -78,6 +79,7 @@ function anHour(protect: Protect) {
         return;
       }
       held.done(asks.member);
+      held.gone();
     },
     refused,
     pass: (ms: number) => {
@@ -137,6 +139,7 @@ describe.each(SETS)("beside a member who takes all they can, with $name", ({ pro
         for (const one of open.filter(({ ends }) => ends <= seconds())) {
           // All of the two minutes was a wait for the sender.
           one.held.done("id-of-mallory", 120_000);
+          one.held.gone();
         }
         open = open.filter(({ ends }) => ends > seconds());
         for (const mallory of mallorys(secrets)) {
@@ -153,6 +156,34 @@ describe.each(SETS)("beside a member who takes all they can, with $name", ({ pro
     },
   );
 
+  it.each(SECRETS)(
+    "the others are answered while %i tokens of one leave every answer unread for as long as it stands",
+    (secrets) => {
+      const { begin, calmly, refused, pass, over, seconds } = anHour(protect);
+      calmly("bob", BOB);
+      let unread: { readonly ends: number; readonly held: Admitted }[] = [];
+      let most = 0;
+      while (!over()) {
+        for (const one of unread.filter(({ ends }) => ends <= seconds())) {
+          one.held.gone();
+        }
+        unread = unread.filter(({ ends }) => ends > seconds());
+        for (const mallory of mallorys(secrets)) {
+          for (let held = begin(mallory, READ); held !== undefined; held = begin(mallory, READ)) {
+            held.done("id-of-mallory");
+            unread.push({ ends: seconds() + 60, held });
+          }
+        }
+        most = Math.max(most, unread.length);
+        calmly("bob", BOB, seconds() % 60 === 0 ? HEAVY : READ);
+        pass(1000);
+      }
+      expect(refused).toEqual([]);
+      // What each token asks first is let in before anybody knows whose it is.
+      expect(most).toBe(30 + secrets - 1);
+    },
+  );
+
   it("the others are answered while requests of ten seconds each fill the member's own share", () => {
     const { begin, calmly, refused, pass, over, seconds } = anHour(protect);
     const mallory = member("mallory", "203.0.113.7");
@@ -163,6 +194,7 @@ describe.each(SETS)("beside a member who takes all they can, with $name", ({ pro
     while (!over()) {
       for (const one of open.filter(({ ends }) => ends <= seconds())) {
         one.held.done(mallory.member);
+        one.held.gone();
       }
       open = open.filter(({ ends }) => ends > seconds());
       for (let held = begin(mallory, READ); held !== undefined; held = begin(mallory, READ)) {
@@ -198,6 +230,7 @@ describe.each(SETS)("beside a member who takes all they can, with $name", ({ pro
       pass(1000);
       for (const held of open) {
         held.done(from(0).member);
+        held.gone();
       }
       open = [];
       calmly("bob", BOB, seconds() % 60 === 0 ? HEAVY : WRITE);
@@ -312,6 +345,7 @@ describe.each(SETS)("beside three who were members once, with $name", ({ protect
     while (!over()) {
       for (const one of open.filter(({ ends }) => ends <= seconds())) {
         one.held.done(undefined, waited);
+        one.held.gone();
       }
       open = open.filter(({ ends }) => ends > seconds());
       for (const one of asks) {

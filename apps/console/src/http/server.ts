@@ -16,6 +16,8 @@ export interface ServerOptions {
   readonly letGoMs?: number | undefined;
   /** How long an answer has to arrive that was sent whole, for tests. */
   readonly arrivesWithinMs?: number | undefined;
+  /** How long an answer may stand with nothing of it taken, for tests. */
+  readonly stillAfterMs?: number | undefined;
 }
 
 export interface RunningServer {
@@ -34,7 +36,7 @@ export interface RunningServer {
 /** Listens, and resolves once it does; rejects when the port cannot be taken. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   const { logger } = options;
-  const connections = createConnections({ arrivesWithinMs: options.arrivesWithinMs });
+  const connections = createConnections(options);
   const server = serve({
     fetch: async (request, env) => {
       // It speaks HTTP/1.1, whatever else the adapter could be made to.

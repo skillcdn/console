@@ -10,6 +10,7 @@ import { errorBody } from "./app.js";
 import type { Access } from "./auth.js";
 import { networkOf } from "./client-address.js";
 import { carriesForm } from "./form.js";
+import { isEventStream, outgoingOf } from "./outgoing.js";
 import { type Asked, answering, askedOf } from "./points.js";
 import type { AppEnv } from "./request-context.js";
 
@@ -53,6 +54,13 @@ export const MAX_ADDRESSES = 20_000;
 const NEARLY = 1e-9;
 /** How far two moments lie apart, whichever is the later: a clock may be set back. */
 const apart = (one: number, other: number): number => Math.abs(one - other);
+/**
+ * How many times as many files of the pages as requests in flight may be on their way to one who
+ * asks. A page opens with dozens at once and an office may be one address, so it is far more than
+ * anybody who reads them comes to; whoever reads none has the system hold some half a megabyte
+ * for each.
+ */
+const FILES_FOR_ONE_IN_FLIGHT = 10;
 /** The longest wait a refusal names, in seconds. */
 export const MAX_RETRY_AFTER_SECONDS = 3600;
 
@@ -66,6 +74,8 @@ class Meter {
   #points: number;
   #busy: number;
   #inFlight = 0;
+  /** The files of the pages that are on their way. */
+  #files = 0;
   #at: number;
 
   constructor(figures: ProtectFigures, now: number) {
@@ -95,6 +105,9 @@ class Meter {
     const { pointsPerMinute, atOnce, busyMsPerMinute } = this.#figures;
     const short = this.priceOf(asked.cost) - this.#points;
     let wait = short > NEARLY ? (short * MINUTE_MS) / pointsPerMinute : 0;
+    if (asked.forAnybody && this.#files >= atOnce * FILES_FOR_ONE_IN_FLIGHT) {
+      wait = Math.max(wait, 1000);
+    }
     if (!asked.pointsOnly) {
       if (this.#busy <= 0) {
         wait = Math.max(wait, ((1 - this.#busy) * MINUTE_MS) / busyMsPerMinute);
@@ -109,9 +122,17 @@ class Meter {
 
   take(asked: Asked): void {
     this.#points -= this.priceOf(asked.cost);
+    this.begins(asked);
+  }
+
+  /** Has the request in flight here, until `over`; whether it is still within how many may be. */
+  begins(asked: Asked): boolean {
     if (!asked.pointsOnly) {
       this.#inFlight += 1;
+    } else if (asked.forAnybody) {
+      this.#files += 1;
     }
+    return this.#inFlight <= this.#figures.atOnce;
   }
 
   /** The points of a request that turned out another's, given back. */
@@ -129,6 +150,8 @@ class Meter {
   over(asked: Asked): void {
     if (!asked.pointsOnly) {
       this.#inFlight = Math.max(0, this.#inFlight - 1);
+    } else if (asked.forAnybody) {
+      this.#files = Math.max(0, this.#files - 1);
     }
   }
 
@@ -156,6 +179,7 @@ class Meter {
     this.#refill(now);
     return (
       this.#inFlight === 0 &&
+      this.#files === 0 &&
       this.#points >= this.#figures.burst &&
       this.#busy >= this.#figures.busyMsPerMinute
     );
@@ -168,14 +192,16 @@ interface Left {
   readonly busy: number;
 }
 
-/**
- * A request let in: `done` once it is answered, with the member its route found it to be asked
- * as, by id, `null` where the route looked and what is presented is nobody's, nothing where no
- * route looked; and how many milliseconds of the time went by waiting for the sender to send,
- * which is no answering.
- */
+/** A request let in. Each is said once. */
 export interface Admitted {
+  /**
+   * It is answered: with the member its route found it to be asked as, by id, `null` where the
+   * route looked and what is presented is nobody's, nothing where no route looked; and how many
+   * milliseconds of the time went by waiting for the sender to send, which is no answering.
+   */
   done(member: string | null | undefined, waitedMs?: number): void;
+  /** Nothing of its answer is the process's any more: it is in flight until then, and no longer. */
+  gone(): void;
 }
 
 /** A request refused, and in how many seconds to ask again. */
@@ -285,14 +311,20 @@ export class Protection {
     if (shared) {
       this.#workspace.take(ofAll);
     }
+    // Whose it is in flight, and whether it is the workspace's too: as it was let in by, until
+    // its route found whose it is.
+    let holder = own;
+    let ofWorkspace = shared;
     return {
+      gone: () => {
+        holder.over(asked);
+        if (ofWorkspace) {
+          this.#workspace.over(asked);
+        }
+      },
       done: (found, waitedMs = 0) => {
         const ended = this.now();
         const ms = Math.max(0, ended - now - waitedMs);
-        own.over(asked);
-        if (shared) {
-          this.#workspace.over(asked);
-        }
         const { secretHash } = presented;
         const member = asked.byAddress || secretHash === undefined ? undefined : found;
         if (secretHash !== undefined && member !== undefined) {
@@ -303,9 +335,21 @@ export class Protection {
           // it took to answer is owed by whoever it was counted by alone.
           if (shared) {
             this.#workspace.giveBack(ofAll, ended);
+            this.#workspace.over(asked);
+            ofWorkspace = false;
           }
           own.answered(asked, ms, ended);
           return;
+        }
+        if (!shared) {
+          // It may be on its way for long yet, and is theirs from here on; and the workspace's,
+          // but for those of a member who has more in flight by now than they may.
+          own.over(asked);
+          holder = this.#of(member, ended);
+          ofWorkspace = holder.begins(asked);
+          if (ofWorkspace) {
+            this.#workspace.begins(asked);
+          }
         }
         if (known === undefined) {
           // Counted by its address until now, and a member's all along: its points move to the
@@ -498,8 +542,10 @@ function waitingForBody(c: Context<AppEnv>, now: () => number): () => number {
  * Counts every request but a probe, before its route does anything, and answers `429
  * request.limited` with `retry-after` to one that is over. What is presented is read as the
  * routes read it: a token in the authorization header is what is presented and a cookie beside it
- * is not looked at. A request is in flight until its answer begins: a stream that then stays
- * open is held by the bound on streams (`feed.too_many`), and by none of these.
+ * is not looked at. A request is in flight until the system took the last byte of its answer, or
+ * its connection is gone: an answer nobody reads is held in this process for as long as that,
+ * and so it is held against whoever asked. A stream of events is in flight until it begins, and
+ * then held by the bound on streams (`feed.too_many`).
  */
 export function protecting(protection: Protection, session: PresentedSession | undefined) {
   return createMiddleware<AppEnv>(async (c, next) => {
@@ -541,6 +587,12 @@ export function protecting(protection: Protection, session: PresentedSession | u
       await next();
     } finally {
       held.done(c.get("member"), answeredAfter());
+      const outgoing = outgoingOf(c.env);
+      if (outgoing === undefined || outgoing.closed || isEventStream(c.res)) {
+        held.gone();
+      } else {
+        outgoing.once("close", held.gone);
+      }
     }
   });
 }

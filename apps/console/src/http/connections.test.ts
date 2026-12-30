@@ -35,7 +35,11 @@ afterEach(async () => {
 
 /** A server, what it was asked, and what lets its answers out. */
 async function serverOf(
-  options: { readonly arrivesWithinMs?: number; readonly keepAliveMs?: number } = {},
+  options: {
+    readonly arrivesWithinMs?: number;
+    readonly keepAliveMs?: number;
+    readonly stillAfterMs?: number;
+  } = {},
 ): Promise<{
   readonly server: RunningServer;
   readonly asked: Asked[];
@@ -104,6 +108,7 @@ async function serverOf(
     requestTimeoutMs: 60_000,
     logger: pino({ level: "silent" }),
     arrivesWithinMs: options.arrivesWithinMs,
+    stillAfterMs: options.stillAfterMs,
   });
   cleared.push(async () => {
     release();
@@ -446,6 +451,49 @@ describe("a request as the server is told to stop", () => {
     at.end();
     await stopped.byItself();
     expect(asked).toEqual([]);
+  });
+});
+
+describe("an answer on its way", () => {
+  it.each(["/file", "/stream"])(
+    "is given up where its client takes nothing of it for a time: %s",
+    async (path) => {
+      const { asked, connection } = await serverOf({ stillAfterMs: 1200 });
+      const at = await connection();
+      at.hold();
+      const last = await untilOneStands(at, asked, path);
+      const env = asked[last - 1]?.env;
+      await expect.poll(() => env?.outgoing.closed, { timeout: 10_000 }).toBe(true);
+      expect(env?.incoming.socket.destroyed).toBe(true);
+    },
+  );
+
+  it.each(["/file", "/stream"])(
+    "comes whole to a client that reads slowly, in more time than that: %s",
+    async (path) => {
+      const { connection } = await serverOf({ stillAfterMs: 1200 });
+      const at = await connection();
+      at.sip(10);
+      const from = performance.now();
+      at.ask("GET", path);
+      at.ask("GET", path);
+      expect((await at.reply()).text).toHaveLength(FILE.length);
+      expect((await at.reply()).text).toHaveLength(FILE.length);
+      expect(performance.now() - from).toBeGreaterThan(2400);
+    },
+  );
+
+  it("is waited for where it is the server that has no more of it yet", async () => {
+    const { finish, connection } = await serverOf({ stillAfterMs: 600 });
+    const at = await connection();
+    at.ask("GET", "/halves");
+    await sleep(1500);
+    finish();
+    expect((await at.reply()).text).toHaveLength(200);
+    // And so is the next question on it.
+    await sleep(1500);
+    at.ask("GET", "/words");
+    expect((await at.reply()).status).toBe(200);
   });
 });
 

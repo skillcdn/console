@@ -36,6 +36,11 @@ const BOB: Who = {
   address: "203.0.113.6",
   member: "id-of-bob",
 };
+const CAROL: Who = {
+  secretHash: "hash-of-carol",
+  address: "203.0.113.7",
+  member: "id-of-carol",
+};
 /** The same member with another of their secrets, a session or a token. */
 const another = (who: Who, n: number): Who => ({ ...who, secretHash: `${who.secretHash}-${n}` });
 /** Somebody who presents what the console does not know. */
@@ -59,6 +64,7 @@ function protectionOf(protect: Protect) {
       return held.retryAfter;
     }
     held.done(who.member);
+    held.gone();
     return 0;
   };
   /** How many of `n` such requests are let in. */
@@ -160,8 +166,82 @@ describe("the requests in flight", () => {
       throw new Error("the first two were refused");
     }
     first.done(ALICE.member);
+    first.gone();
     const third = protection.admit(ALICE, READ);
     expect("retryAfter" in third).toBe(false);
+  });
+
+  it("are those whose answers are not taken yet, however long ago they were made", () => {
+    const { protection, ask, pass } = protectionOf({ ...EVEN, member: { ...EVEN, atOnce: 2 } });
+    const unread = [protection.admit(ALICE, READ), protection.admit(ALICE, READ)];
+    for (const held of unread) {
+      if ("retryAfter" in held) {
+        throw new Error("one of the first two was refused");
+      }
+      held.done(ALICE.member);
+    }
+    pass(3_600_000);
+    expect(ask(ALICE)).toBe(1);
+    // Of the three the workspace has in flight, one is left for whoever else asks.
+    expect([ask(BOB), ask(BOB)]).toEqual([0, 0]);
+    const bobs = protection.admit(BOB, READ);
+    expect([ask(CAROL), ask(CAROL)]).toEqual([0, 1]);
+    for (const held of [...unread, bobs]) {
+      if (!("retryAfter" in held)) {
+        held.gone();
+      }
+    }
+    expect([ask(ALICE), ask(CAROL)]).toEqual([0, 0]);
+  });
+
+  it("are the member's from when a route found them, by a secret and from an address nobody saw before, and no more of the workspace's than one member may have", () => {
+    const { protection, ask } = protectionOf({ ...EVEN, member: { ...EVEN, atOnce: 2 } });
+    for (let n = 0; n < 6; n += 1) {
+      const held = protection.admit({ ...another(ALICE, n), address: `198.51.100.${n}` }, READ);
+      if ("retryAfter" in held) {
+        throw new Error("the first request of a secret was refused");
+      }
+      held.done(ALICE.member);
+    }
+    expect(ask(another(ALICE, 0))).toBe(1);
+    expect([ask(BOB), ask(BOB)]).toEqual([0, 0]);
+  });
+
+  it("are none of the workspace's once a route found that what is presented is nobody's any more", () => {
+    const { protection, ask } = protectionOf({ ...EVEN, member: { ...EVEN, atOnce: 2 } });
+    expect(ask(ALICE)).toBe(0);
+    for (let n = 0; n < 2; n += 1) {
+      const held = protection.admit(ALICE, READ);
+      if ("retryAfter" in held) {
+        throw new Error("a member was refused");
+      }
+      held.done(null);
+    }
+    expect([ask(BOB), ask(BOB)]).toEqual([0, 0]);
+    protection.admit(BOB, READ);
+    protection.admit(BOB, READ);
+    expect([ask(CAROL), ask(CAROL)]).toEqual([0, 0]);
+  });
+
+  it("are none of a page's files, of which ten times as many may be on their way to one who asks", () => {
+    const wide = { pointsPerMinute: 6000, burst: 6000, atOnce: 4, busyMsPerMinute: 60_000 };
+    const { protection, ask, pass } = protectionOf({ ...wide, member: { ...wide, atOnce: 2 } });
+    const files = Array.from({ length: 20 }, () => protection.admit(ALICE, FILE));
+    for (const held of files) {
+      if ("retryAfter" in held) {
+        throw new Error("one of a page's files was refused");
+      }
+      held.done(undefined);
+    }
+    pass(3_600_000);
+    expect(ask(ALICE, FILE)).toBe(1);
+    expect(ask(ALICE)).toBe(0);
+    expect(ask(BOB, FILE)).toBe(0);
+    const [first] = files;
+    if (first !== undefined && !("retryAfter" in first)) {
+      first.gone();
+    }
+    expect(ask(another(ALICE, 1), FILE)).toBe(0);
   });
 
   it("do not count a read that waits for somebody by design", () => {
@@ -186,6 +266,7 @@ describe("the time of answering", () => {
     }
     pass(1500);
     held.done(ALICE.member);
+    held.gone();
     // Half a second is owed beyond the second a minute gives: thirty seconds of the minute.
     expect(ask(ALICE)).toBe(31);
     pass(30_000);
@@ -202,6 +283,7 @@ describe("the time of answering", () => {
     }
     pass(3_600_000);
     held.done(ALICE.member);
+    held.gone();
     expect(ask(ALICE)).toBe(61);
     pass(40_000);
     expect(ask(ALICE)).toBe(21);
@@ -223,6 +305,7 @@ describe("the time of answering", () => {
     }
     pass(50_000);
     held.done(ALICE.member);
+    held.gone();
     expect(ask(ALICE)).toBe(0);
   });
 });
@@ -299,6 +382,7 @@ describe("a member and their workspace", () => {
     for (const held of slow) {
       if (!("retryAfter" in held)) {
         held.done(ALICE.member);
+        held.gone();
       }
     }
     expect(through(BOB, 20)).toBe(5);
@@ -382,6 +466,7 @@ describe("a member and their workspace", () => {
         throw new Error("one was refused at an address of its own");
       }
       held.done(ALICE.member);
+      held.gone();
     }
     // Hers is a debt of a burst, and of a minute's time; the workspace has what lies between
     // hers and its own, halved: three points of ten, and three seconds of ten.

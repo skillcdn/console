@@ -771,13 +771,13 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
 
 - **The figures**, each a whole number from 2, hold for the workspace as a whole:
   `pointsPerMinute`, what its requests cost together, a read 1, a write 5 and the few routes that cost a process far more 20 (a file handed in, whichever way, a plugin's records read out, everything of one kind at once); `burst`, how many points may come at once after a pause, a minute's where it is left out;
-  `atOnce`, the requests being answered at the same moment; `busyMsPerMinute`, the milliseconds its answers take together, waiting for the database among them, and not waiting for a file that is on its way over a slow line.
+  `atOnce`, the requests in flight at the same moment, each until the last byte of its answer was taken or its connection is gone; `busyMsPerMinute`, the milliseconds its answers take together, waiting for the database among them, and not waiting for a file that is on its way over a slow line.
 - **Each member** of the workspace, a person or an agent account, is held to figures of their own beside the workspace's, under `member`: the same names, from 1, or half of the workspace's where nothing is said.
   It is one share, by however many sessions and tokens: a person's pages, their command and every agent that works with a token of theirs are that person, and an agent account's runner and its agent are that account.
   A share for each session and token would be as many shares as somebody makes tokens, and three of them would be the whole workspace.
   Each figure is less than the workspace's, or the process stops at boot: a member given as much as the whole workspace is one that takes it.
   What a member takes beyond their figures while their requests are on their way is their own debt, and the workspace's to half of what lies between the two: the other half is the other members', whatever that one does and from however many addresses.
-  It holds against one member and not against several together: by the figures above three who each take all they may are the workspace, and by halves two are.
+  It holds against one member and not against several together: by the figures above two who each have all in flight that they may, or three who each spend all their points or their time, are the workspace, and by halves two are.
 - **Whoever presents nothing the console knows** is held to a member's figures by the address they ask from, and so is everybody at what is asked before sign-in: the start and the return of a sign-in, a front door's ticket, a connection begun or claimed, and a setup's or an invitation's code.
   Nothing of that is counted against the workspace, so a stranger takes nothing from its members.
   Nor is a request in which the console looked for no member, a file of the pages or a path with nothing behind it: it is counted by whose secret it brings, and what a member who was let go still holds takes nothing from those who are in.
@@ -786,9 +786,18 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
   The address is the client's as [Behind a reverse proxy](#behind-a-reverse-proxy) decides it: behind a proxy that `TRUSTED_PROXIES` does not name, everybody is that proxy, and shares its figures.
   An IPv6 address is counted by its network of 64 bits, which is what one client is handed.
 - **A request over a figure** is refused before anything is done for it, `429` with `request.limited` and `retry-after`, the seconds until one like it is let in; the command says them, and a runner asks nothing sooner.
-  The probes are never counted; a file of the pages and a read that waits for an answer cost their points and are not counted as being answered; a stream that stays open is held by the bound on streams as before.
+  The probes are never counted; a file of the pages and a read that waits for an answer cost their points and are not counted in flight; a stream that stays open is, until it begins, and is held by the bound on streams from then on.
   The refusals of a minute are one line of the log with their number, `requests were refused: more than the workspace's limits let through`, which names no member and no address, and none of them is in the access log.
   What a flood left unsaid is said a minute after the line before it, with the workspace's next request of any kind, or the next probe of a console over one database.
+- **What is on its way holds memory.** An answer is held in the process until whoever asked has taken it, or what stands in front of the process for them.
+  So a member who asks for files and reads none of them holds `atOnce` files, of 10 MB each at most, and one more for each of their tokens the process had not seen yet; the members of a workspace hold its own `atOnce` together.
+  Each takes some 15 MB of the container's memory, with what the system holds of it: by the figures above 450 MB for one member who does so and 900 MB for a whole workspace.
+  Where a container has less beside what it runs in, `atOnce` is the figure to narrow.
+  An answer nobody reads is ended with its connection after ten minutes, on every console, whether a set says `protect` or not. One that is read at three kilobytes a second or more never is.
+  A file of the pages is held once however many are being sent it, and is not counted in flight, since a page opens with dozens at once; ten times `atOnce` of them may be on their way to a member, or to an address.
+  What is on its way of those stands in the system's memory, which is the container's too, half a megabyte or so a connection.
+  How many connections one address keeps is the proxy's to bound.
+  A proxy that takes an answer in before its client does holds it in the process's place: the process is free at once, and how many unread ones there are, and for how long, is then the proxy's to bound too.
 - **With several workspaces** ([Several workspaces](#several-workspaces)) each is counted by itself, by the set its row names.
   The front door is no workspace's: whoever signs in there is counted by address, by the set `default`.
 - **It counts in each process**, in its memory: behind several replicas a bound is that many times looser, and a process started again begins from nothing.

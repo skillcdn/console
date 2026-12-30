@@ -98,8 +98,9 @@ export const ASKED_AGAIN: readonly string[] = [`POST ${REST_ROUTES.connect}/clai
 /**
  * The files the pages are made of: a page asks for a dozen or more of them at once, each is
  * answered in a moment, and a page with one refused does not open. They are the same for anybody
- * and look for nobody, so they cost whoever asks their points, and the workspace nothing; and
- * they are not counted in flight.
+ * and look for nobody, so they cost whoever asks their points, and the workspace nothing. They
+ * are not counted in flight, but among the files on their way to whoever asks, of which ten times
+ * as many may be.
  */
 export const FILES: readonly string[] = [
   "GET /*",
