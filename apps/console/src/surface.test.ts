@@ -271,15 +271,18 @@ const COMPOSED: readonly (readonly [
   ],
   [
     ["x-console", "environment"],
-    `DATABASE_URL: postgres://console:\${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/console`,
-    "its database, which is asked for by the user, the password and the name it was made with",
+    [
+      `DATABASE_URL: postgres://console:\${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/console`,
+      'WORKER_IN_PROCESS: "true"',
+      "SKILLS_DIR: /app/packs",
+    ],
+    "its database, which is asked for by the user, the password and the name it was made with, or all that its worker does, since it runs none beside its api, or its packs; and with a line more the setting of that name its operator wrote, which gives way to what stands here",
   ],
   [
-    ["x-console", "environment"],
-    'WORKER_IN_PROCESS: "true"',
-    "all that its worker does, since it runs none beside its api",
+    ["x-console", "env_file"],
+    ["- path: .env", "  required: false"],
+    "every setting its operator wrote, and with a file more the ones that file says otherwise",
   ],
-  [["x-console", "env_file"], "- path: .env", "every setting its operator wrote"],
   [
     ["services", "api", "ports"],
     `- "\${CONSOLE_BIND:-127.0.0.1}:\${CONSOLE_PORT:-11199}:11199"`,
@@ -305,6 +308,22 @@ const COMPOSED: readonly (readonly [
     "migrate:",
     "what its operator reads and runs again where a release did not come up",
   ],
+  [
+    ["services"],
+    "runner:",
+    "the agent accounts it runs itself, which its operator asks for by the profile of this name",
+  ],
+  [
+    ["services", "runner", "profiles"],
+    ['["runner"]'],
+    "the agent accounts it runs itself, which COMPOSE_PROFILES=runner in its settings starts",
+  ],
+  [
+    ["services", "runner", "volumes"],
+    ["- runner-data:/app/runner"],
+    "what the agent accounts it runs itself have on their disk",
+  ],
+  [["volumes"], "runner-data:", "what the agent accounts it runs itself have on their disk"],
 ];
 
 /** What stands under a key of the compose file, a line each, as deep as it is within it and without the comments. */
