@@ -1083,6 +1083,11 @@ export class Plugins {
         continue;
       }
       await this.bringSchema(entry as Entry & { manifest: PluginManifest });
+      // A migration that the end of this process cut off is no failure of the plugin's: the next
+      // start goes on with it.
+      if (this.stopped) {
+        return;
+      }
       if (entry.schemaProblem === undefined) {
         logger.info({ plugin: entry.key }, "the plugin's schema was provisioned at a later try");
       }

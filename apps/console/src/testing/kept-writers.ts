@@ -153,7 +153,7 @@ export const HELD: Readonly<
   "db/queries/agent-settings.ts: beginSettings agentSettings": LET_IN,
   "db/queries/agent-settings.ts: locked agentSettings": { asked: "settings" },
   "db/queries/agent-wakes.ts: keepOwnWake agentWakes": { asked: "wake" },
-  "db/queries/agents.ts: createAgentAccount listings": LET_IN,
+  "db/queries/agents.ts: listAccount listings": LET_IN,
   "db/queries/agents.ts: recordAgentAccounts agentAccounts": { asked: "accounts elsewhere" },
   "db/queries/connect.ts: createConnectRequest connectRequests": {
     never: "a request nobody approved yet; whoever approves it is asked for as `approval`",
@@ -161,6 +161,7 @@ export const HELD: Readonly<
   "db/queries/hosting.ts: beginHosted agentHosted": { asked: "hosted, begun" },
   "db/queries/hosting.ts: beginHosted sessions": { asked: "hosted, begun" },
   "db/queries/hosting.ts: sayHosted agentHosted": { asked: "hosted, said" },
+  "db/queries/hosting.ts: takeRunnerLeft agentHosted": { asked: "hosted, left" },
   "db/queries/messenger-accounts.ts: putMessengerAccount messengerAccounts": {
     asked: "messenger account",
   },

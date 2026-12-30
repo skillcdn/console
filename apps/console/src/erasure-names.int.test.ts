@@ -25,7 +25,7 @@ import { keepOwnWake } from "./db/queries/agent-wakes.js";
 import { recordAgentAccounts } from "./db/queries/agents.js";
 import { approveConnectRequest } from "./db/queries/connect.js";
 import { erasePerson } from "./db/queries/erasure.js";
-import { beginHosted, sayHosted } from "./db/queries/hosting.js";
+import { beginHosted, sayHosted, takeRunnerLeft } from "./db/queries/hosting.js";
 import { putMessengerAccount } from "./db/queries/messenger-accounts.js";
 import { makeNotification, setFollow } from "./db/queries/notifications.js";
 import { startPackConnect } from "./db/queries/pack-connects.js";
@@ -963,6 +963,14 @@ describe("a request under way while its member is erased", () => {
             instance: "late",
             waits: undefined,
             rests: false,
+            now,
+          }),
+        "hosted, left": () =>
+          takeRunnerLeft(h.database, {
+            personId: id,
+            machine: { name: "a late box", os: "Linux", user: "late" },
+            state: null,
+            kept: {},
             now,
           }),
         "messenger account": () =>

@@ -743,6 +743,9 @@ async function runsItself(who: Member): Promise<void> {
     over: true,
     events: [{ kind: "assistant", text: `I am ${ACCOUNT.handle}.` }],
   });
+  // What the runner of its machine keeps, as the account moves to the console's own.
+  const machine = { name: ACCOUNT.machine, os: "macOS 15.1", user: ACCOUNT.user };
+  await act("PUT", mine("runner", "left"), { machine, state: null, kept: {} });
   // How it runs, by its desk's file first and by its own word after.
   const cloud = { repository: `${ACCOUNT.login}/desk` };
   await act("POST", mine("settings", "moved"), { settings: { cloud } });

@@ -87,10 +87,9 @@ describe("the language packs", () => {
     }
   });
 
-  it("lead to the settings of an account at the console with no count of what is left there: two things with Claude Code, one with Codex", () => {
+  it("lead on to an account at the console with no count of what is left there: two things with Claude Code, one with Codex", () => {
     for (const { label, messages } of DEFAULT_LANGUAGES) {
       const { goOn } = messages.agents.page.start.hosted;
-      expect(goOn, label).toMatch(/settings|설정/i);
       expect(goOn, label).not.toMatch(/both|two|둘|모두/i);
     }
   });
