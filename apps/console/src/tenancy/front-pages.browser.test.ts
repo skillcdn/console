@@ -105,7 +105,8 @@ async function hearing(page: Page): Promise<() => Promise<readonly string[]>> {
     const heard = [];
     for (const region of document.querySelectorAll("[role=status]")) {
       new MutationObserver(() => {
-        if (region.isConnected) heard.push(region.textContent);
+        // One that is emptied says nothing: that of a link, once its invitation is taken back.
+        if (region.isConnected && region.textContent !== "") heard.push(region.textContent);
       }).observe(region, { childList: true, characterData: true, subtree: true });
     }
     window.heard = heard;
@@ -443,7 +444,9 @@ describe("a browser at the front door", () => {
     expect((await findWorkspaceRow(deployment.control, { slug: "harbor-lab" }))?.state).toBe(
       "suspended",
     );
-    await operator.getByLabel("Type harbor-lab to go on").fill("harbor-lab");
+    const deletion = operator.getByRole("form", { name: "Delete it" });
+    await deletion.getByText("Type harbor-lab to go on").waitFor();
+    await deletion.getByRole("textbox").fill("harbor-lab");
     await operator.getByRole("button", { name: "Delete the workspace" }).press("Enter");
     await heading(operator, "Being deleted").waitFor();
     expect(await focused(operator)).toBe("Being deleted");
