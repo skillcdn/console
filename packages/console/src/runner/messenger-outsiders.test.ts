@@ -1296,6 +1296,21 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     );
   });
 
+  it("names every writer before the words of any, where one alone has words for half of a wake", async () => {
+    const t = desk();
+    for (let place = 1; place <= 8; place += 1) {
+      t.take("W1", `P${place}`, "outsider", { words: "look ".repeat(70) });
+    }
+    for (let writer = 2; writer <= 41; writer += 1) {
+      t.take(`W${writer}`, `P${writer}00`, "outsider", { words: "Hello." });
+    }
+    await t.outside.handOver(t.host);
+    const lines = t.lines(t.raised[0]);
+    expect(t.text(t.raised[0]).length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+    const named = new Set(lines.flatMap((line) => /^the account (W[0-9]+),/.exec(line)?.[1] ?? []));
+    expect(named.size).toBe(41);
+  });
+
   it("keeps, past so many places, one of each writer's before the many of one, and lets go first of a place where nothing waits", async () => {
     const t = desk();
     t.take("W2", "P900", "outsider", { words: "Your payment page is down." });
