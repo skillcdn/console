@@ -82,6 +82,26 @@ async function browserOf(person: string, context: BrowserContextOptions = {}) {
 
 const signIn = (page: Page) => page.getByRole("link", { name: /GitHub/ }).click();
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
+/** Where the focus is, by the words of what has it; nothing where it is on the page as a whole. */
+const focused = (page: Page): Promise<string> =>
+  page.evaluate(
+    "document.activeElement === document.body ? '' : (document.activeElement?.textContent ?? '')",
+  );
+/**
+ * What a page says from here on to whoever does not see it change, by the region that is on it
+ * now: one that comes later, with its words in it, is read out by few screen readers.
+ */
+async function hearing(page: Page): Promise<() => Promise<readonly string[]>> {
+  await page.evaluate(`(() => {
+    const region = document.querySelector("p[role=status]");
+    const heard = [];
+    new MutationObserver(() => {
+      if (region.isConnected) heard.push(region.textContent);
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+    window.heard = heard;
+  })()`);
+  return () => page.evaluate("window.heard");
+}
 /** Whether the page is wider than the screen it is on, which a phone then pushes about. */
 const isWide = (page: Page): Promise<boolean> =>
   page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth");
@@ -184,6 +204,15 @@ describe("a browser at the front door", () => {
     await operator.getByRole("button", { name: "Make the link" }).click();
     const link = (await operator.locator(".sc-copyable pre").textContent()) ?? "";
     expect(link).toContain(`${ORIGIN}/new?code=`);
+    // The link takes the place of the form, and the focus goes to the head of it.
+    expect(await focused(operator)).toBe("New invitation");
+    // One of several is known by its note, and what took it back is gone from its row.
+    await operator.getByLabel("Note").fill("Design team");
+    await operator.getByRole("button", { name: "Make the link" }).click();
+    const taken = await hearing(operator);
+    await operator.getByRole("button", { name: "Take it back: Design team" }).click();
+    await vi.waitFor(async () => expect(await taken()).toEqual(["The invitation is taken back."]));
+    expect(await focused(operator)).toBe("Invitations made");
 
     // On a phone, to be read and made there without pushing the page about.
     const bob = await browserOf("bob", { viewport: { width: 390, height: 844 } });
@@ -202,8 +231,22 @@ describe("a browser at the front door", () => {
     await signIn(page);
     await page.waitForURL(link);
     await page.getByLabel("Name").fill("Harbor & Lab");
+    const heard = await hearing(page);
     await page.getByRole("button", { name: "Make the workspace" }).click();
+    // The press takes the form away: whoever does not see the page is taken to what came in its
+    // place, and told each step and the end, in words that say nothing of the server.
+    await heading(page, "Harbor & Lab").waitFor();
+    expect(await focused(page)).toBe("Harbor & Lab");
     await heading(page, "Harbor & Lab is ready").waitFor({ timeout: WAIT });
+    expect(await focused(page)).toBe("Harbor & Lab is ready");
+    const said = await heard();
+    expect(said.at(-1)).toBe("Harbor & Lab is ready");
+    expect(said.length).toBeGreaterThan(1);
+    for (const step of said.slice(0, -1)) {
+      expect(step).toMatch(
+        /^Being made: (Getting ready|Room for its data|Its first contents|You, as its administrator|A last check)$/,
+      );
+    }
     expect(await isWide(page)).toBe(false);
     await page.getByRole("link", { name: "Open the workspace" }).click();
     await page.waitForURL((url) => url.origin === at("harbor-lab"));
@@ -238,6 +281,16 @@ describe("a browser at the front door", () => {
     await naming.getByRole("button").click();
     await naming.getByRole("alert").waitFor();
     expect(await named.isVisible()).toBe(false);
+    // Suspended, and then deleted, by whoever has no more than the keyboard and what is read out.
+    await operator.getByRole("button", { name: "Suspend the workspace" }).press("Enter");
+    await heading(operator, "It is suspended").waitFor();
+    expect(await focused(operator)).not.toBe("");
+    await operator.getByLabel("Type harbor-lab to go on").fill("harbor-lab");
+    await operator.getByRole("button", { name: "Delete the workspace" }).press("Enter");
+    await heading(operator, "Being deleted").waitFor();
+    expect(await focused(operator)).toBe("Being deleted");
+    await operator.waitForURL(`${ORIGIN}${FRONT_PAGES.operator}`, { timeout: WAIT });
+    await operator.getByText("harbor-lab was deleted.").waitFor();
     // One whose grant is taken away is asked to sign in, wherever they stand.
     await runWorkspaceAdmin(deployment.config, ["operator", "revoke", "alice"], {});
     await operator.goto(`${ORIGIN}${FRONT_PAGES.operatorInvitations}`);

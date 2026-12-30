@@ -276,6 +276,7 @@ export const frontKo: FrontWords = {
       goingBody: "이제 아무도 열 수 없습니다. 이 페이지를 닫아도 계속 진행됩니다.",
       stopped: "삭제하다가 여기서 멈췄습니다",
       stoppedBody: "멈춘 원인을 먼저 고친 뒤 이어서 삭제하면 남은 것도 사라집니다.",
+      done: (slug) => `${asObject(slug)} 삭제했습니다.`,
       goOn: "이어서 삭제하기",
     },
 
@@ -333,6 +334,7 @@ export const frontKo: FrontWords = {
     madeAt: "만든 때",
     until: "만료",
     takeBack: "초대 취소",
+    takenBack: "초대를 취소했습니다.",
     takeBackOf: (which, madeAt) => `초대 취소: ${which}, 만든 때 ${madeAt}`,
     standing: {
       open: "사용 전",

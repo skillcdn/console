@@ -169,6 +169,11 @@ describe("an operator's invitations", () => {
     expect(some).not.toContain("5,000");
   });
 
+  it("have the place where the link is said on the page before there is one", () => {
+    const form = drawn(<InviteForm sets={[]} busy={false} onSubmit={nothing} />);
+    expect(form).toContain('<p class="sc-visually-hidden" role="status"></p>');
+  });
+
   it("show the link of the one just made, once and to be copied", () => {
     const url = "https://console.example.com/new?code=cns_w_made-up";
     const html = drawn(

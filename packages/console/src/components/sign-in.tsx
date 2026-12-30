@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useState } from "react";
 import { loginPath, type ProviderKey, type RestProvider, type SignInFailure } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { outsideHref } from "../workspace-lines.js";
@@ -67,6 +67,8 @@ export function SignInPane(props: {
   readonly brand?: Brand | undefined;
   readonly title: string;
   readonly lead: string;
+  /** Its heading, for the focus to go to where it takes the place of what was pressed. */
+  readonly heading?: Ref<HTMLHeadingElement> | undefined;
   readonly children?: ReactNode;
 }) {
   return (
@@ -81,7 +83,9 @@ export function SignInPane(props: {
       {props.brand?.wordmark !== undefined && (
         <img className="sc-sign-in-wordmark" src={props.brand.wordmark} alt="" />
       )}
-      <h1 className="sc-sign-in-title">{props.title}</h1>
+      <h1 ref={props.heading} tabIndex={-1} className="sc-sign-in-title">
+        {props.title}
+      </h1>
       <p className="sc-muted">{props.lead}</p>
       {props.children}
     </div>

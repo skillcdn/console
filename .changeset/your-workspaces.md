@@ -8,4 +8,5 @@ The address of a workspace that is not there, or cannot be reached now, shows a 
 A console installed by itself is the same as before.
 
 `GET /api/v1/me` says `workspacesUrl` in such a deployment, which the menu under a member's picture leads to, and `/kept` says there what an operator sees and reaches.
+`Callout` takes `inRegion`, for one that stands in a region of its page's own, and `WorkspaceUsageView` takes `fullNote`, for a reader who makes the room themselves; left out, both are as before.
 The packs gain the words of the refusals those pages say (`invitation.*` and `visitor.required`).

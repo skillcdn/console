@@ -1,5 +1,6 @@
 import {
   type ReactNode,
+  type RefObject,
   StrictMode,
   useCallback,
   useEffect,
@@ -38,6 +39,7 @@ import {
 import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
 import { Pager, ShowMore, useRun } from "./components/paged.js";
 import { type Brand, Ground, type NavItem, Shell } from "./components/shell.js";
+import { Said, useHeadingOf } from "./components/shown-now.js";
 import { SignInPane, SignInWays } from "./components/sign-in.js";
 import { Button, Callout, EmptyState, LinkButton, Spinner } from "./components/ui.js";
 import { AnsweredInPlaceError, createFrontClient, type FrontClient } from "./front-client.js";
@@ -50,6 +52,7 @@ import {
   frontLoginPath,
   INVITATION_CODE,
   INVITATION_PARAM,
+  MAKING_STEPS,
   type OperatorAct,
   type OperatorFigures,
   type OperatorMadeInvitation,
@@ -177,6 +180,23 @@ function ToTheirs(props: { readonly href?: string }) {
 
 /** A read on its way, or one that failed with the way to try again; what it answered, once it did. */
 function Answered<T>(props: {
+  readonly read: ReturnType<typeof useRead<T>>;
+  /** What is said of it to whoever does not see it change, empty while there is nothing; left out where it does not. */
+  readonly said?: string | undefined;
+  readonly children: (value: T) => ReactNode;
+}) {
+  const { said, ...answered } = props;
+  return said === undefined ? (
+    <AnswerOf {...answered} />
+  ) : (
+    <>
+      <Said>{said}</Said>
+      <AnswerOf {...answered} />
+    </>
+  );
+}
+
+function AnswerOf<T>(props: {
   readonly read: ReturnType<typeof useRead<T>>;
   readonly children: (value: T) => ReactNode;
 }) {
@@ -315,7 +335,13 @@ function WorkspacesPage(props: OperatorPageProps & { readonly search: string }) 
   );
 }
 
-function NewWorkspacePage(props: OperatorPageProps & { readonly search: string }) {
+function NewWorkspacePage(
+  props: OperatorPageProps & {
+    readonly search: string;
+    /** Told of the one it began, whose own page is gone on to. */
+    readonly onBegun: (slug: string) => void;
+  },
+) {
   const words = useFrontWords().make;
   const { client, keeper, go } = props;
   const { busy, error, act } = useAction();
@@ -343,7 +369,10 @@ function NewWorkspacePage(props: OperatorPageProps & { readonly search: string }
               onSubmit={(asked) =>
                 void act(
                   () => client.make(asked),
-                  ({ workspace }) => go(FRONT_PAGES.operatorWorkspace(workspace.slug)),
+                  ({ workspace }) => {
+                    props.onBegun(workspace.slug);
+                    go(FRONT_PAGES.operatorWorkspace(workspace.slug));
+                  },
                 )
               }
             />
@@ -352,6 +381,16 @@ function NewWorkspacePage(props: OperatorPageProps & { readonly search: string }
       </Answered>
     </>
   );
+}
+
+/** What is said of a making as it goes from step to step, by the words whoever watches it reads. */
+function stepSaid(
+  title: string,
+  steps: Readonly<Record<string, string>>,
+  step: string | null,
+): string {
+  const at = step ?? MAKING_STEPS[0];
+  return `${title}: ${Object.hasOwn(steps, at) ? steps[at] : at}`;
 }
 
 /** The numbers of one workspace: what it holds, its runners, and what goes wrong in it. */
@@ -373,7 +412,15 @@ function Figures(props: OperatorPageProps & { readonly workspace: OperatorWorksp
   );
 }
 
-function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
+function WorkspacePage(
+  props: OperatorPageProps & {
+    readonly slug: string;
+    /** Whether it was gone on to from the form that began it. */
+    readonly begun: boolean;
+    /** Told that it is gone, as the list is gone on to. */
+    readonly onGone: (slug: string) => void;
+  },
+) {
   const front = useFrontWords();
   const words = front.one;
   const { client, keeper, slug } = props;
@@ -408,7 +455,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
   // One that was being taken away and is not there any more is gone: the list is what is left.
   const wasGoing = useRef(false);
   const gone = saysGone(one.failed);
-  const { go } = props;
+  const { go, onGone } = props;
   const remove = (confirm: string): void =>
     void removal.act(
       () => client.remove(slug, confirm),
@@ -421,16 +468,39 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
       wasGoing.current = true;
     }
     if (gone && wasGoing.current) {
+      onGone(slug);
       go(FRONT_PAGES.operator);
     }
-  }, [removing, gone, go]);
+  }, [removing, gone, go, onGone, slug]);
+  // Somebody saw it being made, and is told once it is.
+  const [watched, setWatched] = useState(false);
+  if (making !== null && !watched) {
+    setWatched(true);
+  }
+  const state = one.value?.workspace.state;
+  const heading = useHeadingOf(state, props.begun ? "asked for" : undefined);
+  /** Where it stands, as far as this page changed it: what stopped is said by its own alert. */
+  const now = (): string => {
+    if (making !== null) {
+      const { title, steps } = words.making;
+      return making.stopped ? "" : stepSaid(title, steps, making.step);
+    }
+    if (removing !== null) {
+      return removing.stopped ? "" : words.removal.going;
+    }
+    return watched && state === "active"
+      ? front.invited.ready.title(one.value?.workspace.name ?? slug)
+      : (saidOf("standing", standing.error) ?? "");
+  };
   if (gone && one.value === undefined) {
     return <OnlyThis title={front.nothingHere.title} action={<ToTheList />} />;
   }
   return (
-    <Answered read={one}>
+    <Answered read={one} said={now()}>
       {({ workspace, sets }) => {
         const served = workspace.state === "active" || workspace.state === "suspended";
+        // Beside the button that changed it, where one did; else at the head of the page.
+        const byStanding = done?.of === "standing";
         return (
           <>
             <p className="sc-doc-crumbs">
@@ -438,7 +508,13 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
             </p>
             <div className="sc-page-head">
               <div className="sc-page-heading">
-                <h1 className="sc-page-title">{workspace.name}</h1>
+                <h1
+                  ref={served && !byStanding ? heading : undefined}
+                  tabIndex={-1}
+                  className="sc-page-title"
+                >
+                  {workspace.name}
+                </h1>
                 <StandingBadge workspace={workspace} />
               </div>
               {served && (
@@ -450,6 +526,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
             <div className="sc-operator-panes">
               {workspace.making !== null && (
                 <MakingSteps
+                  heading={heading}
                   making={workspace.making}
                   stopped={workspace.making.invited ? words.making.stoppedInvited : undefined}
                   goOn={
@@ -469,6 +546,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
               {workspace.takingIn !== null && <TakingIn words={workspace.takingIn} />}
               {workspace.removing !== null && (
                 <RemovalUnderWay
+                  heading={heading}
                   removing={workspace.removing}
                   busy={removal.busy}
                   error={removal.error}
@@ -550,10 +628,16 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
               )}
               {served && (
                 <StandingPane
+                  heading={byStanding ? heading : undefined}
                   suspended={workspace.state === "suspended"}
                   busy={standing.busy}
                   error={standing.error}
-                  onSubmit={(state) => void standing.act(() => client.setStanding(slug, state))}
+                  onSubmit={(asked) =>
+                    void standing.act(
+                      () => client.setStanding(slug, asked),
+                      () => setDone({ of: "standing", said: front.state[asked] }),
+                    )
+                  }
                 />
               )}
               {(served || workspace.making?.stopped === true) && (
@@ -638,18 +722,24 @@ function InvitationsPage(props: OperatorPageProps) {
   const making = useAction();
   const taking = useAction();
   const [made, setMade] = useState<OperatorMadeInvitation>();
+  const [asked, setAsked] = useState<string>();
+  /** The one that was taken back here, once its row says so and its button is gone. */
+  const taken = list.value?.items.find(
+    ({ id, standing }) => id === asked && standing === "revoked",
+  );
+  const heading = useHeadingOf(taken?.id ?? "none");
   return (
     <>
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.title}</h1>
       </div>
       <p className="sc-lead">{words.lead}</p>
+      <Said>{taken === undefined ? undefined : words.takenBack}</Said>
       <Answered read={list}>
         {({ items, sets, possible }) => (
           <div className="sc-operator-panes">
             {possible ? (
               <InviteForm
-                key={made?.invitation.id}
                 sets={sets}
                 busy={making.busy}
                 error={making.error}
@@ -661,13 +751,16 @@ function InvitationsPage(props: OperatorPageProps) {
                 {words.impossible.body}
               </Callout>
             )}
-            <Pane title={words.list}>
+            <Pane title={words.list} heading={heading}>
               {taking.error !== undefined && <Callout tone="danger">{taking.error}</Callout>}
               <InvitationRows
                 items={items}
                 hrefOf={FRONT_PAGES.operatorWorkspace}
                 busy={taking.busy}
-                onTakeBack={(id) => void taking.act(() => client.takeBack(id))}
+                onTakeBack={(id) => {
+                  setAsked(id);
+                  void taking.act(() => client.takeBack(id));
+                }}
               />
             </Pane>
           </div>
@@ -687,11 +780,12 @@ function SignInFirst(props: {
   readonly reason: FrontSignIn;
   /** The invitation they came with, which they come back to. */
   readonly code?: string | undefined;
+  readonly heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const words = useFrontWords().signIn;
   const failure = signInFailureOf(props.search);
   return (
-    <SignInPane brand={props.brand} title={props.title} lead={props.lead}>
+    <SignInPane brand={props.brand} title={props.title} lead={props.lead} heading={props.heading}>
       {failure !== undefined && (
         <Callout tone={failure === "refused" ? "warning" : "info"}>
           {words.failure[failure]}
@@ -771,9 +865,26 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
   const make = (asked: Omit<FrontNewWorkspace, "code">) =>
     void act(() => client.makeMine({ code, ...asked }));
   const made = opened.value?.workspace ?? null;
-  if (saysGone(opened.failed) || made?.state === "deleting") {
+  const gone = saysGone(opened.failed) || made?.state === "deleting";
+  const heading = useHeadingOf(
+    gone
+      ? "gone"
+      : opened.value === undefined
+        ? undefined
+        : made === null
+          ? "form"
+          : made.making === null
+            ? "ready"
+            : "making",
+  );
+  if (gone) {
     return (
-      <SignInPane brand={props.brand} title={words.unknown.title} lead={words.unknown.body(login)}>
+      <SignInPane
+        brand={props.brand}
+        title={words.unknown.title}
+        lead={words.unknown.body(login)}
+        heading={heading}
+      >
         <Button onClick={props.onLeave}>{front.mine.another}</Button>
         <ToTheirs />
       </SignInPane>
@@ -786,8 +897,15 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
       <InvitedForm hostPattern={invitation.hostPattern} busy={busy} error={error} onSubmit={make} />
     </section>
   );
+  /** The step under way and the end; what stopped is said by its own alert. */
+  const said =
+    made === null || making?.stopped === true
+      ? ""
+      : making === null
+        ? words.ready.title(made.name)
+        : stepSaid(front.one.making.title, words.steps, making.step);
   return (
-    <Answered read={opened}>
+    <Answered read={opened} said={said}>
       {(invitation) =>
         made === null ? (
           formOf(invitation)
@@ -796,6 +914,7 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
             brand={props.brand}
             title={words.ready.title(made.name)}
             lead={words.ready.body}
+            heading={heading}
           >
             <p className="sc-note">{made.host}</p>
             <LinkButton href={made.url} variant="primary">
@@ -804,7 +923,9 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
           </SignInPane>
         ) : (
           <div className="sc-operator-panes sc-front-visit">
-            <h1 className="sc-page-title">{made.name}</h1>
+            <h1 ref={heading} tabIndex={-1} className="sc-page-title">
+              {made.name}
+            </h1>
             {error !== undefined && <Callout tone="danger">{error}</Callout>}
             <MakingSteps
               making={made.making}
@@ -911,6 +1032,15 @@ function Pages(props: Drawn) {
     onLeave: () => void client.leave().then(again, again),
   };
   const operator = me.value?.operator ?? null;
+  /** Whoever the page is for: the operator, or whoever the provider said is here. */
+  const theirs = route.name === "mine" || route.name === "invited" ? "visitor" : "operator";
+  const signIn = useHeadingOf(
+    me.value === undefined ? undefined : me.value[theirs] === null ? "sign in" : "in",
+  );
+  /** The workspace the form of a new one began, and what became of one that was taken away. */
+  const [begun, setBegun] = useState<string>();
+  const [ended, setEnded] = useState<string>();
+  const onGone = useCallback((slug: string) => setEnded(words.one.removal.done(slug)), [words]);
   const nav: readonly NavItem[] = [
     {
       href: FRONT_PAGES.operator,
@@ -1014,6 +1144,7 @@ function Pages(props: Drawn) {
           />
         ) : visitor === null ? (
           <SignInFirst
+            heading={signIn}
             me={me.value}
             brand={brand}
             search={location.search}
@@ -1042,6 +1173,7 @@ function Pages(props: Drawn) {
     content = (
       <Ground>
         <SignInFirst
+          heading={signIn}
           me={me.value}
           brand={brand}
           search={location.search}
@@ -1061,17 +1193,29 @@ function Pages(props: Drawn) {
         onNavigate={(href) => navigation.go(href)}
         onSignOut={() => void client.signOut().then(again, again)}
       >
+        <Said>{ended}</Said>
         <PageBoundary address={address}>
           {route.name === "operator" ? (
             <WorkspacesPage {...page} search={location.search} />
           ) : route.name === "new" ? (
-            <NewWorkspacePage key={location.search} {...page} search={location.search} />
+            <NewWorkspacePage
+              key={location.search}
+              {...page}
+              search={location.search}
+              onBegun={setBegun}
+            />
           ) : route.name === "invitations" ? (
             <InvitationsPage {...page} />
           ) : route.name === "record" ? (
             <RecordPage key={location.search} {...page} search={location.search} />
           ) : (
-            <WorkspacePage key={route.slug} {...page} slug={route.slug} />
+            <WorkspacePage
+              key={route.slug}
+              {...page}
+              slug={route.slug}
+              begun={route.slug === begun}
+              onGone={onGone}
+            />
           )}
         </PageBoundary>
       </Shell>

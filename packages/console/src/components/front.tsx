@@ -15,6 +15,7 @@ import { useLanguage } from "../i18n/index.js";
 import { MAX_LOGIN_LENGTH } from "../limits.js";
 import { Field, wrongSoFar } from "./field.js";
 import { FormEnd, isShortName, Pane, slugOf, useSetWords } from "./operator.js";
+import { Said, useHeadingOf } from "./shown-now.js";
 import { Badge, Button, Callout, CopyButton, formatInstant, Time } from "./ui.js";
 
 // What the front door shows whoever is signed in to nothing there (ADR-0368): the workspaces of
@@ -122,14 +123,41 @@ export function InvitedForm(props: {
 }
 
 /** What an operator says of an invitation: the limits its workspace gets, whom it is for, how long it is open, and what they know it by. */
-export function InviteForm(props: {
+export function InviteForm(
+  props: InviteFieldsProps & {
+    /** The one just made, whose link is shown this once. */
+    readonly made?: OperatorMadeInvitation | undefined;
+  },
+) {
+  const words = useFrontWords().invite;
+  const { made } = props;
+  const heading = useHeadingOf(made?.invitation.id ?? "none");
+  return (
+    <Pane title={words.new} heading={heading}>
+      <Said>{made === undefined ? undefined : `${words.made.title}. ${words.made.body}`}</Said>
+      {made !== undefined && (
+        <Callout title={words.made.title} inRegion>
+          <p>{words.made.body}</p>
+          <div className="sc-copyable">
+            <pre className="sc-code">{made.url}</pre>
+            <CopyButton key={made.url} text={made.url} size="sm" />
+          </div>
+        </Callout>
+      )}
+      {/* The next one is asked for with nothing of the last. */}
+      <InviteFields key={made?.invitation.id} {...props} />
+    </Pane>
+  );
+}
+
+interface InviteFieldsProps {
   readonly sets: OperatorInvitations["sets"];
   readonly busy: boolean;
   readonly error?: string | undefined;
-  /** The one just made, whose link is shown this once. */
-  readonly made?: OperatorMadeInvitation | undefined;
   readonly onSubmit: (asked: OperatorNewInvitation) => void;
-}) {
+}
+
+function InviteFields(props: InviteFieldsProps) {
   const front = useFrontWords();
   const words = front.invite;
   const { limits } = front.one;
@@ -153,87 +181,76 @@ export function InviteForm(props: {
     }
   };
   return (
-    <Pane title={words.new}>
-      {props.made !== undefined && (
-        <Callout title={words.made.title}>
-          <p>{words.made.body}</p>
-          <div className="sc-copyable">
-            <pre className="sc-code">{props.made.url}</pre>
-            <CopyButton key={props.made.url} text={props.made.url} size="sm" />
-          </div>
-        </Callout>
+    <form className="sc-form" aria-label={words.new} onSubmit={submit}>
+      {props.sets.length > 1 ? (
+        <Field label={limits.set} problem={undefined} hint={holds}>
+          {(field) => (
+            <select
+              {...field}
+              className="sc-input"
+              value={set}
+              onChange={(event) => setSet(event.target.value)}
+            >
+              {props.sets.map(({ name }) => (
+                <option key={name} value={name}>
+                  {name === "default" ? limits.setDefault : name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      ) : (
+        <div className="sc-field">
+          <p className="sc-field-label">{words.holds.title}</p>
+          <p className="sc-field-hint">{holds}</p>
+        </div>
       )}
-      <form className="sc-form" aria-label={words.new} onSubmit={submit}>
-        {props.sets.length > 1 ? (
-          <Field label={limits.set} problem={undefined} hint={holds}>
-            {(field) => (
-              <select
-                {...field}
-                className="sc-input"
-                value={set}
-                onChange={(event) => setSet(event.target.value)}
-              >
-                {props.sets.map(({ name }) => (
-                  <option key={name} value={name}>
-                    {name === "default" ? limits.setDefault : name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        ) : (
-          <div className="sc-field">
-            <p className="sc-field-label">{words.holds.title}</p>
-            <p className="sc-field-hint">{holds}</p>
-          </div>
+      <Field label={words.login} problem={undefined} hint={words.loginHint}>
+        {(field) => (
+          <input
+            {...field}
+            className="sc-input"
+            value={login}
+            maxLength={MAX_LOGIN_LENGTH}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={(event) => setLogin(event.target.value)}
+          />
         )}
-        <Field label={words.login} problem={undefined} hint={words.loginHint}>
-          {(field) => (
-            <input
-              {...field}
-              className="sc-input"
-              value={login}
-              maxLength={MAX_LOGIN_LENGTH}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={(event) => setLogin(event.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={words.note} problem={undefined} hint={words.noteHint}>
-          {(field) => (
-            <input
-              {...field}
-              className="sc-input"
-              value={note}
-              maxLength={INVITATION_NOTE_AT_MOST}
-              autoComplete="off"
-              onChange={(event) => setNote(event.target.value)}
-            />
-          )}
-        </Field>
-        <Field
-          label={words.days}
-          problem={
-            good || days === "" ? undefined : words.daysWrong(WORKSPACE_INVITATION_DAYS_AT_MOST)
-          }
-        >
-          {(field) => (
-            <input
-              {...field}
-              className="sc-input"
-              inputMode="numeric"
-              autoComplete="off"
-              value={days}
-              required
-              onChange={(event) => setDays(event.target.value)}
-            />
-          )}
-        </Field>
-        <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
-      </form>
-    </Pane>
+      </Field>
+      <Field label={words.note} problem={undefined} hint={words.noteHint}>
+        {(field) => (
+          <input
+            {...field}
+            className="sc-input"
+            value={note}
+            maxLength={INVITATION_NOTE_AT_MOST}
+            autoComplete="off"
+            onChange={(event) => setNote(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label={words.days}
+        problem={
+          good || days === "" ? undefined : words.daysWrong(WORKSPACE_INVITATION_DAYS_AT_MOST)
+        }
+      >
+        {(field) => (
+          <input
+            {...field}
+            className="sc-input"
+            inputMode="numeric"
+            autoComplete="off"
+            value={days}
+            required
+            onChange={(event) => setDays(event.target.value)}
+          />
+        )}
+      </Field>
+      <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
+    </form>
   );
 }
 

@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, type Ref, useState } from "react";
 import { WORKSPACE_BOUNDS, type WorkspaceBound } from "../api.js";
 import {
   MAKING_STEPS,
@@ -141,12 +141,16 @@ export function Pane(props: {
   readonly title: string;
   readonly lead?: string | undefined;
   readonly end?: ReactNode;
+  /** Its heading, for the focus to go to where it takes the place of what was pressed. */
+  readonly heading?: Ref<HTMLHeadingElement> | undefined;
   readonly children: ReactNode;
 }) {
   return (
     <section className="sc-panel" aria-label={props.title}>
       <div className="sc-section-head">
-        <h2 className="sc-section-title">{props.title}</h2>
+        <h2 ref={props.heading} tabIndex={-1} className="sc-section-title">
+          {props.title}
+        </h2>
         {props.end}
       </div>
       {props.lead !== undefined && <p className="sc-settings-hint">{props.lead}</p>}
@@ -214,6 +218,8 @@ export function MakingSteps(props: {
   readonly stopped?: string | undefined;
   /** The button that asks for the making again. */
   readonly goOn: ReactNode;
+  /** Its heading, for the focus to go to where it takes the place of what was pressed. */
+  readonly heading?: Ref<HTMLHeadingElement> | undefined;
 }) {
   const words = useFrontWords().one.making;
   const { making } = props;
@@ -223,7 +229,11 @@ export function MakingSteps(props: {
     (MAKING_STEPS as readonly (string | null)[]).indexOf(making.step),
   );
   return (
-    <Pane title={words.title} lead={making.stopped ? undefined : words.body}>
+    <Pane
+      title={words.title}
+      lead={making.stopped ? undefined : words.body}
+      heading={props.heading}
+    >
       <ol className="sc-steps">
         {MAKING_STEPS.map((step, index) => (
           <li
@@ -545,7 +555,9 @@ export function OneWordForm(props: {
   };
   return (
     <Pane title={props.title} lead={props.body}>
-      {props.done !== undefined && <Callout>{props.done}</Callout>}
+      <div role="status">
+        {props.done !== undefined && <Callout inRegion>{props.done}</Callout>}
+      </div>
       <form className="sc-form" aria-label={props.title} onSubmit={submit}>
         <Field label={props.label} problem={undefined}>
           {(field) => (
@@ -572,6 +584,8 @@ export function OneWordForm(props: {
 /** Whether a workspace is served, and the button that suspends it or opens it again. */
 export function StandingPane(props: {
   readonly suspended: boolean;
+  /** Its heading, for the focus to go to where it takes the place of what was pressed. */
+  readonly heading?: Ref<HTMLHeadingElement> | undefined;
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly onSubmit: (state: OperatorStanding["state"]) => void;
@@ -579,7 +593,7 @@ export function StandingPane(props: {
   const { suspend, resume } = useFrontWords().one.standing;
   const words = props.suspended ? resume : suspend;
   return (
-    <Pane title={words.title} lead={words.body}>
+    <Pane title={words.title} lead={words.body} heading={props.heading}>
       <form
         className="sc-form"
         aria-label={words.title}
@@ -644,11 +658,13 @@ export function RemovalUnderWay(props: {
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly onGoOn: () => void;
+  /** Its heading, for the focus to go to where it takes the place of what was pressed. */
+  readonly heading?: Ref<HTMLHeadingElement> | undefined;
 }) {
   const words = useFrontWords().one.removal;
   const { stopped, why } = props.removing;
   return (
-    <Pane title={words.going} lead={stopped ? undefined : words.goingBody}>
+    <Pane title={words.going} lead={stopped ? undefined : words.goingBody} heading={props.heading}>
       {stopped && (
         <Callout
           tone="danger"

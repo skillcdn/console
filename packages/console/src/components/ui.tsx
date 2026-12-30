@@ -88,6 +88,8 @@ export function Callout(props: {
   readonly action?: ReactNode;
   /** Whether it is brought into view as it appears: for the refusal of a form whose buttons are far under it. */
   readonly intoView?: boolean;
+  /** Whether it stands in a region that was there before it, which is what has it read out. */
+  readonly inRegion?: boolean;
 }) {
   const tone = props.tone ?? "info";
   const { intoView = false } = props;
@@ -101,7 +103,7 @@ export function Callout(props: {
     <div
       ref={box}
       className={cx("sc-callout", `sc-callout-${tone}`)}
-      role={tone === "danger" ? "alert" : "status"}
+      role={props.inRegion === true ? undefined : tone === "danger" ? "alert" : "status"}
     >
       <div>
         {props.title !== undefined && <p className="sc-callout-title">{props.title}</p>}

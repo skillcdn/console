@@ -8,6 +8,7 @@ import {
   isShortName,
   LimitsForm,
   MakingSteps,
+  OneWordForm,
   OperatorRunners,
   OperatorTroubles,
   OperatorUsage,
@@ -233,6 +234,28 @@ describe("the limits of a workspace", () => {
     );
     expect(html).toContain('<option value="large"');
     expect(html).toContain("vast");
+  });
+});
+
+describe("a form of one word", () => {
+  it("says what it did in a region that was there before", () => {
+    const form = (done?: string) =>
+      drawn(
+        <OneWordForm
+          title="Change its name"
+          body="What its people see."
+          label="New name"
+          submit="Change"
+          atMost={100}
+          busy={false}
+          done={done}
+          onSubmit={nothing}
+        />,
+      );
+    expect(form()).toContain('<div role="status"></div>');
+    const said = form("The name is changed.");
+    expect(said.match(/role="status"/g)).toHaveLength(1);
+    expect(said).toMatch(/<div role="status"><div class="sc-callout[^>]*>.*The name is changed\./);
   });
 });
 

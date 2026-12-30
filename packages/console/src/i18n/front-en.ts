@@ -285,6 +285,8 @@ export const frontEn = {
         "Nobody can open it any more. This goes on by itself, whether or not this page is open.",
       stopped: "The deleting stopped here",
       stoppedBody: "What is left of it goes once you go on. Mend what stopped it first.",
+      /** Said once it is gone, on the list that is gone on to. */
+      done: (slug: string) => `${slug} was deleted.`,
       goOn: "Go on with it",
     },
 
@@ -343,6 +345,7 @@ export const frontEn = {
     madeAt: "Made",
     until: "Open until",
     takeBack: "Take it back",
+    takenBack: "The invitation is taken back.",
     /** What the button of one row is called, which begins as it reads: by its note or whom it is for, and when it was made. */
     takeBackOf: (which: string, madeAt: string) => `Take it back: ${which}, made ${madeAt}`,
     standing: {
