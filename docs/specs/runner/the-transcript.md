@@ -57,6 +57,7 @@ The runner reports every event of the driver, in order, as whole blocks ([ADR-00
   An event names its own session's pictures and nothing else (`transcript.unknown_file`); a session hands in at most 60 a minute (`transcript.too_fast`).
 - Before an event leaves the machine the runner takes out of it every value of the account's secret store, as it is and in the encodings a value is commonly carried in.
   Whatever has the shape of a sign-in of the console goes with them, of whatever member: `cns_`, a letter for what it is and the 43 characters the console makes each with. What the machine's command signs in with is in no store, and an agent may print it.
+  So does the code of an invitation or of a sign-in that waits for approval, where it is written as one: in the address that carries it (`/setup/<code>`, `/connect/<code>`), beside `--code`, and as an answer's `code`. By its letters alone it is not known, since a task's key may have the same.
   A text a driver shows a part of, a tool's input above all, is cut after that and not before ([ADR-0131](../../adr/agent-sessions.md)):
   a session is handed what cuts (`cut`), which takes the values out of the beginning of the text, as far as the cut and one form of a value beyond it, and never shows the last characters it looked through, so that no part of a value stands at the cut and a megabyte of input is not read for a line of four thousand characters.
   What a sub-agent is called is cut so too.

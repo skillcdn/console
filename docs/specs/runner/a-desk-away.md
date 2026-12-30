@@ -23,6 +23,7 @@ A runner whose product works away writes nothing for the product on its own mach
 | Starts the product with the permission mode and the browser `runner.json` names | Says neither: what runs unasked there, and a browser, are the environment's own |
 | Commits and pushes the desk when a session ends (`autosave`) | Asks git nothing: the agent commits and pushes where it works |
 | Tells the agent to keep its product current, of a newer command, of a command the console refuses as too old, of a `runner.json` that does not read, of the end of the product's sign-in there and a secret that carries no day, of a process that passed a day | Tells the agent none of it: each is about the runner's machine, where the agent can do nothing. The heartbeat and the runner's log say them to people as before |
+| Asks the other consoles its command is signed in at what they have for it | Asks none, whether it runs on a machine or at the console ([other-consoles.md](other-consoles.md)) |
 | Writes what an update asks of an account to a file where it is long | Says it in the message whole |
 
 The jobs of `runner.json`, the look at the machine's load, what keeps the runner and the heartbeat's `machine` are the runner's own machine's and stay as they are.
@@ -154,7 +155,7 @@ What a runner leaves undone is done where the agent works, and the desk says how
 
 ## The sign-in an environment is given
 
-A person who supervises the account makes it, on the account's page under Settings, for one environment ([ADR-0390](../../adr/runner-service.md), [REST](../rest/agent-runner.md#an-accounts-environments)).
+Whoever supervises the account makes it, on the account's page under Settings, for one environment ([ADR-0390](../../adr/runner-service.md), [REST](../rest/agent-runner.md#an-accounts-environments)).
 
 - It is a session of the account's, and opens what the account's own command opens: the secrets of the account and the report of a turn, which a token the account made does not.
   Whoever holds it is the account, in the projects it is in, whose work they read in its transcript already, and with every role it has or is given later: a role given to an account is given to whoever supervises it, and no role of the maker's is asked for.
@@ -167,8 +168,8 @@ A person who supervises the account makes it, on the account's page under Settin
 - The page lists each with who made it and when it was last used, to the hour, and ends one at a press; from the next request on nothing there is the account.
   An account has twenty at the most.
 - It is no sign-in of the account's: no list of those holds it, and signing out everywhere else ends none of them.
-- It is a person's to make, by hand, on the console's own pages.
-  A token asks for none, a supervisor's or the account's: a person's agent holds no other member's credential, and an account that could sign itself in elsewhere would leave no hand of a person's on where it is signed in.
+- It is made by hand, by a person or an agent account that supervises this one and is signed in at the console's own pages.
+  A token and a command ask for none: a person's agent holds no other member's credential, and an account that could sign itself in elsewhere would leave no other hand on where it is signed in.
 
 ## What was seen run, and what was not
 

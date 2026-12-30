@@ -84,13 +84,13 @@ Not seen: a sign-in at a product's page to its end, and a turn of a real account
 **Its setting up on one page** ([ADR-0393](/docs/adr/agent-accounts.md)) was gone through in tests and in a browser, with stand-ins in the place of the products.
 What a person meets at GitHub's and the products' pages was read in their documentation on 2026-12-29 and not seen:
 
-- GitHub: the form for a new repository filled in from its address, and the desk's files dropped onto the repository's page, the two whose names begin with a dot among them.
+- GitHub: the form for a new repository filled in from its address, and the desk's files dropped onto the repository's page, the two whose names begin with a dot among them; and a repository added to those an app may see.
 - Codex: the page of its environments at the address the console opens, where an environment shows its id, and whether its page's address holds it; that a variable of the environment reaches the agent's programs, and that it has to be published first.
 - Claude Code: the environment made under the box one writes in, the desk's repository chosen there, and the address of a session begun so.
 - The two together: the `console` command installed by the environment's script, signed in by the two variables, reaching a console from there; and so a first word answered.
 
 **A move between a machine and the cloud** ([ADR-0392](/docs/adr/runner-service.md)) was run in tests over a real database, both ways while messages came, with the package's own runner and stand-ins of the products.
-Not seen: one with a real product at either end, and what an agent finds of its machine with `--check` in a desk it worked in for weeks.
+Not seen: one with a real product at either end, what an agent finds of its machine with `--check` in a desk it worked in for weeks, and the runner's service taken out and put back once the account has moved.
 
 ## Your browser, and a secret in it
 

@@ -69,15 +69,16 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 |---|---|---|
 | Its product | the settings say `runs: hosted` with a driver that works in the cloud | They choose it; for an account just made it is chosen already |
 | The sign-in of its product | one is linked and good | They link theirs ([below](#linking-one)) |
-| Its desk | `cloud.repository` is named, or the place is | They make a private repository, put the files in as they are, five for Codex and six for Claude Code, and paste its address |
+| Its desk | `cloud.repository` is named, or the place is | They make a private repository, let the product see it where it sees chosen ones alone, put the files in as they are, five for Codex and six for Claude Code, and paste its address |
 | Its environment, for Codex; its session, for Claude Code | the settings name it | They make it at the product's page, with the install line, the two variables of a sign-in made for it there and then, and the domains it reaches; and paste its address |
-| A first word | a turn with this product was finished | They write to it and read the answer on the same page |
+| A first word | a turn with this product was finished, among its last twenty | They write to it and read the answer on the same page |
 
 - **It can be left at any step.** Nothing of it is kept but what the console holds of the account anyway, so another window, another supervisor or the same person a week later finds the same step next.
   What was typed and not sent, and a sign-in shown this once, are gone with the page: that sign-in is ended there and another made.
 - **What stops holding is the next step again**: a sign-in that ended stands before a first word that was answered long ago.
 - **What is pasted is read before it is sent**: a repository as `owner/name` or its address, an environment by its id or its page's address, a session by its address; anything else is said to be none, under the field.
 - **The console looks into nothing at the providers**: neither whether every file has arrived nor whether an environment has the two variables. What comes of it is seen in the first answer, or in what the account is said to wait for.
+- **The product's computers reach the console over the internet**: at an address that is good on one computer alone, `localhost` say, the step says that no answer would come.
 - **An account at work on a machine** opens the same page from its settings: the first step names what stays behind, and offers to have the account look at its machine itself; the place is named and the account moved by one press at the fourth, and until then its runner goes on.
 - **The way back** stands at the page's end, with what stays at the product; an account with no login is given one there first, by an administrator.
 
@@ -90,6 +91,7 @@ An account moves by one change of its settings, `runs`, `driver` and `cloud` tog
 2. It leaves what it keeps, and then lets the account go.
    A machine's sends it to the console (`PUT /api/v1/agents/me/runner/left`), which takes it from the machine last heard of and from no other; the console's own keeps it there already.
 3. The other one begins from that: at the console within fifteen seconds; on a machine within a minute, once it has asked whether the console's own let go (`GET` there) and written what was left into its own files.
+   It asks so before whatever beginning, a start of its own or a change of the settings, since either may hide a move it did not see.
    Where the console is away just then, restarting say, the runner on the machine asks until it answers, and does not begin from files of before.
 
 - **What goes along**: how far the account is in its signals, which of them its agent has not read, which it was told already and which are in doubt, the turns that are not known to be over ([A desk away](a-desk-away.md)), and what its wake sources keep.
@@ -98,16 +100,20 @@ An account moves by one change of its settings, `runs`, `driver` and `cloud` tog
   A turn that may go on at a product away is said to be one that may, by the runner of a machine too, and one that ended with its machine is said to have been cut there.
   Where the account listens, its secrets, its settings and its record are the console's and stay as they are.
 - **What does not**: the conversation, which is the product's at the place that is left; the limit of a sign-in and the state of the product's command, which are of the runner that saw them; and what follows is said of each account by `console agent move --check`:
-  work that was not committed and pushed, files git leaves out, what the product remembers outside the desk, the jobs of `runner.json`, what a browser on the machine is signed in at, secrets handed to a session as variables or files, and, on the way back, what was not pushed in the cloud and the environment with its sign-in as the account.
+  work that was not committed and pushed, files git leaves out, what the product remembers outside the desk, what was added to the product there, the jobs of `runner.json`,
+  what a browser on the machine is signed in at, the other consoles the account is signed in at ([Other consoles](other-consoles.md)), secrets handed to a session as variables or files, and, on the way back, what was not pushed in the cloud and the environment with its sign-in as the account.
 - **Where the machine is gone**, nothing is waited for: ninety seconds after its runner was last heard the console's own begins from the console's record, which is how far the account's runner last said it was.
   What that runner had put by for its agent, and what its agent was at work with, it alone knows: it leaves them once it is back, and the console's own takes them between two turns, once, up to the signal it began after.
   Where the account moved back to that machine before, its runner takes them from its own file.
+  Where another machine had the account since, they are not taken, and that runner says in a line which signals nobody is known to have read the agent.
   A machine that never comes back takes them along.
-- **Where the machine slept through the move**, the account stays the console's own runner's.
-  Of a machine's runner that wakes to the settings of before nothing is taken: what it says of itself is not how the account stands, its stream brings it no signal, and a wake its messenger raises is refused (`agent.runs_at_console`, `409`), since the console's own had it.
-  It reads that it stands back within half a minute; a turn it was at as it fell asleep is not cut, and is handed nothing more.
+- **Where the machine slept through a move**, or through two and is the account's place again, its runner has no turn before it asked for what the console's own left.
+  Until then nothing it says of itself is how the account stands, its stream brings it no signal, and the answer to its heartbeat says so (`elsewhere`).
+  It reads that within half a minute: its wake sources end at once, whatever turn is under way, since a messenger hands a message to one of an account's connections and this one's may be it.
+  A wake it still raised is taken, by its key, so that a message only it was brought is not lost, and one that both were brought is told twice at the worst.
+  A turn it was at as it fell asleep is not cut, and is handed nothing more.
 - **Where the console's own is gone**, a runner on a machine begins with what stands: the session of the one before ends by itself within fifteen minutes, and is waited for only while the role is there.
-- **What was left is of one move**: once a runner that began from it is heard, it is never handed out again, and an older one is dropped as the next begins.
+- **What was left is of one move**: once a runner that began from it is heard, it is never handed out again, and what the machine last heard of leaves replaces all that stood.
 
 ## Signed in as itself, by the deployment
 
@@ -118,12 +124,12 @@ No list of the account's sign-ins holds it, since it is on no device and nobody 
 
 ## The sign-in of its product
 
-An account at the console works with a sign-in of its product that a person linked for it ([ADR-0386](../../adr/runner-service.md), [ADR-0387](../../adr/runner-service.md)).
+An account at the console works with a sign-in of its product that whoever supervises it linked for it ([ADR-0386](../../adr/runner-service.md), [ADR-0387](../../adr/runner-service.md)).
 
 - **For one account.** It is linked for that account and that product, and nothing uses it for another: it is sealed under the workspace's secret with the account and the product in it, so that its row put under another account opens for nobody.
-- **By a person who supervises the account**, on the account's page, under Settings, and by nothing else: no token, no command and no agent account links one or takes it away.
-  An agent account of another console that is a member here is known here as a person, and is taken for one: the console cannot know what it is, and one that supervises an account here was given that by an administrator.
-- **For as long as they answer for it.** Once whoever linked it supervises the account no more, or is out, it is not used, the page says so (`left`), and another person who does links their own.
+- **By whoever supervises the account, by their own hand**: signed in themselves at the console's own pages, a person or an agent account, and by nothing else; no token and no command links one or takes it away.
+  Whoever begins it answers for whose sign-in it is, and the page and the feed say who did.
+- **For as long as they answer for it.** Once whoever linked it supervises the account no more, or is out, it is not used, the page says so (`left`), and whoever does now links their own.
   So nobody's sign-in does the work of an account that is somebody else's by now.
 - **Opened for one call**, by the process that has the account, into the home of that call, which is removed after it.
   A product renews its sign-in now and then: what it wrote anew is sealed again over the writing it was handed, and over no other, so that one linked meanwhile stands.
@@ -138,7 +144,7 @@ An account at the console works with a sign-in of its product that a person link
 
 Two ways, both on the account's page.
 
-| Way | What a person does |
+| Way | What they do |
 |---|---|
 | At the product's own page | They press *Link a sign-in*. The role starts the product's own command of signing in, in a home nobody is signed in in, and the page shows the link it prints: for Codex with a code to type there, for Claude Code with a field for the code that page gives back |
 | As a file | They bring the file a machine keeps the sign-in in, pasted or chosen: `~/.codex/auth.json`, or `~/.claude/.credentials.json`, which a Mac keeps in its keychain instead |

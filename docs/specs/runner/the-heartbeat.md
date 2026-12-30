@@ -94,6 +94,7 @@ a choice is kept among what the product offers, so one that this heartbeat's `of
 `listens` is how many times the account said anew where it listens at a messenger ([ADR-0190](../../adr/messenger.md), [Wake sources](wake-sources.md)), by which the runner reads the places again where the number is another than it last read;
 `settingsRevision` is how many times the account's settings were said anew ([An agent account's settings](settings.md)), by which the runner asks for them again, and takes them between two turns, where the number is another than the one it runs with.
 A console of before 0.9 answers none, and a runner that is answered none asks for none.
+`elsewhere`, `true` or left out, says that the account is another runner's, the console's own ([An agent account at the console](at-the-console.md#moving-between-a-machine-and-the-cloud)): nothing this one said was taken, and it stands back.
 The console keeps when it last heard from the runner and claims nothing more ([ADR-0020](../../adr/runs-and-reviews.md)).
 
 A change of state is `agent.state_changed` in the workspace's feed, with `login`, `handle`, `state`, `was`, `detail`, the reason, `until` where the runner said a moment, and, for `usage_limit`, `window`, the window the limit stands in,

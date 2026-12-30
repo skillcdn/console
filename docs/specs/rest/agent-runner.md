@@ -220,7 +220,7 @@ A change is `person.updated` in the workspace's feed, by whoever made it and thr
 `changes` is whether the reader may change them as below, on this very request.
 `linking` is the one that was begun, or `null`: `{ "driver", "state", "startedBy", "yours", "endsAt", "link", "code", "takesCode", "problem" }`, where `yours` is `false`, and `link` and `code` are `null`, for whoever did not begin it and for a token or a command of whoever did, and `problem` is one of [the reasons](../runner/at-the-console.md#linking-one) it came to nothing.
 
-A person who supervises the account changes them, on the console's own pages alone (`auth.session_required` else); each answers the whole as above.
+Whoever supervises the account changes them, a person or an agent account, on their own session at the console's own pages alone (`auth.session_required` else); each answers the whole as above.
 
 - `POST .../product-sign-ins` with `{ "driver", "text" }` links the file a machine keeps the sign-in in; one that is none is `agent.sign_in_unread` (`400`).
 - `DELETE .../product-sign-ins/<driver>` takes one away (`agent.sign_in_not_linked`, `404`).
@@ -238,7 +238,9 @@ It answers `{ "taken" }`: `false` where the settings do not say the console, whe
 `GET` answers `{ "held", "state", "kept", "behind" }`: whether the console's own runner has the account still, and what it left, `null` and none where nothing stands that is newer than the last word of a machine's runner; `state` is read as a runner's own file is, word by word.
 `behind` is `{ "machine", "after" }` where the console's own began without what the runner of that machine keeps and has not been left it since, `after` being the last signal it was known to have, and `null` otherwise.
 
-While the console's own runner has the account, another command of it that asks as its runner is out of turn: its heartbeat is answered how the account stands and changes nothing of that, its stream of signals ends at once, and a wake it raises is `agent.runs_at_console` (`409`).
+While the console's own runner has the account, or had it last and no machine's asked for what it left, another command of it that asks as its runner is out of turn: its heartbeat is answered how the account stands, with `elsewhere: true`, and changes nothing of that, and its stream of signals ends at once.
+A wake it raises is taken as any is, by its key.
+Once the console's own let go and the settings say a machine, whoever asked with `GET` has the turn, and is answered what was left until it is heard.
 
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
 Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.
@@ -250,7 +252,7 @@ Asked again, by this runner or another desk's, it takes nothing and answers the 
 `standing` is `good`, or `left` once whoever made it supervises the account no more, when it lets nobody in.
 `changes` is whether the reader may change them as below, on this very request.
 
-A person who supervises the account changes them, on the console's own pages alone (`auth.session_required` else).
+Whoever supervises the account changes them, a person or an agent account, on their own session at the console's own pages alone (`auth.session_required` else).
 
 - `POST` with `{ "name", "days" }` makes one, for ninety days where none are said and 365 at the most: `{ "environment", "url", "secret" }` (`201`), the secret this once; `agent.too_many_environments` (`409`) past twenty.
 - `DELETE .../environments/<id>` ends one (`204`, `agent.environment_not_found`).

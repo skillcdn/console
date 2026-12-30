@@ -105,12 +105,15 @@ Why: a sign-in is a person's, and one of them used for another's work is what mu
 Rejected: a home an account that stays on the volume, which every later fault could read; the account's secret store, which its agent reads; a count of the writings, by which one linked after another was taken away could pass for it.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The sign-in of its product".
 
-## ADR-0387: A person who supervises the account links the sign-in, and it is used while they do
+## ADR-0387: Whoever supervises the account links the sign-in by their own hand, and it is used while they do
 
-Linking is an act at the console's own pages by a person who supervises the account: by the product's own command of signing in, which the role runs and whose link and code that person alone is shown, and no token or command of theirs, or by the file a machine keeps the sign-in in.
+Linking is an act at the console's own pages by whoever supervises the account, a person or an agent account, signed in there themselves: by the product's own command of signing in, which the role runs and whose link and code that one session alone is shown, and no token or command of theirs,
+or by the file a machine keeps the sign-in in.
+Whoever begins it answers for whose sign-in it is.
 Once they supervise the account no more it is not used.
-Why: the link signs whoever opens it in, so a token or an agent that could begin one could have a person sign in for it; and an account that passed to another manager would otherwise go on with the sign-in of the one before.
-Rejected: a link any supervisor reads; a sign-in that outlives the supervision, which the page would have to ask the next manager to notice; a form for a password or a sign-in page of the console's own, which would stand between a person and the product.
+Why: the link signs whoever opens it in, so a token or a command that could begin one could have somebody sign in for it; and an account that passed to another manager would otherwise go on with the sign-in of the one before.
+What holds is the system's part: the link and the code go to the session that began it alone, what the console shows once has a form a transcript is cleaned of, and the record says who linked it.
+Rejected: a person alone, since a limit goes by role or risk and never by kind ([ADR-0180](agent-accounts.md)); a link any supervisor reads; a sign-in that outlives the supervision, which the page would have to ask the next manager to notice; a form for a password or a sign-in page of the console's own, which would stand between a person and the product.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Linking one".
 
 ## ADR-0388: A product's command is fetched at run time, by a digest written in the code
@@ -130,18 +133,18 @@ Why: nobody else can link it again as theirs, the account's manager among them, 
 Rejected: telling the account's manager, who may be another; one word at the end, when the work already stands.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The end of one".
 
-## ADR-0390: A runner at the console is signed in by the deployment, for one run, and an environment by a person, for a time
+## ADR-0390: A runner at the console is signed in by the deployment, for one run, and an environment by whoever supervises, for a time
 
 The role makes a session of the account for each run of it, short, moved on while the run lasts and removed with it; its hash is in the database and its secret in the process alone.
 It opens what the session of a command on a machine opens, and stands in no list of the account's sign-ins.
 Why: there is no machine to approve a sign-in on, and the role holds the database and the secret everything is sealed with already, so that a session it asked a person to approve would guard nothing; one that ends within minutes of a process that was cut leaves nothing to find.
 Rejected: a way into the API for the role with no session, a second set of rules beside the guards every request passes; a session that lasts, kept sealed; a token of the account's, which opens less than its runner needs.
 
-An environment a product works in, away from every machine, is given a session of the account too, made for it by a person who supervises the account: named, shown once, ending on a day, listed with its maker and last use.
+An environment a product works in, away from every machine, is given a session of the account too, made for it by whoever supervises the account: named, shown once, ending on a day, listed with its maker and last use.
 Whoever holds it is the account, its secrets among it, and a role given to an account is given to whoever supervises it.
-It is good while whoever made it is in and supervises the account, asked at every request, as a sign-in of the product's is (ADR-0387): they alone were shown it.
+It is good while whoever made it is in and supervises the account, asked at every request, as a sign-in of the product's is: they alone were shown it.
 Why: a setup script runs before anybody could approve a sign-in, and a session that lives by its use would never end where nobody looks.
-It is made by hand on the console's own pages and by no command: a person's command holds what their agent works with, and no agent of a person's holds another member's credential (ADR-0084).
+It is made by hand on the console's own pages, by no token and no command, as a sign-in is linked, and its maker answers for where it goes (ADR-0387): no agent of a person's holds another member's credential (ADR-0084).
 Rejected: a token the account makes, which reads no secret and reports no turn; a sign-in that lasts while it is used, or outlives its maker's supervision; one among the account's own, which signing out everywhere else would end; one held to the roles its maker holds, which keeps little from whoever tells it what to do and may lock out the last administrator.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Signed in as itself, by the deployment".
 
@@ -149,13 +152,13 @@ Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Signed in 
 
 Moving is one change of the settings by a supervisor: `runs`, `driver` and `cloud` together.
 Its runner ends between two turns and leaves the next what it keeps: how far it is in the account's signals, which its agent has not read, what its wake sources keep; ids and moments, never a word.
-One that begins on a machine asks for it first, and waits while the console's own has the account.
-It is taken from the machine last heard of alone, and let go of once a runner that went on from it was heard.
+One that begins on a machine asks for it first, whatever it begins for, and waits while the console's own has the account.
+Whose turn it is goes by the runner last heard of: what is left is taken from that machine alone, in the place of all that stood, and let go of once a runner that went on from it was heard.
 Where a turn ran is written with it: what may go on at a product away is not called ended by the runner of a machine, nor what ended with a machine said to run.
 A machine not heard of for ninety seconds is not waited for: the console's own begins from the console's record, and takes what that machine had put by once it is back.
-While the console's own has the account nothing of a machine's runner is taken: one that slept through the move would stop it, and leave an older state over its own.
+Until a machine's runner asked for what the console's own left, nothing it says is taken but a wake, by its key: one that slept through a move would stop the other and leave an older state over its own, and a messenger may have handed the message to it alone.
 Another `cloud.session` than the settings named before is gone to once: a reset does not go back to it.
-Where the settings name no place at the product, nothing begins in one it would choose by itself: the account waits until somebody names one.
+Where the settings name no place at the product, the account waits until somebody names one.
 `console agent move --check` says what is needed and what stays behind; what is on a machine the account's own command looks at, at its desk.
 Why: two runners that each went by their own file would hand over twice what one had done, or never what one had put by; and what is lost in a move is lost because nobody was told of it.
 Rejected: the last signal's number alone; a runner that carries its conversation along, which no product takes; a move that waits for a word of the machine it leaves, which may be the one that broke; files of the desk copied to the console, which are the repository's to carry.

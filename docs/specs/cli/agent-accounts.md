@@ -85,11 +85,14 @@ Some commands need more than their row:
 - `agent move [<handle>] --to cloud|machine [--check]`: Moves an account by one change of its settings ([ADR-0392](../../adr/runner-service.md), [runner/at-the-console.md](../runner/at-the-console.md#moving-between-a-machine-and-the-cloud)), for a supervisor of it.
   `--to cloud` keeps the product, `codex` as `codex-cloud` and `claude` as `claude-cloud`, unless `--driver` says another; what is said of the place stands beside what the settings name already.
   It is refused while something is needed first, each said with what is done about it: that the console runs accounts, a sign-in of the product that is good, and a place, `--environment` of `codex-cloud` and `--session` of `claude-cloud`.
+  What is needed goes by where the runner is to be: `--to machine --driver codex-cloud`, a runner on a machine whose product works in the cloud, needs a login and no sign-in at the console.
+  Of an account that is there already it says so, and which of the driver and the place changes; nothing is said to end or to stay.
   `--to machine` needs a login of the account's own, which one made for the cloud may have none of, and keeps where the account worked in the cloud in its settings, for the way back.
   With `--check` nothing is changed, and what stays behind is said as `found` with a few names of it, `none found` or `not looked at`; a turn at work in the cloud is `not looked at` where the console does not hear of the account.
   Moved to the cloud, the last line says when the console's own begins, and of a machine that is not heard of that it begins without what is kept there and is left it once that machine is back.
-  The account itself runs it so, `console agent move me --to cloud --check` at its desk, and there alone git, the product's memory and the jobs of `runner.json` are looked at: files are named and counted, and none is read; what a browser is signed in at is never looked at.
-  The checkouts under `work/` are looked into as the desk is.
+  The account itself runs it so, `console agent move me --to cloud --check` anywhere in its desk, which is the nearest folder above that holds its `runner.json` or what its runner keeps, and there alone git, the product's memory, the jobs of `runner.json` and the other consoles its command is signed in at are looked at: files are named and counted, and none is read.
+  What a browser is signed in at and what was added to the product (`product`) are never looked at.
+  The checkouts under `work/` are found folder by folder and looked into as the desk is; `none found` is said only of what was looked through whole, and of what was not, `not looked at`, or that not all of it was.
   Without `--check` the account is refused: where it runs is its supervisors' to say.
   With `--json`: `handle`, `to`, `driver`, `ready`, `needs` (`need`, `ready`), `leaves` (`what`, `looked`, `found`), `moved` and `revision`.
 - `agent invite <handle> [--out <path>]`, `agent invite <handle> --revoke`: Made again, it takes the place of the one before.
