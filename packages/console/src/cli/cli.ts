@@ -1967,6 +1967,9 @@ const logout: Command = async (args, io) => {
 const logins: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
   const credentials = await loadCredentials(io);
+  // Where a command typed here goes that nothing else names a console for: in a session of a
+  // runner, to the runner's as its account, whatever is kept.
+  const { defaultUrl: usual = credentials?.default, defaultAccount } = handedDefault(io.env);
   const kept = (credentials?.logins ?? []).map((login) =>
     own("console logins, one of logins", {
       url: login.url,
@@ -1975,7 +1978,8 @@ const logins: Command = async (args, io) => {
       // The command's own session, signed in as the account itself (ADR-0084), where so.
       self: login.self === true,
       since: login.since ?? null,
-      default: credentials?.default === login.url,
+      default:
+        usual === login.url && (defaultAccount === undefined || defaultAccount === login.account),
     }),
   );
   // The connections that wait for a person while their codes last (ADR-0129): the console, the
@@ -1994,7 +1998,7 @@ const logins: Command = async (args, io) => {
     io.stdout(
       `${JSON.stringify(
         own("console logins", {
-          default: credentials?.default ?? null,
+          default: usual ?? null,
           logins: kept,
           ...(waiting.length === 0 ? {} : { waiting }),
         }),
@@ -10527,8 +10531,10 @@ async function signInAsAccount(
     if (me !== undefined && isAccount(me)) {
       // The default console here, as a sign-in below leaves it: what the account runs outside a
       // session of its runner goes to its own console too.
-      if (credentials.default !== url) {
-        await io.store.save({ ...credentials, default: url });
+      // Read again, since another command may have kept a login while the console answered.
+      const now = (await loadCredentials(io)) ?? credentials;
+      if (now.default !== url) {
+        await io.store.save({ ...now, default: url });
       }
       io.stdout(`This command is signed in as @${handle} here already.\n`);
       return client;

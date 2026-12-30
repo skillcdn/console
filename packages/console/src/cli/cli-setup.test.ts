@@ -1312,6 +1312,24 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(run.out()).toContain("This command is signed in as @mira here already.");
     expect(before.kept()?.default).toBe(ORIGIN);
     expect(before.kept()?.logins).toEqual([other, ...KEPT.logins]);
+    // A login another command kept while the console answered is there still.
+    const late = { ...other, url: "https://late.test" };
+    const meanwhile = memoryStore({ default: other.url, logins: [other, ...KEPT.logins] });
+    let reads = 0;
+    await consoleOf().cli(LINE, {
+      machine: fakeMachine().machine,
+      store: {
+        ...meanwhile.store,
+        load: async () => {
+          const kept = await meanwhile.store.load();
+          reads += 1;
+          return reads === 1 || kept === undefined
+            ? kept
+            : { ...kept, logins: [...kept.logins.filter(({ url }) => url !== late.url), late] };
+        },
+      },
+    });
+    expect(meanwhile.kept()).toEqual({ default: ORIGIN, logins: [other, ...KEPT.logins, late] });
     const anew = memoryStore({ default: other.url, logins: [other] });
     await consoleOf().cli(LINE, { machine: fakeMachine().machine, store: anew.store });
     expect(anew.kept()?.default).toBe(ORIGIN);

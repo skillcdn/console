@@ -1284,8 +1284,15 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(Math.min(...after.map((one) => one.at)) - (asked[refused]?.at ?? 0)).toBe(120_000);
   });
 
-  it("hands its session its own console as the default, so that what the server's wake says is typed as it stands", async () => {
-    // The account's runner is at `ORIGIN`, on a machine whose default is another console.
+  /**
+   * The runner of an account at `ORIGIN`, on a machine whose default is another console, woken by
+   * a comment: each product it started to speak to, and the logins of the machine.
+   */
+  const woken = (
+    settings: Record<string, unknown> = {},
+    machine: Partial<RunnerHost> = {},
+    answers: (message: { readonly [key: string]: unknown }) => unknown = () => undefined,
+  ) => {
     const logins = [
       ...one(OTHER, "cns_t_other", "carol").logins,
       ...one(ORIGIN, "cns_s_mira", "acme-mira").logins.map((kept) => ({ ...kept, self: true })),
@@ -1307,7 +1314,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { fetch } = fakeConsole(
       {
         "GET /api/v1/me": { body: MIRA },
-        ...settingsOf(),
+        ...settingsOf(settings),
         "GET /api/v1/agents/me/secrets": { body: { items: [] } },
         "GET /api/v1/agents/me/listens": NO_LISTENS,
         "GET /api/v1/agents/me/signals/stream?after=4": {
@@ -1344,7 +1351,6 @@ describe("the runner on the command line (ADR-0085)", () => {
       { unlisted: true },
     );
     const stop = Promise.withResolvers<void>();
-    /** Each product that was started with an input to speak to: what it was handed, and what it was told. */
     const products: { env: Readonly<Record<string, string>>; sent: string[] }[] = [];
     const run = cliAt(fetch, ["runner", "--url", ORIGIN, "--account", "acme-mira"], {
       env: {},
@@ -1354,8 +1360,16 @@ describe("the runner on the command line (ADR-0085)", () => {
       now: () => Date.now(),
       sleep: () => wait(20),
       runner: host({
+        ...machine,
         spawn: (_command, args, options) => {
           const product = fakeChild({
+            written: (line) => {
+              const message = JSON.parse(line);
+              const result = answers(message);
+              if (result !== undefined) {
+                product.says({ jsonrpc: "2.0", id: message.id, result });
+              }
+            },
             closed: () => product.exits(0),
             signalled: () => product.exits(0),
           });
@@ -1369,6 +1383,15 @@ describe("the runner on the command line (ADR-0085)", () => {
         untilStopped: () => stop.promise,
       }),
     });
+    const ended = async () => {
+      stop.resolve();
+      await run;
+    };
+    return { products, store, ended };
+  };
+
+  it("hands its session its own console as the default, so that what the server's wake says is typed as it stands", async () => {
+    const { products, store, ended } = woken();
     await expect
       .poll(() => products.flatMap((one) => one.sent).join("\n"), { timeout: 10_000 })
       .toContain("console task 7 --project web");
@@ -1393,8 +1416,39 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
     await runCli(["task", "7", "--project", "web"], typed.io);
     expect([...new Set(asked)]).toEqual([`${ORIGIN} Bearer cns_s_mira`]);
-    stop.resolve();
-    await run;
+    await ended();
+  });
+
+  it("names the two to a product that may start the browser's relay without them, and no token", async () => {
+    const { products, ended } = woken(
+      { driver: "acp" },
+      {
+        self: { command: "/opt/node/bin/node", args: ["/opt/console/cli.js"] },
+        readText: async (path) =>
+          path.endsWith("runner.json")
+            ? '{"driver":"acp","product":{"command":"lathe","args":["--acp"]}}'
+            : undefined,
+      },
+      ({ method }) =>
+        method === "initialize"
+          ? { protocolVersion: 1, agentCapabilities: {}, authMethods: [] }
+          : method === "session/new"
+            ? { sessionId: "sess-1" }
+            : undefined,
+    );
+    const servers = () =>
+      products
+        .flatMap((one) => one.sent.map((line) => JSON.parse(line)))
+        .filter((message) => message.method === "session/new")
+        .flatMap((message) => message.params.mcpServers);
+    await expect.poll(() => servers().length, { timeout: 10_000 }).toBeGreaterThan(0);
+    for (const server of servers()) {
+      expect(server.env).toEqual([
+        { name: "CONSOLE_DEFAULT_URL", value: ORIGIN },
+        { name: "CONSOLE_DEFAULT_ACCOUNT", value: "acme-mira" },
+      ]);
+    }
+    await ended();
   });
 
   it("hands a driver whose product works elsewhere the session the account's settings name, and a folder of its own for its calls (ADR-0383)", async () => {

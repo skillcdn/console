@@ -436,6 +436,13 @@ describe("what a machine signed in at two consoles is told", () => {
     // What it prints to be run next says nothing more: it is typed in the same session.
     const next = await ran(["whoami"], { store, env });
     expect(next.said).not.toContain("--url");
+    // The list of the logins marks where that is, and as whom.
+    const listed = await ran(["logins"], { store, env });
+    expect(listed.said.split("\n").filter((line) => line.endsWith("(default)"))).toEqual([
+      expect.stringContaining(`${ORIGIN}  bot`),
+    ]);
+    const json = JSON.parse((await ran(["logins", "--json"], { store, env })).said);
+    expect(json.default).toBe(ORIGIN);
     // A login in it is at that console too, and is told of no other default.
     const login = await ran(["login", "--token-stdin"], { ...typed, env });
     expect(login.asked).toEqual([`${ORIGIN} cns_t_new`, `${ORIGIN} cns_t_here`]);

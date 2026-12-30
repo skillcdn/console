@@ -525,7 +525,7 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
     return { calls, run };
   };
 
-  it("runs a job by itself with what a session is handed of the store, says it in the heartbeat, and wakes the agent as its own when it fails", async ({
+  it("runs a job by itself with what a session is handed in its environment, says it in the heartbeat, and wakes the agent as its own when it fails", async ({
     setup,
   }) => {
     const job = runs(() => ({ code: 7, output: `refused, with ${SECRET}\n` }));
@@ -535,6 +535,7 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
         jobs: [PROBE],
         secrets: { env: { PROBE_TOKEN: "probe.token" }, files: {} },
       },
+      sessionEnv: { CONSOLE_DEFAULT_URL: "https://console.test" },
       before: (at) => {
         at.secrets.set("probe.token", SECRET);
       },
@@ -543,7 +544,11 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
     await until("the job's wake", () => console.ownWakes.length === 1);
     // Once, for the run that failed: a job due every five minutes runs once here.
     expect(job.calls).toEqual([
-      { command: "probe", args: ["--once"], env: { PROBE_TOKEN: SECRET } },
+      {
+        command: "probe",
+        args: ["--once"],
+        env: { PROBE_TOKEN: SECRET, CONSOLE_DEFAULT_URL: "https://console.test" },
+      },
     ]);
     expect(console.ownWakes[0]?.key).toBe("job-probe");
     const text = console.ownWakes[0]?.text ?? "";

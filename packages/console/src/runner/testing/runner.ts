@@ -689,6 +689,7 @@ export interface Over {
   sourcesAnswerMs?: number;
   /** What the jobs of runner.json need of the machine (ADR-0295); a runner that runs none where left out. */
   jobs?: RunnerOptions["jobs"];
+  sessionEnv?: RunnerOptions["sessionEnv"];
   /** A look at the machine's load (ADR-0293); a runner that measures nothing where left out. */
   load?: RunnerOptions["load"];
   /** How long after it starts the runner first looks at its machine's load, and how long between two looks; its own durations where left out. */
@@ -780,6 +781,7 @@ function start(over: Over) {
     },
     log: (line) => log.push(line),
     jobs: over.jobs,
+    sessionEnv: over.sessionEnv,
     wakes: {
       sources: over.sources ?? [],
       ...(over.kept === undefined ? {} : { kept: over.kept }),

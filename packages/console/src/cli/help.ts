@@ -1799,11 +1799,12 @@ What the console refuses is printed as its code and its words. Any command may m
 ${COMMON_REFUSALS.map((refusal) => `  ${refusal}`).join("\n")}
 
 Which console a command talks to: --url, else CONSOLE_URL in the environment, else the console
-.skillcdn-console.json binds this directory to, else the default login (console logins lists
-them). The token is the one kept for that console alone, in
-$XDG_CONFIG_HOME/skillcdn-console/credentials.json (~/.config when unset); CONSOLE_TOKEN counts
-only together with CONSOLE_URL, for a hook or a job. A console nobody is signed in to here gets
-no request. console --version says which version of the command this is.
+.skillcdn-console.json binds this directory to, else, in a session of a runner, the runner's own
+(CONSOLE_DEFAULT_URL), else the default login (console logins says which). The token is the one
+kept for that console alone, in $XDG_CONFIG_HOME/skillcdn-console/credentials.json (~/.config
+when unset); CONSOLE_TOKEN counts only together with CONSOLE_URL, for a hook or a job. A console
+nobody is signed in to here gets no request. console --version says which version of the command
+this is.
 `;
 
 /** The words `console help` takes in place of a command's name, each a page of its own. */
