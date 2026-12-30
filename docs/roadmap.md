@@ -144,7 +144,7 @@ Built, and tested in this repository.
   An installation moves to a newer release with every setting kept, by one word to its script, and is backed up and restored by a procedure that is tested ([upgrading](../deploy/upgrading.md), [ADR-0344](adr/deploy.md)).
 - **Several workspaces in one deployment.**
   One deployment holds workspaces that know nothing of each other, each at an address and in a database of its own, with plugins it turns on for itself; people sign in at one front door, find their workspaces there, or make one by an invitation ([deploy](../deploy/workspaces.md), [ADR-0363](adr/workspaces.md), [ADR-0368](adr/workspaces.md)).
-  Its operator makes, bounds, suspends and deletes a workspace and is shown numbers, never a word of a board; a workspace is copied out to run as a console of its own, and a console is taken in as one ([moving a console](../deploy/moving.md), [ADR-0367](adr/workspaces.md)).
+  Its operator makes, bounds, suspends and deletes a workspace and is shown numbers, never a word of a board; a workspace is copied out to run as a console of its own, and a console is taken in as one, every file it names looked for first ([moving a console](../deploy/moving.md), [ADR-0367](adr/workspaces.md)).
   The wall between them is held by tests that take the routes, the tables and the sources from the code ([ADR-0371](adr/workspaces.md)).
 - **REST API.**
   Everything the pages and the command do, under `/api/v1`, with a session or a token, a feed of events read by number and a stream that names what changed ([REST](specs/rest.md)).

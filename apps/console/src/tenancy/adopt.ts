@@ -314,7 +314,7 @@ async function takeIn(
     (stands === "handed" || stands === "taken" || stands === "named")
   ) {
     return refused(
-      `ADOPT_AUTH_SECRET is another than the one ${slug} was handed over with, which can be changed no more: it would have to be the AUTH_SECRET that run was given, in the same form. Say that one, or leave the line out: the control database keeps it until everything is sealed again`,
+      `ADOPT_AUTH_SECRET is another than the one ${slug} was handed over with, which can be changed no more. Say that one, in the same form, or leave the line out. Where that one was wrong, what this one opens is kept only by going back to the backup (deploy/moving.md)`,
     );
   }
   const sealing = (secret: string): string =>
@@ -834,7 +834,7 @@ const lostLine = (unopened: number, known: number): string => {
       ? `1 sealed value that opened under no secret before is as it was: ${set}`
       : `${unopened} sealed values that opened under no secret before are as they were: ${set}`;
   }
-  return `${counted(unopened, "sealed value opens", "sealed values open")} under no secret there is, ${unopened - known} more than was said as it was begun: ${set}`;
+  return `${counted(unopened, "sealed value opens", "sealed values open")} under no secret there is, ${unopened - known} more than this run was told: ${set}`;
 };
 
 /** Every step from the row on, each brought to what it must be, whoever ran it last. */

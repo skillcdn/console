@@ -788,7 +788,7 @@ describe("an adoption that stops at a step", () => {
         inRows,
         single,
         asked,
-        "ADOPT_AUTH_SECRET is another than the one turned was handed over with, which can be changed no more: it would have to be the AUTH_SECRET that run was given, in the same form. Say that one, or leave the line out",
+        "ADOPT_AUTH_SECRET is another than the one turned was handed over with, which can be changed no more. Say that one, in the same form, or leave the line out. Where that one was wrong, what this one opens is kept only by going back to the backup (deploy/moving.md)",
       );
     }
     expect((await rowNamed(inRows, "turned")).secretPreviousSealed).not.toBe(before);
@@ -841,7 +841,7 @@ describe("an adoption that stops at a step", () => {
       "what it keeps sealed opens under a secret of its own, all but 1 value, and the one it came with is kept no more",
     );
     expect(taken.said).toContain(
-      "1 sealed value opens under no secret there is, 1 more than was said as it was begun: whoever set it sets it again",
+      "1 sealed value opens under no secret there is, 1 more than this run was told: whoever set it sets it again",
     );
     expect(await opensUnderItsOwn("unsaid")).toBe(true);
   }, 120_000);
