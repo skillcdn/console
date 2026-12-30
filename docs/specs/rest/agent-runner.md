@@ -214,7 +214,7 @@ A change is `person.updated` in the workspace's feed, by whoever made it and thr
 `runs: "hosted"` said of an account that did not run there is refused with `agent.no_hosting` (`409`) where the deployment runs no account itself.
 
 `GET /api/v1/agents/<handle>/hosting` answers the same askers how the account stands at the console ([runner/at-the-console.md](../runner/at-the-console.md)):
-`{ "up", "hosted", "waits", "restingAt" }`, whether the deployment runs accounts itself now, whether this one is to run there, why it does not (`driver`, `machine`, `sign_in`, `session`, `volume`, `network`, `platform`, `changed`, `room`, `start`, or `null`), and since when it rests.
+`{ "up", "hosted", "waits", "restingAt" }`, whether the deployment runs accounts itself now, whether this one is to run there, why it does not (`driver`, `machine`, `sign_in`, `place`, `volume`, `network`, `platform`, `changed`, `room`, `start`, or `null`), and since when it rests.
 `GET /api/v1/agents/<handle>/product-sign-ins` answers the same askers which sign-ins of its products are linked for the account, and never one ([runner/at-the-console.md](../runner/at-the-console.md#the-sign-in-of-its-product)): `{ "changes", "items", "linking" }`, of each `{ "driver", "form", "standing", "linkedBy", "linkedAt", "endsAt" }` with `standing` one of `good`, `out` and `left`.
 `changes` is whether the reader may change them as below, on this very request.
 `linking` is the one that was begun, or `null`: `{ "driver", "state", "startedBy", "yours", "endsAt", "link", "code", "takesCode", "problem" }`, where `yours` is `false`, and `link` and `code` are `null`, for whoever did not begin it and for a token or a command of whoever did, and `problem` is one of [the reasons](../runner/at-the-console.md#linking-one) it came to nothing.
@@ -229,6 +229,15 @@ A person who supervises the account changes them, on the console's own pages alo
 The two `POST` that begin one are refused with `agent.no_hosting` (`409`) where nothing runs accounts now.
 
 `GET /api/v1/workspace/hosting`, an administrator's (`auth.forbidden` otherwise), answers `{ "up", "heardAt", "since", "version", "accounts", "waiting" }`: when the role last said that it is there, since when its word has stood without a gap (`null` where that is not known) and at which version, how many accounts are to run there, and how many of them wait for something.
+
+`GET` and `PUT /api/v1/agents/me/runner/left` are the runner's of a machine, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person), as the account moves between the two ([ADR-0392](../../adr/runner-service.md)).
+`PUT` takes what it keeps as it lets the account go, `{ "machine", "state", "kept" }`, of 2 MiB at the most: the machine as its heartbeat says it, what a runner keeps from one start to the next or `null`, and what each wake source keeps, by its name, pairs of an id and a word, 2000 a source at the most and 200 characters each.
+What is of that machine alone in `state` is left out as it is kept.
+It answers `{ "taken" }`: `false` where the settings do not say the console, where another machine was the last heard of, or where the console's own runs the account already, unless that one began without what this machine keeps, which is then taken once.
+`GET` answers `{ "held", "state", "kept", "behind" }`: whether the console's own runner has the account still, and what it left, `null` and none where nothing stands that is newer than the last word of a machine's runner.
+`behind` is `{ "machine", "after" }` where the console's own began without what the runner of that machine keeps and has not been left it since, `after` being the last signal it was known to have, and `null` otherwise.
+
+While the console's own runner has the account, another command of it that asks as its runner is out of turn: its heartbeat is answered how the account stands and changes nothing of that, its stream of signals ends at once, and a wake it raises is `agent.runs_at_console` (`409`).
 
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
 Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.

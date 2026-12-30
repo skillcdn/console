@@ -41,7 +41,7 @@ import {
   updateUnreadWordsOf,
   updateWordsOf,
 } from "./changelog.js";
-import { type RunnerConfig, STATUS_AFTER } from "./config.js";
+import { cloudSessionOf, type RunnerConfig, STATUS_AFTER } from "./config.js";
 import {
   CONSOLES,
   CONSOLES_EVERY_MS,
@@ -446,6 +446,13 @@ export interface RunnerState {
    * conversation's model and does not say which one that is (ADR-0382).
    */
   readonly begunWith?: string | null | undefined;
+  /**
+   * The conversation at the product the account's settings named when the runner last went by
+   * them, `null` where they named none, under a desk away (ADR-0392): another one named since is
+   * where the conversation goes, once. Left out by a runner of before, and what the settings
+   * name is then taken as what they named.
+   */
+  readonly named?: string | null | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -626,8 +633,9 @@ export interface RunnerOptions {
    * and the account's settings at the console against those it was started with (ADR-0385), of
    * which the heartbeat's answer says how many times they were said anew (`settings`; nothing
    * from a console that keeps none): the same, a file that is another and reads (`changed`),
-   * settings that are others while the file is the same (`settings`), or what does not read,
-   * with what is wrong with it in a few words, `of` the settings where it is they that do not.
+   * settings that are others while the file is the same (`settings`), what another runner of the
+   * account had put by and left since (`left`, ADR-0392), or what does not read, with what is
+   * wrong with it in a few words, `of` the settings where it is they that do not.
    * Left out, the runner never ends for either.
    */
   readonly reconfigured?:
@@ -637,6 +645,7 @@ export interface RunnerOptions {
         | "same"
         | "changed"
         | "settings"
+        | "left"
         | { readonly problem: string; readonly of?: "settings" | undefined }
       >)
     | undefined;
@@ -714,6 +723,7 @@ const ENDS_FOR = {
   settings: "for the account's settings, which changed",
   choice: "for the model or the effort chosen",
   reset: "for the account's own reset",
+  left: "for what another runner of the account had put by",
 };
 
 /** What an event takes of a batch as the console counts one: its JSON, and the ids of its pictures. */
@@ -1131,6 +1141,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * name (ADR-0382).
    */
   let fresh = false;
+  /** The conversation at the product the account's settings name (ADR-0392), for as long as the runner runs. */
+  const namedSession = cloudSessionOf(config.cloud?.session) ?? null;
   /** The model the conversation kept was begun with, where its driver said one (ADR-0382): kept with it, and let go with it. */
   let begunWith: string | null | undefined;
   /**
@@ -1324,7 +1336,7 @@ export function createRunner(options: RunnerOptions): Runner {
   let reconfigure = false;
   let toldOf: string | undefined;
   /** Which of the two it ends for: the desk's file, or the account's settings alone (ADR-0385). */
-  let changedIs: "change" | "settings" = "change";
+  let changedIs: "change" | "settings" | "left" = "change";
   /** How many times the console said the account's settings were said anew, as its last answer had it. */
   let settingsSaid: number | undefined;
   /**
@@ -1448,6 +1460,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(unsureMore === 0 ? {} : { unsureMore }),
         ...(fresh ? { fresh: true as const } : {}),
         ...(begunWith === undefined ? {} : { begunWith }),
+        ...(away ? { named: namedSession } : {}),
       });
       sayOver("state", "the runner's state is written again");
     } catch {
@@ -5482,18 +5495,19 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     // The account's settings alone changed (ADR-0385): taken as a file that changed is.
     const ofSettings = read === "settings" || (typeof read === "object" && read.of === "settings");
-    const now = read === "settings" ? "changed" : read;
+    const now = read === "settings" || read === "left" ? "changed" : read;
+    const is = ofSettings ? "settings" : read === "left" ? "left" : "change";
     const same =
       sighted !== undefined &&
-      ofSettings === (changedIs === "settings") &&
+      is === changedIs &&
       (now === "changed"
         ? sighted.what === "changed"
         : sighted.what !== "changed" && sighted.what.problem === now.problem);
-    changedIs = ofSettings ? "settings" : "change";
-    // The account's settings are said whole or not at all (ADR-0385): that they changed is
-    // taken at the first sight of it, since nothing of them is read halfway, as a file that is
-    // being written is.
-    const whole = ofSettings && now === "changed";
+    changedIs = is;
+    // The account's settings are said whole or not at all (ADR-0385), and so is what was left:
+    // that they changed is taken at the first sight of it, since nothing of them is read halfway,
+    // as a file that is being written is.
+    const whole = is !== "change" && now === "changed";
     if (!same) {
       // Another state than the one before: counted from now, and nothing ends for the old one.
       sighted = { what: now, at: options.now() };
@@ -5513,9 +5527,11 @@ export function createRunner(options: RunnerOptions): Runner {
       if (!reconfigure) {
         reconfigure = true;
         log(
-          ofSettings
-            ? "the account's settings at the console changed since the runner started: the runner ends once no turn is under way, and starts again with them"
-            : "runner.json changed since the runner started: the runner ends once no turn is under way, and starts again with it",
+          is === "left"
+            ? "what another runner of the account had put by was left since the runner started: the runner ends once no turn is under way, and starts again with it"
+            : ofSettings
+              ? "the account's settings at the console changed since the runner started: the runner ends once no turn is under way, and starts again with them"
+              : "runner.json changed since the runner started: the runner ends once no turn is under way, and starts again with it",
         );
       }
       return;
@@ -6051,6 +6067,23 @@ export function createRunner(options: RunnerOptions): Runner {
           "the account's settings name another conversation than the one kept: the agent goes on in that one",
         );
       }
+      if (
+        away &&
+        kept?.driver === driver.name &&
+        kept.named !== undefined &&
+        namedSession !== null &&
+        kept.named !== namedSession &&
+        conversation !== namedSession
+      ) {
+        // Whoever named another conversation at the product means the agent to be there
+        // (ADR-0392): the one kept is let go of, and the next session begins in the one named.
+        // Once a name: a reset after begins anew, and does not go back to it.
+        letGo();
+        fresh = false;
+        log(
+          `the account's settings name another conversation at the product, ${namedSession}: the agent goes on there`,
+        );
+      }
       // What a runner before this one held for the agent alone is taken from the stream once
       // more, whether or not a limit still stands: a supervisor's restart under a limit lifts
       // the limit and leaves them kept, and a runner started before they were handed over
@@ -6198,7 +6231,11 @@ export function createRunner(options: RunnerOptions): Runner {
               },
         );
       }
-      if ((kept?.began ?? 0) > began || kept?.atWork !== undefined) {
+      if (
+        (kept?.began ?? 0) > began ||
+        kept?.atWork !== undefined ||
+        (away && kept !== undefined && kept.named !== namedSession)
+      ) {
         // Kept as it is taken, once everything else the file said is in place again.
         await persist();
       }
@@ -6340,7 +6377,7 @@ export function createRunner(options: RunnerOptions): Runner {
                   "settings_changed",
                   "The account's settings at the console changed: the runner ends, and starts again with them.",
                 );
-              } else {
+              } else if (changedIs === "change") {
                 recordLine(
                   session,
                   "runner_changed",
@@ -6530,9 +6567,11 @@ export function createRunner(options: RunnerOptions): Runner {
             how === "updated"
               ? "the runner ended, for the update"
               : how === "changed"
-                ? changedIs === "settings"
-                  ? "the runner ended, for the account's settings"
-                  : "the runner ended, for its runner.json"
+                ? {
+                    settings: "the runner ended, for the account's settings",
+                    left: "the runner ended, for what another runner of the account had put by",
+                    change: "the runner ended, for its runner.json",
+                  }[changedIs]
                 : "the runner stopped",
           );
         }

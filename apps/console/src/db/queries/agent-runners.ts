@@ -479,6 +479,11 @@ export async function recordHeartbeat(
     readonly heartbeat: RestRunnerHeartbeatInput;
     /** How many changes of the account's state its runner has the feed told within an hour; unbounded where left out. */
     readonly changesPerHour?: number | undefined;
+    /**
+     * Whether the account is another runner's (ADR-0392): what this one says of itself is then
+     * not taken for the account's, and it is answered how that stands.
+     */
+    readonly outOfTurn?: boolean | undefined;
     readonly now: Date;
   },
 ): Promise<RunnerRecord> {
@@ -487,6 +492,9 @@ export async function recordHeartbeat(
     // The runner was decided before its body was read: asked again here (ADR-0352).
     await stillIn(tx, account.id);
     const before = await lockedRunner(tx, account.id, now);
+    if (input.outOfTurn === true) {
+      return toRunner(before);
+    }
     const stopped = before.stopSignal !== null;
     const state: AgentState = stopped ? "stopped" : heartbeat.state;
     const reason: AgentStateReason = stopped ? "stop" : heartbeat.reason;

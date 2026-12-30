@@ -166,6 +166,9 @@ import {
   type RestRunInput,
   type RestRunnerHeartbeat,
   type RestRunnerHeartbeatInput,
+  type RestRunnerLeave,
+  type RestRunnerLeft,
+  type RestRunnerLeftInput,
   type RestRunnerWake,
   type RestRuns,
   type RestSessions,
@@ -292,6 +295,8 @@ import {
   restRulesSchema,
   restRunBriefsSchema,
   restRunnerHeartbeatSchema,
+  restRunnerLeaveSchema,
+  restRunnerLeftSchema,
   restRunSchema,
   restRunsSchema,
   restSessionsSchema,
@@ -1175,6 +1180,16 @@ export interface ConsoleClient {
    * supervisors, and as `me` for the account.
    */
   agentHosting(handle: string, signal?: AbortSignal): Promise<RestAgentHosting>;
+  /**
+   * What the console's own runner left to the one of a machine that is to begin, and whether it
+   * has the account still (ADR-0392); for the account's runner.
+   */
+  runnerLeft(signal?: AbortSignal): Promise<RestRunnerLeft>;
+  /**
+   * The runner of a machine leaves what it keeps to the console's own, and lets the account go.
+   * Answers whether it was taken.
+   */
+  leaveRunner(input: RestRunnerLeftInput, signal?: AbortSignal): Promise<RestRunnerLeave>;
   /** Whether the console runs accounts itself, when that was last heard of, and how many of them wait for something; for an administrator. */
   hosting(signal?: AbortSignal): Promise<RestHosting>;
   /**
@@ -2538,6 +2553,22 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         `${base}${agentPath(handle, "settings")}`,
         undefined,
         restAgentSettingsSchema,
+        signal,
+      ),
+    runnerLeft: (signal) =>
+      request(
+        "GET",
+        `${base}${agentPath("me", "runner", "left")}`,
+        undefined,
+        restRunnerLeftSchema,
+        signal,
+      ),
+    leaveRunner: (input, signal) =>
+      request(
+        "PUT",
+        `${base}${agentPath("me", "runner", "left")}`,
+        input,
+        restRunnerLeaveSchema,
         signal,
       ),
     agentHosting: (handle, signal) =>

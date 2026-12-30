@@ -144,3 +144,18 @@ Why: a setup script runs before anybody could approve a sign-in, and a session t
 It is made by hand on the console's own pages and by no command: a person's command holds what their agent works with, and no agent of a person's holds another member's credential (ADR-0084).
 Rejected: a token the account makes, which reads no secret and reports no turn; a sign-in that lasts while it is used, or outlives its maker's supervision; one among the account's own, which signing out everywhere else would end; one held to the roles its maker holds, which keeps little from whoever tells it what to do and may lock out the last administrator.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Signed in as itself, by the deployment".
+
+## ADR-0392: An account moves between a machine and the cloud by its settings, and the runner that lets go leaves the next one what it keeps
+
+Moving is one change of the settings by a supervisor: `runs`, `driver` and `cloud` together.
+Its runner ends between two turns and leaves the next what it keeps: how far it is in the account's signals, which its agent has not read, what its wake sources keep; ids and moments, never a word.
+One that begins on a machine asks for it first, and waits while the console's own has the account.
+It is taken from the machine last heard of alone, and let go of once a runner that went on from it was heard.
+A machine not heard of for ninety seconds is not waited for: the console's own begins from the console's record, and takes what that machine had put by once it is back.
+While the console's own has the account nothing of a machine's runner is taken: one that slept through the move would stop it, and leave an older state over its own.
+Another `cloud.session` than the settings named before is gone to once: a reset does not go back to it.
+Where the settings name no place at the product, nothing begins in one it would choose by itself: the account waits until somebody names one.
+`console agent move --check` says what is needed and what stays behind; what is on a machine the account's own command looks at, at its desk.
+Why: two runners that each went by their own file would hand over twice what one had done, or never what one had put by; and what is lost in a move is lost because nobody was told of it.
+Rejected: the last signal's number alone; a runner that carries its conversation along, which no product takes; a move that waits for a word of the machine it leaves, which may be the one that broke; files of the desk copied to the console, which are the repository's to carry.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Moving between a machine and the cloud"; [cli/agent-accounts.md](../specs/cli/agent-accounts.md).

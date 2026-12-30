@@ -86,6 +86,7 @@ import {
   wakeTakenAway,
 } from "../db/queries/agent-wakes.js";
 import type { Actor } from "../db/queries/events.js";
+import { runsAtConsole } from "../db/queries/hosting.js";
 import { writersFor } from "../db/queries/messenger-accounts.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import { BoundError } from "../db/queries/usage.js";
@@ -305,6 +306,14 @@ export function registerAgentRunnerRest(
   };
 
   const { running, own, supervising, reading } = createAgentGuards(database, access);
+  /** Whether the account is the console's own runner's now, and this command of it asks as another (ADR-0392). */
+  const outOfTurn = (caller: AccessCaller): Promise<boolean> =>
+    runsAtConsole(database, {
+      personId: caller.person.id,
+      workspaceId: caller.person.workspaceId,
+      session: caller.by.id,
+      now: clock.now(),
+    });
 
   // The heartbeat: how the agent stands, what its runner is, and where the record stands.
   app.put(`${OWN}/runner`, tooLarge, async (c) => {
@@ -326,6 +335,7 @@ export function registerAgentRunnerRest(
       account: caller.person,
       heartbeat: parsed.data,
       changesPerHour: quotas.agentStateChangesPerHour,
+      outOfTurn: await outOfTurn(caller),
       now: clock.now(),
     });
     const body: RestRunnerHeartbeat = {
@@ -462,7 +472,7 @@ export function registerAgentRunnerRest(
           while (open && !wakes.closed) {
             // Taken before the look, so that a signal sent while looking wakes the wait after it.
             const mark = wakes.mark;
-            if (!(await stillRuns())) {
+            if (!(await stillRuns()) || (await outOfTurn(caller))) {
               break;
             }
             const signals = await listSignalsAfter(database, accountId, cursor, STREAM_PAGE);
@@ -615,6 +625,17 @@ export function registerAgentRunnerRest(
     const parsed = restRunnerWakeSchema.safeParse(json);
     if (!parsed.success) {
       return invalid(c, problemOf(parsed.error.issues));
+    }
+    // The console's own listens at the messenger too: what a machine that slept through the
+    // move reads there as it wakes would wake the agent once more for each message.
+    if (await outOfTurn(caller)) {
+      return c.json(
+        errorBody(
+          "agent.runs_at_console",
+          "The account runs at the console now: what its messengers bring is brought there.",
+        ),
+        409,
+      );
     }
     let sent: SignalRecord;
     try {

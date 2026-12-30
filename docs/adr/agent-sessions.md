@@ -108,8 +108,8 @@ Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the pr
 
 ## ADR-0382: The `codex-cloud` driver speaks to Codex on its provider's machines by the product's own command, a call a turn
 
-The driver `codex-cloud` runs the Codex binary, unmodified, on the runner's machine as `codex exec --cloud`: a session starts no process, and a message is one call, its words on the standard input, in an empty folder of the driver's own, which begins a thread or goes on with one and ends with the turn.
-It says `desk: "away"` (ADR-0381), stops no turn, and takes `cloud.environment` and `cloud.session` of the settings (ADR-0385); the session is where the conversation begins, and a reset begins a new thread.
+The driver `codex-cloud` runs the Codex binary, unmodified, on the runner's machine as `codex exec --cloud`: a session starts no process, and a message is one call, its words on the standard input, in an empty folder of its own, which begins a thread or goes on with one and ends with the turn.
+It says `desk: "away"` (ADR-0381), stops no turn, and takes `cloud.environment` and `cloud.session` of the settings (ADR-0385); the session is where the conversation begins, and a reset begins a new thread (ADR-0392).
 What the call had printed when it ended says what became of the message: after `turn.started` it was taken; with no thread printed it was not sent, since the product prints the thread before it asks for a turn; with the thread printed and no turn, nothing tells (ADR-0384).
 A message refused because a turn runs in the thread already is held and tried again, at 5, 10 and 20 seconds and then every minute, for two hours; a thread the provider keeps no more is begun anew;
 a call that names no thread in ten minutes, or is interrupted before, is ended, its message the runner's again; a call that ends in a turn leaves the turn running, and the runner brings the agent back as after any cut.

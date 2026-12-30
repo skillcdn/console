@@ -14,5 +14,5 @@ A later release's word is left out alone, named and kept as it stands; a product
 A desk written before hands its file's keys over once, each filling what the console holds no word of; from then on no file is read for them.
 Why: an account with no machine has no file, a supervisor reaches no file on a machine, and two machines of one account would say two things.
 Rejected: every key moved, a supervisor then naming a command on a machine they do not keep; the file winning where both speak; a signal that carries a change, a line of the record; a supervisor's word over `secrets`, which is code run in the account's session; a column a key.
-Open: what serves an account whose runner is the deployment's, and whether a machine's runner then stands down.
+An account whose runner is the deployment's is served by the role `runner` (ADR-0380), and a machine's runner then stands back and leaves it what it keeps (ADR-0392).
 Spec: [runner/settings.md](../specs/runner/settings.md), "An agent account's settings"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".

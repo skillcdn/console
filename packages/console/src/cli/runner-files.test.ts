@@ -123,6 +123,7 @@ const EVERY: Whole<RunnerState> = {
   delivered: 4,
   conversation: "c-1",
   driver: "claude",
+  named: "session_01",
   limited: { since: 1_762_800_000_000, until: 1_762_803_600_000 },
   kept: [2, 3],
   told: { unanswered: [[2, 2]], before: [[3, 3]], done: [[5, 7]] },
@@ -186,6 +187,12 @@ describe("what the runner kept between its own restarts, as its file says it", (
       driver: [
         ["Claude Code", undefined],
         [7, undefined],
+      ],
+      // Read as none where a runner named nothing, which is no field that is missing.
+      named: [
+        [null, null],
+        [7, undefined],
+        ["s".repeat(201), undefined],
       ],
       limited: [
         ["soon", undefined],

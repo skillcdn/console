@@ -329,6 +329,8 @@ export const en = {
     "agent.settings_too_large": "An account's settings name a few things: these are too many.",
     "agent.no_hosting":
       "This console runs no agent account itself. Whoever operates it can start the role that does; until then the account runs on a machine.",
+    "agent.runs_at_console":
+      "The account runs at the console now. What its messengers bring is brought there.",
     "agent.sign_in_not_begun":
       "No sign-in that you began waits for a code. Begin one again on the account's page.",
     "agent.sign_in_not_linked": "No sign-in of that product is linked for this account.",
@@ -3327,7 +3329,7 @@ export const en = {
             "The conversation is the session the account's settings name, with the model it runs there. A new conversation or another model is chosen at the product's page, not from here.",
           /** Under a product whose session the settings name, where the runner goes on with another it keeps. */
           session_not_used: (named: string, session: string, since: string | undefined) =>
-            `The account's settings name the session ${named}, which is not the one in use. ${since === undefined ? `The conversation goes on in ${session}.` : `The conversation has gone on in ${session} since ${since}.`} The session named is taken up only where the runner keeps no conversation and let none go, as at a first start.`,
+            `The account's settings name the session ${named}, which is not the one in use. ${since === undefined ? `The conversation goes on in ${session}.` : `The conversation has gone on in ${session} since ${since}.`} The agent goes to a session as it is named, once: a new conversation begun since does not go back to it.`,
           /** Under a product whose own session says through the console when a turn of its is over. */
           turn_unheard:
             "Nothing was heard of the turn from where the product works. Whether it is over is not known, and it is waited for no longer. A session reports its turns once its desk has the hooks of a desk away.",
@@ -4012,10 +4014,9 @@ export const en = {
               driver:
                 "This product works on a machine. At the console an account takes one that works in the cloud.",
               machine:
-                "Its runner on a machine still says that it runs. The console takes over once that one is quiet.",
+                "Its runner on a machine still runs. The console takes over once the turn under way there is over.",
               sign_in: "No sign-in of its product is linked, or the one that was has ended.",
-              session:
-                "Its product works in a session a person makes at its page, and none is named. Put it under Session below.",
+              place: "No place is named for its product to work in.",
               volume:
                 "The console has nowhere to keep the product's command, and the account cannot run here until it does. Whoever operates the console adds the folder.",
               network:

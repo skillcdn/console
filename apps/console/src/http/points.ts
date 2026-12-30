@@ -82,6 +82,7 @@ export const WITH_FILES: readonly string[] = [
  * write all the same: words kept in a row or a few, with no file to hash and store.
  */
 export const LONG_TEXTS: readonly string[] = [
+  `PUT ${REST_ROUTES.agents}/me/runner/left`,
   `POST ${REST_ROUTES.agents}/me/sessions/:id/events`,
   `PUT ${REST_ROUTES.projects}/:key/docs/:path`,
   `PUT ${REST_ROUTES.rules}`,

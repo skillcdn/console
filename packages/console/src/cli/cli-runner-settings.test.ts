@@ -44,6 +44,11 @@ async function going(start: {
     "GET /api/v1/me": { body: MIRA },
     [SETTINGS]: start.settings,
     "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+    // Nothing was left by the console's own, and what this one leaves is taken (ADR-0392).
+    "GET /api/v1/agents/me/runner/left": {
+      body: { held: false, state: null, kept: {}, behind: null },
+    },
+    "PUT /api/v1/agents/me/runner/left": { body: { taken: true } },
     "GET /api/v1/agents/me/listens": NO_LISTENS,
     "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
   };

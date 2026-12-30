@@ -283,7 +283,8 @@ function sessionOf(
    * The thread the session goes on with, once one is known: the conversation the runner keeps,
    * or, where it keeps none and let none go, the one the account's settings name. A reset
    * begins a thread of its own (ADR-0382): the settings say where a conversation begins, and
-   * not what it is for ever.
+   * not what it is for ever. Another one named since is gone to, once (ADR-0392): the runner
+   * then lets its own go, and none is resumed.
    */
   let thread = word(options.resume) ?? (options.fresh === true ? undefined : host.named);
   /**
@@ -974,7 +975,7 @@ function sessionOf(
       emit(
         lineEvent(
           "session_not_used",
-          `The account's settings name a session of the product's, ${host.named}, that is not the one in use: the conversation goes on in ${known}${since === undefined ? "" : `, since ${since}`}. The one named is taken up only where the runner keeps no conversation and let none go, as at a first start.`,
+          `The account's settings name a session of the product's, ${host.named}, that is not the one in use: the conversation goes on in ${known}${since === undefined ? "" : `, since ${since}`}. The agent goes to a session named as it is named, once: a new conversation begun since does not go back to it.`,
           { named: host.named, session: known, ...(since === undefined ? {} : { since }) },
         ),
       );

@@ -649,6 +649,80 @@ describe.concurrent("a conversation that the account's settings name, under the 
     expect(named.turns).toEqual([]);
   });
 
+  it("is gone to as another is named, once, and a new conversation after does not go back (ADR-0392)", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const before = world.thread({ environment: ENVIRONMENT });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const settings = { environment: ENVIRONMENT, session: named.id };
+    const { driver, calls } = cloud({ cloud: settings }, world);
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud", cloud: settings },
+      state: {
+        delivered: 0,
+        conversation: before.id,
+        driver: "codex-cloud",
+        began: 1,
+        named: null,
+      },
+    });
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+    expect(before.turns).toEqual([]);
+    expect(made.console.lines("session_not_used")).toEqual([]);
+    expect(made.saved.at(-1)).toMatchObject({ named: named.id, conversation: named.id });
+    // Its word is spent: the reset begins a thread of its own, and a runner started after keeps to it.
+    made.console.signal({ kind: "reset", text: "Begin anew." });
+    made.console.signal({ text: "Second." });
+    await until("a second call", () => calls().length === 2);
+    expect(calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+    await turnsOver(made, 2);
+    const kept = made.saved.at(-1);
+    expect(kept?.conversation).not.toBe(named.id);
+    const next = cloud({ cloud: settings }, world);
+    const after = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud", cloud: settings },
+      // How far it was is of the console before: this one numbers its signals anew.
+      state: {
+        ...runnerStateOf(JSON.stringify(kept)),
+        conversation: kept?.conversation,
+        delivered: 0,
+      },
+    });
+    after.console.signal({ text: "Third." });
+    // The provider's calls are counted, whichever runner made them.
+    await until("a third call", () => next.calls().length === 3);
+    expect(next.calls()[2]?.args.slice(0, 4)).toEqual([
+      "exec",
+      "--cloud",
+      "resume",
+      kept?.conversation,
+    ]);
+  });
+
+  it("is not gone to by a runner whose state does not say what was named before, which takes it as it stands", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const before = world.thread({ environment: ENVIRONMENT });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const settings = { environment: ENVIRONMENT, session: named.id };
+    const { driver, calls } = cloud({ cloud: settings }, world);
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud", cloud: settings },
+      state: { delivered: 0, conversation: before.id, driver: "codex-cloud", began: 1 },
+    });
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", before.id]);
+    expect(made.saved.at(-1)).toMatchObject({ named: named.id, conversation: before.id });
+  });
+
   it("is said on the record not to be the one in use where the runner keeps another, once, with that one and since when", async ({
     setup,
   }) => {

@@ -52,7 +52,9 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   `environment` is the id the provider gives the environment the account's work begins in, `session` a conversation there for the account's to begin from, and `repository` the repository the desk is checked out from there, for a driver that is told one.
   Under the `codex-cloud` driver the runner goes on with the `session` named while it keeps no conversation of its own: a reset, a supervisor's or the account's own, or a new day or week under `conversation`, begins a new thread in the same environment, and the runner goes on with that one.
   A new day or week leaves the `session` named only where a conversation was kept or had been let go: the first signal of an account may be the day's, and goes to it.
-  Where the runner goes on with another conversation than the one named, the record says so once for each conversation it goes on with, for as long as the runner runs (`session_not_used`), with the one in use and since when; the one named is taken up only where the runner keeps no conversation and let none go, as at a first start, and a reset does not go to it.
+  Naming another `session` than before is an act: the account goes there as its runner takes the settings, once, and the conversation it was in is let go of ([ADR-0392](../../adr/runner-service.md)).
+  A reset after that begins a new thread and does not go back; to go back to the one named, take the name away and say it again.
+  Where the runner goes on with another conversation than the one named, the record says so once for each conversation it goes on with, for as long as the runner runs (`session_not_used`), with the one in use and since when.
   An `environment` left out leaves the choice to the product, and in the one real turn that was run so the agent could write no file: an account whose agent is to work under that driver names one.
   The first two are one word each, of letters, digits, dots, hyphens and underscores, 100 characters at the most, and each is handed to the product's command as one word; a key the console does not know is refused.
   None of them is a secret, and none is a credential of the provider's.
@@ -86,6 +88,7 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   Anything else under `status`, a key the console does not know among it, is refused, and the command says which and why before it sends anything (`status.thinking.emoji does not take hourglass: is an emoji by its name between colons, as :hourglass:`).
 - `runs`: where the account's runner is: `machine`, which is what leaving it out means, on a machine somebody keeps for it, or `hosted`, at the console, for an account with no machine ([An agent account at the console](at-the-console.md)).
   `hosted` is taken where the deployment runs accounts itself, and refused elsewhere (`agent.no_hosting`); a runner on a machine hands its agent nothing while the settings say it.
+  With `driver` and `cloud`, said together, it moves an account from one to the other ([Moving between a machine and the cloud](at-the-console.md#moving-between-a-machine-and-the-cloud)).
 
 ## Whose word a setting is
 

@@ -1,8 +1,10 @@
-import { HOSTED_MACHINE, type HostedWait, needsCloudSession } from "@skillcdn/console/api";
+import type { HostedWait } from "@skillcdn/console/api";
+import { HOSTED_MACHINE, namesPlace } from "@skillcdn/console/api";
 import {
   forgetUnhosted,
   type HostedRow,
   hostedAccounts,
+  movedAway,
   sayHosted,
 } from "../db/queries/hosting.js";
 import {
@@ -93,10 +95,12 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
     if (!isHostedDriver(row.driver)) {
       return "driver";
     }
-    // One runner for an account: the one on a machine is let end first, wherever it is.
+    // One runner for an account: the one on a machine is let end first, wherever it is, and
+    // says itself that it did (ADR-0392).
     if (
       row.heard !== undefined &&
       row.heard.os !== HOSTED_MACHINE.os &&
+      (row.leftAt === undefined || row.leftAt.getTime() < row.heard.at.getTime()) &&
       clock.now().getTime() - row.heard.at.getTime() < (options.heardForMs ?? HEARD_FOR_MS)
     ) {
       return "machine";
@@ -104,8 +108,10 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
     if (!signedIn.has(row.person.id)) {
       return "sign_in";
     }
-    if (needsCloudSession(row.driver) && row.session === undefined) {
-      return "session";
+    // A conversation begun where the product chose by itself stays there: none is begun before
+    // somebody named the place (ADR-0392).
+    if (!namesPlace(row.driver, row.cloud)) {
+      return "place";
     }
     const last = ended.get(row.person.id);
     if (last !== undefined) {
@@ -127,9 +133,13 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
       return { accounts: rows.length, listens: false };
     }
     const here = new Set(rows.map((row) => row.person.id));
-    for (const [id, run] of runs) {
-      if (!here.has(id)) {
-        run.stop(false);
+    const gone = [...runs.keys()].filter((id) => !here.has(id));
+    // One whose settings say a machine by now ends by itself, once no turn is under way: cut
+    // here, a turn the agent is at would be told to it as work that was cut.
+    const moving = await movedAway(database, gone);
+    for (const id of gone) {
+      if (!moving.has(id)) {
+        runs.get(id)?.stop(false);
       }
     }
     for (const id of ended.keys()) {

@@ -143,7 +143,7 @@ describe("the console command", () => {
       "\nIts forms and flags: console help plugin revoke\n",
     );
     expect(await said("agent")).toBe(
-      "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|signals|record|messages|secrets|secret|invite|setup ...\nIts forms and flags: console help agent\n",
+      "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|move|signals|record|messages|secrets|secret|invite|setup ...\nIts forms and flags: console help agent\n",
     );
     // A form's word with no command before it is no command: the answer names the forms that
     // end in it, each as it is typed, and that is all it takes to type the line again.

@@ -4,12 +4,15 @@ import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
 import type { PackRead, ReadOutput } from "@skillcdn/cli";
 import type { ToolWords } from "@skillcdn/core";
+import { HOSTED_DRIVERS, type HostedDriver, worksInCloud } from "../agent-hosting.js";
+import { AGENT_MOVES, type MoveNeed, moveChange, moveNeeds } from "../agent-move.js";
 import {
   AGENT_SETTING_KEYS,
   type AgentSettings,
   changedSettings,
   type RestAgentSettings,
   restAgentSettingsInputSchema,
+  settingsSaid,
   settingWith,
 } from "../agent-settings.js";
 import { avatarScanlines, MAX_AVATAR_PIXELS, pngFile } from "../avatar.js";
@@ -345,6 +348,7 @@ import {
   standsInTheWay,
   systemPageWords,
 } from "./machine-check.js";
+import { leftWords, lookBehind } from "./move.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
@@ -352,6 +356,7 @@ import type { ConsolePack, PackOwner } from "./pack.js";
 import { askingAgain, keepingRetryAfter, wasOneTooMany, wasUnanswered } from "./retry-after.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
+import { leaveToConsole, type RunnerFiles, takeFromConsole } from "./runner-left.js";
 import { onceAtMachine, readRunnerSettings, runsAtConsole } from "./runner-settings.js";
 import { secretNotes } from "./secret-notes.js";
 import {
@@ -6775,6 +6780,24 @@ const runner: Command = async (args, io) => {
   };
   const installer = installerOf(io, host);
   const installs = installer === undefined ? undefined : oneInstall(installer);
+  /** The machine as this runner says it with every heartbeat, and as it leaves the account by. */
+  const machine = {
+    name: machineLine(io.hostname ?? ""),
+    os: machineLine(host.os),
+    user: machineLine(modules.boundaries.get("os-user")?.user() ?? host.user),
+  };
+  /** What the runner keeps between two runs, in its own files under the desk's `work/`. */
+  const runnerFiles: RunnerFiles = {
+    state: {
+      load: async () => runnerStateOf(await host.readText(statePath)),
+      save: (state) => host.replacePrivate(statePath, `${JSON.stringify(state)}\n`),
+    },
+    sources: modules.wakeSources.names(),
+    kept: {
+      load: async (source) => keptBySourceOf(await host.readText(sourceKeptPath(source))),
+      save: (source, kept) => host.replacePrivate(sourceKeptPath(source), keptFileOf(kept)),
+    },
+  };
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
   const runnerOf = (read: Good) => {
     return createRunner({
@@ -6859,11 +6882,7 @@ const runner: Command = async (args, io) => {
         return comesTo(looked);
       },
       cwd: host.cwd,
-      machine: {
-        name: machineLine(io.hostname ?? ""),
-        os: machineLine(host.os),
-        user: machineLine(modules.boundaries.get("os-user")?.user() ?? host.user),
-      },
+      machine,
       kept,
       load: host.load,
       version: io.version ?? "0.0.0",
@@ -6895,10 +6914,7 @@ const runner: Command = async (args, io) => {
         write: (path, text) => host.writePrivate(workPath(path), text),
         remove: (path) => host.remove(workPath(path)),
       },
-      state: {
-        load: async () => runnerStateOf(await host.readText(statePath)),
-        save: (state) => host.replacePrivate(statePath, `${JSON.stringify(state)}\n`),
-      },
+      state: runnerFiles.state,
       log: (line) => io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`),
       git: deskGit(host, deskRemoteOf(me.workspace, person.handle ?? "")),
       // The wake sources the desk names beside the console's own stream, which the runner listens to itself.
@@ -6912,10 +6928,7 @@ const runner: Command = async (args, io) => {
         socket: (url) => host.socket(url),
         // What a source keeps of what it brought the agent, ids and moments and never a word,
         // in a file of its own beside the runner's state: a runner started again reads it.
-        kept: {
-          load: async (source) => keptBySourceOf(await host.readText(sourceKeptPath(source))),
-          save: (source, kept) => host.replacePrivate(sourceKeptPath(source), keptFileOf(kept)),
-        },
+        kept: runnerFiles.kept,
       },
       // The jobs the desk names (ADR-0295), run by the runner itself; what it keeps of them,
       // moments and counts and never a word a job wrote, in a file beside the runner's state.
@@ -6972,6 +6985,19 @@ const runner: Command = async (args, io) => {
       atConsole: (read) => "elsewhere" in read,
       stopped,
       say: said,
+      leave: () =>
+        leaveToConsole({ client: session.client, files: runnerFiles, machine, say: said }),
+      // Asked only where the console answered the settings, and this runner is to begin.
+      take: async (read, pause) =>
+        read.ok && read.settings.from === "console"
+          ? takeFromConsole({
+              client: session.client,
+              files: runnerFiles,
+              machine,
+              say: said,
+              pause,
+            })
+          : "ready",
     });
   const mine = await readMine();
   if (mine === "stopped") {
@@ -7136,7 +7162,7 @@ const agents: Command = async (args, io) => {
 };
 
 const agentUsage = (): string =>
-  `Say which agent account, or what to do: ${lineToRun("console agent <handle|me>")}, or ${lineToRun("console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|signals|record|messages|secrets|secret|invite|setup ...")}`;
+  `Say which agent account, or what to do: ${lineToRun("console agent <handle|me>")}, or ${lineToRun("console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|move|signals|record|messages|secrets|secret|invite|setup ...")}`;
 
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
@@ -9140,6 +9166,177 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   return EXIT.ok;
 };
 
+const agentMoveUsage = (): string =>
+  `Say whom and where to: ${lineToRun("console agent move <handle> --to cloud|machine [--check]")}; an account asks for itself with ${lineToRun("console agent move me --to cloud --check")}, at its desk.`;
+
+/** What is said of each thing a move to the cloud needs: that it is there, and what brings it about where it is not. */
+const moveNeedLine = (
+  one: { readonly need: MoveNeed; readonly ready: boolean },
+  of: { readonly driver: HostedDriver; readonly page: string },
+): string => {
+  const words: Record<MoveNeed, readonly [is: string, missing: string]> = {
+    hosting: [
+      "accounts run at this console itself",
+      "no accounts run at this console itself: whoever operates it starts its runner role",
+    ],
+    sign_in: [
+      "a sign-in of the product is linked",
+      `no sign-in of the product is linked, or it is out: a person who supervises the account links one at ${of.page}`,
+    ],
+    place: [
+      "the place it works in is named",
+      of.driver === "claude-cloud"
+        ? "no session is named: make one at the product's page, as the desk's README.md says, and say its address with --session"
+        : "no environment is named: make one at the product's page, as the desk's README.md says, and say its id with --environment",
+    ],
+  };
+  return one.ready ? `there: ${words[one.need][0]}` : `needed: ${words[one.need][1]}`;
+};
+
+// An agent account moved between its machine and its product's cloud (ADR-0392): what is
+// needed first and what stays behind, and then the settings that say it, all in one change, so
+// that no runner works by half of them. Where an account runs is its supervisors' to say; the
+// account itself looks with --check at its desk, where alone its own work can be looked at.
+const agentMove = async (args: readonly string[], io: CliIo): Promise<number> => {
+  const { values, positionals } = parse(args, {
+    to: { type: "string" },
+    driver: { type: "string" },
+    environment: { type: "string" },
+    session: { type: "string" },
+    repository: { type: "string" },
+    check: { type: "boolean" },
+  });
+  const said = text(values, "to");
+  const to = AGENT_MOVES.find((where) => where === said);
+  if (to === undefined || positionals.length > 1) {
+    throw misuse(agentMoveUsage());
+  }
+  const cloud = {
+    ...(text(values, "environment") === undefined
+      ? {}
+      : { environment: text(values, "environment") }),
+    ...(text(values, "session") === undefined ? {} : { session: text(values, "session") }),
+    ...(text(values, "repository") === undefined ? {} : { repository: text(values, "repository") }),
+  };
+  if (to === "machine" && Object.keys(cloud).length > 0) {
+    throw misuse(
+      "--environment, --session and --repository say where the product works in the cloud: a move to a machine takes none.",
+    );
+  }
+  const session = await open(io, values);
+  const handle = await ownOrNamedAccountOf(session, positionals[0] ?? "me");
+  const { person } = await session.client.me();
+  const itself = person?.kind === "agent" && person.handle === handle;
+  const check = on(values, "check");
+  if (itself && !check) {
+    throw failed(
+      `Where an account runs is for a supervisor of it to say. Look with --check at what stays behind, see to it, and tell them: ${lineToRun(`console agent move me --to ${to} --check`)}`,
+    );
+  }
+  const kept = await session.client.agentSettings(handle);
+  const change = moveChange(kept.settings, to, { driver: text(values, "driver"), cloud });
+  if (change === undefined) {
+    throw misuse(
+      `${text(values, "driver") ?? kept.settings.driver ?? "The product"} works on a machine alone: say with --driver which product the account is to run in the cloud, ${HOSTED_DRIVERS.join(" or ")}.`,
+    );
+  }
+  const read = restAgentSettingsInputSchema.safeParse({ settings: change });
+  if (!read.success) {
+    const issue = read.error.issues[0];
+    throw misuse(`${issue?.path.slice(1).join(".") ?? "It"}: ${issue?.message ?? "does not read"}`);
+  }
+  const desk =
+    itself && io.machine !== undefined && io.runner !== undefined
+      ? { machine: io.machine, cwd: io.runner.cwd }
+      : undefined;
+  const [agentRead, hosting, signIns, environments] = await Promise.all([
+    session.client.agent(handle),
+    session.client.agentHosting(handle),
+    session.client.productSignIns(handle),
+    session.client.agentEnvironments(handle).catch(() => undefined),
+  ]);
+  const { driver } = change;
+  const needs = worksInCloud(driver)
+    ? moveNeeds({ driver, cloud: change.cloud }, { up: hosting.up, signIns })
+    : [];
+  const leaves = await lookBehind({
+    to,
+    settings: kept.settings,
+    agent: agentRead,
+    environments,
+    desk,
+  });
+  const ready = needs.every((one) => one.ready);
+  const page = `${session.url}${agentHref(handle, "settings")}`;
+  const there = to === "cloud" ? "the cloud" : "a machine";
+  const needed = worksInCloud(driver)
+    ? needs.map((one) => `  ${moveNeedLine(one, { driver, page })}`)
+    : [];
+  if (!check && !ready) {
+    throw failed(
+      [`@${handle} was not moved to ${there}: something is needed first.`, ...needed].join("\n"),
+    );
+  }
+  const answered = check
+    ? undefined
+    : await session.client.setAgentSettings(handle, settingsSaid(kept, read.data.settings));
+  answer(
+    io,
+    session,
+    own("console agent move", {
+      handle,
+      to,
+      driver,
+      ready,
+      needs: needs.map((one) => own("console agent move, one of needs", one)),
+      leaves: leaves.map((one) => own("console agent move, one of leaves", one)),
+      moved: answered !== undefined,
+      revision: answered?.revision ?? kept.revision,
+    }),
+    () => {
+      const looked = {
+        found: "found",
+        none: "none found",
+        not_looked_at: "not looked at",
+      } as const;
+      const behind = leaves.flatMap((one) => {
+        const words = leftWords()[to][one.what];
+        return words === undefined
+          ? []
+          : [
+              `  ${looked[one.looked]}: ${words.is}${one.found === undefined ? "" : ` (${one.found})`}${one.looked === "none" ? "" : `. ${words.do}`}`,
+            ];
+      });
+      return [
+        `@${handle} ${answered === undefined ? "would work" : "works"} ${to === "cloud" ? "in its product's cloud, run by this console" : "on a machine"}, with the driver ${driver}.`,
+        ...(needed.length === 0 ? [] : ["What it needs there:", ...needed]),
+        `What stays ${to === "cloud" ? "on the machine it leaves" : "in the cloud it leaves"}:`,
+        ...behind,
+        "What goes along: how far it is in its signals and which its agent has not read, where it listens, its secrets, its settings and its record.",
+        ...(answered === undefined
+          ? [
+              ...(to === "cloud" && leaves.some((one) => one.looked === "not_looked_at") && !itself
+                ? [
+                    `What was not looked at, the account itself looks at: have it run ${lineForAnother("console agent move me --to cloud --check")} at its desk.`,
+                  ]
+                : []),
+              "Nothing was changed: this was a look.",
+            ]
+          : [
+              to === "cloud"
+                ? agentRead.state === null
+                  ? "No runner of it was heard of yet: the console's own begins within half a minute."
+                  : agentRead.state.state === "unheard"
+                    ? "Its machine is not heard of: the console's own begins without what the runner there keeps, messages put by for later among it, and is left them once that machine is back."
+                    : "The runner on its machine ends within half a minute, or once the turn under way is over, and leaves what it keeps to the console's own, which begins with it."
+                : `The runner at the console ends within half a minute, or once the turn under way is over. One on a machine goes on from there by itself; where none is set up, make its invitation: ${lineToRun(`console agent invite ${handle}`)}`,
+            ]),
+      ].join("\n");
+    },
+  );
+  return EXIT.ok;
+};
+
 const agentHearUsage = (): string =>
   `Name the writer by the account a wake names them by, or a messenger alone for whoever the console can say nothing of there: ${lineToRun("console agent hear [<source>[:<account>]] [--now | --gathered | --off | --default]")}`;
 
@@ -10984,6 +11181,9 @@ const agent: Command = async (args, io) => {
   }
   if (args[0] === "settings") {
     return agentSettings(args.slice(1), io);
+  }
+  if (args[0] === "move") {
+    return agentMove(args.slice(1), io);
   }
   if (args[0] === "invite") {
     return agentInvite(args.slice(1), io);

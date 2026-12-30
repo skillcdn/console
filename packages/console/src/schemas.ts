@@ -1261,6 +1261,7 @@ export const RESERVED_HANDLES: readonly string[] = [
   "listen",
   "hear",
   "settings",
+  "move",
   "tell",
   "interrupt",
   "stop",

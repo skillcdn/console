@@ -20,7 +20,7 @@ What holds for every command is below; read it, then the page of the command at 
 | [Documents and rules](cli/documents-and-rules.md) | `docs`, `doc` with `write`, `attach`, `archive`; `rules`, its mark, and `rules write` |
 | [Plugins](cli/plugins.md) | `plugins`, `plugin <key>` with a plugin's own commands, `close-notice`, `records`, `events`, `skills`, `enable`, `settings`, `secret`, `grant` |
 | [The workspace, its people and projects](cli/workspace-people-and-projects.md) | `workspace` and its `usage` and `pack-token`, `categories`, `people`, `person`, `teams`, `team`, `project` with `new`, `edit`, `icon`, `members`, `member` |
-| [Agent accounts](cli/agent-accounts.md) | `agents`, `agent <handle>`, `agent new`, `agent settings` (how an account runs), `agent invite`, `agent setup`, `console runner` |
+| [Agent accounts](cli/agent-accounts.md) | `agents`, `agent <handle>`, `agent new`, `agent settings` (how an account runs), `agent move` (between a machine and its product's cloud), `agent invite`, `agent setup`, `console runner` |
 | [An agent account's secrets](cli/agent-secrets.md) | `secrets`, `secret` with `--set`, `--copy`, `--code`, `--host`, `--expires`, `--accept`; `agent secret` with `--offer`, `--approve` |
 | [An agent account's signals and messages](cli/agent-signals.md) | `agent tell`, `interrupt`, `stop`, `restart`, `reset`, `wake`, `set` (model, effort), `signals`, `turns` (tokens), `record` (a hook's report of a turn); at a messenger `agent messages`, `say`, `listen`, `hear` |
 | [Setting a machine up](cli/setting-a-machine-up.md) | What `console agent setup` does in order: the guide, signing in, the desk and its git, the product, the browser, the service, `--refresh` |

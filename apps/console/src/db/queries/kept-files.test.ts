@@ -60,6 +60,7 @@ const DOCUMENTS = new Set<string>([
   "public.agent_runners.outside_removed",
   "public.agent_hosted.state",
   "public.agent_hosted.kept",
+  "public.agent_hosted.behind",
   "public.agent_signals.set",
   "public.agent_signals.names",
   "public.agent_wakes.every",

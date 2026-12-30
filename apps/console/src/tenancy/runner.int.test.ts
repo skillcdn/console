@@ -105,7 +105,7 @@ async function furnish(row: WorkspaceRow): Promise<void> {
   await query(
     row,
     `insert into agent_settings (person_id, settings)
-     select id, '{"runs":"hosted","driver":"codex-cloud"}' from people where handle = 'mira'`,
+     select id, '{"runs":"hosted","driver":"codex-cloud","cloud":{"environment":"env_1"}}' from people where handle = 'mira'`,
   );
 }
 
@@ -179,7 +179,7 @@ describe("the runner role over the workspaces of a deployment", () => {
     for (const row of [acme, globex]) {
       await query(
         row,
-        `update agent_settings set settings = '{"runs":"hosted","driver":"codex-cloud"}'`,
+        `update agent_settings set settings = '{"runs":"hosted","driver":"codex-cloud","cloud":{"environment":"env_1"}}'`,
       );
     }
   });

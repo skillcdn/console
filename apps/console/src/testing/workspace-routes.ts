@@ -561,6 +561,18 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   },
   "POST /api/v1/agents/me/reset": { as: "runner", body: () => ({ text: "Begin again." }) },
   "PUT /api/v1/agents/me/runner": { as: "runner", body: (r) => heartbeatOf(r.transcript) },
+  "GET /api/v1/agents/me/runner/left": {
+    as: "runner",
+    anyones: "nothing is left here; what is, numbers and ids alone, is held by a test of its own",
+  },
+  "PUT /api/v1/agents/me/runner/left": {
+    as: "runner",
+    body: () => ({
+      machine: { name: "invented-host", os: "Linux", user: "mira" },
+      state: null,
+      kept: {},
+    }),
+  },
   "POST /api/v1/agents/me/sessions": {
     as: "runner",
     body: () => ({ ...RUNNING, model: "opus", effort: null, resumed: false }),

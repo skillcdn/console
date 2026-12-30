@@ -515,7 +515,7 @@ describe("the codex-cloud driver", () => {
     expect(at.events).toContainEqual(
       expect.objectContaining({
         kind: "status",
-        text: `The account's settings name a session of the product's, ${named.id}, that is not the one in use: the conversation goes on in ${kept.id}, since 2026-12-28T09:30:00.000Z. The one named is taken up only where the runner keeps no conversation and let none go, as at a first start.`,
+        text: `The account's settings name a session of the product's, ${named.id}, that is not the one in use: the conversation goes on in ${kept.id}, since 2026-12-28T09:30:00.000Z. The agent goes to a session named as it is named, once: a new conversation begun since does not go back to it.`,
         data: {
           line: "session_not_used",
           named: named.id,

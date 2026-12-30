@@ -1,5 +1,12 @@
-import { type HostedWait, readAgentSettings } from "@skillcdn/console/api";
-import { and, eq, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+  type AgentSettings,
+  HOSTED_MACHINE,
+  type HostedWait,
+  type RestRunnerLeftInput,
+  type RunnerLeftState,
+  readAgentSettings,
+} from "@skillcdn/console/api";
+import { and, eq, gt, inArray, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentHosted,
@@ -22,8 +29,8 @@ import { isErased, type PersonRecord, personColumns, toPerson } from "./people.j
 export interface HostedRow {
   readonly person: PersonRecord;
   readonly driver: string | undefined;
-  /** The session at the product that its settings name. */
-  readonly session: string | undefined;
+  /** Where its product works, as its settings name it. */
+  readonly cloud: AgentSettings["cloud"];
   /** The wake sources it listens to beside the console's own, which a runner at rest hears nothing of. */
   readonly wake: readonly string[];
   /** Whether a signal waits that its runner did not take, and that no supervisor's stop holds back. */
@@ -35,6 +42,8 @@ export interface HostedRow {
   readonly unfinished: boolean;
   /** The runner last heard of, by the machine it said it is on, and when. */
   readonly heard: { readonly os: string; readonly at: Date } | undefined;
+  /** When the runner of a machine left what it keeps to the console's own, and let the account go. */
+  readonly leftAt: Date | undefined;
   readonly waits: string | undefined;
   readonly restingAt: Date | undefined;
 }
@@ -52,7 +61,8 @@ export async function hostedAccounts(database: Database): Promise<HostedRow[]> {
       heardAt: agentRunners.heardAt,
       waits: agentHosted.waits,
       restingAt: agentHosted.restingAt,
-      unfinished: sql<boolean>`coalesce(${agentHosted.state} ?| array['limited', 'atWork', 'cut'] or jsonb_array_length(coalesce(${agentHosted.state} -> 'kept', '[]'::jsonb)) > 0, false)`,
+      leftAt: agentHosted.leftAt,
+      unfinished: sql<boolean>`coalesce(${agentHosted.state} ?| array['limited', 'atWork', 'cut'] or jsonb_array_length(coalesce(${agentHosted.state} -> 'kept', '[]'::jsonb)) > 0, false) or coalesce(${agentHosted.behind} ? 'left', false)`,
     })
     .from(agentSettings)
     .innerJoin(people, eq(people.id, agentSettings.personId))
@@ -71,7 +81,7 @@ export async function hostedAccounts(database: Database): Promise<HostedRow[]> {
     return {
       person: toPerson(row.person),
       driver: settings.driver,
-      session: settings.cloud?.session,
+      cloud: settings.cloud,
       wake: settings.wake ?? [],
       waiting:
         row.nextSignal !== null &&
@@ -84,9 +94,78 @@ export async function hostedAccounts(database: Database): Promise<HostedRow[]> {
           : { os: row.machine.os, at: row.heardAt },
       waits: row.waits ?? undefined,
       restingAt: row.restingAt ?? undefined,
+      leftAt: row.leftAt ?? undefined,
     };
   });
 }
+
+/**
+ * Of accounts that run here, those whose settings say a machine by now and that are in still:
+ * their runner here ends by itself, between two turns, as at any change of the settings.
+ */
+export async function movedAway(
+  database: Database,
+  personIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (personIds.length === 0) {
+    return new Set();
+  }
+  const rows = await drizzleOf(database)
+    .select({ id: people.id })
+    .from(people)
+    .innerJoin(agentSettings, eq(agentSettings.personId, people.id))
+    .where(
+      and(
+        inArray(people.id, [...personIds]),
+        eq(people.kind, "agent"),
+        eq(people.status, "active"),
+        sql`${agentSettings.settings} ->> 'runs' is distinct from 'hosted'`,
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
+}
+
+/**
+ * Whether what stands at the console of a runner's is the newest there is (ADR-0392): the
+ * console's own was the last heard of, or a machine's left it and was not heard of since. What
+ * a runner on a machine went on from is told by nobody but its own file.
+ */
+const isNewest = (
+  runner:
+    | { readonly machine: { readonly os: string } | null; readonly heardAt: Date | null }
+    | undefined,
+  leftAt: Date | null,
+): boolean =>
+  runner === undefined ||
+  runner.machine === null ||
+  runner.heardAt === null ||
+  runner.machine.os === HOSTED_MACHINE.os ||
+  (leftAt !== null && leftAt.getTime() >= runner.heardAt.getTime());
+
+/** A machine as a runner names it, and nothing of what the console keeps with it. */
+interface Machine {
+  readonly name: string;
+  readonly os: string;
+  readonly user: string;
+}
+const sameMachine = (one: Machine | null | undefined, other: Machine): boolean =>
+  one !== null &&
+  one !== undefined &&
+  one.name === other.name &&
+  one.os === other.os &&
+  one.user === other.user;
+
+const lastHeardOf = async (tx: Pick<Transaction, "select">, personId: string) => {
+  const [row] = await tx
+    .select({
+      machine: agentRunners.machine,
+      heardAt: agentRunners.heardAt,
+      delivered: agentRunners.delivered,
+    })
+    .from(agentRunners)
+    .where(eq(agentRunners.personId, personId));
+  return row;
+};
 
 /** Says that the role is there, and until when its word holds. */
 export async function sayRole(
@@ -190,10 +269,30 @@ export async function beginHosted(
       return undefined;
     }
     const mine = { heldBy: instance, waits: null, restingAt: null, updatedAt: now };
+    const [stood] = await tx
+      .select({ leftAt: agentHosted.leftAt })
+      .from(agentHosted)
+      .where(eq(agentHosted.personId, personId));
+    const last = await lastHeardOf(tx, personId);
+    // What a run of before left, and a machine's runner went on from since, is let go of: it
+    // would hand over again what that one did. The run goes on from the console's own record,
+    // and what that machine's runner put by for its agent is asked for once it is back.
+    const machine = last?.machine ?? undefined;
+    const old =
+      last === undefined || machine === undefined || isNewest(last, stood?.leftAt ?? null)
+        ? {}
+        : {
+            state: null,
+            kept: {},
+            behind: {
+              machine: { name: machine.name, os: machine.os, user: machine.user },
+              after: last.delivered,
+            },
+          };
     const [row] = await tx
       .insert(agentHosted)
-      .values({ personId, ...mine })
-      .onConflictDoUpdate({ target: agentHosted.personId, set: mine })
+      .values({ personId, ...mine, ...old })
+      .onConflictDoUpdate({ target: agentHosted.personId, set: { ...mine, ...old } })
       .returning();
     if (row === undefined) {
       throw new Error("hosted account upsert returned no row");
@@ -217,6 +316,180 @@ export async function beginHosted(
     await tellAgent(tx, personId);
     return { sessionId: session.id, state: row.state ?? undefined, kept: row.kept };
   });
+}
+
+/** Whether a run of the account is under way at the console, by the session made for it. */
+const underWay = async (
+  tx: Pick<Transaction, "select">,
+  personId: string,
+  now: Date,
+): Promise<boolean> => {
+  const rows = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.personId, personId), runners, gt(sessions.expiresAt, now)));
+  return rows.length > 0;
+};
+
+/**
+ * Whether the account is the console's own runner's while another command of it asks as its
+ * runner would, by its `session` (ADR-0392): the console's own is under way, or the settings say
+ * the console and it went on from what the machine left, at rest since perhaps. A machine that
+ * slept through the move wakes so, with the settings of before: it is handed nothing, and what it
+ * says of itself is not taken for the account's, until it read that it stands back.
+ */
+export async function runsAtConsole(
+  database: Database,
+  asks: {
+    readonly personId: string;
+    readonly workspaceId: string;
+    readonly session: string;
+    readonly now: Date;
+  },
+): Promise<boolean> {
+  const { personId, now } = asks;
+  const db = drizzleOf(database);
+  const [[row], runs] = await Promise.all([
+    db
+      .select({
+        hosted: sql<boolean>`coalesce(${agentSettings.settings} ->> 'runs' = 'hosted', false)`,
+        machine: agentRunners.machine,
+        heardAt: agentRunners.heardAt,
+        leftAt: agentHosted.leftAt,
+      })
+      .from(people)
+      .leftJoin(agentSettings, eq(agentSettings.personId, people.id))
+      .leftJoin(agentRunners, eq(agentRunners.personId, people.id))
+      .leftJoin(agentHosted, eq(agentHosted.personId, people.id))
+      .where(eq(people.id, personId)),
+    db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.personId, personId), runners, gt(sessions.expiresAt, now))),
+  ]);
+  if (row === undefined || runs.some(({ id }) => id === asks.session)) {
+    return false;
+  }
+  if (runs.length > 0 && (row.hosted || (await roleOf(database, asks.workspaceId, now)).up)) {
+    return true;
+  }
+  return row.hosted && row.machine !== null && isNewest(row, row.leftAt);
+}
+
+/**
+ * Takes what the runner of a machine leaves to the console's own (ADR-0392), and that it let
+ * the account go: where the settings say the console, where that machine is the one last heard
+ * of, and where the console's own has not begun. Where that one began without it, since the
+ * machine was not heard of any more, what it left is put beside what stands, once: of it the
+ * console's own takes what nobody else knows of. False where it is otherwise: another machine's
+ * file, or one of before, is older than what stands.
+ */
+export async function takeRunnerLeft(
+  database: Database,
+  input: RestRunnerLeftInput & { readonly personId: string; readonly now: Date },
+): Promise<boolean> {
+  const { personId, machine, now } = input;
+  return drizzleOf(database).transaction(async (tx) => {
+    const [account] = await tx
+      .select({ settings: agentSettings.settings })
+      .from(people)
+      .innerJoin(agentSettings, eq(agentSettings.personId, people.id))
+      .where(and(eq(people.id, personId), eq(people.kind, "agent"), eq(people.status, "active")))
+      .for("update", { of: people });
+    if (account?.settings.runs !== "hosted") {
+      return false;
+    }
+    const last = await lastHeardOf(tx, personId);
+    const [stood] = await tx
+      .select({ behind: agentHosted.behind })
+      .from(agentHosted)
+      .where(eq(agentHosted.personId, personId));
+    const behind = stood?.behind ?? undefined;
+    // Never before it was last heard of, whichever process of the console says so: the clocks
+    // of two are not the same, and what was left before it was heard is of before.
+    const leftAt = new Date(Math.max(now.getTime(), last?.heardAt?.getTime() ?? 0));
+    let left: Partial<typeof agentHosted.$inferInsert>;
+    if (behind !== undefined && behind.left === undefined && sameMachine(behind.machine, machine)) {
+      left = {
+        behind: input.state === null ? null : { ...behind, left: input.state },
+        leftAt,
+        updatedAt: now,
+      };
+    } else if (sameMachine(last?.machine, machine) && !(await underWay(tx, personId, now))) {
+      left = { state: input.state, kept: input.kept, behind: null, leftAt, updatedAt: now };
+    } else {
+      return false;
+    }
+    await tx
+      .insert(agentHosted)
+      .values({ personId, ...left })
+      .onConflictDoUpdate({ target: agentHosted.personId, set: left });
+    await tellAgent(tx, personId);
+    return true;
+  });
+}
+
+/** What stands at the console of a runner's, as it was written: read by whoever answers it. */
+export interface LeftStanding {
+  readonly held: boolean;
+  readonly state: Record<string, unknown> | undefined;
+  readonly kept: Readonly<Record<string, readonly (readonly [string, string])[]>>;
+  readonly behind: BehindRecord | undefined;
+}
+
+/** What the console's own runner began without: whose it is, after which signal, and what was left of it since. */
+export interface BehindRecord {
+  readonly machine: Machine;
+  readonly after: number;
+  readonly left?: RunnerLeftState | undefined;
+}
+
+/** What a machine left that was away as the console's own began, for that one to take; nothing while it left nothing. */
+export async function leftBehind(
+  database: Database,
+  personId: string,
+): Promise<{ readonly after: number; readonly left: RunnerLeftState } | undefined> {
+  const [row] = await drizzleOf(database)
+    .select({ behind: agentHosted.behind })
+    .from(agentHosted)
+    .where(eq(agentHosted.personId, personId));
+  const behind = row?.behind ?? undefined;
+  return behind?.left === undefined ? undefined : { after: behind.after, left: behind.left };
+}
+
+/**
+ * What a runner on a machine begins with (ADR-0392): whether the console's own has the account
+ * still, and what it left where that is newer than what a machine's runner was heard to go on
+ * from. A run of a role that is gone is nobody's: its session ends by itself.
+ */
+export async function runnerLeft(
+  database: Database,
+  input: { readonly personId: string; readonly workspaceId: string; readonly now: Date },
+): Promise<LeftStanding> {
+  const { personId, now } = input;
+  const db = drizzleOf(database);
+  const [role, held, [row], runner] = await Promise.all([
+    roleOf(database, input.workspaceId, now),
+    underWay(db, personId, now),
+    db
+      .select({
+        state: agentHosted.state,
+        kept: agentHosted.kept,
+        leftAt: agentHosted.leftAt,
+        behind: agentHosted.behind,
+      })
+      .from(agentHosted)
+      .where(eq(agentHosted.personId, personId)),
+    lastHeardOf(db, personId),
+  ]);
+  const newest =
+    row !== undefined && row.state !== null && isNewest(runner, row.leftAt) ? row : undefined;
+  return {
+    held: held && role.up,
+    state: newest?.state ?? undefined,
+    kept: newest?.kept ?? {},
+    behind: newest?.behind ?? undefined,
+  };
 }
 
 /** The session the console's own runner holds of an account, in the record of what is done with it. */
@@ -267,19 +540,24 @@ export async function extendHosted(
   return rows.length > 0;
 }
 
-/** Keeps what the runner keeps between two runs; false where the account is another process's by now. */
+/** Keeps what the runner keeps between two runs, `took` where what a machine left beside it is in it by now; false where the account is another process's by now. */
 export async function saveHostedState(
   database: Database,
   input: {
     readonly personId: string;
     readonly instance: string;
     readonly state: Record<string, unknown>;
+    readonly took?: boolean | undefined;
     readonly now: Date;
   },
 ): Promise<boolean> {
   const rows = await drizzleOf(database)
     .update(agentHosted)
-    .set({ state: input.state, updatedAt: input.now })
+    .set({
+      state: input.state,
+      ...(input.took === true ? { behind: null } : {}),
+      updatedAt: input.now,
+    })
     .where(heldBy(input.personId, input.instance))
     .returning({ personId: agentHosted.personId });
   return rows.length > 0;

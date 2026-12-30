@@ -118,8 +118,8 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   session_not_used: [
     [
       { named: "thread-1", session: "thread-2" },
-      "대화는 thread-2 세션에서 이어지고 있습니다. 지정된 세션은",
-      "The conversation goes on in thread-2. The session named",
+      "대화는 thread-2 세션에서 이어지고 있습니다. 세션을 지정하면",
+      "The conversation goes on in thread-2. The agent goes to a session as it is named, once",
     ],
     [
       { named: "thread-1", session: "thread-2", since: "2026-12-28T09:30:00.000Z" },

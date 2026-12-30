@@ -1,11 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ConsoleClient, FetchLike, HostedDriver, HostedWait } from "@skillcdn/console/api";
-import {
-  createClient,
-  HOSTED_DRIVERS,
-  HOSTED_MACHINE,
-  needsCloudSession,
-} from "@skillcdn/console/api";
+import { createClient, HOSTED_DRIVERS, HOSTED_MACHINE, namesPlace } from "@skillcdn/console/api";
 import {
   createRunner,
   DEFAULT_RUNNER_CONFIG,
@@ -16,6 +11,7 @@ import {
   type RunnerOptions,
   runnerConfigOf,
   runnerStateOf,
+  withLeftBehind,
 } from "@skillcdn/console/runner";
 import { hashToken, newToken } from "../auth/secrets.js";
 import { COMMAND_SESSION_PREFIX } from "../auth/sessions.js";
@@ -25,6 +21,7 @@ import {
   endHosted,
   extendHosted,
   type HostedRow,
+  leftBehind,
   saveHostedKept,
   saveHostedState,
 } from "../db/queries/hosting.js";
@@ -272,8 +269,8 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       if (!isHostedDriver(driver) || make === undefined) {
         return { waits: "driver" };
       }
-      if (needsCloudSession(driver) && read.settings.cloud?.session === undefined) {
-        return { waits: "session" };
+      if (!namesPlace(driver, read.settings.cloud)) {
+        return { waits: "place" };
       }
       const product = await findUntil(host.products, driver, ending.signal);
       if (product === undefined) {
@@ -281,6 +278,29 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       }
       if (!product.ok) {
         return { waits: product.why };
+      }
+      // What a machine's runner had put by that was away as this one began, and that is back
+      // since (ADR-0392): written with what stands before it is let go of.
+      const behind = await leftBehind(database, personId);
+      if (behind !== undefined) {
+        const whole = withLeftBehind(
+          runnerStateOf(state === undefined ? undefined : JSON.stringify(state)),
+          behind.left,
+          behind.after,
+        );
+        const written = JSON.parse(JSON.stringify(whole)) as Record<string, unknown>;
+        if (
+          !(await saveHostedState(database, {
+            personId,
+            instance,
+            state: written,
+            took: true,
+            now: clock.now(),
+          }))
+        ) {
+          lost();
+        }
+        state = written;
       }
       const config = runnerConfigOf(DEFAULT_RUNNER_CONFIG, read.settings);
       const of: SendAccount = { personId, workspace: place.key, driver };
@@ -345,8 +365,12 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
             state = written;
           },
         },
-        reconfigured: async ({ settings }) =>
-          settings === undefined || settings === read.revision ? "same" : "settings",
+        reconfigured: async ({ settings }) => {
+          if (settings !== undefined && settings !== read.revision) {
+            return "settings";
+          }
+          return (await leftBehind(database, personId)) === undefined ? "same" : "left";
+        },
         wakes: {
           ...host.wakes,
           sources: config.wake.flatMap((name) => {

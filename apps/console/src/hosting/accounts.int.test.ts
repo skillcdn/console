@@ -11,6 +11,9 @@ import {
   restAgentSchema,
   restAgentSettingsSchema,
   restHostingSchema,
+  restRunnerHeartbeatSchema,
+  restRunnerLeaveSchema,
+  restRunnerLeftSchema,
   restSessionsSchema,
   restSignalSchema,
 } from "@skillcdn/console/api";
@@ -19,10 +22,10 @@ import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "../db/client.js";
-import { hostedAccounts, sayRole } from "../db/queries/hosting.js";
+import { hostedAccounts, sayRole, takeRunnerLeft } from "../db/queries/hosting.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
-import { agentHosted, agentRunners, sessions } from "../db/schema.js";
-import { apiOf, boardOf, errorOf } from "../testing/api.js";
+import { agentHosted, agentRunners, agentSignals, sessions } from "../db/schema.js";
+import { apiOf, bearer, boardOf, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import {
   codexCloud,
@@ -49,7 +52,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   live: true,
   feed: { heartbeatMs: 300, pollMs: 60_000 },
 });
-const { send, readAs, sendAs, makeAgent } = apiOf(h);
+const { send, readAs, sendAs, makeAgent, commandOf } = apiOf(h);
 const within = { timeout: 30_000, interval: 25 };
 const root = mkdtempSync(join(tmpdir(), "console-accounts-"));
 
@@ -80,7 +83,9 @@ const runnerSessions = (handle: string) =>
     .from(sessions)
     .where(and(eq(sessions.personId, idOf(handle)), eq(sessions.madeFor, "runner")));
 
-const product = codexCloud();
+/** Where the product works, as an account's settings name it: none begins before they do (ADR-0392). */
+const PLACE = { environment: "env-desk" };
+const product = codexCloud({ environments: [PLACE.environment] });
 const handed = readingWhatIsHanded((_handed, ...as) => product.spawn(...as));
 const signIns = signInsInMemory();
 const lines: string[] = [];
@@ -196,9 +201,11 @@ beforeAll(async () => {
     ["pia", "Pia"],
     ["quin", "Quin"],
     ["rosa", "Rosa"],
+    ["remy", "Remy"],
   ] as const) {
-    // One of them has a sign-in at the git host as well, to look at its own sessions with.
-    const login = handle === "mira" ? "carol" : `${handle}-agent`;
+    // Two of them have a sign-in at the git host as well: one looks at its own sessions with it,
+    // and one has a machine of its own.
+    const login = handle === "mira" ? "carol" : handle === "remy" ? "dana" : `${handle}-agent`;
     ids.set(handle, await makeAgent(alice, { login, handle, name }));
   }
 });
@@ -226,7 +233,7 @@ describe("an account whose settings say that it runs at the console", () => {
     expect(refused.status).toBe(409);
     expect(await errorOf(refused)).toBe("agent.no_hosting");
     await role(true);
-    await set("mira", { runs: "hosted", driver: "codex-cloud" });
+    await set("mira", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     await role(false);
     await set("mira", { runs: "hosted", conversation: "continuous" });
     expect(await hostingOf("mira")).toMatchObject({ up: false, hosted: true });
@@ -252,14 +259,20 @@ describe("an account whose settings say that it runs at the console", () => {
     const one = await process_();
     expect(await one.accounts.look(ALL)).toEqual({ accounts: 1, listens: false });
     expect((await hostingOf("mira")).waits).toBe("driver");
-    await set("mira", { driver: "codex-cloud" });
+    await set("mira", { driver: "codex-cloud", cloud: PLACE });
     await one.accounts.look(ALL);
     expect((await hostingOf("mira")).waits).toBe("sign_in");
     expect(one.accounts.running()).toBe(0);
     expect(await runnerSessions("mira")).toEqual([]);
-    await end(one);
 
     signIns.link(accountOf("mira"));
+    // A product that is not told where begins somewhere by itself, and stays there: none is begun.
+    await set("mira", { cloud: null });
+    await one.accounts.look(ALL);
+    expect((await hostingOf("mira")).waits).toBe("place");
+    expect(one.accounts.running()).toBe(0);
+    await set("mira", { cloud: PLACE });
+    await end(one);
     const missing = await process_({ found: { ok: false, why: "network" } });
     await missing.accounts.look(ALL);
     await expect.poll(() => missing.accounts.running(), within).toBe(0);
@@ -277,7 +290,7 @@ describe("an account whose settings say that it runs at the console", () => {
     await set("quin", { runs: "hosted", driver: "claude-cloud" });
     const one = await process_();
     await one.accounts.look(ALL);
-    expect((await hostingOf("quin")).waits).toBe("session");
+    expect((await hostingOf("quin")).waits).toBe("place");
     expect(one.accounts.running()).toBe(0);
     await set("quin", { cloud: { session: "cse_01ABCDEFGHJKLMNPQRSTUVW2" } });
     await one.accounts.look(ALL);
@@ -288,12 +301,12 @@ describe("an account whose settings say that it runs at the console", () => {
     await one.accounts.look(ALL);
     await expect.poll(() => one.accounts.running(), within).toBe(0);
     await one.accounts.look(ALL);
-    expect((await hostingOf("quin")).waits).toBe("session");
+    expect((await hostingOf("quin")).waits).toBe("place");
   });
 
   it("is let go of at the next look once its sign-in is taken back, and waits for one", async () => {
     signIns.link(accountOf("quin"));
-    await set("quin", { runs: "hosted", driver: "codex-cloud" });
+    await set("quin", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     const one = await process_();
     await one.accounts.look(ALL);
     expect(one.accounts.running()).toBe(1);
@@ -307,7 +320,7 @@ describe("an account whose settings say that it runs at the console", () => {
 
   it("runs with its own sign-in, says that it is at the console, and goes on in one conversation over the end of a process", async () => {
     signIns.link(accountOf("mira"));
-    await set("mira", { runs: "hosted", driver: "codex-cloud" });
+    await set("mira", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     const first = await process_();
     await first.accounts.look(ALL);
     await expect.poll(async () => (await agentOf("mira")).state?.state, within).toBe("running");
@@ -379,7 +392,7 @@ describe("an account whose settings say that it runs at the console", () => {
 
   it("is let go of in a quiet workspace, and begun again as something waits for it", async () => {
     signIns.link(accountOf("noor"));
-    await set("noor", { runs: "hosted", driver: "codex-cloud" });
+    await set("noor", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     const one = await process_();
     await one.accounts.look(ALL);
     await expect.poll(async () => (await agentOf("noor")).runner?.delivered, within).toBe(1);
@@ -422,7 +435,7 @@ describe("an account whose settings say that it runs at the console", () => {
 
   it("is let go of as its settings say a machine again, and waits while one on a machine is heard", async () => {
     signIns.link(accountOf("otto"));
-    await set("otto", { runs: "hosted", driver: "codex-cloud" });
+    await set("otto", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     const one = await process_();
     await one.accounts.look(ALL);
     await expect.poll(async () => (await agentOf("otto")).state?.state, within).toBe("running");
@@ -451,7 +464,7 @@ describe("an account whose settings say that it runs at the console", () => {
 
   it("is one process's alone: the one before writes nothing more, opens nothing more and ends", async () => {
     signIns.link(accountOf("pia"));
-    await set("pia", { runs: "hosted", driver: "codex-cloud" });
+    await set("pia", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     const before = await process_();
     await before.accounts.look(ALL);
     await expect.poll(async () => (await agentOf("pia")).runner?.delivered, within).toBe(1);
@@ -567,7 +580,7 @@ describe("an account whose settings say that it runs at the console", () => {
     const mira = await h.signIn("carol");
     const listed = async () => (await readAs(restSessionsSchema, mira, REST_ROUTES.sessions)).items;
     const before = (await listed()).length;
-    await set("mira", { runs: "hosted", driver: "codex-cloud" });
+    await set("mira", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
     const one = await process_();
     await one.accounts.look(ALL);
     await expect.poll(async () => (await runnerSessions("mira")).length, within).toBe(1);
@@ -576,5 +589,311 @@ describe("an account whose settings say that it runs at the console", () => {
     // device of its, and ends with its run.
     await send(mira, "DELETE", `${REST_ROUTES.sessions}/others`);
     expect(await runnerSessions("mira")).toHaveLength(1);
+  });
+});
+
+describe("an account that moves between a machine and the console (ADR-0392)", () => {
+  const MACHINE = { name: "mac-mini", os: "Darwin 24.1.0", user: "remy" };
+  const LEFT = agentPath("me", "runner", "left");
+  let command: string;
+  beforeAll(async () => {
+    command = await commandOf(await h.signIn("dana"));
+  });
+  /** What the runner on Remy's machine says of itself, how far its agent is in the signals among it. */
+  const beat = (delivered: number) =>
+    sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", agentPath("me", "runner"), {
+      state: "running",
+      reason: "started",
+      delivered,
+      session: null,
+      machine: MACHINE,
+      runner: "0.9.0",
+      product: { driver: "codex", name: "Codex", version: "0.180.0", tried: true },
+      offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+      running: { model: null, effort: null },
+      sources: [],
+      usage: [],
+      reasonAt: new Date().toISOString(),
+      signIn: null,
+    });
+  const leave = async (state: Record<string, unknown> | null, machine = MACHINE) =>
+    (
+      await sendAs(restRunnerLeaveSchema, bearer(command), "PUT", LEFT, {
+        machine,
+        state,
+        kept: state === null ? {} : { slack: [["carried:C0OPS:1", "said"]] },
+      })
+    ).taken;
+  const left = () => readAs(restRunnerLeftSchema, bearer(command), LEFT);
+  const words = () => threadsOf("remy").flat().join("\n");
+  const times = (text: string) => words().split(text).length - 1;
+
+  it("goes on at the console from what its machine left, and back on the machine from what the console's own left: every message once", async () => {
+    signIns.link(accountOf("remy"));
+    // On its machine: it read the console's first message, and was handed one it did not read.
+    await tell("remy", "Handed over on the machine, and not read.");
+    await beat(2);
+    // Nothing stands at the console that a runner on a machine would begin from.
+    expect(await left()).toEqual({ held: false, state: null, kept: {}, behind: null });
+    expect(await leave({ delivered: 2, driver: "codex" })).toBe(false);
+
+    await set("remy", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
+    await tell("remy", "Said while it moves.");
+    const one = await process_();
+    await one.accounts.look(ALL);
+    expect((await hostingOf("remy")).waits).toBe("machine");
+    // Another machine's word of it is none: that one was not the last to run the account.
+    expect(await leave({ delivered: 1 }, { ...MACHINE, name: "old-mini" })).toBe(false);
+    expect(await leave({ delivered: 2, driver: "codex", conversation: "local-1", kept: [2] })).toBe(
+      true,
+    );
+    // The machine let go: nobody waits until it is quiet for long enough.
+    await one.accounts.look(ALL);
+    expect(one.accounts.running()).toBe(1);
+    await expect.poll(() => times("Said while it moves."), within).toBe(1);
+    await expect.poll(async () => (await agentOf("remy")).runner?.delivered, within).toBe(3);
+    expect(times("Handed over on the machine, and not read.")).toBe(1);
+    // What it had read is not told to it again, and nothing went to the machine's conversation.
+    expect(threadsOf("remy")).toHaveLength(1);
+    expect(await left()).toMatchObject({ held: true });
+    // Once the console's own has the account, what a machine leaves is of before.
+    expect(await leave({ delivered: 2 })).toBe(false);
+
+    await tell("remy", "Said before it moves back.");
+    await expect.poll(() => times("Said before it moves back."), within).toBe(1);
+    await expect.poll(async () => (await agentOf("remy")).runner?.delivered, within).toBe(4);
+    await set("remy", { runs: "machine", driver: "codex" });
+    await tell("remy", "Said as it moves back.");
+    await expect.poll(async () => (await left()).held, within).toBe(false);
+    await one.accounts.look(ALL);
+    expect(one.accounts.running()).toBe(0);
+    const back = await left();
+    // Whoever runs it next hands over the last message exactly where the console's own did not.
+    expect((back.state?.delivered ?? 0) - (back.state?.kept?.length ?? 0)).toBe(
+      4 + times("Said as it moves back."),
+    );
+    expect(back.state?.driver).toBe("codex-cloud");
+    expect(back.kept.slack).toEqual([["carried:C0OPS:1", "said"]]);
+    // Heard of again, the machine went on from it, and what stands here is of before.
+    await beat(5);
+    expect(await left()).toEqual({ held: false, state: null, kept: {}, behind: null });
+    expect(times("Handed over on the machine, and not read.")).toBe(1);
+  });
+
+  it("begins from the console's record where a machine left nothing, and never from a run of before", async () => {
+    await tell("remy", "Read on the machine that went away.");
+    await beat(6);
+    await drizzleOf(h.database)
+      .update(agentRunners)
+      .set({ heardAt: new Date(Date.now() - 60_000) })
+      .where(eq(agentRunners.personId, idOf("remy")));
+    await tell("remy", "Said since.");
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(() => times("Said since."), within).toBe(1);
+    await expect.poll(async () => (await agentOf("remy")).runner?.delivered, within).toBe(7);
+    expect(times("Read on the machine that went away.")).toBe(0);
+    expect(times("Said before it moves back.")).toBe(1);
+  });
+
+  /**
+   * The machine was last heard so long ago that nothing waits for it any more, and what the
+   * console's own left it is of longer ago still.
+   */
+  const silent = async () => {
+    const db = drizzleOf(h.database);
+    await db
+      .update(agentRunners)
+      .set({ heardAt: new Date(Date.now() - 60_000) })
+      .where(eq(agentRunners.personId, idOf("remy")));
+    await db
+      .update(agentHosted)
+      .set({ leftAt: new Date(Date.now() - 120_000) })
+      .where(eq(agentHosted.personId, idOf("remy")));
+  };
+  const delivered = async () => (await agentOf("remy")).runner?.delivered;
+  const latest = async () =>
+    (
+      await drizzleOf(h.database)
+        .select({ number: agentSignals.number })
+        .from(agentSignals)
+        .where(eq(agentSignals.personId, idOf("remy")))
+    ).length;
+  const back = async () => {
+    await set("remy", { runs: "machine", driver: "codex" });
+    await expect.poll(async () => (await left()).held, within).toBe(false);
+  };
+
+  it("is handed what a machine that went away had put by, once that is back, and all of it once", async () => {
+    await back();
+    const from = await latest();
+    await tell("remy", "Put by on the machine, and never read.");
+    await tell("remy", "At work with this as the power went.");
+    await beat(from + 2);
+    await silent();
+    await tell("remy", "Said while the machine is off.");
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(() => times("Said while the machine is off."), within).toBe(1);
+    await expect.poll(delivered, within).toBe(from + 3);
+    expect(times("Put by on the machine, and never read.")).toBe(0);
+    // Its own file says more than the console heard of it: what came after is the console's.
+    const file = {
+      delivered: from + 3,
+      driver: "codex",
+      conversation: "local-1",
+      kept: [from + 1, from + 3],
+      atWork: {
+        since: Date.now() - 120_000,
+        seen: Date.now() - 61_000,
+        session: "0194-abc",
+        turn: true,
+        signals: [from + 2],
+      },
+    };
+    // Another machine's is of before still.
+    expect(await leave(file, { ...MACHINE, name: "old-mini" })).toBe(false);
+    expect(await leave(file)).toBe(true);
+    await expect
+      .poll(async () => {
+        await one.accounts.look(ALL);
+        return [
+          times("Put by on the machine, and never read."),
+          times("At work with this as the power went."),
+        ];
+      }, within)
+      .toEqual([1, 1]);
+    expect(times("Said while the machine is off.")).toBe(1);
+    // Left once: a file of it that comes again is of before.
+    expect(await leave(file)).toBe(false);
+    await end(one);
+    const next = await process_();
+    await next.accounts.look(ALL);
+    await tell("remy", "And on it goes.");
+    await expect.poll(() => times("And on it goes."), within).toBe(1);
+    expect(times("Put by on the machine, and never read.")).toBe(1);
+    expect(times("At work with this as the power went.")).toBe(1);
+  });
+
+  it("is the console's own while that one has it: a machine that slept through the move is handed nothing, raises nothing and stops nobody", async () => {
+    await back();
+    await beat(await latest());
+    await silent();
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await tell("remy", "The console's own answers this.");
+    await expect.poll(() => times("The console's own answers this."), within).toBe(1);
+    const sent = await latest();
+    await expect.poll(delivered, within).toBe(sent);
+    const revision = (await readAs(restAgentSettingsSchema, alice, agentPath("remy", "settings")))
+      .revision;
+
+    // It wakes: it says that it runs, asks for its signals from where it was, and raises again
+    // what its messenger brought while it slept.
+    expect(await beat(0)).toMatchObject({ settingsRevision: revision, delivered: sent });
+    expect((await agentOf("remy")).runner?.machine).toEqual(HOSTED_MACHINE);
+    const stream = await h.request(`${agentPath("me", "signals", "stream")}?after=0`, {
+      headers: bearer(command),
+    });
+    expect(stream.status).toBe(200);
+    expect(await stream.text()).not.toContain("The console's own answers this.");
+    const wake = await send(bearer(command), "POST", agentPath("me", "signals"), {
+      kind: "wake",
+      source: "messenger",
+      key: "slack:C0OPS:1",
+      text: "Brought by the console's own already.",
+    });
+    expect(wake.status).toBe(409);
+    expect(await errorOf(wake)).toBe("agent.runs_at_console");
+    expect(await latest()).toBe(sent);
+
+    // It ends for the settings, and leaves a state of before: nothing of it is taken over what
+    // the console's own went on to, which was not let go of meanwhile.
+    expect(await leave({ delivered: sent - 1, driver: "codex", conversation: "local-1" })).toBe(
+      true,
+    );
+    await one.accounts.look(ALL);
+    expect(one.accounts.running()).toBe(1);
+    expect((await hostingOf("remy")).waits).toBeNull();
+    await tell("remy", "And this one too.");
+    await expect.poll(() => times("And this one too."), within).toBe(1);
+    expect(times("The console's own answers this.")).toBe(1);
+    // In the conversation it was in all along.
+    expect(
+      threadsOf("remy").filter((thread) => thread.join("\n").includes("The console's own answers"))
+        .length,
+    ).toBe(1);
+    const at = threadsOf("remy").find((thread) =>
+      thread.join("\n").includes("The console's own answers"),
+    );
+    expect(at?.join("\n")).toContain("And this one too.");
+  });
+
+  it("takes what a machine left by whichever clock says it, and hears no more of a machine that let go", async () => {
+    await back();
+    const from = await latest();
+    await tell("remy", "Kept, and left by a clock that is behind.");
+    await beat(from + 1);
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    // Two processes of the console answer, and the clock of one is behind the other's.
+    expect(
+      await takeRunnerLeft(h.database, {
+        personId: idOf("remy"),
+        machine: MACHINE,
+        state: { delivered: from + 1, driver: "codex", kept: [from + 1] },
+        kept: {},
+        now: new Date(Date.now() - 5000),
+      }),
+    ).toBe(true);
+    // A heartbeat that was on its way as the machine let go is no word of one that runs.
+    await beat(from + 1);
+    const one = await process_();
+    await one.accounts.look(ALL);
+    expect(one.accounts.running()).toBe(1);
+    await expect.poll(() => times("Kept, and left by a clock that is behind."), within).toBe(1);
+  });
+
+  it("tells the machine it comes back to what that one alone had put by, where it was never left", async () => {
+    await back();
+    const from = await latest();
+    await tell("remy", "Put by there, before it went away.");
+    await beat(from + 1);
+    await silent();
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(async () => (await agentOf("remy")).state?.state, within).toBe("running");
+    await tell("remy", "The console's own takes this one.");
+    await expect.poll(() => times("The console's own takes this one."), within).toBe(1);
+    await expect.poll(delivered, within).toBe(from + 2);
+    await back();
+    expect(await left()).toMatchObject({
+      held: false,
+      behind: { machine: MACHINE, after: from + 1 },
+    });
+    expect((await left()).state?.kept ?? []).not.toContain(from + 1);
+  });
+
+  it("is left and taken by the account's own command alone, by what reads as one", async () => {
+    const body = { machine: MACHINE, state: { delivered: 9 }, kept: {} };
+    const browser = await send(await h.signIn("dana"), "PUT", LEFT, body);
+    expect(browser.status).toBe(403);
+    // A person has no runner, and nothing of one.
+    expect((await send(alice, "PUT", LEFT, body)).status).toBe(404);
+    expect((await send({}, "PUT", LEFT, body)).status).toBe(401);
+    for (const wrong of [
+      { ...body, state: { delivered: -1 } },
+      { ...body, machine: null },
+      { ...body, kept: { slack: [["a", "b", "c"]] } },
+      { ...body, kept: { slack: [["a\u0000", "b"]] } },
+      "words",
+    ]) {
+      const refused = await send(bearer(command), "PUT", LEFT, wrong);
+      expect(refused.status, JSON.stringify(wrong)).toBe(400);
+      expect(await errorOf(refused)).toBe("request.invalid");
+    }
   });
 });

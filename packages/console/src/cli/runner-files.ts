@@ -1,3 +1,4 @@
+import { MAX_SOURCE_KEPT, MAX_SOURCE_KEPT_LENGTH } from "../agent-hosting.js";
 import { parseVersion } from "../compat.js";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { type AtWork, CUT_BY, type Cut, type CutBy } from "../runner/cut.js";
@@ -63,6 +64,9 @@ const rangesIn = (value: readonly unknown[]): NumberRange[] =>
 
 /** How long the name of a model may be, as a runner keeps the one a conversation was begun with. */
 const MAX_MODEL_LENGTH = 200;
+
+/** How long the name of a conversation at a product may be, as the account's settings hold one. */
+const MAX_NAMED_LENGTH = 100;
 
 /** How long the line that names a tool call may be, and how the product's process ended (ADR-0321). */
 const MAX_CALL_LENGTH = 200;
@@ -177,6 +181,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const unsureMore: unknown = "unsureMore" in json ? json.unsureMore : undefined;
   const fresh: unknown = "fresh" in json ? json.fresh : undefined;
   const begunWith: unknown = "begunWith" in json ? json.begunWith : undefined;
+  const named: unknown = "named" in json ? json.named : undefined;
   /** A moment as the runner or the console writes one, kept as it is written. */
   const instantOf = (value: unknown): string | undefined =>
     typeof value === "string" &&
@@ -285,6 +290,12 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
       : wordsOf(begunWith, MAX_MODEL_LENGTH) === undefined
         ? {}
         : { begunWith: wordsOf(begunWith, MAX_MODEL_LENGTH) }),
+    // The conversation at the product the settings named (ADR-0392), `null` where they named none.
+    ...(named === null
+      ? { named: null }
+      : wordsOf(named, MAX_NAMED_LENGTH) === undefined
+        ? {}
+        : { named: wordsOf(named, MAX_NAMED_LENGTH) }),
     // The product as a runner kept it current (ADR-0206): the version it last started as, when
     // the agent was last told, the version of the command that told it, and the version it was
     // last asked of to tell whom it reports to, each left out where it reads as none.
@@ -334,8 +345,8 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
 }
 
 /** How many names a wake source's file holds at the most, and how long a name and what stands under it may be. */
-export const MAX_KEPT_NAMES = 2000;
-const MAX_KEPT_LENGTH = 200;
+export const MAX_KEPT_NAMES = MAX_SOURCE_KEPT;
+const MAX_KEPT_LENGTH = MAX_SOURCE_KEPT_LENGTH;
 
 /**
  * What a wake source kept under a runner before this one (ADR-0166), as its file says it: the

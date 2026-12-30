@@ -45,27 +45,77 @@ export const runsAtConsole = (read: SettingsRead): boolean =>
 
 /** How long a runner on a machine leaves between two looks at whether the account is its again. */
 const LOOK_AGAIN_MS = 60_000;
+/** And at whether the console's own let the account go, once it is. */
+const HELD_AGAIN_MS = 3000;
 
 /**
  * What a runner on a machine begins with, once the account runs at that machine: asked for again
  * every minute for as long as the settings say that it runs at the console, which is said once.
  * Ends without it where whoever started the runner asks it to stop.
+ *
+ * As the account goes to the console this runner `leave`s it what it keeps, and as it comes back
+ * it `take`s what that one left (ADR-0392), asked every few seconds while that one has the
+ * account still: one runner works for an account.
  */
 export async function onceAtMachine<Read>(input: {
   readonly read: () => Promise<Read>;
   readonly atConsole: (read: Read) => boolean;
   readonly stopped: Promise<unknown>;
   readonly say: (line: string) => void;
+  /** Whether it was settled: tried again with the next look where not. */
+  readonly leave?: (() => Promise<boolean>) | undefined;
+  readonly take?:
+    | ((read: Read, pause: () => Promise<boolean>) => Promise<"held" | "ready">)
+    | undefined;
   readonly lookAgainMs?: number | undefined;
+  readonly heldAgainMs?: number | undefined;
 }): Promise<{ readonly read: Read } | "stopped"> {
   let asked = false;
   const stopped = input.stopped.then(() => {
     asked = true;
   });
+  /** Waits, and answers whether whoever started the runner asked it to stop meanwhile. */
+  const waits = async (ms: number): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      stopped,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+    clearTimeout(timer);
+    return asked;
+  };
+  const heldAgainMs = input.heldAgainMs ?? HELD_AGAIN_MS;
   let said = false;
+  let left = false;
+  let held = false;
+  /** Asked to stop while what was left was waited for. */
+  let cut = false;
   for (;;) {
     const read = await input.read();
     if (!input.atConsole(read)) {
+      if (
+        input.take !== undefined &&
+        (await input.take(read, async () => {
+          cut = await waits(heldAgainMs);
+          return cut;
+        })) === "held"
+      ) {
+        if (!held) {
+          held = true;
+          input.say(
+            "the console's own runner has the account still: this one begins once that one let it go, after the turn it is at",
+          );
+        }
+        if (await waits(heldAgainMs)) {
+          return "stopped";
+        }
+        continue;
+      }
+      if (cut) {
+        return "stopped";
+      }
       if (said) {
         input.say("the account's settings say it runs on a machine again: this runner goes on");
       }
@@ -77,15 +127,10 @@ export async function onceAtMachine<Read>(input: {
         "the account's settings say it runs at the console (runs: hosted): this runner hands its agent nothing and waits, until they say a machine again",
       );
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      stopped,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, input.lookAgainMs ?? LOOK_AGAIN_MS);
-      }),
-    ]);
-    clearTimeout(timer);
-    if (asked) {
+    if (!left && input.leave !== undefined) {
+      left = await input.leave();
+    }
+    if (await waits(input.lookAgainMs ?? LOOK_AGAIN_MS)) {
       return "stopped";
     }
   }

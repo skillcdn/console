@@ -681,16 +681,16 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "One agent account and how it stands; or one made, told, stopped, started, woken, invited or set up, and its own words and places at a messenger.",
     about: [
-      "One agent account by its handle, with or without the @, its login, or me (your own): how it stands, its conversation's size in tokens where you read its transcript, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
-      "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name.\n--account <service>=<name> records the accounts it holds elsewhere (ADR-0089), never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, the day's wrap; none takes an hour away.",
+      "One agent account by its handle, its login, or me (your own): how it stands, its conversation's size where you read its transcript, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
+      "--avatar <file> writes its avatar, a PNG of 1024 pixels a side, to the path or into a directory by the handle.\n--account <service>=<name> records an account it holds elsewhere (ADR-0089), never a secret, for whoever takes it out to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): it is sent the day's briefing at the start, 09:00 where none is said, and the day's wrap at the end, where it has one; none takes an hour away.",
     ].join("\n\n"),
     limits: [
       `handle: ${MIN_HANDLE_LENGTH} to ${MAX_HANDLE_LENGTH} lowercase letters, digits and hyphens, a letter or a digit first and last`,
-      `an account held elsewhere: the service in lowercase letters, digits and hyphens, the name one line up to ${MAX_ELSEWHERE_NAME_LENGTH} characters; up to ${MAX_AGENT_ELSEWHERE} of them`,
+      `an account held elsewhere: the service in lowercase letters, digits and hyphens, the name a line of up to ${MAX_ELSEWHERE_NAME_LENGTH}; up to ${MAX_AGENT_ELSEWHERE} of them`,
     ],
     refusals: [
       "agent.not_found: no agent account has that handle, or it is not yours to see",
-      "agent.too_many_accounts: an account records as many accounts held elsewhere as one may",
+      "agent.too_many_accounts: it records as many as one may",
     ],
     forms: {
       new: {
@@ -698,17 +698,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           'agent new <handle> [--login <login>] [--name "<name>"] [--title "<title>"] [--manager <member|me>] [--host gh|google] [--seed <seed>] [--convert]',
         synopsis: "Makes an agent account, for an administrator.",
         about: [
-          "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider as itself. The member's row is written at once, so that work is assigned to it before anyone signed in as it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals: Agents, Add an agent account.",
-          "<handle>: what it is called by, for good.\n--login: the account it will sign in with, a login at the git host or an address at Google, which its setup finds there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized if left out; --title, what it does; --manager, whom it reports to, you if left out.\n--seed: its avatar's seed.\n--convert: a member who carries the login already becomes the account, for good, with everything they did and their role; without it such a login is refused.",
-          "At a git host the console asks the organization which account the login is and binds the row to it (ADR-0126): the answer says confirmed, and that account alone is let in; or not confirmed, and the account is let in once it is a member there. Where this console reads no organization at the host, whoever holds the login is let in until the account has signed in.",
+          "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in as itself and which work is assigned to from now on. It is made in no project (ADR-0181): a private one lists it with console member add. Its setup waits on its record as the console's first message to it. The pages propose one: Agents, Add an agent account.",
+          "<handle>: what it is called by, for good.\n--login: what it signs in with, a login at the git host or an address at Google; left out where the workspace names its identity service, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized if left out; --title, what it does; --manager, whom it reports to, you if left out.\n--seed: its avatar's seed.\n--convert: a member who carries the login becomes the account, for good, with everything they did and their role; without it such a login is refused.",
+          "At a git host the console asks the organization which account the login is (ADR-0126): confirmed, that account alone is let in; not confirmed, it is let in once it is a member there. Where no organization is read, whoever holds the login is let in until the account signed in.",
         ].join("\n\n"),
         limits: [
           `handle: ${MIN_HANDLE_LENGTH} to ${MAX_HANDLE_LENGTH} lowercase letters, digits and hyphens, a letter or a digit first and last; none of ${RESERVED_HANDLES.join(", ")}`,
           `name: one line, up to ${MAX_PERSON_NAME_LENGTH} characters; title: one line, up to ${MAX_PERSON_TITLE_LENGTH}`,
         ],
         refusals: [
-          "auth.forbidden: only an administrator makes an agent account",
-          "agent.handle_taken: another agent account has the handle; agent.exists: the login is an agent account already",
+          "auth.forbidden: only an administrator makes one",
+          "agent.handle_taken: another agent account has the handle; agent.exists: the login is one already",
           "agent.login_is_member: a member carries the login already; name the account's own login, or say --convert",
           "agent.invalid_manager: the manager is not another active member, or reports to the account",
           "agent.unknown_host: nobody signs in through that provider here",
@@ -759,7 +759,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       signals: {
         usage: "agent signals <handle|me> [--limit <n>] [--before <number>] [--files <number>]",
-        synopsis: "The record of what the account was sent, and what became of each.",
+        synopsis: "What the account was sent, and what became of each.",
         about:
           "The record of what the account was sent, the newest first: who told the agent what, and when, and of each whether it is delivered, the product having taken it or the record saying what became of it, or waiting for that, as the account's runner last said (ADR-0131). A supervisor reads an account's; the account reads its own as console agent signals me. --before <number> reads on from an older one. --files <number>, of the account's own alone, prints no record: it writes the files of that signal under work/inbox/<number>/ of the folder it runs in, over a file of the same name there, for an account whose runner is not on the machine it works on.",
         refusals: ["agent.not_found: no agent account has that handle, or it is not yours to see"],
@@ -807,8 +807,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       say: {
         usage:
           "agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--thread <name> [--private]] [--again]",
-        synopsis:
-          "The account's own: its words sent where a wake was raised, checked as they are sent.",
+        synopsis: "The account's own: its words sent where a wake was raised.",
         about: [
           "The account's own (ADR-0192): sends the words on standard input, in Markdown, as the account itself, to the place a wake's last line names, a thread (slack:C0123ABCD:1762800000.000100) or a conversation itself (slack:G0123ABCD). A direct conversation's wake names the line once for a place in a conversation of yours: the conversation itself (slack:D0123ABCD), or its thread where the message was in one. The wake source the key begins with sends, with the token of the account's own store. At Discord, discord:<channel>[:<id>]: a channel, a direct conversation or a thread, and with an id its thread or, as a reply, a message of it.",
           "--seen <moment>: the moment of the last message you read there, as a wake's last line names it. Where anyone else wrote there since, the replies of a thread, or the messages of a conversation and the replies under those answered since, nothing is sent: it prints what was written, for you to judge again, and the line that sends after it, and ends with 1. What was written between that check and the sending is said with the word that it was sent.\n--again: sends the words such a refusal kept, with none on standard input, under the check again, as its line says. They are kept on this machine, readable by its account alone, for your account and that place: one text a place, replaced by the next refusal there, taken away once words are sent there. What a reply left at Discord is for its channel, where other words of yours take it away too. Refused with what to type: words piped beside it, no --seen, nothing kept, --thread with what a reply left.\nWithout --seen it sends and checks nothing: a direct conversation, a notice.\nWhere the messenger gave no answer to read, it is not known whether the words were sent: read what stands there, by the line it prints, before you send again.",
@@ -867,11 +866,26 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "auth.forbidden: only the account and its supervisors read or change them",
         ],
       },
+      move: {
+        usage:
+          "agent move [<handle>] --to cloud|machine [--driver <name>] [--environment <id>] [--session <id>] [--repository <owner/name>] [--check]",
+        synopsis: "Moves it between a machine and its product's cloud.",
+        about: [
+          "For an agent account that is to work somewhere else (ADR-0392): in its product's cloud, run by this console, or on a machine with a runner of its own. All that says it is changed at once, driver, runs and cloud of its settings, by a supervisor of the account. Its runner ends between two turns and leaves the next one how far the account is in its signals and which its agent has not read, so that nothing is said twice and nothing is lost.",
+          "--check changes nothing. It says what is needed first, and what stays behind: work not pushed, in the desk and in the projects checked out under work/, files git leaves out, what the product remembers outside the desk, jobs, the browser's sign-ins, the conversation. The account runs it for itself, at its desk: console agent move me --to cloud --check; asked from anywhere else, what is on its machine is said as not looked at. It names files and reads none.",
+          "--to cloud keeps the product, codex as codex-cloud and claude as claude-cloud, unless --driver says another. It needs the console to run accounts itself, a sign-in of the product, which a person links on the account's page, and a place: --environment <id> of codex-cloud, --session <id or address> of claude-cloud, made at the product's page.\n--to machine goes back to the product's driver there; a machine that was never set up is, with console agent invite <handle>.",
+        ].join("\n\n"),
+        refusals: [
+          "agent.no_hosting: this console runs no accounts itself: its deployment does not start the runner role",
+          "agent.settings_changed: they were changed meanwhile; run it again",
+          "auth.forbidden: only the account and its supervisors read or change them",
+        ],
+      },
       secrets: AGENT_SECRETS,
       secret: AGENT_SECRET,
       invite: {
         usage: "agent invite <handle> [--out <path>]  |  agent invite <handle> --revoke",
-        synopsis: "Makes the invitation that leads a machine to the account, for a supervisor.",
+        synopsis: "Makes the invitation that leads a machine to it, for a supervisor.",
         about: [
           "Makes the invitation that leads a machine to the account (ADR-0088), for a supervisor: a code of eight letters and digits, shown this once, with the one line to say to the agent's product on its machine and the address where a person reads the same guide. Made again, it takes the place of the one before; --revoke takes it away.",
           "--out <path> writes the line and the address to a file, at the path or into a directory under the handle's name, the OS account's alone to read, and what is printed names the file and no code. What a command prints under an agent stays in that agent's record, so an agent that makes the invitation hands the file on unread to whoever prepares the machine: as the body of a decision for them (console ask --file), attached to a comment (console comment --attach), or as a file at the messenger; never as a comment's own words, which the command prints back.",

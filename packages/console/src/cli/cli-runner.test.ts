@@ -30,11 +30,18 @@ import {
   SIGNED_IN,
 } from "./testing/cli.js";
 
+/** What the console's own runner left to this one (ADR-0392): nothing, as where it never ran the account. */
+const NOTHING_LEFT: Record<string, Answer> = {
+  "GET /api/v1/agents/me/runner/left": {
+    body: { held: false, state: null, kept: {}, behind: null },
+  },
+};
 /** The settings of the account at the console (ADR-0385), as said there, its desk's file handed over. */
 const settingsOf = (settings: Record<string, unknown> = {}): Record<string, Answer> => ({
   "GET /api/v1/agents/me/settings": {
     body: { settings, revision: 0, moved: true, updatedAt: null },
   },
+  ...NOTHING_LEFT,
 });
 
 /** Who the console says is signed in, where it is the agent account itself. */
@@ -1579,6 +1586,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   it("runs by the account's settings at the console, hands its file over once and keeps what it read (ADR-0385)", async () => {
     const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
+      ...NOTHING_LEFT,
       // The console holds a driver of its own and was handed no desk's file yet.
       "GET /api/v1/agents/me/settings": {
         body: { settings: { driver: "codex" }, revision: 2, moved: false, updatedAt: WHEN },
@@ -1641,8 +1649,9 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
   });
 
-  it("stands back while the account runs at the console, and says so (ADR-0380)", async () => {
+  it("stands back while the account runs at the console, says so, and leaves what it keeps to the console's own (ADR-0380, ADR-0392)", async () => {
     const { calls, cli } = fakeConsole({
+      "PUT /api/v1/agents/me/runner/left": { body: { taken: true } },
       "GET /api/v1/me": { body: MIRA },
       "GET /api/v1/agents/me/settings": {
         body: {
@@ -1656,13 +1665,26 @@ describe("the runner on the command line (ADR-0085)", () => {
     const run = await cli("runner", {
       version: "0.9.0",
       runner: host({
-        readText: async (path) => (path === "runner.json" ? "{}" : undefined),
+        readText: async (path) =>
+          path === "runner.json"
+            ? "{}"
+            : path.replaceAll("\\", "/") === "work/runner-state.json"
+              ? JSON.stringify({ delivered: 12, driver: "codex", conversation: "0193", kept: [11] })
+              : undefined,
         untilStopped: async () => undefined,
       }),
     });
     expect(run.out()).toContain(
       "the account's settings say it runs at the console (runs: hosted): this runner hands its agent nothing and waits",
     );
+    expect(calls.find((call) => call.key.startsWith("PUT "))).toMatchObject({
+      key: "PUT /api/v1/agents/me/runner/left",
+      body: {
+        machine: { name: expect.any(String), os: "Darwin 24.1.0", user: "mira" },
+        state: { delivered: 12, driver: "codex", conversation: "0193", kept: [11] },
+        kept: {},
+      },
+    });
     // It says nothing of itself to the console, which would take it for a runner at work.
     expect(calls.map((call) => call.key)).not.toContain("PUT /api/v1/agents/me/runner");
     expect(calls.some((call) => call.key.includes("/signals"))).toBe(false);
@@ -1672,6 +1694,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
       "GET /api/v1/agents/me/settings": refusalOf(503, "unavailable", "Try again."),
+      ...NOTHING_LEFT,
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "GET /api/v1/agents/me/listens": NO_LISTENS,
       "GET /api/v1/agents/me/signals/stream?after=4": MISSING,

@@ -102,6 +102,7 @@ GET /api/v1/agents/:handle/turns ?limit at least 1
 GET /api/v1/agents/:handle/turns ?limit at most 200
 GET /api/v1/agents/:handle/turns ?since
 GET /api/v1/agents/:handle/wakes
+GET /api/v1/agents/me/runner/left
 GET /api/v1/agents/me/secret-approvals
 GET /api/v1/agents/me/secret-offers
 GET /api/v1/agents/me/secrets
@@ -815,6 +816,7 @@ POST /api/v1/workspace/pack-token/connect
 POST /api/v1/workspace/pack-token/connect/claim
 PUT /api/v1/agents/:handle/secrets/:name
 PUT /api/v1/agents/me/runner
+PUT /api/v1/agents/me/runner/left
 PUT /api/v1/agents/me/secrets/:name
 PUT /api/v1/agents/me/secrets/:name/host
 PUT /api/v1/notifications/settings

@@ -46,9 +46,9 @@ The role looks every fifteen seconds at which accounts are to run.
   | `waits` | Why |
   |---|---|
   | `driver` | Its product works on a machine |
-  | `machine` | Its runner on a machine was heard within the last ninety seconds: one runner works for an account |
+  | `machine` | Its runner on a machine was heard within the last ninety seconds and did not let it go yet: one runner works for an account |
   | `sign_in` | No sign-in of its product is linked, or the one that was has ended |
-  | `session` | Its product works in a session a person made at its page, `claude-cloud` that is, and its settings name none (`cloud.session`) |
+  | `place` | Its settings name nowhere for the product to work: no `cloud.environment` for `codex-cloud`, no `cloud.session` for `claude-cloud` |
   | `volume` | The role was given no folder to keep the product's command in, or cannot write there |
   | `network` | The product's command could not be fetched |
   | `platform` | The product ships no command for the system the role runs on |
@@ -56,9 +56,35 @@ The role looks every fifteen seconds at which accounts are to run.
   | `room` | As many workspaces have accounts running as one process looks after |
   | `start` | It could not be begun |
 
-  All but `driver`, `machine`, `sign_in` and `session` are the operator's to mend or pass by themselves: the role tries again every minute and says why in its log.
-- **A runner on a machine stands back** while the settings say `hosted`: started there, or running as they change, it hands its agent nothing, says so once and asks for the settings again every minute.
-  It goes on by itself once they say a machine again.
+  All but `driver`, `machine`, `sign_in` and `place` are the operator's to mend or pass by themselves: the role tries again every minute and says why in its log.
+- **A runner on a machine stands back** while the settings say `hosted`: started there, or running as they change, it hands its agent nothing, says so once, leaves what it keeps to the console's own and asks for the settings again every minute.
+  It goes on by itself once they say a machine again, from where the console's own left off.
+
+## Moving between a machine and the cloud
+
+An account moves by one change of its settings, `runs`, `driver` and `cloud` together, by a supervisor of it: on its page, or with `console agent move <handle> --to cloud|machine` ([ADR-0392](../../adr/runner-service.md), [cli/agent-accounts.md](../cli/agent-accounts.md)).
+
+1. The runner that has the account takes the change between two turns, as any change of the settings: a turn at work is waited for, and is not cut.
+   At a product away the turn is not the runner's to end: it goes on there, and what the agent does in it stands.
+2. It leaves what it keeps, and then lets the account go.
+   A machine's sends it to the console (`PUT /api/v1/agents/me/runner/left`), which takes it from the machine last heard of and from no other; the console's own keeps it there already.
+3. The other one begins from that: at the console within fifteen seconds; on a machine within a minute, once it has asked whether the console's own let go (`GET` there) and written what was left into its own files.
+   Where the console is away just then, restarting say, the runner on the machine asks until it answers, and does not begin from files of before.
+
+- **What goes along**: how far the account is in its signals, which of them its agent has not read, which it was told already and which are in doubt ([A desk away](a-desk-away.md)), and what its wake sources keep.
+  So a message that comes while it moves is handed over once, by whichever runner has the account then.
+  Where the account listens, its secrets, its settings and its record are the console's and stay as they are.
+- **What does not**: the conversation, which is the product's at the place that is left; the limit of a sign-in and the state of the product's command, which are of the runner that saw them; and what follows is said of each account by `console agent move --check`:
+  work that was not committed and pushed, files git leaves out, what the product remembers outside the desk, the jobs of `runner.json`, what a browser on the machine is signed in at, secrets handed to a session as variables or files, and, on the way back, what was not pushed in the cloud and the environment with its sign-in as the account.
+- **Where the machine is gone**, nothing is waited for: ninety seconds after its runner was last heard the console's own begins from the console's record, which is how far the account's runner last said it was.
+  What that runner had put by for its agent, and what its agent was at work with, it alone knows: it leaves them once it is back, and the console's own takes them between two turns, once, up to the signal it began after.
+  Where the account moved back to that machine before, its runner takes them from its own file.
+  A machine that never comes back takes them along.
+- **Where the machine slept through the move**, the account stays the console's own runner's.
+  Of a machine's runner that wakes to the settings of before nothing is taken: what it says of itself is not how the account stands, its stream brings it no signal, and a wake its messenger raises is refused (`agent.runs_at_console`, `409`), since the console's own had it.
+  It reads that it stands back within half a minute; a turn it was at as it fell asleep is not cut, and is handed nothing more.
+- **Where the console's own is gone**, a runner on a machine begins with what stands: the session of the one before ends by itself within fifteen minutes, and is waited for only while the role is there.
+- **What was left is of one move**: once a runner that began from it is heard, it is never handed out again, and an older one is dropped as the next begins.
 
 ## Signed in as itself, by the deployment
 

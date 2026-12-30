@@ -30,6 +30,7 @@ import {
   type RestRhythm,
   type RestTaskLink,
   RUN_STATUSES,
+  type RunnerLeftState,
   SECRET_ACCESSES,
   SECRET_OFFER_STATES,
   SESSION_ENDS,
@@ -1085,6 +1086,17 @@ export const agentHosted = pgTable("agent_hosted", {
     .default({}),
   waits: text(),
   restingAt: instant(),
+  /** When the runner of a machine left what stands here to the console's own (ADR-0392), and let the account go. */
+  leftAt: instant(),
+  /**
+   * The machine whose runner was away as the console's own began without what it keeps, and the
+   * last signal it was known to have; and what that one left since, until the console's own took it.
+   */
+  behind: jsonb().$type<{
+    readonly machine: { readonly name: string; readonly os: string; readonly user: string };
+    readonly after: number;
+    readonly left?: RunnerLeftState | undefined;
+  }>(),
   updatedAt: updatedAt(),
 });
 

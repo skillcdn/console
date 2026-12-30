@@ -21,12 +21,13 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
   No call that was run left anything in its folder, and the product's own configuration did not change.
   The call is handed no variable beside the runner's own: no secret of the account's store is its to read ([A desk away](a-desk-away.md)), and the product finds its sign-in in the OS account's home, as it does under the `codex` driver.
 - **The account's settings** say where the product works, under `cloud` ([An agent account's settings](settings.md)): `environment`, the id the provider gives the environment a thread begins in, and `session`, a thread for the account's conversation to begin from.
-  The runner goes on with the thread named while it keeps no conversation of its own; once the product named that thread to it, the runner keeps it as any other.
+  The runner goes on with the thread named while it keeps no conversation of its own, and goes to it once where it is named, or another than before, while it keeps one; once the product named that thread to it, the runner keeps it as any other.
   A reset, a supervisor's or the account's own, and a new day or week where `conversation` says so, begin a new thread in the same environment, as the message after one tells the agent: `session` says where a conversation begins, and not what it is for ever.
   Each is one word, and is handed to the command as one.
   Left out, a thread begins in the environment the product chooses by itself, which is no place to work.
   In the one real turn that was run so, its file system was read-only (`mkdir: cannot create directory 'work': Read-only file system`): the agent wrote no file, and so could not run the command its messages name for a signal's files.
   Nothing refuses settings that name none, since what the product chooses is its own to change: the setup says it in a note.
+  At the console such an account waits for a place (`place`) and is handed nothing: the thread it began would stay where the product put it.
 - **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
   A thread keeps the environment and the model it began with, and the product refuses either beside `resume`, so the driver says neither there.
 - **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:

@@ -80,6 +80,13 @@ console agent listen --off
 console agent messages <source>:<conversation>[:<thread>]
 console agent messages <source>:<conversation>[:<thread>] --after
 console agent messages <source>:<conversation>[:<thread>] --limit
+console agent move
+console agent move --check
+console agent move --driver
+console agent move --environment
+console agent move --repository
+console agent move --session
+console agent move --to
 console agent new <handle>
 console agent new <handle> --convert
 console agent new <handle> --host

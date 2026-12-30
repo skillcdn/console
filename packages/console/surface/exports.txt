@@ -413,7 +413,7 @@ entry ./api
 ./api momentOn
 ./api nameOf
 ./api namedServicesOf
-./api needsCloudSession
+./api namesPlace
 ./api normalizeConnectCode
 ./api notificationKindFor
 ./api notificationSettingsOf
@@ -656,6 +656,9 @@ entry ./api
 ./api restRunSchema
 ./api restRunnerHeartbeatInputSchema
 ./api restRunnerHeartbeatSchema
+./api restRunnerLeaveSchema
+./api restRunnerLeftInputSchema
+./api restRunnerLeftSchema
 ./api restRunnerWakeSchema
 ./api restRunsSchema
 ./api restSessionSchema
@@ -719,6 +722,7 @@ entry ./api
 ./api rollAvatar
 ./api rulesPath
 ./api rulesWith
+./api runnerLeftStateOf
 ./api saysTurnOver
 ./api saysTurnUnheard
 ./api secretHostOf
@@ -1046,6 +1050,9 @@ entry ./api
 ./api type RestRunInput
 ./api type RestRunnerHeartbeat
 ./api type RestRunnerHeartbeatInput
+./api type RestRunnerLeave
+./api type RestRunnerLeft
+./api type RestRunnerLeftInput
 ./api type RestRunnerWake
 ./api type RestRuns
 ./api type RestSession
@@ -1110,6 +1117,7 @@ entry ./api
 ./api type RunEnding
 ./api type RunFilter
 ./api type RunStatus
+./api type RunnerLeftState
 ./api type RunnerLine
 ./api type RunnerWake
 ./api type SecretAccess
