@@ -3,7 +3,7 @@
 // "Restoring a backup"), on an installation of its own: the files of this checkout in a folder
 // made for the run, the image that is named, and the database compose.yaml names.
 //
-// Usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [undo]
+// Usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [undo] [once] [rests] [two]
 //
 //   --image REF   the console's image, which this host has: skillcdn-console:ci in CI, or one
 //                 built with `docker build -f deploy/Dockerfile -t skillcdn-console:local .`
@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const USAGE =
-  "usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [undo]";
+  "usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [undo] [once] [rests] [two]";
 const here = dirname(fileURLToPath(import.meta.url));
 const project = `console-restore-${Date.now().toString(36)}-${process.pid}`;
 
@@ -53,7 +53,7 @@ function expect(condition, message) {
   }
 }
 
-const PARTS = { refuses, copy, signals, kills, undo };
+const PARTS = { refuses, copy, signals, kills, undo, once, rests, two };
 let image;
 let named = [];
 try {
@@ -90,7 +90,8 @@ function findBash() {
 
 const { bash, tools } = findBash();
 const root = realpathSync(mkdtempSync(join(tmpdir(), "restore-"))).replaceAll("\\", "/");
-const folder = `${root}/deploy`;
+// A space in the path, which every command the scripts print has to survive.
+const folder = `${root}/its deploy`;
 mkdirSync(`${root}/bin`);
 mkdirSync(`${folder}/packs`, { recursive: true });
 for (const file of ["compose.yaml", "install.sh", "restore.sh"]) {
@@ -98,11 +99,12 @@ for (const file of ["compose.yaml", "install.sh", "restore.sh"]) {
 }
 
 // The docker the script finds: the host's own, which counts the calls that change something and
-// stops the script once so many were made, does as if one of them had failed, or lets somebody
-// sign in to the live board as the backup is being restored.
+// stops the script once so many were made, does as if one of them had failed or as if it had been
+// done, waits at one until it is let go on, or lets somebody sign in to the live board as the
+// backup is being restored.
 const DOCKER = `#!/usr/bin/env bash
 case "$*" in
-  *" dropdb "* | *" createdb "* | *"pg_restore -U"* | *VERBOSITY=verbose* | *pg_terminate_backend* | *"begin; alter database"* | "compose stop api") changes=true ;;
+  *" dropdb "* | *" createdb "* | *"pg_restore -U"* | *VERBOSITY=verbose* | *pg_terminate_backend* | *"begin; alter database"* | "compose stop api"* | "compose up "*) changes=true ;;
   *) changes=false ;;
 esac
 if [ -n "\${RIG_SIGNAL:-}" ] && [ ! -e "$RIG/stopped" ]; then
@@ -114,8 +116,16 @@ if [ -n "\${RIG_SIGNAL:-}" ] && [ ! -e "$RIG/stopped" ]; then
   fi
 fi
 ! $changes || echo "$*" >>"$RIG/changes"
-if [ -n "\${RIG_FAILS:-}" ]; then
-  case "$*" in *"$RIG_FAILS"*) echo "the rig fails this one" >&2; exit 1 ;; esac
+if [ -n "\${RIG_FAILS:-}" ] && [[ "$*" =~ $RIG_FAILS ]]; then
+  echo "the rig fails this one" >&2
+  exit 1
+fi
+if [ -n "\${RIG_HOLDS:-}" ] && [[ "$*" =~ $RIG_HOLDS ]]; then
+  : >"$RIG/held"
+  for time in $(seq 1 540); do [ ! -e "$RIG/go" ] || break; sleep 1; done
+fi
+if [ -n "\${RIG_SKIPS:-}" ]; then
+  case "$*" in *"$RIG_SKIPS"*) exit 0 ;; esac
 fi
 case "$*" in
   *"pg_restore -U"*)
@@ -145,8 +155,8 @@ function shell(line, more = {}, input = undefined) {
     encoding: "utf8",
     input,
     maxBuffer: 64 * 1024 * 1024,
-    // A hang, and not a machine that is busy: nothing here takes a tenth of it.
-    timeout: 10 * 60_000,
+    // A hang, and not a machine that is busy: nothing here takes a tenth of it on one that is not.
+    timeout: 30 * 60_000,
   });
   return { status: ran.status, said: `${ran.stdout ?? ""}${ran.stderr ?? ""}` };
 }
@@ -165,7 +175,7 @@ env.RIG_DOCKER = docker.said.trim();
 function restore(argv, more = {}) {
   rmSync(`${root}/stopped`, { force: true });
   writeFileSync(`${root}/changes`, "");
-  const line = `echo $$ >"$RIG/script"; exec bash "$RIG/deploy/restore.sh" ${argv}`;
+  const line = `echo $$ >"$RIG/script"; exec bash "$RIG/its deploy/restore.sh" ${argv}`;
   return shell(line, more);
 }
 
@@ -367,6 +377,33 @@ function refuses() {
   must('docker exec -i "$RIG_BOX" touch /tmp/enough', "the other console did not end");
   leave("console-worker");
   refused(restore(FOLDER, { RIG_FAILS: "pg_restore -U" }), /was not restored/u, "one that failed");
+  // A console that an operator's own compose file has open another database: nothing is restored
+  // beside it and said to be live, and of the settings the names alone are said.
+  const secret = "x".repeat(24);
+  const other = (at) => `postgres://console:${secret}@${at}`;
+  for (const [at, opens] of [
+    ["postgres:5432/board", /started with board on the host postgres and console on/u],
+    ["db.internal/console?sslmode=require", /started with console on the host db\.internal and/u],
+  ]) {
+    writeFileSync(
+      `${folder}/compose.override.yaml`,
+      `services:\n  api:\n    environment:\n      DATABASE_URL: ${other(at)}\n`,
+    );
+    for (const argv of [FOLDER, "--undo"]) {
+      const ran = restore(argv);
+      refused(ran, opens, `${argv} where the console opens ${at}`);
+      expect(!ran.said.includes(secret), "it says a password of the settings");
+      expect(readFileSync(`${root}/changes`, "utf8") === "", `${argv} changed something`);
+    }
+    rmSync(`${folder}/compose.override.yaml`);
+  }
+  // A program of the operator's own beside the console opens what it likes.
+  writeFileSync(
+    `${folder}/compose.override.yaml`,
+    `services:\n  theirs:\n    image: ${image}\n    environment:\n      DATABASE_URL: ${other("db.internal/theirs")}\n`,
+  );
+  refused(restore("--undo"), /nothing to undo/u, "an undo beside a program of the operator's own");
+  rmSync(`${folder}/compose.override.yaml`);
   stands("before", "after what is refused", ONLY);
   expect(runs(), "the console does not run after what is refused");
 }
@@ -478,7 +515,10 @@ function undoKilled() {
     const ran = restore("--undo", { RIG_SIGNAL: "KILL", RIG_AFTER: String(after) });
     if (!existsSync(`${root}/stopped`)) {
       expect(after >= 2, `an undo is never stopped after its change of names:\n${ran.said}`);
-      refused(ran, /nothing to undo/u, "an undo that was made and is run again");
+      expect(
+        ran.status === 0 && /is undone already/u.test(ran.said),
+        `an undo that was made and is run again ended with ${ran.status}:\n${ran.said}`,
+      );
       break;
     }
     standing(when);
@@ -491,6 +531,8 @@ function undoKilled() {
 function undo() {
   undoKilled();
   const said = restores(FOLDER, "the restore");
+  const undoing = /^ {2}(.* --undo \d{8}_\d{6})$/mu.exec(said)?.[1];
+  expect(undoing !== undefined, `it prints no command that undoes this restore:\n${said}`);
   stands("restored", "after the restore", TWO);
   expect(/is running at/u.test(said) && runs(), `the restored board was not started:\n${said}`);
   expect(
@@ -507,7 +549,7 @@ function undo() {
   expect(boards().size === 3, "--again restored nothing");
   restores("--undo --no-start", "the undo of the second");
   stands("restored", "after the undo of the second");
-  const undone = restores("--undo", "the undo of the first");
+  const undone = must(undoing, "the undo of the first, by the command that restore printed");
   expect(
     /is running at/u.test(undone) && runs(),
     `the board of before was not started:\n${undone}`,
@@ -520,6 +562,9 @@ function undo() {
   refused(restore(FOLDER), /--undo/u, "a restore where no board is live");
   restores("--undo --no-start", "the undo where no board is live");
   stands("before", "after the undo where no board was live", ONLY);
+  const named = restores("--undo --no-start", "that undo once more");
+  expect(/is live again already/u.test(named), `it does not say that it was made:\n${named}`);
+  stands("before", "after that undo once more", ONLY);
   // The room is given back by the command the script prints, once the restored board is kept.
   const last = restores(`${FOLDER} --no-start`, "the last restore");
   const printed = /\((cd .* dropdb -U console console_before_\d{8}_\d{6})\)/u.exec(last)?.[1];
@@ -531,6 +576,182 @@ function undo() {
     left.size === 1 && left.get("console") === EARLIER,
     `the restored board does not stand alone: ${[...left.keys()].join(", ")}`,
   );
+}
+
+/** The moment of a restore, by which the script names what was live until then. */
+function momentIn(said) {
+  const moment = /is kept whole, as console_before_(\d{8}_\d{6})\./u.exec(said)?.[1];
+  expect(moment !== undefined, `it does not say what was live until then:\n${said}`);
+  return moment;
+}
+
+/**
+ * An undo over a board that was itself restored, stopped after each of its steps, the start of
+ * the console among them, by what no script can answer and by a signal it can, and run again: it
+ * goes on to its end, says so, and never undoes the earlier restore too, which takes its moment.
+ */
+function once() {
+  const FIRST = `${EARLIER}, written on the first restored board`;
+  const first = momentIn(restores(`${FOLDER} --no-start`, "the first restore"));
+  ask("console", "insert into rig.notes values (3, 'written on the first restored board')");
+  // What a board says of itself stays with it under every name.
+  const saidOf = (name) =>
+    ask(
+      "postgres",
+      `select shobj_description(oid, 'pg_database') from pg_database where datname = '${name}'`,
+    );
+  const mark = saidOf("console");
+  const holds = (when, live) => {
+    const all = boards();
+    expect(
+      live.includes(all.get("console")),
+      `${when}: the live board holds "${all.get("console")}"`,
+    );
+    expect(
+      all.get(`console_before_${first}`) === LATER,
+      `${when}: the board of before the first restore is not where it was: ${[...all.keys()].join(", ")}`,
+    );
+  };
+  for (const signal of ["TERM", "KILL"]) {
+    for (let after = 0; ; after += 1) {
+      const when = `an undo ended by ${signal} after ${after} steps`;
+      const second = momentIn(restores(`${FOLDER} --again --no-start`, "the second restore"));
+      holds("after the second restore", [EARLIER]);
+      const ran = restore("--undo", { RIG_SIGNAL: signal, RIG_AFTER: String(after) });
+      const wasStopped = existsSync(`${root}/stopped`);
+      holds(when, wasStopped ? [EARLIER, FIRST] : [FIRST]);
+      // What it says to do next is done: once more, over an undo that was made or was not.
+      const again = restores("--undo", `${when} and run again`);
+      holds(`${when} and run again`, [FIRST]);
+      expect(runs(), `the console does not run after ${when} and run again:\n${again}`);
+      expect(
+        saidOf("console") === `${mark}, brought back from console_before_${second}`,
+        `${when}: the live board says of itself "${saidOf("console")}"`,
+      );
+      if (!wasStopped) {
+        const by = restores(`--undo ${second}`, "that undo, asked for by its moment");
+        expect(/is undone already/u.test(by), `it is not known by its moment:\n${by}`);
+        expect(
+          by.includes(`--undo ${first}`),
+          `it does not say how the first restore is undone:\n${by}`,
+        );
+        holds("after that undo, asked for by its moment", [FIRST]);
+      }
+      removeUndone();
+      if (!wasStopped) {
+        expect(ran.status === 0, `an undo nobody stopped ended with ${ran.status}:\n${ran.said}`);
+        expect(after >= 3, `only ${after} steps of an undo change something, by the rig's count`);
+        break;
+      }
+    }
+  }
+  refused(restore("--undo 20200101_000000"), /is none of a restore of/u, "an undo of no restore");
+  // Stopped behind the change of names, a restore told --again says to leave that out.
+  const names = { RIG_SIGNAL: "TERM", RIG_AFTER: "6" };
+  const ran = restore(`${FOLDER} --again --no-start`, names);
+  expect(
+    boards().get("console") === FIRST || /Run it again, without --again/u.test(ran.said),
+    `a restore told --again says to run it so again:\n${ran.said}`,
+  );
+  if (boards().get("console") !== FIRST) {
+    restores("--undo --no-start", "the undo of the last");
+    removeUndone();
+  }
+  // The first restore is undone by its moment, and that too is known when it is asked for again.
+  for (const time of ["", " once more"]) {
+    restores(`--undo ${first}`, `the undo of the first restore${time}`);
+    stands("before", `after the undo of the first restore${time}`);
+  }
+  removeUndone();
+}
+
+/** `--no-start` over a board that was restored already and started: it is stopped, and is the backup's. */
+function rests() {
+  // The database dies as the names are to be changed: how it stands is not known then, but that the
+  // console was stopped is, and the script says it.
+  const died = restore(FOLDER, { RIG_FAILS: "begin; alter database|select exists" });
+  refused(died, /does not answer[\s\S]*The console is stopped/u, "a restore under a dead database");
+  expect(!runs(), "the console runs after a restore under a dead database");
+  stands("before", "after a restore under a dead database");
+  restores(FOLDER, "the restore");
+  expect(runs(), "the restored board was not started");
+  // A stop that fails, and one that says it was done and was not.
+  for (const how of ["RIG_FAILS", "RIG_SKIPS"]) {
+    const ran = restore(`${FOLDER} --no-start`, { [how]: "compose stop" });
+    refused(ran, /could not be stopped/u, `a restore whose stop of the console ${how}`);
+    expect(!/is stopped, as asked/u.test(ran.said), `it says it is stopped:\n${ran.said}`);
+    expect(runs(), "the rig stopped the console");
+  }
+  const said = restores(`${FOLDER} --no-start`, "the same restore, left stopped");
+  expect(/not restored a second time/u.test(said), `it was restored again:\n${said}`);
+  expect(!runs(), `it says it is stopped, and the console runs:\n${said}`);
+  stands("restored", "after the same restore, left stopped", TWO);
+  // A later release has moved the board since: that is not the board the backup's release knows.
+  must("./install.sh", "the console did not start");
+  const migrations = "select count(*) from drizzle.__drizzle_migrations";
+  const held = ask("console", migrations);
+  ask("console", "insert into drizzle.__drizzle_migrations (hash, created_at) values ('later', 1)");
+  ask("console", "insert into rig.notes values (4, 'written under the later release')");
+  const moved = restores(`${FOLDER} --no-start`, "the restore over a board that was moved since");
+  expect(/restored once more/u.test(moved), `it does not say that it was moved:\n${moved}`);
+  expect(!runs(), `the console runs on the board of the backup:\n${moved}`);
+  expect(
+    ask("console", migrations) === held && boards().get("console") === EARLIER,
+    `the board that is live is not the backup's:\n${moved}`,
+  );
+  const kept = boards().get(`console_before_${momentIn(moved)}`);
+  expect(
+    kept === `${EARLIER}, written under the later release`,
+    `the board that was moved is not kept whole: "${kept}"`,
+  );
+  const first = /--undo (\d{8}_\d{6})/u.exec(
+    restores("--undo --no-start", "its undo") &&
+      restores("--undo --no-start", "its undo once more"),
+  )?.[1];
+  expect(first !== undefined, "it does not say how the first restore is undone");
+  restores(`--undo ${first}`, "the undo of the first restore");
+  stands("before", "after both undos");
+  removeUndone();
+}
+
+/**
+ * A second run while the first is at work, held where it is about to stop the console and no
+ * session of its own is in the databases: the second says so and changes nothing, whatever it was
+ * asked for, and the first goes on to its end.
+ */
+function two() {
+  must(
+    `(RIG_HOLDS="compose stop" bash "$RIG/its deploy/restore.sh" ${FOLDER} --no-start >"$RIG/first.log" 2>&1; echo $? >"$RIG/first.done") >/dev/null 2>&1 &`,
+    "the first did not begin",
+  );
+  const waits = (name) =>
+    must(
+      `for time in $(seq 1 540); do [ ! -e "$RIG/${name}" ] || exit 0; sleep 1; done; cat "$RIG/first.log"; exit 1`,
+      `the first did not come to be ${name}`,
+    );
+  waits("held");
+  const names = () => [...boards().keys()].join(", ");
+  const before = names();
+  expect(before === "console, console_restoring", `beside the first there are ${before}`);
+  for (const argv of [FOLDER, "--undo"]) {
+    refused(
+      restore(argv),
+      /another run of this script is at work here \(.*, since .* UTC\), and nothing was changed/u,
+      `${argv} beside a restore`,
+    );
+    expect(readFileSync(`${root}/changes`, "utf8") === "", `${argv} changed something`);
+    expect(names() === before && runs(), `${argv} beside a restore left ${names()}`);
+  }
+  must('touch "$RIG/go"', "the first was not let go on");
+  waits("first.done");
+  expect(
+    readFileSync(`${root}/first.done`, "utf8").trim() === "0",
+    `the first failed:\n${readFileSync(`${root}/first.log`, "utf8")}`,
+  );
+  stands("restored", "after the first", TWO);
+  restores("--undo --no-start", "its undo");
+  stands("before", "after its undo");
+  removeUndone();
 }
 
 process.on("exit", () => {

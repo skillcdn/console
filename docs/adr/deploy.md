@@ -143,8 +143,8 @@ The next line is said in the run's last line and crossed by name alone, one by o
 A run that was not asked to moves no installation back: which release runs is read from the settings, else from the label of the image that runs, or the run stops.
 A move stops with nothing changed over changes and commits made on the host, named with the way to carry them over, and starts no release before 0.9.0.
 Where the console does not start, the script says so, that nothing kept was removed, and the two ways on; every run names the release that answers, read from the running console.
-One guide says what an installation holds, the backup, the move and the way back.
 A restore is a script, `restore.sh`: it restores beside the live board, then changes two names in one transaction, and never removes what was live.
+One restore runs at a time, and an undo goes back over the last one alone.
 Why: the contract named a way to a newer release that moves nothing in a clone of a tag, which is what the trial's skill makes; no backup and no order of a restore were written down; and an older checkout run again put an older console in the place of a newer one.
 Rejected: `git pull`, right on a branch alone and moving to whatever `main` holds, released or not; an updater of its own, a second script to keep equal to the first;
 the newest release whatever its line, which crosses a line on the day an operator wanted a fix;

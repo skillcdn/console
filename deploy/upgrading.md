@@ -39,7 +39,8 @@ cp -p .env console-backup.env
 ```
 
 - **`umask 077`** has this shell write files that their owner alone reads: the first of the three holds everything on the board, and the third every secret.
-  In a checkout the three names are ignored by git and kept out of an image built there (`deploy/console-backup*`), so that neither a commit nor `--build` takes them along.
+  From 0.9.0 on a checkout ignores the three names and keeps them out of an image built there (`deploy/console-backup*`), so that neither a commit nor `--build` takes them along.
+  A checkout of a release before that does not: there the three are moved out of it at once, `mv console-backup* <a folder of its own>`.
 - **The first** is the database as it stood at one moment, taken while the console runs: nothing is stopped for it.
   `docker compose exec -T postgres pg_restore --list < console-backup.dump | grep -c "TABLE DATA"` says how many tables it holds the rows of, which is no proof: a backup is proved by restoring it once, as [a new host](#a-new-host) does.
 - **The second** names the roles of the database and holds no password: the console's own, and one for each plugin that keeps a schema of its own (`storage:sql`), which owns the plugin's tables.
@@ -106,7 +107,8 @@ curl -sD - -o /dev/null http://127.0.0.1:11199/api/v1/me | grep -i '^console-ver
 Build the organization's image from the image of the new release, and name it in the same run: `./install.sh --update --image <the new image>`.
 
 **Files of a release before 0.9.0** have a script that knows no `--update`, and `git pull` in a clone of a tag moves nothing.
-Their one move is made by the script of 0.9.0, put beside the one that is there, and every later one by the script itself:
+Their one move is made by the script of 0.9.0, put beside the one that is there, and every later one by the script itself.
+[The backup](#a-backup) taken before it is moved out of the checkout first, whose files keep it from no commit yet:
 
 ```sh
 git fetch origin tag "@skillcdn/console@0.9.0"
@@ -155,7 +157,7 @@ The way back there is the backup taken before the move, restored first, by the s
 docker compose up -d
 ```
 
-The first line leaves the console stopped with the board of the backup under it ([Restoring a backup](#restoring-a-backup)), the second takes the files of 0.8.3 and names its image in the settings, and the third starts it, which nothing does before the board it knows is there.
+The first line leaves the console stopped with the board of the backup under it ([Restoring a backup](#restoring-a-backup)), whether or not that backup was restored here before; the second takes the files of 0.8.3 and names its image in the settings, and the third starts it, which nothing does before the board it knows is there.
 Those files have no `restore.sh`: to have the later board back, move the files forward by hand, [above](#moving-to-a-newer-release), and undo the restore with the script that is there again.
 
 ## Restoring a backup
@@ -170,7 +172,8 @@ The host needs the room for a second board, since the one that is live is kept.
 
 [`restore.sh`](restore.sh) never writes over the board that is live, which is the only copy of what was written since the backup:
 
-1. It reads the backup whole, and stops at one that was cut short or is none.
+1. It stops where a compose file of the operator's own has the console open another database than `console` of the installation's `postgres`: that is the one it restores.
+   It reads the backup whole, and stops at one that was cut short or is none.
    It stops too, naming who, while somebody else is signed in to the database, with a `psql` say: a database that is held open cannot change its name.
 2. It restores the backup into a database of its own, `console_restoring`, while the console goes on, and makes the roles this host lacks.
    Then it holds each table to the number of rows the backup says it has.
@@ -180,7 +183,9 @@ The host needs the room for a second board, since the one that is live is kept.
 
 Whatever goes wrong before the names are changed leaves the board that was live as it was, with its console running again, and the script says so.
 It is run again after anything that stopped it, a host that went down among them: it begins anew, or finds the restored board live already and starts its console.
+One run works at a time: another one, an undo too, waits a moment for it, says so and changes nothing.
 Pointed again at a backup the live board was restored from, it restores nothing a second time unless it is told `--again`.
+With `--no-start` it does so too where a later release has migrated that board since, whose files may not be the ones that start next: the migrated board is put aside like any other.
 The copy of a workspace that becomes a console of its own is restored by the same script, `--copy` and its file named ([moving.md](moving.md)).
 
 The board that was live before comes back with one command, for as long as it is there:
@@ -190,6 +195,8 @@ The board that was live before comes back with one command, for as long as it is
 ```
 
 It changes the names back the same way, and what was written on the restored board since is kept as `console_restored_<moment>`.
+It undoes the last restore and no more: stopped, or run once more, it finds the board it brought back, says so and starts its console.
+Where that board was itself restored, the script ends with the command that undoes the earlier restore too, `./restore.sh --undo <moment>`, and only that goes on to it.
 Where no database is named `console`, as a restore made by hand can leave it, it gives the board that was live last its name back.
 
 Prove the restored board before anything is removed: the script names the release that answers, a person signs in and finds their work, a file opens, an agent account reads a secret of its own.

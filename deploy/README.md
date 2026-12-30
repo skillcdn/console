@@ -1143,13 +1143,15 @@ The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrad
 ## Testing a restore
 
 [`test-restore.mjs`](test-restore.mjs) makes an installation of its own from the files of the checkout, takes its backup with the commands of [upgrading.md](upgrading.md#a-backup), read out of that page, writes to the board after it, and runs [`restore.sh`](restore.sh).
-It runs it where it must refuse: a backup cut short or spoiled, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, a database put aside by hand.
+It runs it where it must refuse: a backup cut short or spoiled, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, one that opens another database, a database put aside by hand.
 It restores a workspace's copy with the commands of [moving.md](moving.md).
-It stops the script after every step that changes something, by a signal and by a kill, and runs it again; and it undoes it.
+It stops the script after every step that changes something, by a signal and by a kill, and runs it again; and it undoes it, stopped after each step the same way, over a board that was itself restored.
+It restores a backup a second time with `--no-start`, over a board that a later release has migrated since too, and asks docker whether the console is stopped.
+It runs a second restore, and an undo, while the first waits for the console to stop.
 Each time it asks the database which board is live and whether the other is there whole.
 
 ```sh
-node deploy/test-restore.mjs --image skillcdn-console           # all of it; or name parts: refuses copy signals kills undo
+node deploy/test-restore.mjs --image skillcdn-console           # all of it; or name parts: refuses copy signals kills undo once rests two
 ```
 
 It needs docker, Node.js 24 and bash, touches no installation of the host, and removes what it made however it ends; CI runs it in the image job on every change.

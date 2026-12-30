@@ -104,6 +104,7 @@ case "$0" in
 esac
 [ -x "$0" ] || me="bash $me"
 restore=$(printf '%q' "$(dirname "$0")")/restore.sh
+there=$(printf '%q' "$here")
 
 # What this run is told beside --update and --release, which the script of the release moved to
 # is told in turn.
@@ -792,8 +793,8 @@ grant_admins() {
 }
 
 if ! $start; then
-  echo "settings written; bring the console up with: (cd $here && docker compose up -d)"
-  [ -z "$admins" ] || echo "then make the first administrators with: (cd $here && docker compose run --rm --no-deps api admin grant <login>), for each of: $admins"
+  echo "settings written; bring the console up with: (cd $there && docker compose up -d)"
+  [ -z "$admins" ] || echo "then make the first administrators with: (cd $there && docker compose run --rm --no-deps api admin grant <login>), for each of: $admins"
   say_newer_lines
   exit 0
 fi
@@ -818,7 +819,7 @@ not_started() {
     echo "install: $1"
     echo "  Nothing that was kept was removed: the database, the files and the settings are there."
     echo "  Why is in the lines above, and in what the console wrote as it began:"
-    echo "    (cd $here && docker compose logs migrate api)"
+    echo "    (cd $there && docker compose logs migrate api)"
     if $first; then
       echo "  Nothing has run here before, so there is nothing to go back to. Mend what those lines name, and run this again:"
     else
@@ -839,7 +840,7 @@ not_started() {
       echo "  Or go back to $what. It is a release before $promised, so the backup taken before the move is restored first, and its files are taken after it (upgrading.md, \"Moving back\"):"
       echo "    $restore --no-start <the folder of the backup>"
       echo "    $me --release $to$by --no-start"
-      echo "    (cd $here && docker compose up -d)"
+      echo "    (cd $there && docker compose up -d)"
     else
       echo "  Or go back to $what:"
       echo "    $me --release $to$by"
@@ -859,7 +860,7 @@ if ! "${up[@]}"; then
   if up_id=$(docker compose ps -q --status running api 2>/dev/null) && [ -z "$up_id" ]; then
     not_started "the console did not start, and is stopped."
   fi
-  not_started "the console did not start as it was asked to. A console may still run here: (cd $here && docker compose ps) says what does."
+  not_started "the console did not start as it was asked to. A console may still run here: (cd $there && docker compose ps) says what does."
 fi
 
 listening=$(setting CONSOLE_PORT)
