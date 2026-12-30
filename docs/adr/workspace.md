@@ -55,6 +55,7 @@ Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api
 
 The administrator's role is on the member's row, kept on the People page by an administrator, and written at a sign-in only where a grant waits for that login.
 The first administrator is made by whoever operates the image, with its role `admin`, run as `migrate` is: it grants and takes back the role by login, a person's or an agent account's, never from the last administrator (ADR-0180), and is how an installation whose administrators all left gets one back.
+The feed says of such a grant that whoever runs the console did it, and not the console.
 A grant to a login nobody has signed in with waits as a listing that carries the role, and the first sign-in with it uses it up.
 `ADMINS`, a setting given up, is read once, so that an installation that named administrators keeps them.
 While nobody who is in administers, the `api` role says so at every start and goes on.

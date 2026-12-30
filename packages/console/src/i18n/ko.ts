@@ -1865,6 +1865,7 @@ export const ko: Messages = {
     list: "일어난 일",
     empty: "아직 아무 일도 없었습니다",
     console: "콘솔",
+    operator: "콘솔 운영자",
     as: (agent) => `${asWay(agent)}`,
     asTitle: "그 사람이 사용한 에이전트",
     via: (plugin) => `${plugin} 플러그인을 통해`,

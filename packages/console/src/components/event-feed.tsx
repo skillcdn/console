@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { agentLabel, type RestEvent, shownAgent } from "../api.js";
 import { dayOf } from "../dates.js";
-import { describeEvent } from "../feed-words.js";
+import { byNoMember, describeEvent } from "../feed-words.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { PAGE_SIZE, ShowMore, usePaged } from "./paged.js";
 import { formatInstant, PersonChip } from "./ui.js";
@@ -72,7 +72,12 @@ function formatFeedDay(day: string, language: string, now: Date = new Date()): s
 
 /** Whether two events were done by the same person as the same agent, so the name is said once. */
 function sameHands(a: RestEvent, b: RestEvent): boolean {
-  return (a.actor?.id ?? null) === (b.actor?.id ?? null) && a.agent === b.agent && a.via === b.via;
+  return (
+    (a.actor?.id ?? null) === (b.actor?.id ?? null) &&
+    a.agent === b.agent &&
+    a.via === b.via &&
+    a.data.by === b.data.by
+  );
 }
 
 /** The hour of an event, for a row whose day is in the heading above it. */
@@ -145,7 +150,7 @@ export function EventFeed(props: EventFeedProps) {
                 <li key={run.actor.id} className="sc-feed-run">
                   <span className="sc-feed-actor">
                     {run.actor.actor === null ? (
-                      <span className="sc-person-login">{words.feed.console}</span>
+                      <span className="sc-person-login">{byNoMember(run.actor, words)}</span>
                     ) : (
                       <PersonChip person={run.actor.actor} />
                     )}

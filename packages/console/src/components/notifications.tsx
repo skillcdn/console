@@ -7,9 +7,9 @@ import {
   shownAgent,
   shownAgentName,
 } from "../api.js";
+import { byNoMember, describeEvent } from "../feed-words.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { pluginWordOf } from "../plugin-nav.js";
-import { describeEvent } from "./event-feed.js";
 import { Icon } from "./icon.js";
 import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
 import { useMenu } from "./popover.js";
@@ -224,7 +224,7 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                       {noticed === undefined && (
                         <span className="sc-menu-row-who">
                           {event.actor === null
-                            ? words.feed.console
+                            ? byNoMember(event, words)
                             : shownName(event.actor, words.people.removed)}
                         </span>
                       )}

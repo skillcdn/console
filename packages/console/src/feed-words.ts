@@ -19,6 +19,10 @@ const SAID_BY_THE_STATE: Readonly<Partial<Record<AgentState, AgentStateReason>>>
   unheard: "no_heartbeat",
 };
 
+/** Who did what no member did, as a line names them: whoever runs the console, where the event says that it was them (ADR-0244), or the console itself. */
+export const byNoMember = (event: RestEvent, words: Messages = en): string =>
+  event.data.by === "operator" ? words.feed.operator : words.feed.console;
+
 /** What an event says, without its actor: the words after the name, in the words given; a board's event a plugin caused says so (ADR-0052). */
 export function describeEvent(event: RestEvent, words: Messages = en): string {
   const sentence = sentenceOf(event, words);

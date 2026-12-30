@@ -236,7 +236,12 @@ describe("a grant an agent account took over (ADR-0244)", () => {
       .where(and(eq(events.workspaceId, workspaceId), eq(events.kind, "person.role_changed")))
       .orderBy(desc(events.id))
       .limit(1);
-    expect(told?.data).toEqual({ login: "acme-juno", personId: kept?.personId, role: "member" });
+    expect(told?.data).toEqual({
+      login: "acme-juno",
+      personId: kept?.personId,
+      role: "member",
+      by: "operator",
+    });
     // Granted again, the account that has not signed in is made one at once, as any member is.
     expect(await grant("acme-juno")).toBe("granted");
   });
@@ -323,8 +328,8 @@ describe("a login two members carry (ADR-0244)", () => {
       .orderBy(asc(events.id));
     const gina = told.map((one) => one.data).filter((data) => data.login === "gina");
     expect(gina).toEqual([
-      { login: "gina", role: "admin" },
-      { login: "gina", role: "member" },
+      { login: "gina", role: "admin", by: "operator" },
+      { login: "gina", role: "member", by: "operator" },
     ]);
     // The listing an administrator made stays, as it was.
     const [kept] = await handle
@@ -380,20 +385,20 @@ describe("the administrator of a workspace still being made (ADR-0364)", () => {
         .from(listings)
         .where(eq(listings.login, "alice"));
       expect(dated?.createdAt).toEqual(at);
-      // The board is told of each, by nobody.
+      // The board is told of each, as the operator's, whom no member is.
       const told = await drizzleOf(database)
         .select({ kind: events.kind, data: events.data })
         .from(events)
         .where(and(eq(events.workspaceId, id), sql`${events.kind} like 'person.%'`))
         .orderBy(asc(events.id));
       expect(told).toEqual([
-        { kind: "person.listed", data: { login: "alcie" } },
-        { kind: "person.unlisted", data: { login: "alcie" } },
-        { kind: "person.listed", data: { login: "alice" } },
-        { kind: "person.unlisted", data: { login: "alice" } },
-        { kind: "person.role_changed", data: { login: "carol", role: "admin" } },
-        { kind: "person.unlisted", data: { login: "carol" } },
-        { kind: "person.listed", data: { login: "alice" } },
+        { kind: "person.listed", data: { login: "alcie", by: "operator" } },
+        { kind: "person.unlisted", data: { login: "alcie", by: "operator" } },
+        { kind: "person.listed", data: { login: "alice", by: "operator" } },
+        { kind: "person.unlisted", data: { login: "alice", by: "operator" } },
+        { kind: "person.role_changed", data: { login: "carol", role: "admin", by: "operator" } },
+        { kind: "person.unlisted", data: { login: "carol", by: "operator" } },
+        { kind: "person.listed", data: { login: "alice", by: "operator" } },
       ]);
 
       // Once somebody is in it, who administers it is theirs: nothing is listed or taken away.

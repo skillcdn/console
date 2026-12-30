@@ -25,6 +25,27 @@ describe("the feed", () => {
     expect(html.match(/sc-feed-agent/g)).toHaveLength(1);
   });
 
+  it("says that whoever runs the console did what they did, apart from what the console did itself", () => {
+    const html = drawn(
+      <EventFeed
+        events={[
+          anEvent({ id: 1, actor: null, kind: "person.deactivated", data: { login: "bob" } }),
+          anEvent({
+            id: 2,
+            actor: null,
+            kind: "person.role_changed",
+            data: { login: "carol", role: "admin", by: "operator" },
+          }),
+        ]}
+      />,
+    );
+    // Two hands, though neither is a member's: each is named over what it did.
+    expect(html.match(/<li class="sc-feed-run"/g)).toHaveLength(2);
+    expect(html.indexOf("Whoever runs this console")).toBeLessThan(html.indexOf("carol"));
+    expect(html.indexOf("carol")).toBeLessThan(html.indexOf("The console"));
+    expect(html.indexOf("The console")).toBeLessThan(html.indexOf("bob"));
+  });
+
   it("heads the events by the day they fell on, each row with its hour", () => {
     const html = drawn(
       <EventFeed

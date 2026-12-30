@@ -2020,6 +2020,7 @@ export const en = {
     list: "What happened",
     empty: "Nothing happened yet",
     console: "The console",
+    operator: "Whoever runs this console",
     as: (agent: string) => `as ${agent}`,
     asTitle: "The agent the person acted through",
     via: (plugin: string) => `through ${plugin}`,

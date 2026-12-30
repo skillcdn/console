@@ -24,7 +24,7 @@ import {
   usedHundredths,
 } from "../agent-usage.js";
 import { everyWords } from "../comes-again.js";
-import { describeEvent } from "../feed-words.js";
+import { byNoMember, describeEvent } from "../feed-words.js";
 import { MAX_COMMENT_MENTIONS } from "../limits.js";
 import { type ListenKind, listenKindOf } from "../listen-kind.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
@@ -2675,10 +2675,10 @@ function pluginEventSays(event: RestEvent): string {
   return carried === "{}" ? "" : carried.length > 300 ? `${carried.slice(0, 300)}...` : carried;
 }
 
-/** Who did what an event says, as a line names them: the member, with the agent they acted as, or the console. */
+/** Who did what an event says, as a line names them: the member, with the agent they acted as, whoever runs the console, or the console. */
 const eventBy = (event: RestEvent): string =>
   event.actor === null
-    ? "the console"
+    ? byNoMember(event).replace(/^[A-Z]/, (first) => first.toLowerCase())
     : `${calledOf(event.actor)}${event.agent === null ? "" : ` as ${event.agent}`}`;
 
 /** One event of a plugin in a line: its number, when, its kind, who did it and through what, and what it says. */

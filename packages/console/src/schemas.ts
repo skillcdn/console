@@ -3924,6 +3924,12 @@ export const restEventDataSchema = z.object({
   /** For `decision.answered`: the label of the chosen option, and its key where the raiser gave one. */
   option: z.optional(z.string()),
   optionKey: z.optional(z.string()),
+  /**
+   * For what no member did and the console did not do of its own accord either: `operator`, whoever
+   * runs the console, who names and takes back an administrator with the image's `admin` role or on
+   * the operator's pages (ADR-0244).
+   */
+  by: z.optional(z.string()),
   /** For `person.role_changed` and the events about a project's members: whose role, and what it became. */
   login: z.optional(z.string()),
   role: z.optional(z.string()),

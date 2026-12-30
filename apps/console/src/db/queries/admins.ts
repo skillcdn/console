@@ -1,4 +1,4 @@
-import { hostOfLogin, type ProviderKey } from "@skillcdn/console/api";
+import { hostOfLogin, type ProviderKey, type RestEventData } from "@skillcdn/console/api";
 import { and, asc, eq, isNull, ne, or, type SQL } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
@@ -17,8 +17,8 @@ import {
 // list`, `admin grant` and `admin revoke`, run where the database is reachable, and the logins
 // `ADMINS` named listed once as that setting is given up. A login nobody has signed in with is
 // granted by a listing that carries the role, which lets it in and makes its person an
-// administrator at that first sign-in, once. Every change is told to the board, by nobody: the
-// operator acts from outside the console.
+// administrator at that first sign-in, once. Every change is told to the board as the operator's,
+// who acts from outside the console: no member did it, nor the console of its own accord.
 
 /**
  * A listing whose role waits for a first sign-in: bound to nobody, or to an agent account an
@@ -33,6 +33,9 @@ const ofListing = (listing: { readonly login: string; readonly personId: string 
   login: listing.login,
   ...(listing.personId === null ? {} : { personId: listing.personId }),
 });
+
+/** What an event says of a change the operator made, whom no member is. */
+const byOperator = (data: RestEventData): RestEventData => ({ ...data, by: "operator" });
 
 /** An administrator as the command lists one. */
 export interface AdministratorRow {
@@ -169,7 +172,7 @@ export async function grantAdministrator(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { login: person.login, personId: person.id, role: "admin" },
+        data: byOperator({ login: person.login, personId: person.id, role: "admin" }),
         now,
       });
       return "granted";
@@ -192,7 +195,7 @@ export async function grantAdministrator(
           workspaceId,
           kind: "person.role_changed",
           actor: undefined,
-          data: { ...ofListing(listed), role: "admin" },
+          data: byOperator({ ...ofListing(listed), role: "admin" }),
           now,
         });
       }
@@ -211,7 +214,7 @@ export async function grantAdministrator(
       workspaceId,
       kind: "person.listed",
       actor: undefined,
-      data: { login },
+      data: byOperator({ login }),
       now,
     });
     return "listed";
@@ -279,7 +282,7 @@ export async function listAdministratorAlone(
         workspaceId,
         kind: "person.unlisted",
         actor: undefined,
-        data: { login: other.login },
+        data: byOperator({ login: other.login }),
         now,
       });
     }
@@ -297,7 +300,7 @@ export async function listAdministratorAlone(
         workspaceId,
         kind: "person.listed",
         actor: undefined,
-        data: { login },
+        data: byOperator({ login }),
         now,
       });
     } else if (toListing(asked).role !== "admin") {
@@ -306,7 +309,7 @@ export async function listAdministratorAlone(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { ...ofListing(asked), role: "admin" },
+        data: byOperator({ ...ofListing(asked), role: "admin" }),
         now,
       });
     }
@@ -356,7 +359,7 @@ export async function revokeAdministrator(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { login: person.login, personId: person.id, role: "member" },
+        data: byOperator({ login: person.login, personId: person.id, role: "member" }),
         now,
       });
       return "revoked";
@@ -386,7 +389,7 @@ export async function revokeAdministrator(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { ...ofListing(listed), role: "member" },
+        data: byOperator({ ...ofListing(listed), role: "member" }),
         now,
       });
       return "unlisted";
@@ -396,7 +399,7 @@ export async function revokeAdministrator(
       workspaceId,
       kind: "person.unlisted",
       actor: undefined,
-      data: { login: listed.login },
+      data: byOperator({ login: listed.login }),
       now,
     });
     return "unlisted";
@@ -460,7 +463,7 @@ export async function listFormerAdmins(
           workspaceId,
           kind: "person.listed",
           actor: undefined,
-          data: { login },
+          data: byOperator({ login }),
           now,
         });
       }
