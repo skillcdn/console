@@ -2036,6 +2036,8 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
       effort: "xhigh",
       version: "2.1.358",
       tokens: { read: 1203, cached: 1200, written: 8, context: 1203 },
+      // No signal of the runner's stands in it: a person's own turn.
+      read: { said: [], named: [] },
       events: [{ kind: "assistant", text: "done" }],
     });
     // A hook's caller reads what it prints: it prints nothing.

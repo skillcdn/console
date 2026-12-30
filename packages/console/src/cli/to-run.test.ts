@@ -245,6 +245,11 @@ describe("the sources of the command and of the runner", () => {
       "auth.forbidden: console agent secrets is a supervisor's",
       "the form that was typed",
     ],
+    [
+      "runner/turn-read.ts",
+      "[console …",
+      "the header of a signal, which is read and never printed",
+    ],
     ["cli.ts", "console runner takes nothing", "its own form, which nobody is told to run here"],
     ["cli.ts", "console runner browser takes no word", "a product starts it, and nobody types it"],
     ["cli.ts", "console agent record takes no word", "a hook runs it, and nobody types it"],
