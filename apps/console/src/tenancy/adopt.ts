@@ -165,16 +165,10 @@ export async function adoptWorkspace(
   options: AdoptionOptions,
   asked: AdoptedWorkspace,
 ): Promise<Answer> {
-  const { config, control, now } = options;
+  const { config } = options;
   const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
   const lock = await holdMakingLock(config.control.url, { ca: config.database.ca, waitMs });
   if ("holder" in lock) {
-    await recordOperatorAct(control, {
-      act: "workspace adopt",
-      outcome: "refused",
-      detail: { slug: asked.slug, host: asked.host },
-      now,
-    });
     return { said: lockedOut(lock, waitMs), refused: true };
   }
   try {
@@ -398,6 +392,7 @@ async function takeIn(
     if (row === undefined) {
       throw new Error("the workspace's row is gone while its console was being taken in");
     }
+    await lock.isAt(row.id);
     return await takeOver(options, {
       row,
       server,

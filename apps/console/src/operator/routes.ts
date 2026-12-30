@@ -34,7 +34,7 @@ import {
   makeInvitation,
   revokeInvitation,
 } from "../db/control/invitations.js";
-import { isMakingUnderWay } from "../db/control/making.js";
+import { readUnderWay } from "../db/control/making.js";
 import {
   changeWorkspaceHost,
   changeWorkspaceName,
@@ -241,6 +241,12 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     refuse(c, "request.invalid", said);
   const changedMeanwhile = (c: Asked): Response =>
     refuse(c, "workspace.changed_meanwhile", "The workspace was changed meanwhile: read it again.");
+  const anotherUnderWay = (c: Asked): Response =>
+    refuse(
+      c,
+      "workspace.another_under_way",
+      "Another workspace is being made or deleted: ask again in a minute or two.",
+    );
   /** The control database in the hands of whoever asks: what is written in the record is theirs. */
   const theirs = (c: Asked): ControlDatabase => controlAs(control, c.get("operator").operator.id);
   const named = async (c: Asked): Promise<WorkspaceRow | undefined> => {
@@ -252,7 +258,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (row === undefined) {
       return nothing(c);
     }
-    const underWay = isMoving(row) && (await isMakingUnderWay(control));
+    const underWay = isMoving(row) && (await readUnderWay(control))(row.id);
     return c.json({
       workspace: await workspaceOf(row, underWay),
       sets,
@@ -332,10 +338,10 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       [row.slug, row.name.toLowerCase(), row.host].some((one) => one.includes(words)),
     );
     const page = rows.slice(query.data.offset, query.data.offset + PAGE);
-    const underWay = page.some(isMoving) && (await isMakingUnderWay(control));
+    const isUnderWay = page.some(isMoving) ? await readUnderWay(control) : () => false;
     const items: OperatorWorkspace[] = [];
     for (const row of page) {
-      items.push(await workspaceOf(row, underWay));
+      items.push(await workspaceOf(row, isUnderWay(row.id)));
     }
     return c.json({
       items,
@@ -412,6 +418,8 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
           return refuse(c, "workspace.host_taken", "Another workspace answers at that host.");
         case "changed":
           return changedMeanwhile(c);
+        case "busy":
+          return anotherUnderWay(c);
         default:
           return refuse(c, "workspace.not_made", begun.refused);
       }
@@ -608,9 +616,14 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       state: from,
     });
     if ("refused" in begun) {
-      return begun.changed
-        ? changedMeanwhile(c)
-        : refuse(c, "workspace.not_deleted", begun.refused);
+      switch (begun.why) {
+        case "changed":
+          return changedMeanwhile(c);
+        case "busy":
+          return anotherUnderWay(c);
+        default:
+          return refuse(c, "workspace.not_deleted", begun.refused);
+      }
     }
     // Nothing of it is answered: it may be gone already.
     return c.body(null, 204);

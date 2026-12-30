@@ -4,7 +4,7 @@ import { PLUGIN_SQL_CONNECTIONS } from "@skillcdn/console/plugin";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { CONNECT_MS, createDatabase } from "../db/client.js";
-import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
+import { isLastFailure, type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
   ClusterRefusal,
@@ -34,6 +34,7 @@ import {
   lockedOut,
   MAKING_LOCK_WAIT_MS,
   type MakingLock,
+  type TakeMakingLock,
 } from "../db/control/making.js";
 import { readSchemaTarget } from "../db/control/meta.js";
 import {
@@ -148,6 +149,8 @@ export interface ProvisionOptions {
   readonly random?: Random | undefined;
   /** How long it waits for another making at the deployment to end, before it says so. */
   readonly lockWaitMs?: number | undefined;
+  /** How it comes by the making's lock, where a process has several that may ask for it. */
+  readonly takeLock?: TakeMakingLock | undefined;
   /** The migrations this build ships, oldest first: its journal's, or what a test has stand for another build's. */
   readonly ships?: readonly string[] | undefined;
   /**
@@ -744,32 +747,25 @@ export function wordsOf(error: unknown): string {
 
 /**
  * Makes a workspace, or goes on making one a run before left `making`. Answers what came of it,
- * and writes it to the operator's record either way. One making runs at a time in a deployment:
- * a second waits for the first to end, and then finds what it left.
+ * and writes it to the operator's record. One making runs at a time in a deployment: a second
+ * waits for the first to end, and then finds what it left; one that waited in vain is answered
+ * so and recorded nowhere, and neither is what is refused of a making an invitation asks for,
+ * which whoever has the link may ask for as often as they like.
  */
 export async function provisionWorkspace(
   options: ProvisionOptions,
   asked: NewWorkspace,
 ): Promise<Provisioned> {
-  const { config, control, now } = options;
+  const { config } = options;
   const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
-  const lock = await holdMakingLock(config.control.url, {
-    ca: config.database.ca,
-    waitMs,
-    over: options.over,
-  });
+  const { ca } = config.database;
+  const take: TakeMakingLock =
+    options.takeLock ??
+    ((ms) => holdMakingLock(config.control.url, { ca, waitMs: ms, over: options.over }));
+  const lock = await take(waitMs);
   if ("holder" in lock) {
-    await recordOperatorAct(control, {
-      act: "workspace new",
-      outcome: "refused",
-      detail: { slug: asked.slug, host: asked.host, step: "control" },
-      now,
-    });
-    return {
-      outcome: "refused",
-      step: "control",
-      said: lockedOut(lock, waitMs),
-    };
+    // Nothing was looked at yet, let alone begun: the record is of what was done, or refused.
+    return { outcome: "refused", step: "control", said: lockedOut(lock, waitMs), why: "busy" };
   }
   try {
     return await makeWorkspace(options, asked, lock);
@@ -899,7 +895,9 @@ async function makeWorkspace(
     said: string,
     why?: NotBegun,
   ): Promise<Provisioned> => {
-    await recordOperatorAct(control, actOf("refused", undefined, { step }));
+    if (asked.invitation === undefined) {
+      await recordOperatorAct(control, actOf("refused", undefined, { step }));
+    }
     return { outcome: "refused", step, said, why };
   };
   const calledAlready = `a workspace is called ${asked.slug} already`;
@@ -993,6 +991,7 @@ async function makeWorkspace(
   const name = workspace.databaseName;
   /** The logins a run before listed as its administrator, taken away by this one. */
   let unlisted: readonly string[] = [];
+  await lock.isAt(workspace.id);
   options.onBegun?.(workspace);
 
   try {
@@ -1130,7 +1129,12 @@ async function makeWorkspace(
     }
     const step = error instanceof Stopped ? error.step : "row";
     const said = wordsOf(error);
-    await recordOperatorAct(control, actOf("failed", workspace.id, { step, resumed, said }));
+    // Whoever was invited may go on with it as often as they like: one end is written once.
+    const isTold =
+      asked.invitation !== undefined && (await isLastFailure(control, workspace.id, step, said));
+    if (!isTold) {
+      await recordOperatorAct(control, actOf("failed", workspace.id, { step, resumed, said }));
+    }
     await noteMaking(control, workspace.id, { stopped: true }, clock.now());
     return { outcome: "failed", step, said, workspaceId: workspace.id };
   }

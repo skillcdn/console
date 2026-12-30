@@ -34,11 +34,14 @@ export interface MakingAsked {
 }
 
 /**
- * Why none was begun, where there is more to say of it than that the server refused:
- * the short name or the host is another workspace's; or the workspace it was to go on with is
- * another by now, or stands otherwise.
+ * Why nothing was taken away, where there is more to say of it than that the server refused: the
+ * workspace is not the one that was seen, or stands otherwise since; or another was being made or
+ * taken away for as long as this one waited.
  */
-export type NotBegun = "slug_taken" | "host_taken" | "changed";
+export type NotRemoved = "changed" | "busy";
+
+/** Why none was begun: as with `NotRemoved`, of the workspace it was to go on with; or the short name or the host is another's. */
+export type NotBegun = NotRemoved | "slug_taken" | "host_taken";
 
 /** A making that began, and goes on whoever watches it; or why none did, in the server's words, and at which step. */
 export type MakingBegun =
@@ -56,14 +59,15 @@ export interface OperatorPorts {
   readonly make: (operatorId: string, asked: MakingAsked) => Promise<MakingBegun>;
   /**
    * Begins to take a workspace away for good, or goes on with one that stopped half-way; or says
-   * why nothing was begun, in the server's words, and whether it is because the workspace is not
-   * the one that was seen, or stands otherwise since.
+   * why nothing was begun, in the server's words.
    */
   readonly remove: (
     operatorId: string,
     slug: string,
     seen: WorkspaceSeen,
-  ) => Promise<{ readonly begun: true } | { readonly refused: string; readonly changed: boolean }>;
+  ) => Promise<
+    { readonly begun: true } | { readonly refused: string; readonly why?: NotRemoved | undefined }
+  >;
   /**
    * Makes a login an administrator of a workspace: at once where it is in already, else at its
    * first sign-in. Answers whether it is so, and never whether the login was known there.

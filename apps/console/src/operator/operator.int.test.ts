@@ -18,6 +18,7 @@ import {
 } from "@skillcdn/console/front-door/api";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readOperatorActs } from "../db/control/audit.js";
+import { holdMakingLock } from "../db/control/making.js";
 import { findOperatorSession, signOperatorIn } from "../db/control/operators.js";
 import {
   findWorkspaceRow,
@@ -737,6 +738,77 @@ describe("what an operator changes", () => {
       codeOf(await alice.post(removal, { workspace: second.id, from: "making", confirm: "fig" })),
     ).toBe("workspace.changed_meanwhile");
     expect(await shownAt("fig")).toEqual(second);
+  }, 180_000);
+
+  it("waits a while for another making, says that there is one, and leaves no line of what never began", async () => {
+    const { control, config } = deployment;
+    const { id, state } = await shownAt("acme");
+    const lastLine = async () => (await readOperatorActs(control, { limit: 1 }))[0]?.id;
+    const written = await lastLine();
+    const held = await holdMakingLock(config.control.url, { waitMs: 60_000 });
+    if ("holder" in held) {
+      throw new Error("the lock was not free");
+    }
+    try {
+      const [made, deleted] = await Promise.all([
+        alice.post(OPERATOR_ROUTES.workspaces, { slug: "ivy", administrator: "bob" }),
+        alice.post(operatorWorkspacePath("acme", "removal"), {
+          workspace: id,
+          from: state,
+          confirm: "acme",
+        }),
+      ]);
+      for (const answered of [made, deleted]) {
+        expect(answered.status).toBe(409);
+        expect(codeOf(answered)).toBe("workspace.another_under_way");
+      }
+    } finally {
+      await held.release();
+    }
+    expect(await lastLine()).toBe(written);
+    expect(await shownAt("acme")).toMatchObject({ state: "active" });
+  }, 60_000);
+
+  it("is not said to go on while the work that goes on is another workspace's", async () => {
+    const { control, config } = deployment;
+    await deployment.make("oak", { name: "Oak" });
+    await deployment.make("ash", { name: "Ash" });
+    const [oak, ash, acme] = [await shownAt("oak"), await shownAt("ash"), await shownAt("acme")];
+    // One whose making, and one whose taking away, ended with the process that was at it.
+    await setWorkspaceState(control, oak.id, "making");
+    await setWorkspaceState(control, ash.id, "deleting");
+    const stand = async () => {
+      const list = operatorWorkspacesSchema.parse(
+        (await alice.get(OPERATOR_ROUTES.workspaces)).json(),
+      );
+      const [one, other] = [oak, ash].map(({ slug }) =>
+        list.items.find((item) => item.slug === slug),
+      );
+      const alone = {
+        making: (await shownAt("oak")).making,
+        removing: (await shownAt("ash")).removing,
+      };
+      expect({ making: one?.making, removing: other?.removing }).toEqual(alone);
+      return [alone.making?.stopped, alone.removing?.stopped];
+    };
+    expect(await stand()).toEqual([true, true]);
+    const held = await holdMakingLock(config.control.url, { waitMs: 60_000 });
+    if ("holder" in held) {
+      throw new Error("the lock was not free");
+    }
+    try {
+      // It has not said at which it is, as one of a version before this never does: it may be either.
+      expect(await stand()).toEqual([false, false]);
+      await held.isAt(acme.id);
+      expect(await stand()).toEqual([true, true]);
+      await held.isAt(ash.id);
+      expect(await stand()).toEqual([true, false]);
+    } finally {
+      await held.release();
+    }
+    expect(await stand()).toEqual([true, true]);
+    await setWorkspaceState(control, oak.id, "active");
+    await setWorkspaceState(control, ash.id, "active");
   }, 180_000);
 
   it("goes on with a workspace half made only where the page showed that one", async () => {

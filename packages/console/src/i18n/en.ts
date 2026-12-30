@@ -462,6 +462,8 @@ export const en = {
     "token.too_many": "You have as many tokens as you can hold. Remove one first.",
     "workspace.administrator_refused":
       "They could not be named from here. An administrator of the workspace can do it on its People page.",
+    "workspace.another_under_way":
+      "Another workspace is being made or deleted. Try again in a minute or two.",
     "workspace.bound_invalid": "A limit is a whole number, nought or more.",
     "workspace.changed_meanwhile": "It was changed meanwhile. Look at it again first.",
     "workspace.end_of_nothing": "An end needs a limit of the workspace's own.",

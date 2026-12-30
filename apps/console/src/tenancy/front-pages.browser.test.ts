@@ -223,10 +223,13 @@ describe("a browser at the front door", () => {
     await save(mine);
     const behind = limits(mine).getByText("Somebody changed these limits while you were typing.");
     await behind.waitFor();
+    const refusal = limits(mine).getByText("It was changed meanwhile.");
+    expect(await refusal.isVisible()).toBe(false);
     expect(await field(mine, "Files, in GB").inputValue()).toBe("5");
     expect(await field(mine, "People").inputValue()).toBe("");
     await limits(mine).getByRole("button", { name: "Show them as they are now" }).click();
     expect(await behind.isVisible()).toBe(false);
+    expect(await refusal.isVisible()).toBe(false);
     expect(await field(mine, "Files, in GB").inputValue()).toBe("");
     expect(await field(mine, "People").inputValue()).toBe("40");
     await field(mine, "Files, in GB").fill("5");

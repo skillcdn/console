@@ -17,14 +17,16 @@ import {
   operatorOneWorkspaceSchema,
   operatorWorkspacePath,
 } from "@skillcdn/console/front-door/api";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSecrets, hashToken, newToken } from "../auth/secrets.js";
-import { readOperatorActs } from "../db/control/audit.js";
+import { listOperatorActs, readOperatorActs } from "../db/control/audit.js";
 import { findInvitation, makeInvitation } from "../db/control/invitations.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
   listWorkspaceRows,
+  removeWorkspaceRow,
   setWorkspaceState,
 } from "../db/control/workspaces.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
@@ -33,6 +35,7 @@ import { deploymentOf } from "../testing/workspaces.js";
 import { type Answered, type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { frontRoutes } from "./front-routes.js";
+import { provisionWorkspace } from "./provision.js";
 import { Visitors } from "./visitors.js";
 
 // The front door for whoever is signed in to nothing (ADR-0368), as the image serves it: which
@@ -134,6 +137,17 @@ async function invited(
     now,
   });
   return code;
+}
+
+/** Takes away the row of a workspace of which nothing was made at the server. */
+async function deleteWorkspaceRow(id: string): Promise<void> {
+  await setWorkspaceState(deployment.control, id, "deleting");
+  await removeWorkspaceRow(deployment.control, id, {
+    act: "workspace delete",
+    workspaceId: id,
+    outcome: "done",
+    now: new Date(),
+  });
 }
 
 beforeAll(async () => {
@@ -550,6 +564,149 @@ describe("an invitation", () => {
       "invitation.unknown",
     );
   }, 180_000);
+
+  it("waits for another making on one connection, however often it is asked with, and leaves no line of what never began", async () => {
+    const [bob, alice] = [await visiting("bob"), await visiting("alice")];
+    const [code, other] = [await invited(), await invited()];
+    const lastLine = async () => (await listOperatorActs(deployment.control, 1))[0]?.id;
+    const connections = async (): Promise<number> => {
+      const { rows } = await deployment.admin.query<{ open: number }>(
+        "select count(*)::int as open from pg_stat_activity where datname = $1 and application_name = 'console-admin'",
+        [deployment.controlDatabase],
+      );
+      return rows[0]?.open ?? 0;
+    };
+    const written = await lastLine();
+    const holder = new Client({ connectionString: deployment.config.control.url });
+    await holder.connect();
+    try {
+      await holder.query("select pg_advisory_lock(5434004)");
+      let answered = false;
+      const asked = Promise.all([
+        ...Array.from({ length: 40 }, () => bob.make({ code, name: "Hog", label: "hog" })),
+        ...Array.from({ length: 5 }, () => alice.make({ code: other, name: "Fox", label: "fox" })),
+      ]).finally(() => {
+        answered = true;
+      });
+      let most = 0;
+      while (!answered) {
+        most = Math.max(most, await connections());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      for (const refused of await asked) {
+        expect(refused.status).toBe(503);
+        expect(codeOf(refused)).toBe("invitation.not_now");
+      }
+      expect(most).toBe(1);
+      expect(await lastLine()).toBe(written);
+    } finally {
+      await holder.end();
+    }
+    // Neither invitation is used up by it.
+    expect((await bob.look(code)).status).toBe(200);
+    expect((await alice.look(other)).status).toBe(200);
+  }, 60_000);
+
+  it("writes the same end of a making down once, however often whoever began it goes on with it", async () => {
+    const code = await invited();
+    const now = new Date();
+    const secrets = createSecrets(deployment.config.auth.secret);
+    const by = { provider: "gh", accountId: "1002" } as const;
+    const invitation = await findInvitation(
+      deployment.control,
+      hashToken(code),
+      { ...by, login: "bob" },
+      now,
+    );
+    const id = "0193f2a0-0000-7000-8000-0000000000bb";
+    await insertWorkspaceRow(
+      deployment.control,
+      {
+        id,
+        slug: "sealed",
+        name: "Sealed",
+        host: "sealed.console.example.com",
+        databaseName: `cw_${deployment.run}00000001`,
+        // Nothing the deployment's secret opens: every run of it stops at the same step.
+        databasePasswordSealed: "v1.not-ours",
+        secretSealed: secrets.seal("workspace-secret", newToken("")),
+        blobPrefix: `w/${id}/`,
+        now,
+      },
+      { id: invitation?.id ?? "", by },
+    );
+    const bob = await visiting("bob");
+    const told = async () =>
+      (await readOperatorActs(deployment.control, { workspaceId: id, limit: 20 })).map(
+        ({ outcome, detail }) => [outcome, detail.step],
+      );
+    for (let n = 0; n < 3; n += 1) {
+      expect((await bob.make({ code })).status).toBe(202);
+      await vi.waitFor(async () => {
+        expect(frontInvitationSchema.parse((await bob.look(code)).json()).workspace).toMatchObject({
+          making: { stopped: true },
+        });
+        expect(await told()).toEqual([["failed", "row"]]);
+      }, WAIT);
+    }
+    await deleteWorkspaceRow(id);
+  }, 60_000);
+
+  it("goes on with no workspace another invitation began, where both asked for one address in one moment", async () => {
+    // The first has the lock and writes its row; the second looked before that, and waited.
+    const [first, second] = [await invited(), await invited()];
+    const now = new Date();
+    const readBy = async (code: string, by: { accountId: string; login: string }) => {
+      const invitation = await findInvitation(
+        deployment.control,
+        hashToken(code),
+        { provider: "gh", ...by },
+        now,
+      );
+      if (invitation === undefined) {
+        throw new Error("the code opens no invitation");
+      }
+      return {
+        id: invitation.id,
+        by: { provider: "gh", accountId: by.accountId },
+        limitSet: null,
+      } as const;
+    };
+    const asked = { slug: "twin", name: "Twin", host: "twin.console.example.com" };
+    const id = "0193f2a0-0000-7000-8000-0000000000cc";
+    const secrets = createSecrets(deployment.config.auth.secret);
+    const his = await readBy(first, { accountId: "1002", login: "bob" });
+    expect(
+      await insertWorkspaceRow(
+        deployment.control,
+        {
+          ...asked,
+          id,
+          databaseName: `cw_${deployment.run}00000002`,
+          databasePasswordSealed: secrets.seal("workspace-database", newToken("")),
+          secretSealed: secrets.seal("workspace-secret", newToken("")),
+          blobPrefix: `w/${id}/`,
+          now,
+        },
+        his,
+      ),
+    ).toBe("inserted");
+    expect(
+      await provisionWorkspace(
+        { config: deployment.config, control: deployment.control, now },
+        {
+          ...asked,
+          administrator: "alice",
+          invitation: await readBy(second, { accountId: "1001", login: "alice" }),
+        },
+      ),
+    ).toMatchObject({ outcome: "refused", step: "row", why: "slug_taken" });
+    expect(await findWorkspaceRow(deployment.control, { id })).toMatchObject({
+      state: "making",
+      makingStep: null,
+    });
+    await deleteWorkspaceRow(id);
+  });
 
   it("is asked of a few times a minute at most by somebody who has none", async () => {
     const eve = await visiting("carol");

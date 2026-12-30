@@ -1,5 +1,6 @@
 import type { WorkspacesConfig } from "../config/config.js";
 import { type ControlDatabase, controlAs } from "../db/control/client.js";
+import { holdMakingLock, oneAtATime, type TakeMakingLock } from "../db/control/making.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { MakingBegun, OperatorPorts } from "../operator/ports.js";
@@ -44,9 +45,17 @@ export function createMakings(options: {
   /** When the time of the process is over, which `control` was handed as well. */
   readonly over: Stop["over"];
   readonly lockWaitMs?: number | undefined;
+  /** How the making's lock is come by; left out, at the control database, one at a time of this process. */
+  readonly takeLock?: TakeMakingLock | undefined;
 }): Makings {
   const { config, control, logger, clock, over } = options;
   const underWay = new Set<Promise<void>>();
+  const takeLock = oneAtATime(
+    options.takeLock ??
+      ((waitMs) => holdMakingLock(config.control.url, { ca: config.database.ca, waitMs, over })),
+  );
+  /** The invitations a making is being begun by, each until it has begun or did not. */
+  const begins = new Map<string, Promise<unknown>>();
   /** Says why one ended with nothing answered: cut off, it is the next process's, and no failure. */
   const sayEnded = (what: string, error: unknown): void => {
     if (over.aborted) {
@@ -57,8 +66,19 @@ export function createMakings(options: {
   };
 
   return {
-    begin(operatorId, asked, ended) {
-      return new Promise<MakingBegun>((resolve, reject) => {
+    async begin(operatorId, asked, ended) {
+      const invited = asked.invitation?.id;
+      const first = invited === undefined ? undefined : begins.get(invited);
+      if (first !== undefined) {
+        // One link asks for one workspace, however often it is asked with: what the first comes to is read by all of them.
+        await first.catch(() => {});
+        return {
+          refused: "it was asked for by the same invitation at the same moment",
+          step: "control",
+          why: "busy",
+        };
+      }
+      const begin = new Promise<MakingBegun>((resolve, reject) => {
         const making = provisionWorkspace(
           {
             config,
@@ -66,6 +86,7 @@ export function createMakings(options: {
             now: clock.now(),
             clock,
             lockWaitMs: options.lockWaitMs ?? PAGE_LOCK_WAIT_MS,
+            takeLock,
             over,
             onBegun: (workspace: WorkspaceRow) => resolve({ begun: workspace }),
           },
@@ -97,6 +118,15 @@ export function createMakings(options: {
           .finally(() => underWay.delete(making));
         underWay.add(making);
       });
+      if (invited === undefined) {
+        return await begin;
+      }
+      begins.set(invited, begin);
+      try {
+        return await begin;
+      } finally {
+        begins.delete(invited);
+      }
     },
     remove(operatorId, slug, seen) {
       return new Promise((resolve, reject) => {
@@ -107,6 +137,7 @@ export function createMakings(options: {
             logger,
             now: clock.now(),
             lockWaitMs: options.lockWaitMs ?? PAGE_LOCK_WAIT_MS,
+            takeLock,
             over,
             afterStep: async (step) => {
               if (step === "state") {
@@ -117,11 +148,11 @@ export function createMakings(options: {
           slug,
           seen,
         )
-          .then(({ said, refused, changed = false }) => {
+          .then(({ said, refused, why }) => {
             if (refused) {
               logger.warn({ said }, "a workspace was not taken away");
               // Where it has begun already this says nothing: the row stays as it stood.
-              resolve({ refused: said, changed });
+              resolve({ refused: said, why });
             } else {
               logger.info("a workspace is taken away");
               // One whose taking in stopped before anything was handed over is given up in one

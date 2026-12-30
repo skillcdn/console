@@ -13,7 +13,7 @@ import type { ControlDatabase } from "../db/control/client.js";
 import { readFreeConnections } from "../db/control/cluster.js";
 import { listWorkspacesOf } from "../db/control/identities.js";
 import { findInvitation, type InvitationRow } from "../db/control/invitations.js";
-import { isMakingUnderWay } from "../db/control/making.js";
+import { readUnderWay } from "../db/control/making.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/error-body.js";
 import type { Problem } from "../http/problem.js";
@@ -171,7 +171,7 @@ export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
       return unknownCode(c);
     }
     const row = made === "none" ? undefined : made;
-    const underWay = row?.state === "making" && (await isMakingUnderWay(control));
+    const underWay = row?.state === "making" && (await readUnderWay(control))(row.id);
     return c.json(invitationOf(row, underWay));
   });
 
@@ -199,6 +199,12 @@ export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
     if (before !== "none" && before.state !== "making") {
       // Made while they were away, or by a second press of the button.
       return c.json(invitationOf(before, false));
+    }
+    if (before !== "none" && before.makingStoppedAt === null) {
+      // It is being made this moment, whoever asked for that: there is nothing to go on with.
+      if ((await readUnderWay(control))(before.id)) {
+        return c.json(invitationOf(before, true), 202);
+      }
     }
 
     // What is asked for: what they typed, or, of one half made, what it was begun as.
@@ -268,7 +274,7 @@ export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
     }
     const other = await madeBy(standing);
     if (typeof other !== "string") {
-      return c.json(invitationOf(other, await isMakingUnderWay(control)), 202);
+      return c.json(invitationOf(other, (await readUnderWay(control))(other.id)), 202);
     }
     return begun.step === "row"
       ? refuse(c, "invitation.label_taken", "That address is taken. Choose another.")

@@ -78,6 +78,24 @@ export async function writeOperatorAct(
   });
 }
 
+/** Whether the last that was written of a workspace is that it stopped at this step, for this. */
+export async function isLastFailure(
+  control: ControlDatabase,
+  workspaceId: string,
+  step: string,
+  said: string,
+): Promise<boolean> {
+  const [last] = await controlDrizzleOf(control)
+    .select({ outcome: operatorAudit.outcome, detail: operatorAudit.detail })
+    .from(operatorAudit)
+    .where(eq(operatorAudit.workspaceId, workspaceId))
+    .orderBy(desc(operatorAudit.at), desc(operatorAudit.id))
+    .limit(1);
+  return (
+    last?.outcome === "failed" && last.detail.step === step && last.detail.said === bounded(said)
+  );
+}
+
 /** The latest acts, newest first. */
 export function listOperatorActs(
   control: ControlDatabase,

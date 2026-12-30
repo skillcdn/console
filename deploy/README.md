@@ -861,7 +861,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
   Finished under another login than the run before named, it lists that one alone: whoever the run before listed is listed no more, and the answer says so.
   One making runs at a time in a deployment: a second waits for the first to end, two minutes at most, and answers for what it then finds, so that a workspace that is made is never said half made.
-  Where it waited in vain, it names the process at the database that holds on.
+  One that waited in vain has begun nothing: it names the process at the database that holds on, and leaves no line in the operator's record.
   A run whose machine left the network holds nobody up for long: the server lets go of it within about a minute, and what it goes on with once it is back changes nobody another run let in.
 - **The `api`** serves every workspace from one process, each at its own host: a request is its `Host`'s, and no path, cookie or token says otherwise ([ADR-0361](../docs/adr/workspaces.md)).
   Each workspace's host is a name of its own in DNS and in the certificate, at the same scheme and port as `PUBLIC_URL`, which is a name and never an address in numbers; `PUBLIC_URL` itself is the front door, where people sign in.
@@ -989,6 +989,8 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   Nothing anybody wrote in a workspace is shown there, nor who its people are; opening the page is not counted as using the workspace.
 - **Making** a workspace asks for a name, a short name, an address where `WORKSPACE_HOST_PATTERN` makes none, and the login of its first administrator; it goes on in the `api` process whether or not the page stays open.
   One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
+  Asked for while another workspace is made or deleted, it waits ten seconds for that and then says to try again in a minute or two; a deletion does the same.
+  However many are asked for at once, a process waits for its turn on one connection to the control database.
   A console that is being taken in (`admin workspace adopt`) is shown with the words that go on with it at the server, which no page does.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_SECONDS`, and one cut off is half made, as an interrupted word leaves it: its sessions at the database server end with the process.
 - **Changing** a workspace: what it is called; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.

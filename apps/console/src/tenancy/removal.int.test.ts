@@ -690,6 +690,8 @@ describe("taking a workspace away", () => {
   it("waits for a making that is under way, and says so where it does not end", async () => {
     const holder = new Client({ connectionString: deployment.config.control.url });
     await holder.connect();
+    const lastLine = async () => (await listOperatorActs(deployment.control, 1))[0]?.id;
+    const written = await lastLine();
     try {
       await holder.query("select pg_advisory_lock(5434004)");
       expect(await remove("nobody", { lockWaitMs: 300 })).toEqual({
@@ -697,7 +699,9 @@ describe("taking a workspace away", () => {
           /^another workspace is being made or taken away at this deployment, and was for longer than 0\.3 s: .*process \d+ at the database.*; run the same words again once it has ended$/,
         ),
         refused: true,
+        why: "busy",
       });
+      expect(await lastLine()).toBe(written);
     } finally {
       await holder.end();
     }
@@ -760,10 +764,10 @@ describe("taking a workspace away", () => {
         () => remove("plum"),
         () => registry.query("update workspaces set id = uuidv7() where id = $1", [plum.id]),
       );
-      expect(another).toMatchObject({ refused: true, changed: true });
+      expect(another).toMatchObject({ refused: true, why: "changed" });
       expect(another.said).toMatch(/^plum is another workspace than when this was asked/);
       const seen = await remove("plum", {}, { id: plum.id, state: "active" });
-      expect(seen).toMatchObject({ refused: true, changed: true });
+      expect(seen).toMatchObject({ refused: true, why: "changed" });
       const { id } = await rowOf("plum");
 
       // One that was half made is finished, and people come into it.
@@ -772,7 +776,7 @@ describe("taking a workspace away", () => {
         () => remove("plum"),
         () => setWorkspaceState(deployment.control, id, "active"),
       );
-      expect(finished).toMatchObject({ refused: true, changed: true });
+      expect(finished).toMatchObject({ refused: true, why: "changed" });
       expect(finished.said).toMatch(/^plum was making when this was asked and is active now/);
       expect((await rowOf("plum")).state).toBe("active");
       expect(await found(plum)).toContain(`database ${plum.databaseName}`);

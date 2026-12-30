@@ -2084,7 +2084,10 @@ describe("a making that goes on", () => {
         said: expect.stringMatching(
           /^another workspace is being made or taken away at this deployment, and was for longer than 0\.3 s: console-admin, process \d+ at the database, there since \d{4}-[^;]+Z; run the same words again once it has ended$/,
         ),
+        why: "busy",
       });
+      // Nothing was begun, nor was anything asked for looked at: the record has no line of it.
+      expect(JSON.stringify(await listOperatorActs(control))).not.toContain("vandelay");
       expect(await findWorkspaceRow(control, { slug: "vandelay" })).toBeUndefined();
     } finally {
       await held.release();

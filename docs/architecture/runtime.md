@@ -91,6 +91,9 @@ Somebody who is signed in to nothing is answered under `/front/v1` (`src/tenancy
 Which those are is kept in the control database, written by the `api` after a sign-in and brought by the `worker` to what each workspace says of its own members (`src/jobs/identity-report.ts`), through a function the workspace's unit is handed.
 A browser that asks for a page where no workspace answers it is shown the front door's page in the refusal's place, with the refusal's status (`shown` in `src/tenancy/front.ts`).
 A making begun from those pages goes on in the `api` process that was asked (`src/tenancy/makings.ts`), each step written to the workspace's row, so that any process answers how far it is.
+Workspaces are made and taken away one at a time in a deployment, by a lock of the control database (`src/db/control/making.ts`), beside which the run says which one it is at: another that stopped is never shown as going on meanwhile.
+However many are asked for in one process, one of them asks for that lock, on one connection, and the others wait for it in memory; what waited in vain has begun nothing and is written nowhere.
+Whoever has an invitation's link may press as often as they like: it begins one making at a time, and one that ends the same way again is in the operators' record once.
 The origin of `PUBLIC_URL` is the front door, where people sign in; a workspace's host is answered by its unit; any other name, and a workspace being made or taken away, is answered `404` with nothing of a workspace in it.
 A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so are the stream a runner reads its signals from and an agent account's reading of a secret of its own.
 No read writes there either: a session or a token is not noted as used, so a session ends when it would have and is begun again by signing in.

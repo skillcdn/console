@@ -396,6 +396,8 @@ export const ko: Messages = {
     "token.too_many": "만들 수 있는 토큰 수를 다 채웠습니다. 먼저 하나를 삭제하세요.",
     "workspace.administrator_refused":
       "여기서는 지정하지 못했습니다. 그 워크스페이스의 관리자가 사람들 페이지에서 지정할 수 있습니다.",
+    "workspace.another_under_way":
+      "다른 워크스페이스를 만들거나 삭제하고 있습니다. 1~2분 뒤에 다시 하세요.",
     "workspace.bound_invalid": "한도는 0 이상의 정수여야 합니다.",
     "workspace.changed_meanwhile": "그사이 바뀌었습니다. 확인한 뒤 다시 하세요.",
     "workspace.end_of_nothing": "끝나는 날을 정하려면 따로 준 한도가 있어야 합니다.",

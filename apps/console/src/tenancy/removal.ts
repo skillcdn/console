@@ -16,7 +16,12 @@ import {
   readWorkspaceRoles,
   shutWorkspaceDatabase,
 } from "../db/control/cluster.js";
-import { holdMakingLock, lockedOut, MAKING_LOCK_WAIT_MS } from "../db/control/making.js";
+import {
+  holdMakingLock,
+  lockedOut,
+  MAKING_LOCK_WAIT_MS,
+  type TakeMakingLock,
+} from "../db/control/making.js";
 import {
   findWorkspaceRow,
   giveUpAdoptionRow,
@@ -26,7 +31,7 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
-import type { WorkspaceSeen } from "../operator/ports.js";
+import type { NotRemoved, WorkspaceSeen } from "../operator/ports.js";
 import type { Stop } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands } from "./adopt.js";
@@ -80,6 +85,8 @@ export interface RemovalOptions {
   readonly now: Date;
   /** How long it waits for a making at the deployment to end, before it says so. */
   readonly lockWaitMs?: number | undefined;
+  /** How it comes by the making's lock, where a process has several that may ask for it. */
+  readonly takeLock?: TakeMakingLock | undefined;
   /**
    * Waits so long for the last file a request may still be writing, between the two times the
    * files are looked for; what a test has happen meanwhile, where it says.
@@ -172,11 +179,11 @@ async function sweep(
   }
 }
 
-/** What came of a taking away: `changed` where nothing was touched because it is not what was asked for any more. */
+/** What came of a taking away, and why nothing was touched where that is no refusal of the server's. */
 export interface Removed {
   readonly said: string;
   readonly refused: boolean;
-  readonly changed?: true | undefined;
+  readonly why?: NotRemoved | undefined;
 }
 
 /**
@@ -209,13 +216,13 @@ export async function removeWorkspace(
     });
     return { said, refused: true };
   };
-  const lock = await holdMakingLock(config.control.url, {
-    ca: config.database.ca,
-    waitMs,
-    over: options.over,
-  });
+  const { ca } = config.database;
+  const take: TakeMakingLock =
+    options.takeLock ??
+    ((ms) => holdMakingLock(config.control.url, { ca, waitMs: ms, over: options.over }));
+  const lock = await take(waitMs);
   if ("holder" in lock) {
-    return refused(lockedOut(lock, waitMs));
+    return { said: lockedOut(lock, waitMs), refused: true, why: "busy" };
   }
   // Statements that end sessions and drop a database, on a connection that waits for them.
   const server = createControlDatabase({
@@ -242,7 +249,7 @@ export async function removeWorkspace(
           : `${slug} is another workspace than when this was asked: look at it, and run the same words again if it is to go`,
         row.id,
       );
-      return { said, refused: true, changed: true };
+      return { said, refused: true, why: "changed" };
     }
     if (row === undefined) {
       const { dropped = 0, held = [], rows = [] } = (await sweep(options, server)) ?? {};
@@ -258,6 +265,7 @@ export async function removeWorkspace(
         ].join("; "),
       );
     }
+    await lock.isAt(row.id);
     if (row.databaseUrlSealed !== null) {
       return await refused(
         `${slug} keeps its database at another server, which this deployment's role may not take away`,
