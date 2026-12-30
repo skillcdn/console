@@ -308,7 +308,7 @@ export async function checkWorkspaces(
       amissOf(whose, [doorAmiss(door, true)]);
     }
   }
-  for (const lent of await readLent(control)) {
+  for (const lent of await readLent(control, names)) {
     const whose = rowOfRole(lent.role);
     if (whose === undefined) {
       amiss.push(amissLine(lentAmiss(lent, "the role")));

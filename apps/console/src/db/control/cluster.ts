@@ -343,13 +343,17 @@ export interface Lent {
 
 /**
  * The memberships by which the role that asks holds what a workspace's role holds, or may become
- * it, and those by which a workspace's role may become its plugin's (`lendPluginRole`). None
- * stands for longer than a statement of the console's or an operator's needs it: one that was cut
- * off before its end leaves one.
+ * it, and those by which one of the workspaces named may become its plugin's (`lendPluginRole`):
+ * another deployment's at the same server is that one's to read and to take back. None stands for
+ * longer than a statement of the console's or an operator's needs it: one that was cut off before
+ * its end leaves one.
  */
-export async function readLent(control: ControlDatabase): Promise<Lent[]> {
+export async function readLent(
+  control: ControlDatabase,
+  names: readonly string[],
+): Promise<Lent[]> {
   const { rows } = await controlDrizzleOf(control).execute<{ [Key in keyof Lent]: Lent[Key] }>(
-    sql`select r.rolname::text as role, m.rolname::text as member, pg_get_userbyid(a.grantor)::text as by, a.admin_option as admin, a.inherit_option as inherit, a.set_option as set from pg_auth_members a join pg_roles r on r.oid = a.roleid join pg_roles m on m.oid = a.member where r.rolname ~ ${WORKSPACE_ROLE_NAME.source} and ((m.rolname = current_user and (a.inherit_option or a.set_option)) or (m.rolname = split_part(r.rolname, '_p_', 1) and a.set_option)) order by 1, 2, 3`,
+    sql`select r.rolname::text as role, m.rolname::text as member, pg_get_userbyid(a.grantor)::text as by, a.admin_option as admin, a.inherit_option as inherit, a.set_option as set from pg_auth_members a join pg_roles r on r.oid = a.roleid join pg_roles m on m.oid = a.member where r.rolname ~ ${WORKSPACE_ROLE_NAME.source} and ((m.rolname = current_user and (a.inherit_option or a.set_option)) or (m.rolname = split_part(r.rolname, '_p_', 1) and m.rolname = any(${namesOf(names)}) and a.set_option)) order by 1, 2, 3`,
   );
   return rows;
 }

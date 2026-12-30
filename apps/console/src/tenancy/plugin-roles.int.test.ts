@@ -400,7 +400,7 @@ describe("what a plugin's role is lent for", () => {
       });
       services.push(service);
       await service.provision("given");
-      expect(await readLent(control)).toEqual([]);
+      expect(await readLent(control, [row.databaseName])).toEqual([]);
       await service.purge("given");
     } finally {
       await maker.close();

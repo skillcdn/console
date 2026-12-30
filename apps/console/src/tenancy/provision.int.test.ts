@@ -1222,7 +1222,7 @@ describe("what a mend lends the control database's role", () => {
     // Whichever statement is the last that arrived.
     for (const most of [2, 3, 4]) {
       await pasted(...lends.slice(0, most));
-      expect(await readLent(control), String(most)).toEqual([]);
+      expect(await readLent(control, [acme.databaseName]), String(most)).toEqual([]);
     }
 
     const holds = `  acme (${acme.databaseName}): the control database's role holds what its role ${role} holds, or may become it: it administers that role, and is lent the rest only for as long as a mend runs; mend it with: `;
@@ -1261,7 +1261,7 @@ describe("what a mend lends the control database's role", () => {
       const verifier = scramVerifier(randomBytes(18).toString("base64url"));
       await makeWorkspaceRole(maker, { name, verifier, connections: 2 });
       expect((await readRoles(maker, [name])).get(name)?.given).toHaveLength(1);
-      expect(await readLent(maker)).toEqual([]);
+      expect(await readLent(maker, [name])).toEqual([]);
     } finally {
       await maker.close();
       await admin.query(`alter role "${controlRole}" reset createrole_self_grant`);
@@ -1465,6 +1465,37 @@ describe("a workspace's role at the door of a database that is not its own", () 
         await session.end().catch(() => {});
       }
       await dropping;
+    }
+  });
+});
+
+describe("what another deployment at the server left lent", () => {
+  it("is named by that one's check, and is nothing of this one's", async () => {
+    const { config } = deployment;
+    const { acme } = await twoWorkspaces();
+    const role = `"${acme.databaseName}"`;
+    const plugin = `${acme.databaseName}_p_club`;
+    deployment.dropLater("role", plugin);
+    const session = new Client({ connectionString: config.control.url });
+    await session.connect();
+    try {
+      await session.query(`create role "${plugin}" nologin noinherit connection limit 2`);
+      await session.query(`grant "${plugin}" to ${role} with inherit true, set true`);
+      const [line = ""] = (await checked()).lines.filter((one) => one.includes(plugin));
+      expect(line).toContain(
+        `: the role ${role} may become its plugin's role "${plugin}": it holds what`,
+      );
+      const beside = await runWorkspaceAdmin(weak.config, ["workspace", "check"], {
+        control: weak.control,
+        clock: { now: () => new Date(now.getTime() - 60_000) },
+      });
+      expect("said" in beside ? beside.said : "").toMatch(/^[0-9]+ (?:workspaces?: each|of what)/);
+      expect("said" in beside ? beside.said : "").not.toContain(acme.databaseName);
+      await mendBy(line);
+      expect(await checked()).toMatchObject({ refused: false });
+    } finally {
+      await session.query(`drop role if exists "${plugin}"`);
+      await session.end();
     }
   });
 });

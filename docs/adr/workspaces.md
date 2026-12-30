@@ -64,7 +64,7 @@ A workspace's role makes neither databases nor roles, so the control database's 
 That role makes roles and databases and needs no more: a superuser, or one that may become one, is refused, and a server older than 16, where it could give itself any other.
 Every right, and who is let in, is read back from the catalogue, since PostgreSQL only warns of a grant it could not make; a workspace stays `making`, served to nobody, until all holds.
 One server does not keep apart who waits at a database's door, which any role may hold up by naming it: the check says who does, with what the control database's role runs to end it, and asks for no standing right over sessions (`pg_signal_backend`).
-What that role lends itself for a mend it gives back in the same transaction, and what stayed lent, to it or to a workspace's role over its plugin's, is named as any other breach is.
+What that role lends itself for a mend it gives back in the same transaction, and what stayed lent, to it or to the role of a workspace of its own over its plugin's, is named as any other breach is; what another deployment at the server left lent is that one's to name.
 What is amiss at a workspace's own database, or its role let in at the control database, keeps that workspace from being made and from being served, and no other: one whose database is open is named in the log by whichever process finds it.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query can forget.
 Rejected: the workspace's role as its database's owner, which lets in whom it likes and so stopped every other's making; a schema a workspace with row security, where one missed policy shows another's rows; one role for every database.
