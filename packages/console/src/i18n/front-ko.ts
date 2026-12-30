@@ -15,7 +15,7 @@ export const frontKo: FrontWords = {
     title: "워크스페이스",
     lead: "워크스페이스마다 주소가 따로 있습니다. 로그인해 내 워크스페이스를 찾거나, 그 주소를 바로 여세요.",
     mine: "내 워크스페이스",
-    operate: "워크스페이스 돌보기",
+    operate: "워크스페이스 관리",
   },
 
   away: {
@@ -72,7 +72,7 @@ export const frontKo: FrontWords = {
 
   signIn: {
     title: "운영자",
-    lead: "로그인하면 이 배포의 워크스페이스들을 돌볼 수 있습니다.",
+    lead: "로그인하면 이 배포의 워크스페이스를 관리할 수 있습니다.",
     with: (provider) => `${asWay(provider)} 로그인`,
     going: (provider) => `${asWay(provider)} 가는 중…`,
     none: "로그인할 방법이 아직 설정되지 않았습니다.",
@@ -104,7 +104,7 @@ export const frontKo: FrontWords = {
       body: "첫 워크스페이스를 만들고 관리자를 지정하세요.",
     },
     noneFound: "그런 이름의 워크스페이스가 없습니다.",
-    stopped: "만들다 멈춤",
+    stopped: "도중에 멈춤",
     behind: "이전 버전",
     notServed: "열리지 않음",
     near: "한도에 가까움",
@@ -161,8 +161,8 @@ export const frontKo: FrontWords = {
     },
 
     usage: {
-      title: "담고 있는 것",
-      unread: "담고 있는 것을 읽지 못했습니다.",
+      title: "사용량",
+      unread: "사용량을 읽지 못했습니다.",
       readAt: "읽은 때",
     },
 
@@ -202,7 +202,7 @@ export const frontKo: FrontWords = {
     },
 
     troubles: {
-      title: "잘못된 것",
+      title: "문제",
       lead: (days) => `종류별로 셉니다. 지금 상태와 최근 ${days}일의 실행입니다.`,
       none: "없습니다.",
       kind: "종류",
@@ -286,7 +286,7 @@ export const frontKo: FrontWords = {
     hostHintAlone: "team.example.com처럼 이름 하나를 적습니다. 이 배포로 연결되어야 합니다.",
     administrator: "첫 관리자",
     administratorHint:
-      "깃 호스트의 로그인 또는 Google 주소입니다. 이 사람이 로그인해 다른 사람들을 들입니다.",
+      "깃 호스트의 로그인 또는 Google 주소입니다. 이 사람이 로그인해 다른 사람을 추가합니다.",
     submit: "워크스페이스 만들기",
   },
 
@@ -311,14 +311,14 @@ export const frontKo: FrontWords = {
     none: "아직 없습니다.",
     anyone: "링크를 받은 누구나",
     only: (login) => `${login} 계정만`,
-    until: "끝나는 때",
-    takeBack: "거두기",
+    until: "만료",
+    takeBack: "초대 취소",
     standing: {
       open: "열림",
-      begun: "쓰는 중",
-      used: "씀",
-      over: "끝남",
-      revoked: "거둠",
+      begun: "만드는 중",
+      used: "사용함",
+      over: "만료됨",
+      revoked: "취소됨",
     },
   },
 
@@ -335,7 +335,7 @@ export const frontKo: FrontWords = {
       before: "이전",
       after: "이후",
       until: "끝나는 때",
-      bounds: "따로 준 것",
+      bounds: "따로 준 한도",
       host: "주소",
       step: "단계",
       said: "이유",
@@ -344,7 +344,7 @@ export const frontKo: FrontWords = {
       resumed: "만들다 만 것에 이어서",
       unlisted: "앞서 지정했다가 뺀 관리자",
       read: "보기만 함",
-      given_up: "받아들이다 만 것을 그만둠",
+      given_up: "가져오다가 그만둠",
     },
     acts: {
       "operator grant": "운영자 지정",
@@ -352,7 +352,7 @@ export const frontKo: FrontWords = {
       "operator sign-in": "로그인",
       "operator list": "운영자 목록 확인",
       "invitation new": "초대 만들기",
-      "invitation revoke": "초대 거두기",
+      "invitation revoke": "초대 취소",
       "workspace new": "워크스페이스 만들기",
       "workspace list": "워크스페이스 목록 확인",
       "workspace check": "워크스페이스 점검",
@@ -361,9 +361,9 @@ export const frontKo: FrontWords = {
       "workspace host": "주소 변경",
       "workspace suspend": "중지",
       "workspace resume": "다시 열기",
-      "workspace delete": "삭제",
+      "workspace delete": "지우기",
       "workspace export": "내보내기",
-      "workspace adopt": "기존 콘솔 받아들이기",
+      "workspace adopt": "기존 콘솔 가져오기",
       "workspace rotate": "시크릿 교체",
       "workspace rotate forget": "이전 시크릿 지우기",
       "workspace reseal": "키 다시 잠그기",

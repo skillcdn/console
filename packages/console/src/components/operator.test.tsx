@@ -14,6 +14,7 @@ import {
   OperatorWorkspaceRows,
   RemovalForm,
   RemovalUnderWay,
+  StandingBadge,
   StandingPane,
   slugOf,
 } from "./operator.js";
@@ -143,6 +144,20 @@ describe("a making", () => {
       />,
     );
     expect(goesOn).not.toContain("<button");
+  });
+});
+
+describe("a workspace that stopped half-way", () => {
+  it("is said to have stopped, in words that hold for its making and for its end", () => {
+    for (const over of [
+      { state: "making", making: { step: "schema", stopped: true, why: null, invited: false } },
+      { state: "deleting", removing: { stopped: true, why: null } },
+    ] as const) {
+      const badge = <StandingBadge workspace={workspaceOf(over)} />;
+      expect(drawn(badge)).toContain(frontEn.list.stopped);
+      // Not a word of making in it: one that is being taken away is not being made.
+      expect(drawnIn(KOREAN, badge)).toContain(">도중에 멈춤<");
+    }
   });
 });
 
