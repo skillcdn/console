@@ -39,12 +39,16 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    REVOKE console_control FROM CURRENT_USER;
    ```
 
-   Where the second step said statements to run before the copy, run them now, as that role in the workspace's database, for instance:
+   Where the second step said statements to run before the copy, run them now as it said them, as that role in the workspace's database, for instance:
 
    ```sh
-   psql --username=acme_copy --dbname=cw_0123456789abcdef --command='alter policy own on plugin_notes.pages to public; alter table plugin_notes.pages no force row level security;'
+   psql --set=ON_ERROR_STOP=1 --username=acme_copy --dbname=cw_0123456789abcdef <<'END'
+   alter policy own on plugin_notes.pages to public;
+   alter table plugin_notes.pages no force row level security;
+   END
    ```
 
+   They carry names a plugin chose, which end nothing there; in an argument of the command, between quotes, one could.
    The workspace works on with them, since nobody but its own roles comes to those tables.
    Then the command it says, in a shell whose files their owner alone reads (`umask 077`):
 
@@ -52,7 +56,8 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    pg_dump --format=custom --no-owner --no-privileges --username=acme_copy --dbname=cw_0123456789abcdef > console-backup-acme.dump
    ```
 
-   Where the workspace stays, the statements for what is restored are run here too, as the same role.
+   Where the workspace stays, the statements for what is restored are run here too, as the same role and the same way.
+   Until they were, each later export says them again.
    And at once, as the first user again: `DROP ROLE acme_copy;`.
    Until it is dropped the workspace is not held apart from that role: `admin workspace check` says so, the console serves this one to nobody new, and no other is made.
 4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it.
@@ -79,10 +84,12 @@ On the smallest install ([README.md](README.md#the-smallest-install-and-a-closed
 
    The board that was live is kept, as after every restore ([upgrading.md](upgrading.md#restoring-a-backup)), and all of the copy belongs to this console, whichever role it was read as.
    A plugin goes on with what it kept once your image carries it ([Plugins in the image](README.md#plugins-in-the-image)): one with a schema of its own is given what the copy holds of it as the console starts.
-   Where statements for what is restored came along, run them now, for instance:
+   Where statements for what is restored came along, run them now, on standard input as here:
 
    ```sh
-   docker compose exec -T postgres psql -U console -d console --command='alter table plugin_notes.pages force row level security;'
+   docker compose exec -T postgres psql -U console -d console -v ON_ERROR_STOP=1 <<'END'
+   alter table plugin_notes.pages force row level security;
+   END
    ```
 
 3. **Give the console the workspace's secret** as the one before its own, and seal everything again under its own:

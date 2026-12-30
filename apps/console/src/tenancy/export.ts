@@ -2,9 +2,8 @@ import { resolve } from "node:path";
 import { createBucketStore } from "../adapters/bucket.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { CONNECT_MS, createDatabase, type Database } from "../db/client.js";
-import { recordOperatorAct } from "../db/control/audit.js";
+import { lastDone, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
-import { plainly } from "../db/control/cluster.js";
 import { anyErasureGoing } from "../db/queries/erasure.js";
 import { type AroundACopy, aroundACopy } from "../db/queries/row-security.js";
 import type { Logger } from "../logger.js";
@@ -30,6 +29,53 @@ import { Unwritten, type Writing, writeOut } from "./written-out.js";
 
 /** The page an operator follows, as the repository and the bundle carry it. */
 const PAGE = 'deploy/moving.md, "A workspace becomes a console of its own"';
+
+/** What the operator's record calls it. */
+const EXPORT = "workspace export";
+
+/** How many characters of tables one string of the record's detail is given, and how many strings: what it keeps of each. */
+const TABLES_IN_ONE = 300;
+const TABLES_IN_ALL = 20;
+
+/**
+ * The tables an export has taken out of their row security, as its line of the record keeps them:
+ * so many names to a string, a line each, and how many there are, where not all of them fit.
+ */
+function tablesKept(tables: readonly string[]): Record<string, unknown> {
+  const strings: string[] = [];
+  for (const table of tables.map(onOneLine)) {
+    const last = strings.at(-1);
+    if (last !== undefined && last.length + 1 + table.length <= TABLES_IN_ONE) {
+      strings[strings.length - 1] = `${last}\n${table}`;
+    } else {
+      strings.push(table);
+    }
+  }
+  return tables.length === 0
+    ? {}
+    : { forced: strings.slice(0, TABLES_IN_ALL), forced_in_all: tables.length };
+}
+
+/**
+ * Whether a table was under its row security for its owner too at the export before this one,
+ * which said to take it out and to put it back. Where that one could not write all of them down,
+ * every table that is under row security at all counts as one: one too many is seen by whoever
+ * runs the statements, and one too few by nobody.
+ */
+function forcedAt(
+  detail: Readonly<Record<string, unknown>> | undefined,
+): (table: string) => boolean {
+  const kept = new Set(
+    (Array.isArray(detail?.forced) ? detail.forced : [])
+      .filter((one) => typeof one === "string")
+      .flatMap((one) => one.split("\n")),
+  );
+  const all = typeof detail?.forced_in_all === "number" && detail.forced_in_all > kept.size;
+  return (table) => all || kept.has(onOneLine(table));
+}
+
+/** A statement with a name somebody else chose in it, or that name, on one line with nothing in it a terminal acts on. */
+const onOneLine = (words: string): string => words.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "?");
 
 export interface ExportOptions {
   readonly config: WorkspacesConfig;
@@ -77,7 +123,7 @@ export async function exportWorkspace(
     workspaceId?: string,
   ): Promise<{ readonly said: string; readonly refused: true }> => {
     await recordOperatorAct(control, {
-      act: "workspace export",
+      act: EXPORT,
       workspaceId,
       outcome: "refused",
       detail: { slug },
@@ -109,7 +155,10 @@ export async function exportWorkspace(
     applicationName: `${APP_NAME}-admin`,
   });
   try {
-    around = await aroundACopy(database);
+    around = await aroundACopy(
+      database,
+      forcedAt((await lastDone(control, EXPORT, row.id))?.detail),
+    );
     if (bucket !== undefined) {
       // Before the list is read: one that ends meanwhile took objects the list may name.
       erasing = await erasureGoesOn(database, logger);
@@ -161,10 +210,10 @@ export async function exportWorkspace(
   }
   try {
     await recordOperatorAct(control, {
-      act: "workspace export",
+      act: EXPORT,
       workspaceId: row.id,
       outcome: "done",
-      detail: { slug },
+      detail: { slug, ...tablesKept(around.forced) },
       now,
     });
   } catch (error) {
@@ -172,6 +221,7 @@ export async function exportWorkspace(
     await takeBack();
     throw error;
   }
+  const copier = `${slug.replaceAll("-", "_")}_copy`;
   return {
     said: [
       row.state === "suspended"
@@ -179,16 +229,20 @@ export async function exportWorkspace(
         : `${slug} is served, and what is written after its copy is not in it: admin workspace suspend ${slug} first, where it is to leave. To copy it:`,
       `  its rows: the database ${row.databaseName}${
         row.databaseUrlSealed === null ? "" : ", at the server its row names"
-      }: pg_dump --format=custom --no-owner --no-privileges --username=${slug.replaceAll("-", "_")}_copy --dbname=${row.databaseName} > console-backup-${slug}.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
+      }: pg_dump --format=custom --no-owner --no-privileges --username=${copier} --dbname=${row.databaseName} > console-backup-${slug}.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
       ...(around.before.length === 0
         ? []
         : [
-            `  before that, as the same role in the same database, since a plugin keeps rows there under row security, which the copy or its restore would stop at: ${plainly(around.before.join(" "))}`,
+            "  before that, as the same role in the same database, since a plugin keeps rows there under row security, which the copy or its restore would stop at, these lines as they are, so that no name in them is the shell's to read:",
+            `psql --set=ON_ERROR_STOP=1 --username=${copier} --dbname=${row.databaseName} <<'END'`,
+            ...around.before.map(onOneLine),
+            "END",
           ]),
       ...(around.after.length === 0
         ? []
         : [
-            `  once it is restored, in the copy, and here too where ${slug} stays: ${plainly(around.after.join(" "))}`,
+            `  once it is restored, in the copy, and here too where ${slug} stays, handed to psql the same way:`,
+            ...around.after.map(onOneLine),
           ]),
       bucket === undefined
         ? "  its files: rows of that database, copied with it"

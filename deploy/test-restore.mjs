@@ -314,11 +314,13 @@ function pageFrom(page, mark) {
 
 /** The first commands of a page after a mark in it, as whoever keeps a console reads them. */
 function commandsOf(page, mark, language = "sh") {
-  const commands = new RegExp(`\\n *\`\`\`${language}\\n([\\s\\S]*?)\\n *\`\`\`\\n`, "u").exec(
-    pageFrom(page, mark),
-  )?.[1];
+  const [, indent, commands] =
+    new RegExp(`\\n( *)\`\`\`${language}\\n([\\s\\S]*?)\\n *\`\`\`\\n`, "u").exec(
+      pageFrom(page, mark),
+    ) ?? [];
   expect(commands !== undefined, `${page} names no ${language} after "${mark.trim()}"`);
-  return commands;
+  // Those of a step stand under it, and are read without that, as the page shows them.
+  return commands.replace(new RegExp(`^${indent}`, "gmu"), "");
 }
 
 const FOLDER = '"$RIG/backup"';

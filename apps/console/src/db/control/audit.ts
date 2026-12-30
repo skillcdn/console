@@ -108,14 +108,14 @@ export function listOperatorActs(
     .limit(limit);
 }
 
-/** When an act was last done to a workspace, as the record has it; nothing where it holds none. */
-export async function lastDoneAt(
+/** When an act was last done to a workspace, and with what, as the record has it; nothing where it holds none. */
+export async function lastDone(
   control: ControlDatabase,
   act: string,
   workspaceId: string,
-): Promise<Date | undefined> {
+): Promise<{ readonly at: Date; readonly detail: Readonly<Record<string, unknown>> } | undefined> {
   const [row] = await controlDrizzleOf(control)
-    .select({ at: operatorAudit.at })
+    .select({ at: operatorAudit.at, detail: operatorAudit.detail })
     .from(operatorAudit)
     .where(
       and(
@@ -126,7 +126,7 @@ export async function lastDoneAt(
     )
     .orderBy(desc(operatorAudit.at), desc(operatorAudit.id))
     .limit(1);
-  return row?.at;
+  return row;
 }
 
 /** One act of the record as an operator reads it: who did it, and what the workspace is called now. */

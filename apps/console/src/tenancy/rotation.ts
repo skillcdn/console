@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { WorkspacesConfig } from "../config/config.js";
-import { lastDoneAt, recordOperatorAct } from "../db/control/audit.js";
+import { lastDone, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { beginWorkspaceRotation, forgetWorkspaceSecretBefore } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
@@ -216,7 +216,7 @@ export async function forgetWorkspaceSecret(
   }
   // The turn's age, by the record the turn was written with. One the record does not hold, or
   // one after this run's own clock, is not known to be old: the secret is kept.
-  const turnedAt = await lastDoneAt(control, TURN, row.id);
+  const turnedAt = (await lastDone(control, TURN, row.id))?.at;
   if (turnedAt === undefined) {
     await record("refused", row.id);
     return {

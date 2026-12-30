@@ -377,31 +377,126 @@ describe("a workspace whose plugin keeps rows under row security", () => {
     const copying = ["set row_security = off", "select id from plugin_notes.pages"];
     await expect(asCopier(...copying)).rejects.toThrow(/would be affected by row-level security/);
 
-    const said = await say(inRows, "export", "shielded", "--to", join(out, "shielded.env"));
+    const lines = async (file: string): Promise<string[]> => {
+      const said = await say(inRows, "export", "shielded", "--to", join(out, file));
+      return "said" in said ? said.said.split("\n").slice(2) : [];
+    };
     const before = [
       'alter policy "Of both" on plugin_notes.pages to public;',
       "alter policy ours on plugin_notes.pages to public;",
       "alter policy own on plugin_notes.pages to public;",
       "drop policy theirs on plugin_notes.pages;",
       "alter table plugin_notes.pages no force row level security;",
-    ].join(" ");
+    ];
     const after = "alter table plugin_notes.pages force row level security;";
-    expect("said" in said && said.said.split("\n").slice(2, 4)).toEqual([
-      `  before that, as the same role in the same database, since a plugin keeps rows there under row security, which the copy or its restore would stop at: ${before}`,
-      `  once it is restored, in the copy, and here too where shielded stays: ${after}`,
+    const restored =
+      "  once it is restored, in the copy, and here too where shielded stays, handed to psql the same way:";
+    const files = "  its files: rows of that database, copied with it";
+    expect((await lines("shielded.env")).slice(0, 11)).toEqual([
+      "  before that, as the same role in the same database, since a plugin keeps rows there under row security, which the copy or its restore would stop at, these lines as they are, so that no name in them is the shell's to read:",
+      `psql --set=ON_ERROR_STOP=1 --username=shielded_copy --dbname=${name} <<'END'`,
+      ...before,
+      "END",
+      restored,
+      after,
+      files,
     ]);
-    await asCopier(before);
+    await asCopier(before.join(" "));
     expect(await asCopier(...copying)).toEqual([{ id: 1 }]);
     const open = ["Of both", "everyones", "ours", "own"].map((policy) => ({ policy, roles: [] }));
     expect(await state()).toEqual({ policies: open, forced: [{ table: "quiet" }] });
-    // Asked again it has nothing more to say.
-    const again = await say(inRows, "export", "shielded", "--to", join(out, "shielded-2.env"));
-    expect("said" in again && again.said).not.toContain("before that");
-    expect("said" in again && again.said).not.toContain("once it is restored");
+    // Asked again, it says what has to be put back still, however often, and nothing else: a table
+    // that was never held to it for its owner is none of that.
+    for (const file of ["shielded-2.env", "shielded-3.env"]) {
+      expect((await lines(file)).slice(0, 3), file).toEqual([restored, after, files]);
+    }
     await asCopier(after);
     expect(await state()).toEqual({
       policies: open,
       forced: [{ table: "pages" }, { table: "quiet" }],
+    });
+    // It is as it was, and is taken out for the next copy alone.
+    expect((await lines("shielded-4.env")).slice(1, 7)).toEqual([
+      `psql --set=ON_ERROR_STOP=1 --username=shielded_copy --dbname=${name} <<'END'`,
+      "alter table plugin_notes.pages no force row level security;",
+      "END",
+      restored,
+      after,
+      files,
+    ]);
+
+    // Whatever a plugin calls a thing is a line of what psql reads, and neither ends that nor is
+    // the shell's; and more tables than the record has room for are said again all the same.
+    const many = Array.from({ length: 90 }, (_, at) => `"${"a table of many ".repeat(3)}${at}"`);
+    const [ends, breaks] = ["';touch taken;:'", "own\nEND\ntouch taken"];
+    await asAdmin(
+      `set role ${plugin}`,
+      `create policy "${ends}" on plugin_notes.pages to ${plugin} using (true)`,
+      `create policy "${breaks}" on plugin_notes.pages to ${plugin} using (true)`,
+      ...many.flatMap((table) => [
+        `create table plugin_notes.${table} (id int)`,
+        `alter table plugin_notes.${table} enable row level security, force row level security`,
+      ]),
+    );
+    const told = await lines("shielded-5.env");
+    const start = told.findIndex((line) => line.endsWith("<<'END'"));
+    const end = told.indexOf("END");
+    const handed = told.slice(start + 1, end);
+    expect(handed).toHaveLength(2 + 1 + many.length);
+    expect(handed).toContain(`alter policy "${ends}" on plugin_notes.pages to public;`);
+    expect(handed).toContain('alter policy "own?END?touch taken" on plugin_notes.pages to public;');
+    expect(handed.every((line) => line.startsWith("alter ") && line.endsWith(";"))).toBe(true);
+    await asCopier(...handed.filter((line) => !line.includes("own?END")));
+    const back = (await lines("shielded-6.env")).filter((line) =>
+      /(?<! no) force row level/.test(line),
+    );
+    expect(back).toEqual(
+      // Every table that is under row security at all, where the record names only the first of them.
+      expect.arrayContaining([
+        after,
+        ...many.map((table) => `alter table plugin_notes.${table} force row level security;`),
+      ]),
+    );
+  }, 180_000);
+
+  it("puts back what the record could hold of it, and nothing that was never taken out", async () => {
+    const { databaseName } = await inRows.make("shielding");
+    const within = async (...statements: string[]) => {
+      const session = new Client({ connectionString: inRows.adminUrlOf(databaseName) });
+      await session.connect();
+      try {
+        for (const statement of statements) {
+          await session.query(statement);
+        }
+      } finally {
+        await session.end();
+      }
+    };
+    const tables = Array.from({ length: 24 }, (_, at) => `plugin_notes.one_${at}`).sort();
+    await within(
+      "create schema plugin_notes",
+      ...tables.flatMap((table) => [
+        `create table ${table} (id int)`,
+        `alter table ${table} enable row level security, force row level security`,
+      ]),
+      "create table plugin_notes.open (id int)",
+      "alter table plugin_notes.open enable row level security",
+    );
+    const back = async (file: string) => {
+      const said = await say(inRows, "export", "shielding", "--to", join(out, file));
+      return "said" in said
+        ? said.said.split("\n").filter((line) => /(?<! no) force row level/.test(line))
+        : [];
+    };
+    const every = tables.map((table) => `alter table ${table} force row level security;`);
+    expect(await back("shielding.env")).toEqual(every);
+    await within(...tables.map((table) => `alter table ${table} no force row level security`));
+    expect(await back("shielding-2.env")).toEqual(every);
+    const [act] = await listOperatorActs(inRows.control, 1);
+    expect(act?.detail).toEqual({
+      slug: "shielding",
+      forced: expect.any(Array),
+      forced_in_all: tables.length,
     });
   }, 120_000);
 
