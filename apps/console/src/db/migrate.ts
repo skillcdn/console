@@ -47,6 +47,25 @@ export function shippedMigrations(folder: string = MIGRATIONS_FOLDER): readonly 
 }
 
 /**
+ * The statement that makes a routine of the board's schema, as the last migration that makes it
+ * has it, written to take the place of whatever stands under its name. A routine is made by hand
+ * in a migration, since the schema's generator knows none, and `name` is spelled as it is there.
+ */
+export function routineStatement(name: string): string {
+  const makes = /^CREATE (?:OR REPLACE )?FUNCTION /;
+  const statement = shippedMigrations()
+    .flatMap((tag) =>
+      readFileSync(`${MIGRATIONS_FOLDER}/${tag}.sql`, "utf8").split("--> statement-breakpoint"),
+    )
+    .map((text) => text.replace(/^(?:\s|--.*\n)*/, ""))
+    .findLast((text) => makes.test(text) && text.replace(makes, "").startsWith(`${name}(`));
+  if (statement === undefined) {
+    throw new Error(`no migration makes the routine ${name}`);
+  }
+  return statement.replace(makes, "CREATE OR REPLACE FUNCTION ");
+}
+
+/**
  * Reads the newest migration of the board's schema applied to a database, and hands its tag to
  * `note` under the migrations' lock: `null` where none ever was. No run migrates the database
  * between what is read here and what `note` writes of it elsewhere, and a run that migrates it

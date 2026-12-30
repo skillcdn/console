@@ -138,6 +138,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
 `suspend` keeps a workspace as it is, read and not changed; `resume` serves it again.
 `export` says how one is copied out, with its secret, which no copy carries, and each of its files by name: never by a prefix, which may be the deployment's own, over everybody's.
 `adopt` takes a console in where its database is: what can refuse it is read first, then everything there is the workspace's role's alone, sealed again under a secret of its own.
+A plugin's row policies are turned to whoever works there now.
 No session opens a console's database with more than its own plain role holds, not to read, hand over or copy it: what was left there may run for whoever opens it.
 `delete` serves a workspace to nobody, then removes its database, its roles, its files and last its row, which names it while anything of it is left but a role that is shut for good, its sessions ended.
 Each step goes on from what the server and the bucket show, never from a list kept beside them, so the same words finish a run that stopped anywhere, and what could not be removed is said.

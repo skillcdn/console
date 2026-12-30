@@ -168,10 +168,11 @@ Then go on with that database: the console stays stopped from its backup on, or 
 ### What an adoption changes
 
 - **Whose it is.** The database is the deployment's and closed to every role but the workspace's own, which owns everything in it.
-  Whatever anybody was granted there before is granted no more, and the address the console signed in with opens nothing.
+  Whatever anybody was granted there before, or was to be granted on what is made later, is granted no more, and the address the console signed in with opens nothing.
 - **Its secret.** What it keeps sealed is sealed again under a secret drawn for the workspace, and the one it came with is kept no more.
   Nobody is signed out by that, and nothing has to be entered again.
 - **Who is let in.** A workspace reads no `GITHUB_ORG`, no `GOOGLE_WORKSPACE_DOMAIN` and no `ADMINS`: everybody who is in stays in, listed as members are, and whoever the organization or the domain would have let in later is let in by an administrator, on the People page.
 - **Its plugins** are those the deployment's image carries ([Plugins in the image](README.md#plugins-in-the-image)): one that was on goes on with what it kept where the image has it.
+  A row policy that named the role a plugin worked by names the one it works by now.
   What the others keep stays in the workspace's database, and goes along where it leaves again.
 - **Its other settings** are the deployment's from then on: the provider's app, the bounds, the address of the skills.

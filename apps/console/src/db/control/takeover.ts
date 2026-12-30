@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { answeredWithin, CONNECT_MS, sslOf } from "../client.js";
+import { routineStatement } from "../migrate.js";
+import { NAMING_POLICIES, type NamingPolicy, turnedTo } from "../policies.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 import { type Given, made, WORKSPACE_DATABASE_NAME } from "./cluster.js";
 
@@ -29,6 +31,12 @@ const LOCK_MS = 10_000;
 
 /** The database a server keeps for whoever has none to name: nobody's console is taken out of it. */
 const MAINTENANCE_DATABASE = "postgres";
+
+/** The one routine of the console's own, in the schema that no plugin may use. */
+const CONSOLES_ROUTINE = {
+  made: '"feed_order"."writers_ended"',
+  name: "feed_order.writers_ended(text)",
+};
 
 /** A role as the server has it, by the powers a console's own never needs. */
 export interface PoweredRole {
@@ -64,6 +72,8 @@ export interface FormerDatabase {
   readonly board: boolean;
   /** What is in it that no console and no plugin puts there, and that would not be taken over: a kind and a name each. */
   readonly foreign: readonly string[];
+  /** The logical replication slots that read it, which are the server's and not the database's. */
+  readonly slots: readonly string[];
   /** The roles that own something in it and that the address's role does not hold. */
   readonly withheld: readonly string[];
   /** The roles beside its owner that own something in it: a plugin's, as a rule. */
@@ -81,8 +91,9 @@ export interface FormerSession {
   migratedTo(): Promise<number | undefined>;
   /**
    * Makes everything in the database the role's, and takes what anybody else was granted on any
-   * of it, in one transaction: all of it or nothing. Answers what is not so after it; empty where
-   * all of it is.
+   * of it, in one transaction: all of it or nothing. The console's own routine is written anew,
+   * as the migrations have it, and a plugin's row policies name the role where they named whoever
+   * worked there. Answers what is not so after it; empty where all of it is.
    */
   handOver(role: string): Promise<readonly string[]>;
   end(): Promise<void>;
@@ -139,31 +150,59 @@ const GRANTS = `
          left join pg_catalog.pg_roles r on r.oid = x.grantee
    where x.grantee = 0 or r.rolname is distinct from $1`;
 
-/** Every right a role gives beforehand on what it will make there, to another than itself. */
+/**
+ * What a role settled beforehand for what it will make there, given or withheld, with everybody
+ * the settling names; no name for `PUBLIC`. Such a line is about the role that is on it, and
+ * keeps it from being dropped.
+ */
 const DEFAULTS = `
-  select distinct pg_catalog.pg_get_userbyid(d.defaclrole)::pg_catalog.text as role, n.nspname::pg_catalog.text as schema,
+  select pg_catalog.pg_get_userbyid(d.defaclrole)::pg_catalog.text as role, n.nspname::pg_catalog.text as schema,
          case d.defaclobjtype when 'r' then 'tables' when 'S' then 'sequences' when 'f' then 'routines' when 'T' then 'types' when 'n' then 'schemas' else 'large objects' end as kind,
-         r.rolname::pg_catalog.text as grantee
-    from pg_catalog.pg_default_acl d
-         left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace
-         cross join lateral pg_catalog.aclexplode(d.defaclacl) x
-         left join pg_catalog.pg_roles r on r.oid = x.grantee
-   where x.grantee <> d.defaclrole
-     -- What PUBLIC holds on a routine and a type unless told otherwise is no right anybody gave.
-     and not (x.grantee = 0 and d.defaclnamespace = 0 and d.defaclobjtype in ('f', 'T'))`;
+         array(select distinct r.rolname::pg_catalog.text from pg_catalog.aclexplode(d.defaclacl) x left join pg_catalog.pg_roles r on r.oid = x.grantee) as grantees
+    from pg_catalog.pg_default_acl d left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace`;
+
+/**
+ * What in the database is still another role's than `$1`, or granted to one, whatever kind of
+ * thing it is: the server's own list of what is in the way of dropping a role, and so the last
+ * word, for a kind that nothing above knows. The extension every database is made with is the
+ * server's own, whoever made it anew.
+ */
+const STILL_ANOTHERS = `
+  select pg_catalog.pg_describe_object(s.classid, s.objid, s.objsubid) || ' is still ' || case s.deptype when 'o' then pg_catalog.quote_ident(r.rolname) || '''s' else 'granted by or to ' || pg_catalog.quote_ident(r.rolname) end as name
+    from pg_catalog.pg_shdepend s join pg_catalog.pg_roles r on r.oid = s.refobjid
+   where s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass and s.deptype in ('o', 'a', 'i') and r.rolname <> $1
+     and s.dbid = (select d.oid from pg_catalog.pg_database d where d.datname = pg_catalog.current_database())
+     and not exists (select 1 from pg_catalog.pg_extension e where s.classid = 'pg_catalog.pg_extension'::pg_catalog.regclass and s.objid = e.oid and e.extname = 'plpgsql')`;
+
+/** Whether the schema whose row a statement calls `row` is the console's own. */
+const CONSOLES = (row: string): string => `${row}.nspname !~ '^(pg|plugin)_'`;
+
+/**
+ * Whether the table `c` rests on something of a catalogue that did not come with the server, by
+ * its columns, its indexes, its defaults or its constraints.
+ */
+const RESTS_ON = (catalogue: "pg_proc" | "pg_type"): string => `exists (
+               select 1 from pg_catalog.pg_depend d
+                where d.refclassid = 'pg_catalog.${catalogue}'::pg_catalog.regclass and d.refobjid >= 16384 and (
+                  (d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass and (d.objid = c.oid or d.objid in (select i.indexrelid from pg_catalog.pg_index i where i.indrelid = c.oid)))
+                  or (d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass and d.objid in (select a.oid from pg_catalog.pg_attrdef a where a.adrelid = c.oid))
+                  or (d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass and d.objid in (select k.oid from pg_catalog.pg_constraint k where k.conrelid = c.oid))))`;
 
 /**
  * What no console and no plugin leaves in its database, and what is not taken over: it would stay
- * another role's, run on its own, or reach out of the database. A view, a rule, row security and
- * a routine are a plugin's to have in its own schema. Beside the console's tables they would
- * stand between the console and what it reads, or be found by a statement in place of the
- * catalogue's own; a console's table that calls a routine (an index over what one answers, a
- * default, a trigger) has it run by whoever only reads the table; and a table that inherits from
- * a console's is read with it. The console has one routine of its own, and no table of its calls
- * it. It is a look at what would be in the way later, and holds nothing back by itself: who may
- * open a session here at all does (`readSigner`).
+ * another role's, run on its own, or reach out of the database. A view, a rule, a trigger, a type,
+ * row security and a routine are a plugin's to have in its own schema, and the console's tables
+ * have none of them. There they would stand between the console and what it reads, or be found by
+ * a statement in place of the catalogue's own. A console's table that calls a routine (an index
+ * over what one answers, a default, a check, or a type that brings a check of its own) has it run
+ * by whoever only reads or writes the table; so has one that a plugin's table refers to, with what
+ * hangs on that one, by whoever changes it; and a table that inherits from a console's is read
+ * with it. The console has one routine of its own, which no table of its calls, and which is let
+ * through by its form alone since `handOver` writes it anew. It is a look at what would be in the
+ * way later, and holds nothing back by itself: who may open a session here at all does
+ * (`readSigner`).
  */
-const FOREIGN = `
+export const FOREIGN = `
   select 'extension' as kind, e.extname::pg_catalog.text as name from pg_catalog.pg_extension e where e.extname <> 'plpgsql'
   union all select 'event trigger', e.evtname::pg_catalog.text from pg_catalog.pg_event_trigger e
   union all select 'foreign data wrapper', f.fdwname::pg_catalog.text from pg_catalog.pg_foreign_data_wrapper f
@@ -188,27 +227,32 @@ const FOREIGN = `
   union all select 'text search parser', t.prsname::pg_catalog.text from pg_catalog.pg_ts_parser t where t.oid >= 16384
   union all select 'text search template', t.tmplname::pg_catalog.text from pg_catalog.pg_ts_template t where t.oid >= 16384
   union all select 'view', c.relname::pg_catalog.text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-             where c.oid >= 16384 and c.relkind in ('v', 'm') and n.nspname !~ '^(pg|plugin)_'
+             where c.oid >= 16384 and c.relkind in ('v', 'm') and ${CONSOLES("n")}
   union all select 'rule', r.rulename::pg_catalog.text from pg_catalog.pg_rewrite r join pg_catalog.pg_class c on c.oid = r.ev_class join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-             where r.oid >= 16384 and r.rulename <> '_RETURN' and n.nspname !~ '^(pg|plugin)_'
+             where r.oid >= 16384 and r.rulename <> '_RETURN' and ${CONSOLES("n")}
+  union all select 'trigger on the table', c.relname::pg_catalog.text from pg_catalog.pg_trigger t join pg_catalog.pg_class c on c.oid = t.tgrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+             where not t.tgisinternal and ${CONSOLES("n")}
   union all select 'row security on the table', c.relname::pg_catalog.text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-             where c.oid >= 16384 and c.relrowsecurity and n.nspname !~ '^(pg|plugin)_'
+             where c.oid >= 16384 and ${CONSOLES("n")} and (c.relrowsecurity or c.relforcerowsecurity or exists (select 1 from pg_catalog.pg_policy p where p.polrelid = c.oid))
   union all select 'routine', p.proname::pg_catalog.text from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-             where p.oid >= 16384 and n.nspname !~ '^(pg|plugin)_' and p.oid::pg_catalog.regprocedure::pg_catalog.text <> 'feed_order.writers_ended(text)'
+             where p.oid >= 16384 and ${CONSOLES("n")}
+               -- In the form the console's own has, which is what a statement may put another body into.
+               and not (p.oid::pg_catalog.regprocedure::pg_catalog.text = '${CONSOLES_ROUTINE.name}' and p.prokind = 'f' and not p.proretset
+                        and p.prorettype = 'pg_catalog.bool'::pg_catalog.regtype and p.proargnames = '{feed}')
   union all select 'inheritance of the table', c.relname::pg_catalog.text from pg_catalog.pg_inherits i
              join pg_catalog.pg_class c on c.oid = i.inhparent join pg_catalog.pg_namespace n on n.oid = c.relnamespace
              join pg_catalog.pg_class k on k.oid = i.inhrelid join pg_catalog.pg_namespace m on m.oid = k.relnamespace
-             where c.relkind in ('r', 'p', 'f') and (n.nspname !~ '^(pg|plugin)_' or m.nspname !~ '^(pg|plugin)_')
+             where c.relkind in ('r', 'p', 'f') and (${CONSOLES("n")} or ${CONSOLES("m")})
                -- A month of the transcript is a part of it, in the schema that is theirs.
                and not (k.relispartition and k.relnamespace = c.relnamespace)
+  union all select 'foreign key', k.conname::pg_catalog.text from pg_catalog.pg_constraint k
+             join pg_catalog.pg_class c on c.oid = k.conrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+             join pg_catalog.pg_class o on o.oid = k.confrelid join pg_catalog.pg_namespace m on m.oid = o.relnamespace
+             where k.contype = 'f' and (${CONSOLES("n")}) <> (${CONSOLES("m")})
   union all select 'routine called by the table', c.relname::pg_catalog.text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-             where c.oid >= 16384 and c.relkind in ('r', 'p') and n.nspname !~ '^(pg|plugin)_' and exists (
-               select 1 from pg_catalog.pg_depend d
-                where d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass and d.refobjid >= 16384 and (
-                  (d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass and (d.objid = c.oid or d.objid in (select i.indexrelid from pg_catalog.pg_index i where i.indrelid = c.oid)))
-                  or (d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass and d.objid in (select a.oid from pg_catalog.pg_attrdef a where a.adrelid = c.oid))
-                  or (d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass and d.objid in (select k.oid from pg_catalog.pg_constraint k where k.conrelid = c.oid))
-                  or (d.classid = 'pg_catalog.pg_trigger'::pg_catalog.regclass and d.objid in (select t.oid from pg_catalog.pg_trigger t where t.tgrelid = c.oid))))`;
+             where c.oid >= 16384 and c.relkind in ('r', 'p') and ${CONSOLES("n")} and ${RESTS_ON("pg_proc")}
+  union all select 'type in the table', c.relname::pg_catalog.text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+             where c.oid >= 16384 and c.relkind in ('r', 'p') and ${CONSOLES("n")} and ${RESTS_ON("pg_type")}`;
 
 /** Whether a table is there, read by whoever may connect: asking for it by its name is refused to a role that may not use its schema. */
 const TABLE_NAMED = (schema: "public" | "drizzle", table: string): string =>
@@ -334,6 +378,9 @@ export async function openFormer(
       foreign: await names(
         `select f.kind || ' ' || pg_catalog.quote_ident(f.name) as name from (${FOREIGN}) f order by 1`,
       ),
+      slots: await names(
+        "select s.slot_name::pg_catalog.text as name from pg_catalog.pg_replication_slots s where s.database = pg_catalog.current_database() order by 1",
+      ),
       withheld: await names(
         `select distinct pg_catalog.pg_get_userbyid(o.owner)::pg_catalog.text as name
            from (select x.owner from (${OBJECTS}) x union all select d.defaclrole from pg_catalog.pg_default_acl d) o
@@ -356,6 +403,13 @@ export async function openFormer(
     return made("what is in the database could not be handed to the workspace's role", async () => {
       await session.query("begin");
       try {
+        // Whatever body it had: nothing of another's is run by the workspace from here on.
+        await session.query(routineStatement(CONSOLES_ROUTINE.made));
+        await session.query(`revoke all on routine ${CONSOLES_ROUTINE.name} from public`);
+        const { rows: policies } = await session.query<NamingPolicy>(NAMING_POLICIES);
+        const { rows: consoles } = await session.query<{ role: string }>(
+          "select pg_catalog.pg_get_userbyid(d.datdba)::pg_catalog.text as role from pg_catalog.pg_database d where d.datname = pg_catalog.current_database() union select current_user::pg_catalog.text",
+        );
         // The schemas first: a role is given a thing only in a schema it may make things in.
         const { rows: owned } = await session.query<{ kind: string; name: string }>(
           `select o.kind, o.name from (${OBJECTS}) o
@@ -364,6 +418,18 @@ export async function openFormer(
         );
         for (const one of owned) {
           await session.query(`alter ${one.kind} ${one.name} owner to ${to}`);
+        }
+        for (const one of policies) {
+          const turned = turnedTo(
+            one,
+            role,
+            consoles.map((former) => former.role),
+          );
+          if (turned !== undefined) {
+            await session.query(
+              `alter policy ${one.policy} to ${turned.map((named) => roleIn(session, named)).join(", ")}`,
+            );
+          }
         }
         const { rows: grants } = await session.query<{
           kind: string;
@@ -382,19 +448,31 @@ export async function openFormer(
           role: string;
           schema: string | null;
           kind: string;
-          grantee: string | null;
+          grantees: (string | null)[];
         }>(DEFAULTS);
-        for (const one of defaults) {
-          await session.query(
-            `alter default privileges for role ${session.escapeIdentifier(one.role)}${
-              one.schema === null ? "" : ` in schema ${session.escapeIdentifier(one.schema)}`
-            } revoke all on ${one.kind} from ${roleIn(session, one.grantee)}`,
-          );
+        for (const { role: by, schema, kind, grantees } of defaults) {
+          const settles = `alter default privileges for role ${session.escapeIdentifier(by)}${
+            schema === null ? "" : ` in schema ${session.escapeIdentifier(schema)}`
+          }`;
+          for (const grantee of grantees) {
+            await session.query(
+              `${settles} revoke all on ${kind} from ${roleIn(session, grantee)}`,
+            );
+          }
+          // In a schema nothing is left of it now. For all of them it stands in place of what the
+          // server gives by itself, and is gone once it says no other than that.
+          if (schema === null) {
+            const held = kind === "routines" || kind === "types" ? [by, null] : [by];
+            for (const grantee of held) {
+              await session.query(`${settles} grant all on ${kind} to ${roleIn(session, grantee)}`);
+            }
+          }
         }
         const amiss = await names(
           `select o.kind || ' ' || o.name || ' is still another role''s' as name from (${OBJECTS}) o where pg_catalog.pg_get_userbyid(o.owner) <> $1
            union all select g.kind || ' ' || g.name || ' is still granted to ' || coalesce(pg_catalog.quote_ident(g.grantee), 'every role') from (${GRANTS}) g
-           union all select 'what ' || pg_catalog.quote_ident(p.role) || ' makes there is still granted beforehand' from (${DEFAULTS}) p`,
+           union all select 'what ' || pg_catalog.quote_ident(p.role) || ' makes there is still settled beforehand' from (${DEFAULTS}) p
+           union all select a.name from (${STILL_ANOTHERS}) a`,
           [role],
         );
         await session.query(amiss.length === 0 ? "commit" : "rollback");

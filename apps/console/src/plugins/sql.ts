@@ -39,6 +39,7 @@ import {
   unanswered,
 } from "../db/client.js";
 import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
+import { NAMING_POLICIES, type NamingPolicy, turnedTo } from "../db/policies.js";
 import type { Logger } from "../logger.js";
 import type { Came } from "./host-share.js";
 import {
@@ -561,8 +562,10 @@ export class PluginSqlService {
   /**
    * Gives the plugin's role what is in its schema and is the console's user's: as a backup
    * restored without its owners leaves it, or a console taken in as a workspace (ADR-0370). The
-   * role would be refused all of it. The console's user may become the role for as long as this
-   * takes, and becomes it for nothing.
+   * role would be refused all of it. The row policies of those tables that named whoever the
+   * plugin worked as there name the role instead: where row security holds for a table's owner
+   * too, the plugin would find it empty. The console's user may become the role for as long as
+   * this takes, and becomes it for nothing.
    */
   private async giveOwn(key: string): Promise<void> {
     const db = drizzleOf(this.options.database);
@@ -599,12 +602,26 @@ export class PluginSqlService {
       return;
     }
     const role = quoted(this.roles.nameOf(key));
+    const { rows: policies } = await db.execute<NamingPolicy & Record<string, unknown>>(
+      sql.raw(NAMING_POLICIES),
+    );
+    const turned = policies
+      .filter((one) => one.schema === schema)
+      .flatMap((one) => {
+        const roles = turnedTo(one, this.roles.nameOf(key));
+        return roles === undefined
+          ? []
+          : [`alter policy ${one.policy} to ${roles.map(quoted).join(", ")}`];
+      });
     await this.roles.lend(key);
     try {
       await db.transaction(async (tx) => {
         for (const { one } of rows) {
           // As the server itself writes the name, quoted where it must be.
           await tx.execute(sql.raw(`alter ${one} owner to ${role}`));
+        }
+        for (const policy of turned) {
+          await tx.execute(sql.raw(policy));
         }
       });
     } catch (error) {

@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { listings, people, pluginInstalls, workspaces } from "../schema.js";
 import { sameLogin } from "./people.js";
@@ -26,6 +26,24 @@ export async function pluginsEnabled(database: Database): Promise<boolean> {
     .where(eq(pluginInstalls.state, "enabled"))
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * Every role beside its own and its plugins' that something in a workspace's database names
+ * still, with what does, as the server lists what is in the way of dropping one: whatever kind
+ * of thing that is, one of a later server's among them.
+ */
+export async function stillNamed(
+  database: Database,
+): Promise<readonly { readonly role: string; readonly what: string }[]> {
+  const { rows } = await drizzleOf(database).execute<{ role: string; what: string }>(
+    sql`select r.rolname::text as role, pg_describe_object(s.classid, s.objid, s.objsubid) as what
+      from pg_shdepend s join pg_roles r on r.oid = s.refobjid
+      where s.refclassid = 'pg_authid'::regclass and s.dbid = (select oid from pg_database where datname = current_database())
+        and r.rolname <> current_user and not starts_with(r.rolname::text, current_user::text || '_p_')
+      order by 1, 2`,
+  );
+  return rows;
 }
 
 /**

@@ -325,10 +325,46 @@ describe("where the database was restored without its owners, as a workspace's c
         await server.query(`drop owned by "${role}"`);
         await server.query(`drop role "${role}"`);
         expect((await owners()).map((one) => one.owner)).toEqual([consoleUser]);
+        // And its row policies for whoever worked there: the console's user, as an adoption leaves
+        // them, or the role the plugin had in some workspace, whose name the copy carried.
+        const once = `cw_${randomBytes(8).toString("hex")}_p_${key}`;
+        await server.query(`create role "${once}"`);
+        await server.query(`create role "${once}_x"`);
+        const policies = async (schema = role) =>
+          (
+            await server.query<{ policy: string; roles: string[] }>(
+              "select p.polname::text as policy, array(select r.rolname::text from pg_roles r where r.oid = any(p.polroles) order by 1) as roles from pg_policy p join pg_class c on c.oid = p.polrelid where c.relnamespace = $1::regnamespace order by 1",
+              [schema],
+            )
+          ).rows;
+        const beside = `${role}_beside`;
+        for (const statement of [
+          // Another plugin's, which is given what is its own when it is started itself.
+          `create schema "${beside}" authorization "${consoleUser}"`,
+          `create table "${beside}".things (id int)`,
+          `alter table "${beside}".things owner to "${consoleUser}"`,
+          `create policy a on "${beside}".things to "${consoleUser}" using (true)`,
+          `create policy a on "${role}".things to "${consoleUser}" using (true)`,
+          `create policy b on "${role}".things for select to "${once}", "${once}_x" using (true)`,
+          `create policy c on "${role}".things for select to "${once}_x" using (true)`,
+          `create policy d on "${role}".things for select using (true)`,
+          `alter table "${role}".things enable row level security`,
+          `alter table "${role}".things force row level security`,
+        ]) {
+          await server.query(statement);
+        }
 
         const { service: after } = serviceOf(url, lines);
         await after.provision(key);
         expect(await owners(), called).toEqual(before);
+        expect(await policies()).toEqual([
+          { policy: "a", roles: [role] },
+          { policy: "b", roles: [`${once}_x`, role].sort() },
+          { policy: "c", roles: [`${once}_x`] },
+          { policy: "d", roles: [] },
+        ]);
+        expect(await policies(beside)).toEqual([{ policy: "a", roles: [consoleUser] }]);
+        await server.query(`drop schema "${beside}" cascade`);
         const asked = async (text: string) => (await after.query(key, text, [])).rows;
         await asked("insert into things (name, feels) values ('new', 'busy')");
         await asked("call note('noted')");
@@ -357,7 +393,15 @@ describe("where the database was restored without its owners, as a workspace's c
         expect(told()).toMatchObject([{ plugin: key }]);
         await after.provision(key);
         expect(told()).toHaveLength(1);
+        // Nor is a policy of the plugin's own on a table of its own ever turned: that it is for the
+        // console's user is what the plugin wrote, whatever else is given to it later.
+        await server.query(`alter policy c on "${role}".things to "${consoleUser}"`);
+        await within.query(`create table "${role}".later (id int)`);
+        await after.provision(key);
+        expect(told()).toHaveLength(2);
+        expect((await policies())[2]).toEqual({ policy: "c", roles: [consoleUser] });
         await after.purge(key);
+        await server.query(`drop role "${once}", "${once}_x"`);
       } finally {
         await within.end();
         await server.end();

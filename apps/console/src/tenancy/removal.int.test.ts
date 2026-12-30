@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createBucketStore } from "../adapters/bucket.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import { createControlDatabase } from "../db/control/client.js";
-import { readDatabases } from "../db/control/cluster.js";
+import { readDatabases, readRoles } from "../db/control/cluster.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
 import { bucketEnvironment, ensureBucket, keysUnder, testBucket } from "../testing/bucket.js";
 import { deploymentOf } from "../testing/workspaces.js";
@@ -433,6 +433,28 @@ describe("taking a workspace away", () => {
     expect(await remove("stopped")).toMatchObject({ refused: false });
     expect(beyondTheRecord(await found(row))).toEqual([]);
   }, 180_000);
+
+  it("is not done where its database or its role came back while its files were taken away", async () => {
+    const { databaseName } = await deployment.make("returns");
+    const { admin, controlRole } = deployment;
+    const again = await remove("returns", {
+      afterStep: async (step) => {
+        if (step === "files") {
+          await admin.query(`set role ${controlRole}`);
+          await admin.query(`create role ${databaseName}`);
+          await admin.query(`create database ${databaseName}`);
+          await admin.query("reset role");
+        }
+      },
+    });
+    expect(again).toEqual({
+      refused: true,
+      said: "returns is being deleted, and served to nobody: it stopped at its row: its database and 1 role came back meanwhile. Still to go: its database, 1 role, its files and its row. Run the same words again once that is mended",
+    });
+    expect((await rowOf("returns")).state).toBe("deleting");
+    expect(await remove("returns")).toMatchObject({ refused: false });
+    expect((await readRoles(deployment.control, [databaseName])).size).toBe(0);
+  }, 120_000);
 
   it("goes on with a database whose drop was cut short, and says what holds one up while it waits", async () => {
     const { databaseName } = await deployment.make("held-up");

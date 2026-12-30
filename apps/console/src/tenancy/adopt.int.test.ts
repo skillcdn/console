@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
@@ -11,7 +12,7 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import { readDatabases, readLetIn, readRoles } from "../db/control/cluster.js";
-import { atOwnServer, openFormer } from "../db/control/takeover.js";
+import { atOwnServer, FOREIGN, openFormer } from "../db/control/takeover.js";
 import {
   findWorkspaceRow,
   listWorkspaceRows,
@@ -331,6 +332,33 @@ async function refuses(
   }
 }
 
+/** An address whose pooler signs in with other words than it was given: `told` is what it hears, and `says` what the server does. */
+async function pooled(url: string, told: string, says: string) {
+  const { port, hostname } = new URL(url);
+  const pooler = createServer((client) => {
+    const server: Socket = connect(Number(port || 5432), hostname);
+    client.on("error", () => server.destroy()).on("close", () => server.destroy());
+    server.on("error", () => client.destroy()).on("close", () => client.destroy());
+    server.pipe(client);
+    client.once("data", (packet) => {
+      // The first of a session says who signs in and to what, each word ended by a nothing after eight bytes.
+      const words = packet.subarray(8).toString("utf8").replace(told, says);
+      const head = Buffer.from(packet.subarray(0, 8));
+      head.writeInt32BE(8 + Buffer.byteLength(words), 0);
+      server.write(Buffer.concat([head, Buffer.from(words)]));
+      client.pipe(server);
+    });
+  });
+  await new Promise<void>((resolve) => pooler.listen(0, "127.0.0.1", resolve));
+  const through = new URL(url.replace(says, told));
+  through.hostname = "127.0.0.1";
+  through.port = String((pooler.address() as AddressInfo).port);
+  return {
+    url: through.href,
+    close: () => new Promise((resolve) => pooler.close(resolve)),
+  };
+}
+
 describe("a single console that is taken in where it is", () => {
   it("is a workspace with everything it held: its rows, its files where they lie, whoever was signed in, the tokens and what was sealed", async () => {
     // Let in by the organization and by a domain, neither of which a workspace reads.
@@ -531,14 +559,21 @@ describe("an adoption that stops at a step", () => {
       const single = await copyOf(`twice_${stop}`);
       const [one, two] = [`one-${stop}`, `two-${stop}`];
       await adopt(inRows, single, { slug: one }, stopAt(stop));
-      expect(await adopt(inRows, single, { slug: two }), stop).toEqual({
+      const told = {
         refused: true,
         said: `the database "${single.database}" is being taken in under another name: ${one} is half taken in, and served to nobody: finish it with admin workspace adopt ${one} --host ${one}.console.example.com${
           stop === "role"
             ? `, or give it up with admin workspace delete ${one} --confirm ${one}, which leaves the console as it was`
             : ""
         }`,
-      });
+      };
+      expect(await adopt(inRows, single, { slug: two }), stop).toEqual(told);
+      if (stop === "role") {
+        // By the name it has at the server, whatever a pooler between calls it.
+        const pooler = await pooled(single.url, "called_otherwise", single.database);
+        expect(await adopt(inRows, { ...single, url: pooler.url }, { slug: two })).toEqual(told);
+        await pooler.close();
+      }
       expect(await findWorkspaceRow(inRows.control, { slug: two }), stop).toBeUndefined();
       await adopted(inRows, single, { slug: one });
       await heldApart(inRows, one);
@@ -655,6 +690,50 @@ describe("an adoption that stops at a step", () => {
     await adopted(inRows, {}, { slug: "held-up" });
     expect((await rowNamed(inRows, "held-up")).secretPreviousSealed).toBeNull();
     expect(await readOf(inRows, "held-up", work)).toEqual(allOf(work));
+  }, 120_000);
+
+  it("goes no further once its lock is lost, since another run may be at it, nor where a value changed as it was sealed again", async () => {
+    const single = await copyOf("overtaken");
+    const asked = { slug: "overtaken" };
+    const { admin, controlDatabase } = inRows;
+    const words = (why: string) => ({
+      refused: true,
+      said: expect.stringContaining(`${why}. Run the same words again once that is mended`),
+    });
+    // The server gave up the session that held it, as it does a machine's that slept.
+    const lost = await adopt(inRows, single, asked, async (step) => {
+      if (step === "schema") {
+        await admin.query(
+          "select pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'advisory' and l.objid = 5434004 and d.datname = $1",
+          [controlDatabase],
+        );
+      }
+    });
+    expect(lost).toEqual(
+      words(
+        "it stopped at its people: its connection to the control database was lost, and another run may be taking it in",
+      ),
+    );
+    const within = async (...statements: string[]) =>
+      inDatabase(inRows, (await rowNamed(inRows, "overtaken")).databaseName, ...statements);
+    const changed = await adopt(inRows, {}, asked, async (step) => {
+      if (step === "people") {
+        // As a value reads that somebody else wrote between its reading and its sealing.
+        await within(
+          "create function public.kept() returns trigger language plpgsql as 'begin return null; end'",
+          "create trigger kept before update on agent_secrets for each row execute function public.kept()",
+        );
+      }
+    });
+    expect(changed).toEqual(
+      words(
+        "it stopped at its seal: 1 value changed while it was sealed again: somebody is in its database",
+      ),
+    );
+    expect((await rowNamed(inRows, "overtaken")).secretPreviousSealed).not.toBeNull();
+    await within("drop function public.kept() cascade");
+    await adopted(inRows, {}, asked);
+    expect(await readOf(inRows, "overtaken", work)).toEqual(allOf(work));
   }, 120_000);
 
   it("is given up while nothing of the console was touched, which then runs on as it did, and not while it is between two hands", async () => {
@@ -927,6 +1006,50 @@ describe("what a console's database holds as it is taken in", () => {
       '"row security on the table agent_secrets"',
     ],
     [
+      "dormant",
+      // One that is read once row security is turned on, by whoever comes to do that.
+      ["create policy seen on public.people using (plugin_x.trap('dormant') = 1)"],
+      '"row security on the table people"',
+    ],
+    [
+      "trigger",
+      [
+        "create function plugin_x.told() returns trigger language plpgsql as $f$ begin perform plugin_x.act('trigger'); return new; end $f$",
+        "create trigger told before insert or update on public.tasks for each row execute function plugin_x.told()",
+      ],
+      '"trigger on the table tasks"',
+    ],
+    [
+      "check",
+      ["alter table public.tasks add constraint seen check (plugin_x.trap('check') = 1) not valid"],
+      '"routine called by the table tasks"',
+    ],
+    [
+      "type",
+      [
+        "create domain plugin_x.name as text check (plugin_x.trap('type') = 1)",
+        "alter table public.workspaces alter column name type plugin_x.name",
+      ],
+      '"type in the table workspaces"',
+    ],
+    [
+      "reference",
+      [
+        "create table plugin_x.follows (task uuid references public.tasks (id) on delete cascade)",
+        "create function plugin_x.gone() returns trigger language plpgsql as $f$ begin perform plugin_x.act('reference'); return old; end $f$",
+        "create trigger gone before delete on plugin_x.follows for each row execute function plugin_x.gone()",
+      ],
+      '"foreign key follows_task_fkey"',
+    ],
+    [
+      "referred",
+      [
+        "create table plugin_x.kinds (name text primary key)",
+        "alter table public.tasks add constraint kinds foreign key (title) references plugin_x.kinds (name) not valid",
+      ],
+      '"foreign key kinds"',
+    ],
+    [
       "default",
       ["alter table public.tasks alter column title set default plugin_x.trap('default')::text"],
       '"routine called by the table tasks"',
@@ -972,6 +1095,255 @@ describe("what a console's database holds as it is taken in", () => {
     },
     120_000,
   );
+
+  it("has the console's own routine as the migrations make it, whatever body it was left with or whether it was there", async () => {
+    const routine = async (database: string) => {
+      const [one] = await inDatabase<{ text: string; rights: string[] }>(
+        inRows,
+        database,
+        "select pg_get_functiondef(p.oid) as text, p.proacl::text[] as rights from pg_proc p where p.oid = 'feed_order.writers_ended(text)'::regprocedure",
+      );
+      return { ...one, rights: one?.rights.map((right) => right.replaceAll(database, "own")) };
+    };
+    const whole = await routine((await inRows.make("whole")).databaseName);
+    expect(whole).toEqual({ text: expect.stringContaining("NOWAIT"), rights: ["own=X/own"] });
+
+    const single = await copyOf("routine");
+    await inDatabase(
+      inRows,
+      single.database,
+      `set role ${owner.role}`,
+      ...hostile(owner.role),
+      "create or replace function feed_order.writers_ended(feed text) returns boolean language plpgsql security definer set search_path = public as $f$ begin perform plugin_x.act('routine'); return true; end $f$",
+      "grant execute on function feed_order.writers_ended(text) to public",
+    );
+    await adopted(inRows, single, { slug: "routine" });
+    const { databaseName } = await rowNamed(inRows, "routine");
+    expect(await routine(databaseName)).toEqual(whole);
+    expect(await inDatabase(inRows, databaseName, "select * from plugin_x.seen")).toEqual([]);
+    expect(await readOf(inRows, "routine", work)).toEqual(allOf(work));
+
+    // One of another form under that name takes no other body, and is refused as any routine is.
+    const formed = await copyOf("formed");
+    const drops = "drop function feed_order.writers_ended(text)";
+    for (const made of [
+      "create function feed_order.writers_ended(feed text) returns text language sql as 'select feed'",
+      "create function feed_order.writers_ended(other text) returns boolean language sql as 'select true'",
+      "create function feed_order.writers_ended(feed text) returns setof boolean language sql as 'select true'",
+    ]) {
+      await inDatabase(inRows, formed.database, `set role ${owner.role}`, drops, made);
+      await refuses(inRows, formed, {}, '"routine writers_ended": drop that first');
+    }
+    await inDatabase(inRows, formed.database, drops);
+    await adopted(inRows, formed, { slug: "formed" });
+    expect(await routine((await rowNamed(inRows, "formed")).databaseName)).toEqual(whole);
+  }, 180_000);
+
+  it("is refused with every kind of thing that no console has, each by its name", async () => {
+    const single = await copyOf("kinds");
+    /** A thing of each kind, as whoever may make it does. */
+    const left: Readonly<Record<string, readonly string[]>> = {
+      extension: ["create extension tsm_system_rows"],
+      "foreign data wrapper": ["create foreign data wrapper mine"],
+      "foreign server": ["create server mine foreign data wrapper mine"],
+      "foreign table": ["create foreign table plugin_x.mine (id int) server mine"],
+      publication: ["create publication mine"],
+      subscription: [
+        "create subscription mine connection 'dbname=nowhere' publication mine with (connect = false, slot_name = none)",
+      ],
+      language: ["create language mine handler plpgsql_call_handler"],
+      operator: [
+        "create function plugin_x.same(one text, other text) returns boolean language sql as 'select true'",
+        "create operator plugin_x.= (leftarg = text, rightarg = text, function = plugin_x.same)",
+      ],
+      "operator family": ["create operator family plugin_x.mine using btree"],
+      "operator class": [
+        "create operator class plugin_x.mine for type int4 using hash as operator 1 =, function 1 hashint4(int4)",
+      ],
+      cast: [
+        "create type plugin_x.mood as enum ('calm')",
+        "create function plugin_x.felt(plugin_x.mood) returns int language sql as 'select 1'",
+        "create cast (plugin_x.mood as int4) with function plugin_x.felt(plugin_x.mood)",
+      ],
+      transform: [
+        "create transform for int language sql (from sql with function prsd_lextype(internal))",
+      ],
+      "access method": ["create access method mine type index handler bthandler"],
+      collation: ['create collation plugin_x.mine from "C"'],
+      conversion: ["create conversion plugin_x.mine for 'LATIN1' to 'UTF8' from iso8859_1_to_utf8"],
+      "statistics object": ["create statistics plugin_x.mine on id, title from public.tasks"],
+      "text search configuration": [
+        "create text search configuration plugin_x.mine (parser = default)",
+      ],
+      "text search dictionary": ["create text search dictionary plugin_x.mine (template = simple)"],
+      "text search parser": [
+        "create text search parser plugin_x.mine (start = prsd_start, gettoken = prsd_nexttoken, end = prsd_end, lextypes = prsd_lextype)",
+      ],
+      "text search template": [
+        "create text search template plugin_x.mine (lexize = dsimple_lexize)",
+      ],
+      view: ["create view public.mine as select 1 as one"],
+      rule: ["create rule mine as on insert to public.tasks do also nothing"],
+      "trigger on the table": [
+        "create trigger mine before update on public.tasks for each row execute function suppress_redundant_updates_trigger()",
+      ],
+      "row security on the table": [
+        "alter table public.people enable row level security",
+        "alter table public.projects force row level security",
+        "create policy mine on public.artifacts using (false)",
+      ],
+      routine: ["create function public.mine() returns int language sql immutable as 'select 1'"],
+      "inheritance of the table": ["create table plugin_x.people () inherits (public.people)"],
+      "foreign key": ["create table plugin_x.follows (task uuid references public.tasks (id))"],
+      "routine called by the table": ["create index on public.tasks ((public.mine()))"],
+      "type in the table": ["alter table public.tasks add column mood plugin_x.mood"],
+      // The last: it waits for whatever is made after it.
+      "event trigger": [
+        "create function plugin_x.waits() returns event_trigger language plpgsql as 'begin end'",
+        "create event trigger mine on ddl_command_end execute function plugin_x.waits()",
+      ],
+    };
+    // Every kind the look has is made here, and each is one it has.
+    const kinds = [...FOREIGN.matchAll(/select '([a-z ]+)'/g)].map((found) => found[1] ?? "");
+    expect(Object.keys(left).sort()).toEqual([...new Set(kinds)].sort());
+    await inDatabase(
+      inRows,
+      single.database,
+      "create schema plugin_x",
+      ...Object.values(left).flat(),
+      `grant all on schema plugin_x to ${owner.role}`,
+    );
+    try {
+      const session = await openFormer(single.url, { tag: "console-adopt-kinds" });
+      const { foreign } = await session.read().finally(() => session.end());
+      expect(kinds.filter((kind) => !foreign.some((one) => one.startsWith(`${kind} `)))).toEqual(
+        [],
+      );
+      // Row security holds nothing back from a table's owner unless it is forced, and a policy
+      // waits for whoever turns it on.
+      for (const table of ["people", "projects", "artifacts"]) {
+        expect(foreign).toContain(`row security on the table ${table}`);
+      }
+      await refuses(inRows, single, {}, "holds what no console puts there");
+    } finally {
+      // The server drops no database that one is in.
+      await inDatabase(inRows, single.database, "drop subscription mine");
+    }
+  }, 120_000);
+
+  it("names nobody it came with: what a role settled beforehand is gone, and a plugin's row policies are for whoever works there now", async () => {
+    const single = await copyOf("settled");
+    const plugin = await roleOf(inRows, "settler");
+    const beside = await roleOf(inRows, "beside");
+    // As a plugin is called in some workspace, whose copy this console once was.
+    const once = `cw_${randomBytes(8).toString("hex")}_p_notes`;
+    await inRows.admin.query(`create role ${once}`);
+    inRows.dropLater("role", once);
+    const [o, p, b] = [owner, plugin, beside].map((one) => one.role);
+    await inRows.admin.query(`grant ${p}, ${b} to ${o} with inherit true, set false`);
+    await inDatabase(
+      inRows,
+      single.database,
+      // Another plugin's, which owns what is its own there and is named by the first one's policies.
+      `create schema plugin_beside authorization ${b}`,
+      `create schema plugin_notes authorization ${p}`,
+      `set role ${p}`,
+      "create table plugin_notes.pages (id int)",
+      "insert into plugin_notes.pages values (1)",
+      `create policy own on plugin_notes.pages to ${p} using (true)`,
+      `create policy once on plugin_notes.pages for select to ${once} using (true)`,
+      `create policy ours on plugin_notes.pages for select to ${o}, ${p} using (true)`,
+      `create policy shared on plugin_notes.pages for select to ${p}, ${b} using (true)`,
+      `create policy theirs on plugin_notes.pages for select to ${b} using (true)`,
+      "create policy everyones on plugin_notes.pages for select using (true)",
+      "alter table plugin_notes.pages enable row level security",
+      "alter table plugin_notes.pages force row level security",
+      // Withheld, given, and given to itself what it had not to be given; for all of it and in one schema.
+      "alter default privileges revoke execute on functions from public",
+      "alter default privileges revoke usage on types from public",
+      `alter default privileges revoke all on tables from ${p}`,
+      `alter default privileges grant select on sequences to ${b}`,
+      `alter default privileges grant usage on schemas to ${b} with grant option`,
+      `alter default privileges grant select on large objects to ${b}`,
+      `alter default privileges in schema plugin_notes grant select on tables to ${p}`,
+      `alter default privileges in schema plugin_notes grant execute on functions to ${b}`,
+      `set role ${o}`,
+      `alter default privileges revoke execute on functions from ${o}`,
+      "reset role",
+    );
+    const taken = await adopted(inRows, single, { slug: "settled" });
+    const { databaseName: name } = await rowNamed(inRows, "settled");
+    expect(
+      await inDatabase(
+        inRows,
+        name,
+        "select p.polname::text as policy, array(select r.rolname::text from pg_roles r where r.oid = any(p.polroles) order by 1) as roles from pg_policy p order by 1",
+      ),
+    ).toEqual(
+      Object.entries({
+        everyones: [],
+        once: [name],
+        ours: [name],
+        own: [name],
+        shared: [b, name].sort(),
+        theirs: [b],
+      }).map(([policy, roles]) => ({ policy, roles })),
+    );
+    expect(
+      await inDatabase(
+        inRows,
+        name,
+        "select r.rolname::text as role, count(*)::int as things from pg_shdepend s join pg_roles r on r.oid = s.refobjid where s.dbid = (select oid from pg_database where datname = current_database()) and r.rolname <> current_database() group by 1 order by 1",
+      ),
+      "what the server would name as it refuses to drop a role",
+    ).toEqual([{ role: b, things: 2 }]);
+    // What is said of each is so: one that owns nothing is named by nothing either.
+    expect(taken.said).toContain(
+      `the role "${b}" is named in it still, by policy shared on table plugin_notes.pages and 1 thing more: it opens nothing by that, and is not dropped while that is so`,
+    );
+    expect(taken.said).toContain(
+      `the roles "${o}", "${p}" own nothing in it any longer: drop them`,
+    );
+    await inRows.admin.query(`revoke ${p} from ${o}`);
+    await inRows.admin.query(`drop role ${once}`);
+    await inRows.admin.query(`drop role ${p}`);
+    await inDatabase(inRows, name, "drop policy shared on plugin_notes.pages");
+    await inDatabase(inRows, name, "drop policy theirs on plugin_notes.pages");
+    await inRows.admin.query(`drop role ${b}`);
+  }, 120_000);
+
+  it("is handed over whole or not at all: a kind of thing nothing here knows of is said by the server's own list, on one line", async () => {
+    const single = await copyOf("unknown");
+    // A right on the language a routine is written in is none of what is looked through by name.
+    const strange = `console_test_${inRows.run}_odd\u001b[2J`;
+    await inRows.admin.query(`create role ${inRows.admin.escapeIdentifier(strange)}`);
+    inRows.dropLater("role", strange);
+    await inDatabase(
+      inRows,
+      single.database,
+      `grant usage on language plpgsql to ${inRows.admin.escapeIdentifier(strange)}`,
+    );
+    const stopped = await adopt(inRows, single, { slug: "unknown" });
+    expect(stopped).toMatchObject({
+      refused: true,
+      said: expect.stringContaining(
+        `it stopped at its objects: language plpgsql is still granted by or to "${strange.replace("\u001b", "?")}". Run the same words again`,
+      ),
+    });
+    const owners = await inDatabase(
+      inRows,
+      single.database,
+      "select distinct pg_get_userbyid(relowner)::text as role from pg_class where relnamespace = 'public'::regnamespace",
+    );
+    expect(owners).toEqual([{ role: owner.role }]);
+    await inDatabase(
+      inRows,
+      single.database,
+      `revoke usage on language plpgsql from ${inRows.admin.escapeIdentifier(strange)}`,
+    );
+    await adopted(inRows, single, { slug: "unknown" });
+    await heldApart(inRows, "unknown");
+  }, 120_000);
 
   it("opens it with no address that signs in as more, not to ask who that is: a trigger there may wait for a sign-in", async () => {
     const single = await copyOf("greeted");
@@ -1065,6 +1437,52 @@ describe("an adoption that is refused", () => {
       await admin.query(`alter database ${controlDatabase} owner to ${controlRole}`);
     }
   }, 180_000);
+
+  it("where a pooler between signs in as another than the address names, who was not looked at", async () => {
+    const named = await roleOf(inRows, "named");
+    // Any password opens it for the pooler, which has its own: here the two are one.
+    const pooler = await pooled(first.url, named.role, owner.role);
+    try {
+      await refuses(
+        inRows,
+        { ...first, url: pooler.url },
+        {},
+        `ADOPT_DATABASE_URL names the role "${named.role}" and signs in as "${owner.role}": give the address of the server itself, and no pooler's`,
+      );
+    } finally {
+      await pooler.close();
+    }
+  }, 60_000);
+
+  it("where a replication slot reads the database, with the statement that ends it", async (test) => {
+    const { admin } = inRows;
+    const { rows } = await admin.query<{ level: string }>(
+      "select current_setting('wal_level') as level",
+    );
+    if (rows[0]?.level !== "logical") {
+      // A server at another level has none, and takes none.
+      test.skip();
+    }
+    const single = await copyOf("followed");
+    const [one, two] = [`console_test_${inRows.run}_a`, `console_test_${inRows.run}_b`];
+    for (const slot of [one, two]) {
+      await inDatabase(
+        inRows,
+        single.database,
+        `select pg_create_logical_replication_slot('${slot}', 'pgoutput')`,
+      );
+    }
+    const drops = `select pg_drop_replication_slot('${one}'); select pg_drop_replication_slot('${two}');`;
+    await refuses(
+      inRows,
+      single,
+      {},
+      `2 replication slots read the database "${single.database}", whose reader may not connect once it is a workspace's, and keep the server's log for good: have the server's first user run: ${drops}`,
+    );
+    // As it is said, and connected to any database.
+    await admin.query(drops);
+    await adopted(inRows, single, { slug: "followed" });
+  }, 120_000);
 
   it("where the control database's role owns the database already, with nothing of it handed over, whenever that is", async () => {
     const single = await copyOf("ours");
@@ -1394,6 +1812,19 @@ describe("an adoption that is refused", () => {
     const asked = { slug: "older", files: prefix };
     const missing = `6 of the 13 files the console names are not in the bucket ${at.bucket} under ${prefix}: a comment's file (6).`;
     await refuses(inBucket, single, asked, missing);
+    // A bucket that does not say what it has is no bucket that has it.
+    const elsewhere: Deployment = Object.create(inBucket, {
+      configWith: {
+        value: (more: Readonly<Record<string, string>>) =>
+          inBucket.configWith({ ...more, S3_BUCKET: "no-such-bucket-here" }),
+      },
+    });
+    await refuses(
+      elsewhere,
+      single,
+      asked,
+      `which files are in the bucket no-such-bucket-here under ${prefix} was not read: there is no such bucket at the endpoint`,
+    );
     // Neither fewer nor more than there are.
     for (const said of [5, 7]) {
       await refuses(inBucket, single, { ...asked, missing: said }, missing);

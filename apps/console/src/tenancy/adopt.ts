@@ -52,7 +52,7 @@ import {
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
 import { anybodyAdministers } from "../db/queries/admins.js";
-import { boardName, listEverybody, pluginsEnabled } from "../db/queries/adoption.js";
+import { boardName, listEverybody, pluginsEnabled, stillNamed } from "../db/queries/adoption.js";
 import { type FilesCounted, filesElsewhere } from "../db/queries/kept-files.js";
 import { resealAll } from "../db/queries/reseal.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
@@ -593,6 +593,11 @@ async function look(
         : `the console's schema is a later image's than this one (${latest?.tag ?? "none"}): move the deployment to that image first`,
     );
   }
+  if (former.slots.length > 0) {
+    throw new Stopped(
+      `${counted(former.slots.length, "replication slot reads", "replication slots read")} the database ${called}, whose reader may not connect once it is a workspace's, and ${former.slots.length === 1 ? "keeps" : "keep"} the server's log for good: have the server's first user run: ${former.slots.map((slot) => `select pg_drop_replication_slot('${slot}');`).join(" ")}`,
+    );
+  }
   if (former.sessions > 0) {
     throw new Stopped(
       `${counted(former.sessions, "session is", "sessions are")} open in the database ${called}: stop the console first, its api and its worker, and whoever else is in it`,
@@ -901,7 +906,9 @@ async function takeOver(
       applicationName: `${APP_NAME}-admin`,
     });
     let listed: number;
+    let named: Awaited<ReturnType<typeof stillNamed>>;
     try {
+      named = await stillNamed(database);
       const board = await ensureWorkspace(database, { name: row.name, now, rename: true });
       listed = await listEverybody(database);
       if (!(await anybodyAdministers(database, board.id))) {
@@ -964,7 +971,15 @@ async function takeOver(
         `the control database's role still holds what ${saidNames(lent)} ${lent.length === 1 ? "holds" : "hold"}: have whoever lent it take it back: ${lent.map((role) => `revoke ${quoted(role)} from ${quoted(server.user)};`).join(" ")}`,
       );
     }
-    const idle = found === undefined ? [] : idleRoles(found.former, name);
+    for (const [role, things] of Map.groupBy(named, (one) => one.role)) {
+      const [first, ...more] = things.map((one) => plainly(one.what));
+      notes.push(
+        `the role ${saidNames([role])} is named in it still, by ${first}${more.length === 0 ? "" : ` and ${counted(more.length, "thing")} more`}: it opens nothing by that, and is not dropped while that is so`,
+      );
+    }
+    const idle = (found === undefined ? [] : idleRoles(found.former, name)).filter(
+      (role) => !named.some((one) => one.role === role),
+    );
     if (idle.length > 0) {
       notes.push(
         `${idle.length === 1 ? "the role" : "the roles"} ${saidNames(idle)} ${idle.length === 1 ? "owns" : "own"} nothing in it any longer: drop ${idle.length === 1 ? "it" : "them"} where nothing else is ${idle.length === 1 ? "its" : "theirs"}`,
