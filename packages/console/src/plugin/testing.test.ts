@@ -136,6 +136,38 @@ describe("createTestContext", () => {
     },
   );
 
+  it("finds no record to write onto that was removed while its schema was asked, as the console does", async () => {
+    const ctx = createTestContext({ collections: [requests] });
+    const records = ctx.records(requests);
+    const { id } = await records.create({ personId: "p1", state: "requested", days: 2 });
+    const [updated, removed] = await Promise.allSettled([
+      records.update(id, { days: 3 }),
+      records.remove(id),
+    ]);
+    expect(updated).toMatchObject({ status: "rejected", reason: { code: "plugin.not_found" } });
+    expect(removed.status).toBe("fulfilled");
+  });
+
+  it("refuses a condition whose value is not there, as the console does", async () => {
+    const ctx = createTestContext({ collections: [requests] });
+    await ctx.records(requests).create({ personId: "p1", state: "requested", days: 2 });
+    await expect(
+      ctx.records(requests).list({ where: { personId: undefined } as never }),
+    ).rejects.toMatchObject({ code: "plugin.invalid_args" });
+  });
+
+  it("refuses a cursor no list answered with, as the console does", async () => {
+    const ctx = createTestContext({ collections: [requests] });
+    const { id } = await ctx
+      .records(requests)
+      .create({ personId: "p1", state: "requested", days: 2 });
+    for (const after of [id, "", "null", "7"]) {
+      await expect(ctx.records(requests).list({ after })).rejects.toMatchObject({
+        code: "plugin.invalid_args",
+      });
+    }
+  });
+
   it("lists by where, order and pages, on indexed fields only", async () => {
     const ctx = createTestContext({ collections: [requests] });
     const records = ctx.records(requests);

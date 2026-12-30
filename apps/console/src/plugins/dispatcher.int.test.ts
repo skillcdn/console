@@ -5,10 +5,10 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
 import { moveWakeCursor, takeWakeCursor } from "../db/queries/board-wakes.js";
-import { holdEventOrder } from "../db/queries/event-order.js";
+import { holdEventOrder, settledEnd } from "../db/queries/event-order.js";
 import { recordEvent } from "../db/queries/events.js";
 import { makeNotification } from "../db/queries/notifications.js";
-import { emitPluginEvent, readCursor } from "../db/queries/plugin-board.js";
+import { beginCursor, emitPluginEvent, readCursor } from "../db/queries/plugin-board.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { people, pluginEvents, projects } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
@@ -761,6 +761,58 @@ describe("a plugin enabled again (ADR-0353)", () => {
     expect(cursor?.consoleAfter).toBe(newest - 1);
     await plugin.settle();
     expect(plugin.heard).toEqual([`console:${newest} 1`]);
+  });
+
+  it("is told once of an erasure that a pass told it of while its enabling was being written", async () => {
+    const key = "on-beside-a-pass";
+    const plugin = hearing(key, () => delivered);
+    await said("plugin.enabled", key);
+    await plugin.settle();
+    await said("plugin.disabled", key);
+    const erased = await said("person.erased");
+    await said("plugin.enabled", key);
+    // As enabling writes it: the place is read, and a pass comes before it is written.
+    const stood = await readCursor(testDatabase.database, workspace.id, key);
+    await plugin.settle();
+    await beginCursor(testDatabase.database, {
+      workspaceId: workspace.id,
+      key,
+      consoleAfter: stood?.consoleAfter ?? 0,
+      pluginAfter: 0,
+      now: new Date(),
+    });
+    await plugin.settle();
+    expect(plugin.heard).toEqual([`console:${erased} 1`]);
+  });
+
+  it("is told of an erasure under way as it is enabled again before one that is there already and numbered behind it", async () => {
+    const key = "on-beside-an-erasure";
+    const plugin = hearing(key, () => delivered);
+    await said("plugin.enabled", key);
+    await plugin.settle();
+    await said("plugin.disabled", key);
+    // The stream settles behind its place, so that there is something to read before the change.
+    expect(await settledEnd(testDatabase.database, "console")).toBeDefined();
+    let under = 0;
+    const change = slowChange(async (tx) => {
+      under = await recordEvent(tx, {
+        workspaceId: workspace.id,
+        kind: "person.erased",
+        actor: undefined,
+        data: {},
+        now: new Date(),
+      });
+    });
+    await change.numbered;
+    const second = await said("person.erased");
+    await said("plugin.enabled", key);
+    await plugin.settle();
+    const early = [...plugin.heard];
+    change.commit();
+    await change.done;
+    expect(early).toEqual([]);
+    await plugin.settle();
+    expect(plugin.heard).toEqual([`console:${under} 1`, `console:${second} 1`]);
   });
 
   it("enabled for the first time, hears of a change that was under way then, numbered before its enabling", async () => {

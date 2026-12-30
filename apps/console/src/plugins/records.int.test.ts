@@ -372,6 +372,16 @@ describe("the record store", () => {
     await expect(store.remove(own, record.id)).rejects.toMatchObject(gone);
   });
 
+  it("refuses a condition whose value is not there, which would find every record", async () => {
+    const own = { ...scope, plugin: "undefined-where" };
+    await store.create(own, { personId: alice.id, state: "requested", days: 1 }, {}, CONSOLE);
+    for (const personId of [undefined, { in: [undefined] }]) {
+      await expect(store.list(own, { where: { personId } as never })).rejects.toMatchObject({
+        code: "plugin.invalid_args",
+      });
+    }
+  });
+
   it("removes an archived record, and none of another plugin or collection by its id", async () => {
     const own = { ...scope, plugin: "removing-archived" };
     const asked = { personId: alice.id, state: "requested", days: 1 };

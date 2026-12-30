@@ -344,6 +344,17 @@ function memoryRecords<T extends Record<string, unknown>>(
     return found;
   };
   type Place = readonly [value: WhereScalar | undefined, id: string];
+  const placeFrom = (after: string): Place => {
+    try {
+      const place: unknown = JSON.parse(after);
+      if (Array.isArray(place) && place.length === 2 && typeof place[1] === "string") {
+        return place as unknown as Place;
+      }
+    } catch {
+      // Not a cursor of a list: said below, in the console's words.
+    }
+    throw new PluginRefusal("plugin.invalid_args", "after is not a cursor a list answered with");
+  };
   const page = (records: PluginRecord<T>[], query: RecordQuery): RecordPage<T> => {
     const limit = Math.min(Math.max(query.limit ?? PLUGIN_LIST_LIMIT, 1), PLUGIN_LIST_LIMIT);
     const field = query.order?.field;
@@ -361,7 +372,7 @@ function memoryRecords<T extends Record<string, unknown>>(
     };
     // From the place the cursor names on, as the console reads it: the record that stood there
     // may be removed by now.
-    const from = query.after === undefined ? undefined : (JSON.parse(query.after) as Place);
+    const from = query.after === undefined ? undefined : placeFrom(query.after);
     const left = [...records]
       .sort((a, b) => between(placeOf(a), placeOf(b)))
       .filter((record) => from === undefined || between(placeOf(record), from) > 0);
@@ -378,8 +389,14 @@ function memoryRecords<T extends Record<string, unknown>>(
       .filter((record) => (query.archived === true ? true : record.archivedAt === null))
       .filter((record) => (query.project === undefined ? true : record.project === query.project))
       .filter((record) => {
-        for (const field of Object.keys(query.where ?? {})) {
+        for (const [field, condition] of Object.entries(query.where ?? {})) {
           indexed(field);
+          if (condition === undefined) {
+            throw new PluginRefusal(
+              "plugin.invalid_args",
+              `where names a value for ${field}: null is one, undefined is none`,
+            );
+          }
         }
         return query.where === undefined ? true : matches(record, query.where);
       });
@@ -463,7 +480,9 @@ function memoryRecords<T extends Record<string, unknown>>(
       movedOnFrom(options?.baseVersion ?? read.version);
       const checked = await validated<T>(collection, name, { ...read.data, ...patch });
       // Another update may have been written while the schema was asked: the console writes onto
-      // the version it read and no other, so of two at once it takes one, named or not.
+      // the version it read and no other, so of two at once it takes one, named or not. Nor is
+      // one that was removed meanwhile there to write onto.
+      one(id);
       movedOnFrom(read.version);
       if (collection?.history !== false) {
         entry.versions.push({

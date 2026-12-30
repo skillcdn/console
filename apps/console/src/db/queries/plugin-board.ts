@@ -402,7 +402,8 @@ export async function overUntil(
  * A cursor begins at the end of the streams, not at their beginning: a plugin enabled today is
  * not told of everything that ever happened. One enabled again keeps its place in the console's
  * stream, behind which the dispatcher finds the members erased while it was off, and nothing else
- * (`overUntil`). Written at enabling, and by the dispatcher where none is yet.
+ * (`overUntil`). Written at enabling, and by the dispatcher where none is yet. Never backwards in
+ * the console's stream: a pass may have told the plugin of an erasure since its place was read.
  */
 export async function beginCursor(
   database: Database,
@@ -428,7 +429,7 @@ export async function beginCursor(
     .onConflictDoUpdate({
       target: [pluginCursors.workspaceId, pluginCursors.pluginKey],
       set: {
-        consoleAfter: input.consoleAfter,
+        consoleAfter: sql`greatest(${pluginCursors.consoleAfter}, ${input.consoleAfter})`,
         pluginAfter: input.pluginAfter,
         attempts: 0,
         nextAttemptAt: null,

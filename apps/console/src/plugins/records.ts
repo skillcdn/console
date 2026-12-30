@@ -256,6 +256,11 @@ export class RecordStore {
     const expression = this.field(scope, field);
     const meta = this.isMeta(field);
     const equals = (scalar: WhereScalar): SQL => {
+      // As JSON a value that is not there asks for nothing, and the answer would be every record:
+      // a hook that removes what it finds of one member would remove what is kept of all.
+      if (scalar === undefined) {
+        throw invalid(`where names a value for ${field}: null is one, undefined is none`);
+      }
       if (meta) {
         return scalar === null
           ? sql`${expression} is null`
