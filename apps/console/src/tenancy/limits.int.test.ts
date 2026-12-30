@@ -213,6 +213,21 @@ describe("admin workspace limits", () => {
     await limits("acme", "--limit", "people=7");
     await limits("acme", "--clear", "--limit", "plugins=1");
     expect((await rowOf("acme")).limits).toEqual({ plugins: 1 });
+    // Its end is cleared with what it ended: what is said after it is for good, unless it says.
+    await limits("acme", "--until", "2031-03-31");
+    await limits("acme", "--clear", "--limit", "plugins=2");
+    expect(await rowOf("acme")).toMatchObject({ limits: { plugins: 2 }, limitsUntil: null });
+    await limits("acme", "--clear");
+  });
+
+  it("writes down of changes that come together what each found and what it left", async () => {
+    await Promise.all([20, 30, 10].map((people) => limits("acme", "--limit", `people=${people}`)));
+    const acts = (await listOperatorActs(deployment.control)).slice(0, 3);
+    const [last, middle, first] = acts.map(({ detail }) => detail);
+    expect(first?.before).toBe("default");
+    expect(middle?.before).toBe(first?.after);
+    expect(last?.before).toBe(middle?.after);
+    expect(last?.after).toBe(`default people=${(await rowOf("acme")).limits?.people}`);
     await limits("acme", "--clear");
   });
 });

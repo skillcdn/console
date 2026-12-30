@@ -19,7 +19,6 @@ import {
   WorkspaceLinks,
 } from "./components/front.js";
 import {
-  LimitsForm,
   MakingSteps,
   NewWorkspaceForm,
   OneWordForm,
@@ -36,6 +35,7 @@ import {
   StandingPane,
   TakingIn,
 } from "./components/operator.js";
+import { LimitsForm } from "./components/operator-limits.js";
 import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
 import { Pager, ShowMore, useRun } from "./components/paged.js";
 import { type Brand, Ground, type NavItem, Shell } from "./components/shell.js";
@@ -461,8 +461,20 @@ function WorkspacePage(
   const wasGoing = useRef(false);
   const gone = saysGone(one.failed);
   const { go, onGone } = props;
+  /** Runs a change of one of the forms. Where it is refused the workspace is read again, since it may be another by now than the page shows. */
+  const change = <T,>(
+    form: ReturnType<typeof useAction>,
+    work: () => Promise<T>,
+    then?: (answer: T) => void,
+  ): void =>
+    void form.act(work, then).then((went) => {
+      if (!went) {
+        again();
+      }
+    });
   const remove = (workspace: OperatorWorkspace, confirm: string): void =>
-    void removal.act(
+    change(
+      removal,
       () => client.remove(workspace, confirm),
       () => {
         wasGoing.current = true;
@@ -569,10 +581,14 @@ function WorkspacePage(
                   busy={limits.busy}
                   error={limits.error}
                   saved={saidOf("limits", limits.error) !== undefined}
-                  onSubmit={(asked) =>
-                    void limits.act(
+                  onSubmit={(asked, took) =>
+                    change(
+                      limits,
                       () => client.setLimits(workspace, asked),
-                      () => setDone({ of: "limits", said: words.limits.saved }),
+                      (answer) => {
+                        setDone({ of: "limits", said: words.limits.saved });
+                        took(answer.workspace.limits);
+                      },
                     )
                   }
                 />
@@ -588,7 +604,8 @@ function WorkspacePage(
                   error={administrator.error}
                   done={saidOf("administrator", administrator.error)}
                   onSubmit={(login) =>
-                    void administrator.act(
+                    change(
+                      administrator,
                       () => client.nameAdministrator(workspace, login),
                       () => setDone({ of: "administrator", said: words.administrator.done(login) }),
                     )
@@ -607,7 +624,8 @@ function WorkspacePage(
                   error={name.error}
                   done={saidOf("name", name.error)}
                   onSubmit={(typed) =>
-                    void name.act(
+                    change(
+                      name,
                       () => client.setName(workspace, typed),
                       () => setDone({ of: "name", said: words.name.done }),
                     )
@@ -626,7 +644,8 @@ function WorkspacePage(
                   error={host.error}
                   done={saidOf("host", host.error)}
                   onSubmit={(typed) =>
-                    void host.act(
+                    change(
+                      host,
                       () => client.setHost(workspace, typed),
                       () => setDone({ of: "host", said: words.host.done }),
                     )
@@ -640,7 +659,8 @@ function WorkspacePage(
                   busy={standing.busy}
                   error={standing.error}
                   onSubmit={(asked) =>
-                    void standing.act(
+                    change(
+                      standing,
                       () => client.setStanding(workspace, asked),
                       () => setDone({ of: "standing", said: front.state[asked] }),
                     )

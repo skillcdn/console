@@ -201,6 +201,50 @@ describe("a browser at the front door", () => {
     await korean.own.close();
   });
 
+  it("saves limits over none a colleague gave meanwhile, and follows them where nobody typed", async () => {
+    const alice = await browserOf("alice");
+    const [mine, theirs] = [await alice.open(), await alice.open()];
+    const limits = (page: Page) => page.getByRole("form", { name: "Limits" });
+    const field = (page: Page, name: string) => limits(page).getByLabel(name, { exact: true });
+    const save = (page: Page) =>
+      limits(page).getByRole("button", { name: "Save the limits" }).click();
+    await mine.goto(`${ORIGIN}${FRONT_PAGES.operatorWorkspace("acme")}`);
+    await signIn(mine);
+    await mine.getByRole("link", { name: "Acme Orchards" }).click();
+    await limits(mine).waitFor();
+    await theirs.goto(`${ORIGIN}${FRONT_PAGES.operatorWorkspace("acme")}`);
+    await field(theirs, "People").fill("40");
+    await save(theirs);
+    await limits(theirs).getByText("Saved.").waitFor();
+    expect(await field(theirs, "People").inputValue()).toBe("40");
+
+    // This page was drawn before that: what is typed on it is refused, kept, and said to be of what is over.
+    await field(mine, "Files, in GB").fill("5");
+    await save(mine);
+    const behind = limits(mine).getByText("Somebody changed these limits while you were typing.");
+    await behind.waitFor();
+    expect(await field(mine, "Files, in GB").inputValue()).toBe("5");
+    expect(await field(mine, "People").inputValue()).toBe("");
+    await limits(mine).getByRole("button", { name: "Show them as they are now" }).click();
+    expect(await behind.isVisible()).toBe(false);
+    expect(await field(mine, "Files, in GB").inputValue()).toBe("");
+    expect(await field(mine, "People").inputValue()).toBe("40");
+    await field(mine, "Files, in GB").fill("5");
+    await save(mine);
+    await limits(mine).getByText("Saved.").waitFor();
+
+    // Nobody typed in the other: once it reads the workspace again its form is of what holds now.
+    expect(await field(theirs, "Files, in GB").inputValue()).toBe("");
+    const naming = theirs.getByRole("form", { name: "Name an administrator" });
+    await naming.getByRole("textbox").fill("carol");
+    await naming.getByRole("button").click();
+    await vi.waitFor(async () => {
+      expect(await field(theirs, "Files, in GB").inputValue()).toBe("5");
+    }, WAIT);
+    expect(await field(theirs, "People").inputValue()).toBe("40");
+    await alice.own.close();
+  }, 180_000);
+
   it("makes a workspace from the link an operator gives, and is let in to it", async () => {
     const alice = await browserOf("alice");
     const operator = await alice.open();

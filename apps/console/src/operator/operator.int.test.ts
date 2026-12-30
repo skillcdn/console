@@ -23,6 +23,7 @@ import {
   findWorkspaceRow,
   insertWorkspaceRow,
   newWorkspaceId,
+  setWorkspaceLimits,
   setWorkspaceState,
 } from "../db/control/workspaces.js";
 import { runWorkspaceAdmin } from "../tenancy/admin.js";
@@ -431,20 +432,29 @@ describe("what an operator is answered", () => {
 describe("what an operator changes", () => {
   it("is a workspace's limits, said whole and written down with what they were", async () => {
     const path = operatorWorkspacePath("acme", "limits");
-    const { id: workspace } = await shownAt("acme");
+    const { id: workspace, limits } = await shownAt("acme");
     const set = await alice.put(path, {
       workspace,
+      from: limits.mark,
       set: "large",
       bounds: { people: 80 },
       until: "2031-03-31",
     });
     expect(set.status, set.text).toBe(200);
-    expect(operatorOneWorkspaceSchema.parse(set.json()).workspace.limits).toEqual({
+    const held = operatorOneWorkspaceSchema.parse(set.json()).workspace.limits;
+    expect(held).toEqual({
+      mark: expect.stringMatching(/^[0-9a-f]{32}$/),
       set: "large",
       known: true,
       held: expect.objectContaining({ people: 80 }),
-      own: { bounds: { people: 80 }, until: "2031-04-01T00:00:00.000Z", ended: false },
+      own: {
+        bounds: { people: 80 },
+        until: "2031-04-01T00:00:00.000Z",
+        ended: false,
+        unread: [],
+      },
     });
+    expect(held.mark).not.toBe(limits.mark);
     const [act] = await readOperatorActs(deployment.control, { limit: 1 });
     expect(act).toMatchObject({
       act: "workspace limits",
@@ -457,17 +467,112 @@ describe("what an operator changes", () => {
       [{ set: "vast", bounds: {}, until: null }, "workspace.set_unknown"],
       [{ set: "large", bounds: { hives: 3 }, until: null }, "workspace.bound_invalid"],
       [{ set: "large", bounds: { people: 3 }, until: "2020-01-01" }, "workspace.end_past"],
+      [{ set: "large", bounds: {}, until: "2031-03-31" }, "workspace.end_of_nothing"],
       [{ set: "large", bounds: {}, until: 5 }, "request.invalid"],
     ] as const) {
-      const refused = await alice.put(path, { workspace, ...body });
+      const refused = await alice.put(path, { workspace, from: held.mark, ...body });
       expect(refused.status).toBe(400);
       expect(codeOf(refused)).toBe(code);
     }
-    const back = await alice.put(path, { workspace, set: "default", bounds: {}, until: null });
+    const back = await alice.put(path, {
+      workspace,
+      from: held.mark,
+      set: "default",
+      bounds: {},
+      until: null,
+    });
     expect(operatorOneWorkspaceSchema.parse(back.json()).workspace.limits).toMatchObject({
       set: "default",
       own: null,
     });
+  });
+
+  it("is no workspace's limits over those a colleague gave it since the page was drawn", async () => {
+    const path = operatorWorkspacePath("acme", "limits");
+    const { id: workspace, limits } = await shownAt("acme");
+    const asked = (people: number, from = limits.mark) =>
+      alice.put(path, { workspace, from, set: "default", bounds: { people }, until: null });
+    // Three of the same page at once: one is done, and the other two were of what is no more.
+    const answers = await Promise.all([20, 30, 10].map((people) => asked(people)));
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409, 409]);
+    for (const answer of answers.filter(({ status }) => status === 409)) {
+      expect(codeOf(answer)).toBe("workspace.changed_meanwhile");
+    }
+    const after = (await shownAt("acme")).limits;
+    expect(
+      answers.flatMap((answer) =>
+        answer.status === 200
+          ? [operatorOneWorkspaceSchema.parse(answer.json()).workspace.limits]
+          : [],
+      ),
+    ).toEqual([after]);
+    expect(
+      codeOf(await alice.put(path, { workspace, set: "default", bounds: {}, until: null })),
+    ).toBe("request.invalid");
+    expect((await asked(12, after.mark)).status).toBe(200);
+    await setWorkspaceLimits(deployment.control, workspace, { limits: null });
+  });
+
+  it("is limits said whole of what the page was shown, and of nothing it was not", async () => {
+    const path = operatorWorkspacePath("acme", "limits");
+    const { id: workspace } = await shownAt("acme");
+    const { control } = deployment;
+    const until = new Date("2099-04-01T00:00:00.000Z");
+    const rowOf = async () => await findWorkspaceRow(control, { slug: "acme" });
+    const save = async (over: object) => {
+      const { limits } = await shownAt("acme");
+      const answered = await alice.put(path, {
+        workspace,
+        from: limits.mark,
+        set: limits.set,
+        bounds: limits.own?.ended === false ? limits.own.bounds : {},
+        until: limits.own?.ended === false ? limits.own.until : null,
+        ...over,
+      });
+      expect(answered.status, answered.text).toBe(200);
+    };
+    // A bound of a later image outlives a save of an earlier one, which says that there is one.
+    await setWorkspaceLimits(control, workspace, {
+      limits: { people: 80, laterBound: 3 },
+      limitsUntil: until,
+    });
+    expect((await shownAt("acme")).limits.own).toEqual({
+      bounds: { people: 80 },
+      until: until.toISOString(),
+      ended: false,
+      unread: ["laterBound"],
+    });
+    await save({ set: "large" });
+    expect(await rowOf()).toMatchObject({
+      limitSet: "large",
+      limits: { people: 80, laterBound: 3 },
+      limitsUntil: until,
+    });
+    // Where it is all there is, the end is of it.
+    await save({ bounds: {} });
+    expect((await shownAt("acme")).limits.own).toMatchObject({
+      bounds: {},
+      unread: ["laterBound"],
+    });
+    await save({ set: "default" });
+    expect(await rowOf()).toMatchObject({
+      limitSet: null,
+      limits: { laterBound: 3 },
+      limitsUntil: until,
+    });
+    // A set the deployment names no more is no word against what else is changed.
+    await setWorkspaceLimits(control, workspace, { limitSet: "gone", limits: null });
+    await setWorkspaceLimits(control, workspace, { limitsUntil: null });
+    await save({ bounds: { people: 9 } });
+    expect(await rowOf()).toMatchObject({ limitSet: "gone", limits: { people: 9 } });
+    // Bounds that are over are said to be, and a save of anything else leaves none of them behind.
+    await setWorkspaceLimits(control, workspace, {
+      limits: { people: 80, laterBound: 3 },
+      limitsUntil: new Date("2020-01-01T00:00:00.000Z"),
+    });
+    expect((await shownAt("acme")).limits.own).toMatchObject({ ended: true });
+    await save({ set: "default" });
+    expect(await rowOf()).toMatchObject({ limitSet: null, limits: null, limitsUntil: null });
   });
 
   it("is who administers one, by a login said in no record", async () => {
@@ -608,6 +713,7 @@ describe("what an operator changes", () => {
       ["removal", asShown],
       ["removal", { ...asShown, from: "deleting" }],
       ["administrators", { workspace, administrator: "carol" }],
+      ["limits", { workspace, from: first.limits.mark, set: "large", bounds: {}, until: null }],
       ["standing", { workspace, state: "suspended" }],
       ["name", { workspace, from: name, name: "Alice's Fig" }],
       ["host", { workspace, from: host, host: "figs.example.org" }],

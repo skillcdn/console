@@ -51,7 +51,12 @@ import type { Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import { wordsToFinish } from "../tenancy/half-made.js";
 import { frontDoorHostOf, workspaceHostOf, workspaceOriginOf } from "../tenancy/host.js";
-import { changeWorkspaceLimits, type LimitsRefusal, untilTyped } from "../tenancy/limits.js";
+import {
+  changeWorkspaceLimits,
+  type LimitsRefusal,
+  limitsMark,
+  untilTyped,
+} from "../tenancy/limits.js";
 import { nameProblem, nameSchema, noteSchema, slugSchema } from "../tenancy/names.js";
 import { changeStanding } from "../tenancy/standing.js";
 import type { OperatorPorts, WorkspaceFigures } from "./ports.js";
@@ -134,6 +139,7 @@ const figuresOf = (figures: WorkspaceFigures): OperatorFigures => ({
 
 const LIMITS_REFUSED: Readonly<Record<LimitsRefusal, RefusalCode>> = {
   gone: "not_found",
+  changed: "workspace.changed_meanwhile",
   no_sets: "workspace.set_unknown",
   unknown_set: "workspace.set_unknown",
   nothing_to_end: "workspace.end_of_nothing",
@@ -159,8 +165,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
   /** A workspace's row as an operator reads it, with where its making stands where it is being made. */
   const workspaceOf = async (row: WorkspaceRow, underWay: boolean): Promise<OperatorWorkspace> => {
     const limits = limitsOf(config.limits.sets, row);
-    const ended =
-      limits.own?.until !== undefined && limits.own.until.getTime() <= clock.now().getTime();
+    const ended = row.limitsUntil !== null && row.limitsUntil.getTime() <= clock.now().getTime();
     // A console of its own that is taken in is half made too, and gone on with at the server alone.
     const isTakenIn = row.state === "making" && row.adoptedFrom !== null;
     const isMade = row.state === "making" && !isTakenIn;
@@ -184,16 +189,18 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       takingIn: isTakenIn ? wordsToFinish(row) : null,
       removing: row.state === "deleting" ? { stopped, why } : null,
       limits: {
+        mark: limitsMark(row),
         set: row.limitSet ?? DEFAULT_LIMIT_SET,
         known: limits.unknownSet === undefined,
         held: said({ ...limits.quotas, ...(ended ? {} : limits.own?.quotas) }),
         own:
-          limits.own === undefined
+          limits.own === undefined && limits.unread.length === 0
             ? null
             : {
-                bounds: said(limits.own.quotas),
-                until: limits.own.until?.toISOString() ?? null,
+                bounds: said(limits.own?.quotas ?? {}),
+                until: row.limitsUntil?.toISOString() ?? null,
                 ended,
+                unread: [...limits.unread],
               },
       },
       schema: { version: row.schemaVersion, current: row.schemaVersion === building },
@@ -449,14 +456,23 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (until === undefined) {
       return invalid(c, "An end is a day, as 2027-03-31, or a moment as ISO 8601 writes one.");
     }
+    if (row.id !== body.data.workspace) {
+      return changedMeanwhile(c);
+    }
     const none = Object.keys(bounds).length === 0;
     const changed = await changeWorkspaceLimits(
       { config, control: theirs(c), now: clock.now() },
       row,
       {
-        set: body.data.set === DEFAULT_LIMIT_SET ? null : body.data.set,
+        from: body.data.from,
+        // One it is in already stays, whether the deployment still names it or not.
+        ...(body.data.set === (row.limitSet ?? DEFAULT_LIMIT_SET)
+          ? {}
+          : { set: body.data.set === DEFAULT_LIMIT_SET ? null : body.data.set }),
         clear: true,
-        ...(none ? {} : { bounds, until }),
+        keepsUnread: true,
+        ...(none ? {} : { bounds }),
+        until,
       },
     );
     if ("refused" in changed) {

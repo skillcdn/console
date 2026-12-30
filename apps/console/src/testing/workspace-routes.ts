@@ -208,7 +208,13 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: () => ({ slug: "later", name: "Later", administrator: "ada" }),
   },
   "PUT /operator/v1/workspaces/:slug/limits": {
-    body: () => ({ ...SHOWN, set: "default", bounds: { projects: 1 }, until: null }),
+    body: () => ({
+      ...SHOWN,
+      from: "as-it-was",
+      set: "default",
+      bounds: { projects: 1 },
+      until: null,
+    }),
   },
   "PUT /operator/v1/workspaces/:slug/name": {
     body: () => ({ ...SHOWN, from: "acme", name: "Later" }),

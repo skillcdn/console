@@ -168,13 +168,25 @@ export const operatorWorkspaceSchema = z.object({
   /** Where the taking away of it stands, while it is being deleted: whether it stopped, and why. */
   removing: z.nullable(z.object({ stopped: z.boolean(), why: z.nullable(z.string()) })),
   limits: z.object({
+    /** What they are, in a mark of their own: a change says by it which it was made from. */
+    mark: z.string(),
     /** The set it is in, by the name the deployment gave it, and whether the deployment still has it. */
     set: z.string(),
     known: z.boolean(),
     /** What holds now, the set's bounds and its own over them. */
     held: bounds,
-    /** Bounds of its own, with their end where they have one, and whether that is past. */
-    own: z.nullable(z.object({ bounds, until: z.nullable(instant), ended: z.boolean() })),
+    /**
+     * Bounds of its own, with their end where they have one, and whether that is past; and by
+     * name those a later version wrote, which this one does not read and leaves as they are.
+     */
+    own: z.nullable(
+      z.object({
+        bounds,
+        until: z.nullable(instant),
+        ended: z.boolean(),
+        unread: z.array(z.string()),
+      }),
+    ),
   }),
   /** The newest migration of its database, and whether that is this build's. */
   schema: z.object({ version: z.nullable(z.string()), current: z.boolean() }),
@@ -336,8 +348,14 @@ export const operatorNewInvitationSchema = z.object({
 });
 export type OperatorNewInvitation = z.infer<typeof operatorNewInvitationSchema>;
 
-/** What a workspace is held to, said whole: the set, its own bounds, none where empty, and their end. */
+/**
+ * What a workspace is held to, said whole: the set, its own bounds, none where empty, and their
+ * end; and the mark of the limits this was made from, so that what somebody else changed since
+ * is not written over.
+ */
 export const operatorLimitsSchema = z.object({
+  ...shown,
+  from: typed,
   set: typed,
   bounds: z.record(z.string().check(z.maxLength(60)), count),
   until: z.nullable(z.string().check(z.maxLength(40))),

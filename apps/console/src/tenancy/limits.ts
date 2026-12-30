@@ -1,17 +1,20 @@
+import { createHash } from "node:crypto";
 import type { WorkspacesConfig } from "../config/config.js";
 import {
   BOUND_NAMES,
+  boundsUnread,
   DEFAULT_LIMIT_SET,
   eachOf,
   limitsOf,
   ownBoundsRead,
   type ProtectFigures,
 } from "../config/limit-sets.js";
-import { recordOperatorAct } from "../db/control/audit.js";
+import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
+  changeWorkspaceLimitsRow,
   findWorkspaceRow,
-  setWorkspaceLimits,
+  type LimitsSaid,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import type { Quotas } from "../quotas.js";
@@ -31,6 +34,11 @@ export interface LimitsAsked {
   readonly bounds?: Partial<Quotas>;
   /** Whether the bounds of its own, and their end, are taken away first. */
   readonly clear: boolean;
+  /**
+   * With `clear`, whether those stay all the same that this image does not read: whoever says
+   * the bounds whole on a page was never shown them.
+   */
+  readonly keepsUnread?: boolean;
   /** Until when its own bounds hold; `null` for without end; left out, as it is. */
   readonly until?: Date | null;
 }
@@ -114,7 +122,21 @@ export interface LimitsContext {
 }
 
 /** Why what was asked of a workspace's limits is not done; what went wrong in words beside it. */
-export type LimitsRefusal = "gone" | "no_sets" | "unknown_set" | "nothing_to_end" | "past";
+export type LimitsRefusal =
+  "gone" | "changed" | "no_sets" | "unknown_set" | "nothing_to_end" | "past";
+
+/**
+ * A mark of what a workspace is held to, whatever its row says of it, what this build does not
+ * read as well: another wherever any of it is. A page sends back the mark of the limits it was
+ * drawn from.
+ */
+export function limitsMark(row: Pick<WorkspaceRow, "limitSet" | "limits" | "limitsUntil">): string {
+  const bounds = Object.entries(row.limits ?? {}).sort(([one], [other]) => (one < other ? -1 : 1));
+  return createHash("sha256")
+    .update(JSON.stringify([row.limitSet, bounds, row.limitsUntil?.toISOString() ?? null]))
+    .digest("hex")
+    .slice(0, 32);
+}
 
 /** What a workspace is held to, as the record says it: the set's name and its own bounds, each as it is typed. */
 function limitsRecorded(row: WorkspaceRow): string {
@@ -169,31 +191,56 @@ export async function runWorkspaceLimits(
 
 /**
  * Changes what one workspace is held to, and writes the act to the operator's record with what
- * it was held to before and is from now on, and never a number of anybody's use. A set must be
+ * it was held to before and is from now on, and never a number of anybody's use: both of the row
+ * as it is locked, whatever was read of it before. `from` is the mark of what a page was drawn
+ * from, and limits somebody changed since are left as they are. A set must be
  * one the setting holds, so that a typing mistake is said here and not found as a workspace held
  * to nothing; an end without bounds of its own to end is refused. Bounds that ended are over: one
  * given after their end stands alone, and without an end where none is said, so that it holds.
  * A bound that this image does not read stays as it is, for the image that wrote it, until the
- * row's own bounds are cleared.
+ * row's own bounds are cleared at the server.
  */
 export async function changeWorkspaceLimits(
   context: LimitsContext,
+  workspace: Pick<WorkspaceRow, "id" | "slug">,
+  asked: Omit<LimitsAsked, "slug"> & { readonly from?: string | undefined },
+): Promise<{ readonly row: WorkspaceRow } | LimitsRefused> {
+  const { control, now } = context;
+  const { id: workspaceId, slug } = workspace;
+  const changed = (await changeWorkspaceLimitsRow<LimitsRefused>(control, workspaceId, (row) =>
+    decideLimits(context, row, asked),
+  )) ?? { refused: { refused: "gone" as const, said: `${slug} is there no more` } };
+  if ("row" in changed) {
+    return changed;
+  }
+  await recordOperatorAct(control, {
+    act: "workspace limits",
+    workspaceId,
+    outcome: "refused",
+    detail: { slug },
+    now,
+  });
+  return changed.refused;
+}
+
+/** What was refused of a change of the limits, and why in words. */
+interface LimitsRefused {
+  readonly refused: LimitsRefusal;
+  readonly said: string;
+}
+
+/** What a workspace's row becomes by what was asked, of the row as it is locked, or why it stays as it is. */
+function decideLimits(
+  { config, now }: LimitsContext,
   row: WorkspaceRow,
-  asked: Omit<LimitsAsked, "slug">,
-): Promise<
-  { readonly row: WorkspaceRow } | { readonly refused: LimitsRefusal; readonly said: string }
-> {
-  const { config, control, now } = context;
-  const refuse = async (refused: LimitsRefusal, said: string) => {
-    await recordOperatorAct(control, {
-      act: "workspace limits",
-      workspaceId: row.id,
-      outcome: "refused",
-      detail: { slug: row.slug },
-      now,
-    });
-    return { refused, said };
-  };
+  asked: Omit<LimitsAsked, "slug"> & { readonly from?: string | undefined },
+):
+  | { readonly to: LimitsSaid; readonly act: (changed: WorkspaceRow) => OperatorAct }
+  | { readonly refused: LimitsRefused } {
+  const refuse = (refused: LimitsRefusal, said: string) => ({ refused: { refused, said } });
+  if (asked.from !== undefined && asked.from !== limitsMark(row)) {
+    return refuse("changed", `what ${row.slug} is held to was changed meanwhile`);
+  }
   if (typeof asked.set === "string" && !config.limits.sets.has(asked.set)) {
     const names = [...config.limits.sets.keys()].sort();
     return refuse(
@@ -204,8 +251,9 @@ export async function changeWorkspaceLimits(
     );
   }
   const ended = endedAt(row, now);
+  const kept = asked.clear && asked.keepsUnread === true ? boundsUnread(row.limits) : row.limits;
   const own: Readonly<Record<string, number>> = {
-    ...(asked.clear || ended ? {} : row.limits),
+    ...(ended || (asked.clear && asked.keepsUnread !== true) ? {} : kept),
     ...asked.bounds,
   };
   const none = Object.keys(own).length === 0;
@@ -221,7 +269,7 @@ export async function changeWorkspaceLimits(
   if (asked.until instanceof Date && asked.until.getTime() <= now.getTime()) {
     return refuse("past", "that end is past already: say a day to come, or none for without end");
   }
-  const changed = await setWorkspaceLimits(control, row.id, {
+  const to: LimitsSaid = {
     ...(asked.set === undefined ? {} : { limitSet: asked.set }),
     ...(asked.bounds === undefined && !asked.clear && !ended ? {} : { limits: none ? null : own }),
     // Cleared, or left with none, an end has nothing to end; said, it is kept as said.
@@ -229,15 +277,12 @@ export async function changeWorkspaceLimits(
     ...(none
       ? { limitsUntil: null }
       : asked.until === undefined
-        ? ended
+        ? ended || asked.clear
           ? { limitsUntil: null }
           : {}
         : { limitsUntil: asked.until }),
-  });
-  if (changed === undefined) {
-    return refuse("gone", `${row.slug} is there no more`);
-  }
-  await recordOperatorAct(control, {
+  };
+  const act = (changed: WorkspaceRow): OperatorAct => ({
     act: "workspace limits",
     workspaceId: row.id,
     outcome: "done",
@@ -254,7 +299,7 @@ export async function changeWorkspaceLimits(
     },
     now,
   });
-  return { row: changed };
+  return { to, act };
 }
 
 /** What `admin workspace list` adds to a workspace's line of what it is held to; nothing where it is `default` and no more. */

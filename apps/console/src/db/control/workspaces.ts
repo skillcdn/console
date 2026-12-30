@@ -453,20 +453,64 @@ export async function forgetWorkspaceSecretBefore(
   });
 }
 
+/** What a workspace is held to, changed only in what is said: `null` for the deployment's `default`, for no bound of its own, and for without end. */
+export interface LimitsSaid {
+  readonly limitSet?: string | null;
+  readonly limits?: Readonly<Record<string, number>> | null;
+  readonly limitsUntil?: Date | null;
+}
+
 /**
- * What a workspace is held to, changed only in what is said (ADR-0365): the set it is in, `null`
- * for the deployment's `default`; the bounds of its own, `null` for none; and until when those
- * hold, `null` for without end. Told with its commit, so that whoever serves the workspace reads
- * its row again.
+ * Changes what a workspace is held to (ADR-0365), as `decide` makes of what it is held to at
+ * that moment: its row is locked, read, changed and written down in the operator's record in one
+ * transaction, so that no change comes between what the record says was before and what is after.
+ * What `decide` refuses is handed back, with nothing changed. Told with its commit, so that
+ * whoever serves the workspace reads its row again. Nothing where the workspace is there no more.
  */
+export async function changeWorkspaceLimitsRow<Refused>(
+  control: ControlDatabase,
+  id: string,
+  decide: (
+    row: WorkspaceRow,
+  ) =>
+    | { readonly to: LimitsSaid; readonly act: (changed: WorkspaceRow) => OperatorAct }
+    | { readonly refused: Refused },
+): Promise<{ readonly row: WorkspaceRow } | { readonly refused: Refused } | undefined> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const [before] = await tx
+      .select()
+      .from(controlWorkspaces)
+      .where(eq(controlWorkspaces.id, id))
+      .for("update");
+    if (before === undefined) {
+      return undefined;
+    }
+    const decided = decide(before);
+    if ("refused" in decided) {
+      return decided;
+    }
+    const { to, act } = decided;
+    const row: WorkspaceRow = {
+      ...before,
+      ...(to.limitSet === undefined ? {} : { limitSet: to.limitSet }),
+      ...(to.limits === undefined ? {} : { limits: to.limits }),
+      ...(to.limitsUntil === undefined ? {} : { limitsUntil: to.limitsUntil }),
+    };
+    await tx
+      .update(controlWorkspaces)
+      .set({ limitSet: row.limitSet, limits: row.limits, limitsUntil: row.limitsUntil })
+      .where(eq(controlWorkspaces.id, id));
+    await writeOperatorAct(control, tx, act(row));
+    await told(tx, id);
+    return { row };
+  });
+}
+
+/** What a workspace is held to, set as it is said, with no line of it in the record: for a test. */
 export async function setWorkspaceLimits(
   control: ControlDatabase,
   id: string,
-  said: {
-    readonly limitSet?: string | null;
-    readonly limits?: Readonly<Record<string, number>> | null;
-    readonly limitsUntil?: Date | null;
-  },
+  said: LimitsSaid,
 ): Promise<WorkspaceRow | undefined> {
   return controlDrizzleOf(control).transaction(async (tx) => {
     const [row] = await tx

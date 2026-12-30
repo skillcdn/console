@@ -901,7 +901,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A role given to another is taken back with the statement as it stands: it names who gave it, and without that name the server only warns, and takes nothing back.
 - **`admin workspace limits <slug>`** says what a workspace is held to ([What a workspace may hold](#what-a-workspace-may-hold)), and with flags changes it.
   `--set <name>` puts it in a set the setting names, `none` for `default`; a name the setting does not hold is refused, with the names it holds.
-  `--limit <bound>=<number>`, once for each bound, gives it bounds of its own over its set's, and adds to those it has; `--clear` takes them away first.
+  `--limit <bound>=<number>`, once for each bound, gives it bounds of its own over its set's, and adds to those it has; `--clear` takes them away first, and their end with them.
   `--until <day>` ends them at the end of that day by the universal clock, as `2027-03-31`, or at a moment as ISO 8601 writes one; `none` holds them without end, which is how they are held unless said.
   Bounds that ended are over: one given after their end stands alone, and without an end where none is said with it.
   A bound the row keeps and this image does not read, one a later image wrote or one over what the package allows, holds nothing and leaves the others as they are; `limits`, `list` and `check` name it.
@@ -992,6 +992,8 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   A console that is being taken in (`admin workspace adopt`) is shown with the words that go on with it at the server, which no page does.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_SECONDS`, and one cut off is half made, as an interrupted word leaves it: its sessions at the database server end with the process.
 - **Changing** a workspace: what it is called; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
+  A change is made to what the page showed, and refused where a colleague changed that meanwhile; the page then reads it again.
+  Of its own limits the page changes those of projects, people, agent accounts, files and plugins, and names the others it has, which `admin workspace limits` changes.
 - **Suspending** a workspace, serving it again and **deleting** it do what `admin workspace suspend`, `resume` and `delete` do.
   Deleting asks for the short name typed again and is of the workspace the page showed, as it stood there: where another has that short name by then, or people have come into one that was half made, nothing is deleted and the page says so.
   It goes on in the `api` process, whether or not the page stays open; one that stopped, or was cut off by a stop of the process, says why and is gone on with from the same page.

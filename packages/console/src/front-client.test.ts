@@ -17,7 +17,7 @@ const workspace = {
   making: null,
   takingIn: null,
   removing: null,
-  limits: { set: "default", known: true, held: {}, own: null },
+  limits: { mark: "as-it-was", set: "default", known: true, held: {}, own: null },
   schema: { version: null, current: false },
   createdAt: NOW,
   lastActiveAt: null,
@@ -67,7 +67,7 @@ describe("the front door's client", () => {
   it("asks for a workspace by its short name, and sends a change whole, with which it was shown", async () => {
     const { client, asked, told } = asking(() => ({ body: { workspace, sets: [] } }));
     await client.workspace("acme");
-    const limits = { set: "large", bounds: { people: 80 }, until: null };
+    const limits = { from: "as-it-was", set: "large", bounds: { people: 80 }, until: null };
     await client.setLimits(workspace, limits);
     await client.setHost(workspace, "team.example.org");
     expect(asked).toEqual([

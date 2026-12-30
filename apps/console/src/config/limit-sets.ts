@@ -238,6 +238,17 @@ export function ownBoundsRead(value: unknown): OwnBounds {
   return { quotas: Object.keys(quotas).length === 0 ? undefined : quotas, unread };
 }
 
+/** What a row keeps of its own that this build reads no bound of, as it is kept: for a change that leaves it so. */
+export function boundsUnread(
+  value: Readonly<Record<string, number>> | null,
+): Readonly<Record<string, number>> {
+  return Object.fromEntries(
+    Object.entries(value ?? {}).filter(
+      ([key, given]) => "problems" in boundsOf({ [key]: given }, "limits"),
+    ),
+  );
+}
+
 /** One bound as an operator types it, `<name>=<number>`, or why it does not read. */
 export function boundTyped(
   word: string,

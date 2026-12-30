@@ -4,11 +4,9 @@ import {
   MAKING_STEPS,
   type OperatorAct,
   type OperatorFigures,
-  type OperatorLimits,
   type OperatorNewWorkspace,
   type OperatorStanding,
   type OperatorWorkspace,
-  type OperatorWorkspaces,
   TROUBLE_DAYS,
 } from "../front-door.js";
 import { useFrontWords } from "../i18n/front.js";
@@ -24,13 +22,10 @@ import { WorkspaceUsageView } from "./workspace.js";
 // word here anybody wrote in a workspace, because none is answered. Takes its data as props and
 // nothing from the network.
 
-type LimitSets = OperatorWorkspaces["sets"];
-
-const GB = 1024 ** 3;
 /** The share of a bound from which it is said to be near, as the workspace's own settings say it. */
 const NEAR = 0.8;
 
-const own = <T,>(words: Readonly<Record<string, T>>, name: string): T | undefined =>
+export const own = <T,>(words: Readonly<Record<string, T>>, name: string): T | undefined =>
   Object.hasOwn(words, name) ? words[name] : undefined;
 
 /** What a workspace holds against its bounds, as its own settings page shows it. */
@@ -45,7 +40,7 @@ function usageOf(workspace: OperatorWorkspace, held: NonNullable<OperatorFigures
 }
 
 /** The deployment's name for the bound of a thing a workspace holds. */
-const BOUND_OF: Readonly<Record<WorkspaceBound, string>> = {
+export const BOUND_OF: Readonly<Record<WorkspaceBound, string>> = {
   projects: "projectsPerWorkspace",
   people: "people",
   agentAccounts: "agentAccounts",
@@ -344,160 +339,6 @@ export function OperatorTroubles(props: { readonly figures: OperatorFigures }) {
           }))}
         />
       )}
-    </Pane>
-  );
-}
-
-/** A bound as the form writes it: files in GB, the rest as they are counted. */
-const writtenOf = (bound: WorkspaceBound, value: number | undefined): string =>
-  value === undefined
-    ? ""
-    : bound === "storedBytes"
-      ? String(Math.round((value / GB) * 1000) / 1000)
-      : String(value);
-
-/** A bound as it was typed, or nothing where it is no number a bound may be. */
-function boundOf(bound: WorkspaceBound, typed: string): number | undefined {
-  const value = typed.trim() === "" ? Number.NaN : Number(typed);
-  if (!Number.isFinite(value) || value < 0) {
-    return undefined;
-  }
-  return bound === "storedBytes"
-    ? Math.round(value * GB)
-    : Number.isInteger(value)
-      ? value
-      : undefined;
-}
-
-/** The last day bounds hold until, of the moment they end: a day's end is the next one's beginning. */
-const lastDayOf = (until: string | null | undefined): string =>
-  until === null || until === undefined
-    ? ""
-    : new Date(Date.parse(until) - 1).toISOString().slice(0, 10);
-
-/** Where a workspace is put in a set of limits, and given limits of its own. */
-export function LimitsForm(props: {
-  readonly workspace: OperatorWorkspace;
-  readonly sets: LimitSets;
-  readonly busy: boolean;
-  readonly error?: string | undefined;
-  readonly saved: boolean;
-  readonly onSubmit: (limits: OperatorLimits) => void;
-}) {
-  const words = useFrontWords().one.limits;
-  const { tag } = useLanguage();
-  const { limits } = props.workspace;
-  const [set, setSet] = useState(limits.set);
-  const [typed, setTyped] = useState<Readonly<Record<WorkspaceBound, string>>>(
-    () =>
-      Object.fromEntries(
-        WORKSPACE_BOUNDS.map((bound) => [
-          bound,
-          writtenOf(bound, limits.own?.bounds[BOUND_OF[bound]]),
-        ]),
-      ) as Record<WorkspaceBound, string>,
-  );
-  const opened = lastDayOf(limits.own?.until);
-  const [until, setUntil] = useState(opened);
-  const given = WORKSPACE_BOUNDS.filter((bound) => typed[bound].trim() !== "");
-  const wrong = given.filter((bound) => boundOf(bound, typed[bound]) === undefined);
-  const untilProblem = until !== "" && given.length === 0 ? words.untilNeedsBound : undefined;
-  const ofSet = props.sets.find((candidate) => candidate.name === set)?.bounds ?? {};
-  const shown = (bound: WorkspaceBound, value: number): string =>
-    bound === "storedBytes" ? formatBytes(value) : new Intl.NumberFormat(tag).format(value);
-  // Bounds this form has no field for, of the workspace's own, are kept as they are.
-  const others = Object.fromEntries(
-    Object.entries(limits.own?.bounds ?? {}).filter(
-      ([name]) => !Object.values(BOUND_OF).includes(name),
-    ),
-  );
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (wrong.length > 0 || untilProblem !== undefined) {
-      return;
-    }
-    props.onSubmit({
-      set,
-      bounds: {
-        ...others,
-        ...Object.fromEntries(
-          given.map((bound) => [BOUND_OF[bound], boundOf(bound, typed[bound]) ?? 0]),
-        ),
-      },
-      // An end nobody touched stays the moment it was, whatever moment of a day that is.
-      until: until === "" ? null : until === opened ? (limits.own?.until ?? until) : until,
-    });
-  };
-  return (
-    <Pane title={words.title}>
-      {limits.own?.ended === true && <Callout tone="warning">{words.ended}</Callout>}
-      <form className="sc-form" aria-label={words.title} onSubmit={submit}>
-        <Field label={words.set} problem={undefined} hint={words.setHint}>
-          {(field) => (
-            <select
-              {...field}
-              className="sc-input"
-              value={set}
-              onChange={(event) => setSet(event.target.value)}
-            >
-              {!limits.known && <option value={limits.set}>{words.unknownSet(limits.set)}</option>}
-              {props.sets.map(({ name }) => (
-                <option key={name} value={name}>
-                  {name === "default" ? words.setDefault : name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <section className="sc-form-part" aria-label={words.own}>
-          <h3 className="sc-subtitle">{words.own}</h3>
-          <p className="sc-settings-hint">{words.ownHint}</p>
-          <div className="sc-operator-bounds">
-            {WORKSPACE_BOUNDS.map((bound) => {
-              const value = ofSet[BOUND_OF[bound]];
-              return (
-                <Field
-                  key={bound}
-                  label={own(words.bounds, bound) ?? bound}
-                  problem={wrong.includes(bound) ? words.numberWrong : undefined}
-                  hint={value === undefined ? words.noneOfSet : words.ofSet(shown(bound, value))}
-                >
-                  {(field) => (
-                    <input
-                      {...field}
-                      className="sc-input"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      value={typed[bound]}
-                      onChange={(event) =>
-                        setTyped((last) => ({ ...last, [bound]: event.target.value }))
-                      }
-                    />
-                  )}
-                </Field>
-              );
-            })}
-            <Field label={words.until} problem={untilProblem} hint={words.untilHint}>
-              {(field) => (
-                <input
-                  {...field}
-                  className="sc-input"
-                  type="date"
-                  value={until}
-                  onChange={(event) => setUntil(event.target.value)}
-                />
-              )}
-            </Field>
-          </div>
-        </section>
-        <FormEnd busy={props.busy} error={props.error} submit={words.save}>
-          {props.saved && (
-            <span className="sc-note" role="status">
-              {words.saved}
-            </span>
-          )}
-        </FormEnd>
-      </form>
     </Pane>
   );
 }

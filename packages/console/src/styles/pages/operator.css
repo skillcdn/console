@@ -1,4 +1,4 @@
-/* Sources: components/operator.tsx, front-pages.tsx */
+/* Sources: components/operator-limits.tsx, components/operator.tsx, front-pages.tsx */
 
 /* A workspace's limits of its own, side by side where there is room: each a short number. */
 .sc-operator-bounds {

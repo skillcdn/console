@@ -6,7 +6,6 @@ import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   isShortName,
-  LimitsForm,
   MakingSteps,
   OneWordForm,
   OperatorRunners,
@@ -34,7 +33,7 @@ const workspaceOf = (over: Partial<OperatorWorkspace> = {}): OperatorWorkspace =
   making: null,
   takingIn: null,
   removing: null,
-  limits: { set: "default", known: true, held: { people: 10 }, own: null },
+  limits: { mark: "as-it-was", set: "default", known: true, held: { people: 10 }, own: null },
   schema: { version: "0100_made_up", current: true },
   createdAt: NOW,
   lastActiveAt: null,
@@ -114,7 +113,13 @@ describe("a workspace's numbers", () => {
   it("say of what is full where the reader gives it more room, and send nobody to whoever runs the console", () => {
     const { settings } = ENGLISH.messages;
     const workspace = workspaceOf({
-      limits: { set: "default", known: true, held: { people: 3, storedBytes: 5 }, own: null },
+      limits: {
+        mark: "as-it-was",
+        set: "default",
+        known: true,
+        held: { people: 3, storedBytes: 5 },
+        own: null,
+      },
     });
     const usage = (figures: OperatorFigures) =>
       drawn(<OperatorUsage workspace={workspace} figures={figures} />);
@@ -213,28 +218,6 @@ describe("a workspace that is taken away", () => {
     expect(pane(false)).not.toContain(resume.submit);
     expect(pane(true)).toContain(resume.submit);
     expect(pane(true)).not.toContain(suspend.submit);
-  });
-});
-
-describe("the limits of a workspace", () => {
-  it("are asked for in the sets the deployment names, and one it names no more is said so", () => {
-    const sets: Parameters<typeof LimitsForm>[0]["sets"] = [
-      { name: "default", bounds: {} },
-      { name: "large", bounds: { people: 80 } },
-    ];
-    const html = drawn(
-      <LimitsForm
-        workspace={workspaceOf({
-          limits: { set: "vast", known: false, held: {}, own: null },
-        })}
-        sets={sets}
-        busy={false}
-        saved={false}
-        onSubmit={nothing}
-      />,
-    );
-    expect(html).toContain('<option value="large"');
-    expect(html).toContain("vast");
   });
 });
 
