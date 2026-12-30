@@ -611,8 +611,16 @@ describe("the template of a desk away", () => {
     expect(away).toContain(SHAPED_BY);
     // Pushed as every turn ends, since nothing else is kept; memory in the desk.
     expect(away).toContain(
-      "This repository is mine, checked out where I work: my product's own machine, which may be a new one at any turn. Nothing is kept there but what I pushed, here and under `work/`, not my product's memory and not a tool's sign-in. So what should last lives here, my memory too, and I commit and push before every turn ends. What I keep lives under",
+      "This repository is mine, checked out on my product's own machine, which may be new at any turn. Only what I pushed is kept, here and under `work/`: what should last lives here, my memory too, and I commit and push before every turn ends. I give a second `claude` there no `CLAUDE_CODE_REMOTE_SESSION_ID`, or its turns count as mine. What I keep lives under",
     );
+    // The desk's hook runs in every session begun there, and the name it reports by is handed
+    // on to what a session starts: a product whose desk holds no hook is told nothing of it.
+    const hookless = awayDeskFiles({
+      ...MIRA,
+      place: { what: "environment", setting: "cloud.environment", value: "its id", hooks: false },
+    }).get("AGENTS.md");
+    expect(hookless).toContain("before every turn ends. What I keep lives under");
+    expect(hookless).not.toContain("CLAUDE_CODE_REMOTE_SESSION_ID");
     expect(away).toContain(
       "I put what must go on where the next one finds it, on the board or in this desk, and begin a new conversation",
     );

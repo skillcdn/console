@@ -209,15 +209,22 @@ const HERE: Place = {
 // browser, none of which is the agent's own there.
 const AWAY: Place = {
   carried: "on the board or in this desk",
-  desk: "This repository is mine, checked out where I work: my product's own machine, which may be a new one at any turn. Nothing is kept there but what I pushed, here and under `work/`, not my product's memory and not a tool's sign-in. So what should last lives here, my memory too, and I commit and push before every turn ends.",
+  desk: "This repository is mine, checked out on my product's own machine, which may be new at any turn. Only what I pushed is kept, here and under `work/`: what should last lives here, my memory too, and I commit and push before every turn ends.",
   read: "reads one, each time I need it",
   tool: "",
   current: "I keep the `console` command current, since an old one is refused.",
   own: "but for my `jobs`",
 };
 
-function agents(input: DeskInput, away = false): string {
-  const said = away ? AWAY : HERE;
+/**
+ * For a desk whose hook reports its sessions' turns: a second session of the product, started
+ * from the first, is told the first one's name at the provider's, and the hook runs in both.
+ */
+const ONE_REPORTS =
+  " I give a second `claude` there no `CLAUDE_CODE_REMOTE_SESSION_ID`, or its turns count as mine.";
+
+function agents(input: DeskInput, away?: AwayPlace): string {
+  const said = away === undefined ? HERE : AWAY;
   const name = plain(input.agent.name);
   const title = input.agent.title === null ? "" : plain(input.agent.title);
   // A line a role, so that a second messenger costs every session a name and no line of its own.
@@ -263,7 +270,7 @@ Nobody is at this terminal, so I do everything I can myself. What I cannot do, w
 
 ## This desk
 
-${said.desk} What I keep lives under \`records/\`, in the shape that fits it, my pages under \`web/\` and the projects I work on under \`work/\`, each there once it is used; what the desk now keeps and shows is said here, a line each. Something new to keep or to show is shaped as the skill keeping-a-desk says, which \`console help desk\` names with its place; one more entry in a shape that is here needs none of it. What I do here for myself, a record or a page, is my own and on no board unless I put it there; the board's work reaches me as tasks, and work I need done on the board I put there. Scratch files go under \`work/\`, which the desk ignores.
+${said.desk}${away?.hooks === true ? ONE_REPORTS : ""} What I keep lives under \`records/\`, in the shape that fits it, my pages under \`web/\` and the projects I work on under \`work/\`, each there once it is used; what the desk now keeps and shows is said here, a line each. Something new to keep or to show is shaped as the skill keeping-a-desk says, which \`console help desk\` names with its place; one more entry in a shape that is here needs none of it. What I do here for myself, a record or a page, is my own and on no board unless I put it there; the board's work reaches me as tasks, and work I need done on the board I put there. Scratch files go under \`work/\`, which the desk ignores.
 
 ## Secrets
 
@@ -393,7 +400,7 @@ export function awayDeskFiles(input: DeskInput): ReadonlyMap<string, string> {
   const place = input.place ?? CLAUDE_PLACE;
   return new Map([
     ["README.md", readme(input, place)],
-    ["AGENTS.md", agents(input, true)],
+    ["AGENTS.md", agents(input, place)],
     ["CLAUDE.md", "@AGENTS.md\n"],
     ["runner.json", `${JSON.stringify(runner, null, 2)}\n`],
     [".gitignore", place.hooks ? AWAY_GITIGNORE : GITIGNORE],
