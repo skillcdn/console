@@ -98,8 +98,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
     ]);
     // An agent account is told that it was put in a project as a person is.
     expect(account.kinds.added).toBe(true);
-    // An account that administers turns it on where it is to watch it.
-    expect(account.kinds.workspace).toBe(false);
+    // One that administers is told who is in as every administrator is: it may be the only one.
+    expect(account.kinds.workspace).toBe(true);
     expect(usual(person, { owner: true, worker: true })).toBe(true);
     expect(usual(person, { reviewer: true })).toBe(true);
     expect(usual(person, {})).toBe(false);

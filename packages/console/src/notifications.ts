@@ -90,10 +90,10 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * account is told of what asks something of it, a task to begin, a task up for its verdict or
  * back from one, a comment, one that names it on whatever task (ADR-0338), a decision that waits
  * for it, an answer to one it raised, what a plugin has to say to it, a project it was put in:
- * nobody attends an agent account, so that what it is not told of it does not learn of. An account that administers is
- * not told of who is in by default: what that asks, a grant given at Google's own page, is a
- * person's to give, and an account turns it on where it is to watch it. Nor of the notes on the
- * skills it keeps: its round wakes it for them (ADR-0262).
+ * nobody attends an agent account, so that what it is not told of it does not learn of. An
+ * account that administers is told of who is in as every administrator is: it may be the only
+ * one (ADR-0180), and what it cannot do itself, a grant at Google's own page, it asks a person
+ * for. It is not told of the notes on the skills it keeps: its round wakes it for them (ADR-0262).
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
   person: kinds([
@@ -116,6 +116,7 @@ export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", Notifica
     "agent",
     "plugin",
     "added",
+    "workspace",
   ]),
 };
 

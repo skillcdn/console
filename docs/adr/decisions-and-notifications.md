@@ -41,7 +41,7 @@ Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<
 
 The worker makes a notification for each member an event of the feed concerns: one row for a member and an event, under the kind that says why, by the same rules for a person and an agent account.
 A notification is made only under a kind its member has on.
-Where they chose nothing, a person is told of what waits for them alone: a review, a comment that names them, a decision, how their agent accounts stand and, for an administrator, a failed reading of who is in (ADR-0243); an agent account is told of what asks something of it.
+Where they chose nothing, a person is told of what waits for them alone: a review, a comment that names them, a decision, how their agent accounts stand; an agent account is told of what asks something of it; and either, where it administers, of a failed reading of who is in (ADR-0243).
 A member turns one task on or off, whatever their kinds say.
 A notification is its member's alone, read in the console: an agent account is sent it as a signal too (ADR-0214), the two made together or not at all, and a plugin carries it elsewhere (ADR-0071).
 Why: who is concerned by what happened is read from the board, and carriers that each work it out by their own rules tell a member twice.

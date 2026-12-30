@@ -11,11 +11,12 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
-import { events, memberDirectories, people, workspaces } from "./db/schema.js";
+import { events, memberDirectories, notifications, people, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
 import { WorkspaceDirectorySync } from "./jobs/directory-sync.js";
 import { OrganizationSync } from "./jobs/organization-sync.js";
+import { apiOf } from "./testing/api.js";
 import { createFixtureDirectory, FIXTURE_DIRECTORY_URL } from "./testing/fixture-directory.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -38,6 +39,7 @@ let organizationSync: OrganizationSync;
 let alice: string;
 let bob: string;
 let dave: string;
+let miraId: string;
 let aliceId: string;
 let daveId: string;
 let workspaceId: string;
@@ -139,6 +141,10 @@ beforeAll(async () => {
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   dave = await h.signIn("dave");
+  // An agent account that administers, beside Alice.
+  const { makeAgent } = apiOf(h);
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
+  await db().update(people).set({ role: "admin" }).where(eq(people.id, miraId));
   aliceId = await idOf(alice);
   daveId = await idOf(dave);
   const [workspace] = await db().select({ id: workspaces.id }).from(workspaces).limit(1);
@@ -209,6 +215,12 @@ describe("how who is in is read, before the Workspace's directory is connected",
       await (await get(bob, REST_ROUTES.notifications)).json(),
     );
     expect(bobsBell.items.filter((one) => one.kind === "workspace")).toEqual([]);
+    // An agent account that administers is told as any administrator is (ADR-0180).
+    const kept = await db()
+      .select({ kind: notifications.kind })
+      .from(notifications)
+      .where(eq(notifications.personId, miraId));
+    expect(kept).toEqual([{ kind: "workspace" }]);
   });
 
   it("begins connecting only for an administrator's browser on the console's own pages", async () => {

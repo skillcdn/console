@@ -112,7 +112,7 @@ The pages read the whole list at one moment, when a member opens it under the be
 What the asker is told of: `{ "kinds": { "<kind>": boolean, ... }, "defaults": { ... }, "projectsOff": [{ "key", "name" }, ...], "ownAgents": boolean }`.
 `kinds` is each kind on or off, and `defaults` what it would be had they chosen nothing: for a person `review`, `mentioned`, `decision`, `agent`, `plugin`, `added`, `skills` and `workspace`, what waits for them and for nobody else:
 a task up for their verdict or back from one, a comment that names them, a decision addressed to them, and how the agent accounts that report to them stand, with a decision one of them raises for them where they turned `decision` off ([ADR-0158](../../adr/agent-conduct.md));
-for an agent account `ready`, `review`, `mentioned`, `commented`, `decision`, `answered`, `agent`, `plugin` and `added`.
+for an agent account `ready`, `review`, `mentioned`, `commented`, `decision`, `answered`, `agent`, `plugin`, `added` and `workspace`, of which `workspace` tells nobody who does not administer.
 `added` is that the member was put in a project, as a member of it or an owner ([ADR-0348](../../adr/pages.md)): told once, to that member alone, while they may work in the project, and never to whoever put themselves in.
 It asks nothing of them, so an agent account's waits for its next turn ([ADR-0214](../../adr/decisions-and-notifications.md)), with the command that reads the project.
 `skills` is told to a person alone, at the hour of the keeper's round and by its conditions ([the-boards-wakes.md](../runner/the-boards-wakes.md)): an agent account that keeps the skills is woken for them whatever its settings say.
