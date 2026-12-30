@@ -82,22 +82,28 @@ async function browserOf(person: string, context: BrowserContextOptions = {}) {
 
 const signIn = (page: Page) => page.getByRole("link", { name: /GitHub/ }).click();
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
-/** Where the focus is, by the words of what has it; nothing where it is on the page as a whole. */
+/** Where the focus is, by the words of what has it: it goes there a moment after they are drawn. */
 const focused = (page: Page): Promise<string> =>
-  page.evaluate(
-    "document.activeElement === document.body ? '' : (document.activeElement?.textContent ?? '')",
-  );
+  vi.waitFor(async () => {
+    const words: string = await page.evaluate(
+      "document.activeElement === document.body ? '' : (document.activeElement?.textContent ?? '')",
+    );
+    expect(words).not.toBe("");
+    return words;
+  }, WAIT);
 /**
- * What a page says from here on to whoever does not see it change, by the region that is on it
- * now: one that comes later, with its words in it, is read out by few screen readers.
+ * What a page says from here on to whoever does not see it change, by the regions that are on it
+ * now, one of them the frame's around it: one that comes later, with its words in it, is read out
+ * by few screen readers.
  */
 async function hearing(page: Page): Promise<() => Promise<readonly string[]>> {
   await page.evaluate(`(() => {
-    const region = document.querySelector("p[role=status]");
     const heard = [];
-    new MutationObserver(() => {
-      if (region.isConnected) heard.push(region.textContent);
-    }).observe(region, { childList: true, characterData: true, subtree: true });
+    for (const region of document.querySelectorAll("[role=status]")) {
+      new MutationObserver(() => {
+        if (region.isConnected) heard.push(region.textContent);
+      }).observe(region, { childList: true, characterData: true, subtree: true });
+    }
     window.heard = heard;
   })()`);
   return () => page.evaluate("window.heard");
@@ -209,9 +215,12 @@ describe("a browser at the front door", () => {
     // One of several is known by its note, and what took it back is gone from its row.
     await operator.getByLabel("Note").fill("Design team");
     await operator.getByRole("button", { name: "Make the link" }).click();
+    await operator.getByRole("listitem").filter({ hasText: "Design team" }).waitFor();
     const taken = await hearing(operator);
     await operator.getByRole("button", { name: "Take it back: Design team" }).click();
-    await vi.waitFor(async () => expect(await taken()).toEqual(["The invitation is taken back."]));
+    await vi.waitFor(async () => {
+      expect(await taken()).toEqual(["The invitation is taken back."]);
+    }, WAIT);
     expect(await focused(operator)).toBe("Invitations made");
 
     // On a phone, to be read and made there without pushing the page about.
