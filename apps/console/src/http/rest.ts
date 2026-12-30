@@ -144,7 +144,7 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
-import { type Connections, connectCommandOf, sameAddress } from "../auth/connect.js";
+import { type Connections, connectCommandOf, mayApprove, sameAddress } from "../auth/connect.js";
 import {
   archivesProjects,
   configuresWorkspace,
@@ -2901,6 +2901,30 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   /** The code in the path, as it is written, or nothing for text that is not one. */
   const codeOf = (c: Context<AppEnv>): string | undefined =>
     normalizeConnectCode(c.req.param("code") ?? "");
+  /**
+   * What asks to connect under the code in the path, for whoever may approve it. A command that
+   * asks to be an agent account itself is told to anybody else as that, so that a person who
+   * opened its page in a browser of their own reads who is to open it.
+   */
+  const askingToConnect = async (
+    c: Context<AppEnv>,
+    person: PersonRecord,
+  ): Promise<ConnectRequestRecord | Response> => {
+    const code = codeOf(c);
+    const asked = code === undefined ? undefined : await connections?.look(code);
+    if (asked === undefined) {
+      return noSuchConnection(c);
+    }
+    return mayApprove(person, asked.as)
+      ? asked
+      : c.json(
+          errorBody(
+            "connect.agent_account_only",
+            "This command asks to sign in as an agent account itself: open its page in a browser signed in as that account. A command of a person's own is run again without --self.",
+          ),
+          403,
+        );
+  };
 
   app.post(REST_ROUTES.connect, tooLarge, async (c) => {
     if (connections === undefined) {
@@ -2969,9 +2993,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (person instanceof Response) {
       return person;
     }
-    const code = codeOf(c);
-    const found = code === undefined ? undefined : await connections?.look(code);
-    return found === undefined ? noSuchConnection(c) : c.json(restConnectRequest(c, found));
+    const asked = await askingToConnect(c, person);
+    return asked instanceof Response ? asked : c.json(restConnectRequest(c, asked));
   });
 
   app.post(`${REST_ROUTES.connect}/:code/approve`, tooLarge, async (c) => {
@@ -2979,20 +3002,19 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (person instanceof Response) {
       return person;
     }
-    const code = codeOf(c);
-    if (code === undefined || connections === undefined || tokens === undefined) {
+    if (connections === undefined || tokens === undefined) {
       return noSuchConnection(c);
     }
     try {
-      // A connection that asks to be the account itself (ADR-0084) takes no name and no days:
-      // whoever approves says "this is me", and the command holds a session, called what the
-      // command called itself and kept while it is used.
-      const asked = await connections.look(code);
-      if (asked === undefined) {
-        return noSuchConnection(c);
+      const asked = await askingToConnect(c, person);
+      if (asked instanceof Response) {
+        return asked;
       }
+      // A connection that asks to be the account itself (ADR-0084) takes no name and no days:
+      // the account says "this is me", and the command holds a session, called what the
+      // command called itself and kept while it is used.
       if (asked.as === "self") {
-        const approved = await connections.approve(code, person, {
+        const approved = await connections.approve(asked.code, person, {
           name: asked.agent,
           days: undefined,
         });
@@ -3004,7 +3026,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       if (input instanceof Response) {
         return input;
       }
-      const approved = await connections.approve(code, person, {
+      const approved = await connections.approve(asked.code, person, {
         name: input.name,
         days: tokens.daysOf(input.expiresInDays),
       });

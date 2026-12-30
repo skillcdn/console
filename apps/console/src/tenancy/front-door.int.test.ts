@@ -950,19 +950,21 @@ describe("signing in through the front door", () => {
           body: JSON.stringify(body ?? {}),
         }),
       );
-    const asked = await post(one, REST_ROUTES.connect, {}, { agent: "a command", as: "self" });
+    const asked = await post(one, REST_ROUTES.connect, {}, { agent: "a command" });
     expect(asked.status).toBe(201);
     const connection = restConnectionSchema.parse(await asked.json());
     // The page a person approves it on is the workspace's, never the front door's.
     expect(connection.url).toBe(`${one.origin}/connect/${connection.code}`);
-    const approved = await post(one, connectPath(connection.code, "approve"), {
-      cookie,
-      origin: one.origin,
-    });
+    const approved = await post(
+      one,
+      connectPath(connection.code, "approve"),
+      { cookie, origin: one.origin },
+      { name: "a command" },
+    );
     expect(approved.status).toBe(200);
     const claimed = await post(one, CLAIM_PATH, {}, { secret: connection.secret });
     const claim = restClaimSchema.parse(await claimed.json());
-    if (claim.status !== "signed_in") {
+    if (claim.status !== "connected") {
       throw new Error(`the claim answered ${claim.status}`);
     }
     const held = { authorization: `Bearer ${claim.secret}` };
@@ -971,7 +973,7 @@ describe("signing in through the front door", () => {
     expect((await me(two, held)).body?.person).toBeNull();
     // And a page of the front door's origin approves nothing at the workspace.
     const second = restConnectionSchema.parse(
-      await (await post(one, REST_ROUTES.connect, {}, { agent: "another", as: "self" })).json(),
+      await (await post(one, REST_ROUTES.connect, {}, { agent: "another" })).json(),
     );
     expect(
       (await post(one, connectPath(second.code, "approve"), { cookie, origin: FRONT_DOOR })).status,

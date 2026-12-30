@@ -78,12 +78,10 @@ describe("what the workspace holds", () => {
     ]);
   });
 
-  it("is read through an administrator's own command and their agent's token, as they read it", async () => {
-    for (const secret of [await commandOf(alice), await tokenOf(alice, "helper")]) {
-      const answered = await get(bearer(secret), REST_ROUTES.workspaceUsage);
-      expect(answered.status).toBe(200);
-      expect(restWorkspaceUsageSchema.parse(await answered.json()).items).toHaveLength(5);
-    }
+  it("is read through the token of an administrator's agent, as they read it", async () => {
+    const answered = await get(bearer(await tokenOf(alice, "helper")), REST_ROUTES.workspaceUsage);
+    expect(answered.status).toBe(200);
+    expect(restWorkspaceUsageSchema.parse(await answered.json()).items).toHaveLength(5);
   });
 
   it("is refused to a member, to an agent account that does not administer, and to nobody", async () => {

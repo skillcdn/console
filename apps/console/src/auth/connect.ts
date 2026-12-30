@@ -28,8 +28,9 @@ import type { Tokens } from "./tokens.js";
 // a code for a person and a secret for itself; the person approves on the console's own pages;
 // the command claims the token with its secret, and the token is made then and handed over
 // once. The database holds the hash of the secret and never a token. A connection that asks to
-// be the account itself (ADR-0084) goes the same way, and what its claim hands over is a session
-// of the command's in place of a token: whoever approves says "this is me".
+// be the account itself (ADR-0084) goes the same way, for an agent account alone, and what its
+// claim hands over is a session of the command's in place of a token: the account says "this is
+// me".
 
 /** What the command's secret begins with, so that whoever finds one knows what it found. */
 export const CONNECT_SECRET_PREFIX = "cns_c_";
@@ -124,6 +125,14 @@ export function sameAddress(one: string | undefined, other: string | undefined):
     ? null
     : one.toLowerCase() === other.toLowerCase();
 }
+
+/**
+ * Whether a member may approve what asks to connect (ADR-0084): anybody an agent of their own,
+ * which gets a token they and the administrators see and end; and only an agent account a command
+ * that is to be the account itself, whose session its supervisors see and end.
+ */
+export const mayApprove = (person: PersonRecord, as: ConnectAs): boolean =>
+  as === "agent" || person.kind === "agent";
 
 /** What the command is answered when it begins. */
 export interface Connection {
@@ -254,8 +263,8 @@ export class Connections {
   /**
    * What the command gets for its secret: wait while nobody approved; the token this once, made
    * now for the approver as any token is; for a connection that asked to be the account itself,
-   * a session of the command's, begun now from where the claim comes; nothing for a secret no
-   * live request has.
+   * a session of the command's, begun now from where the claim comes, where it was an agent
+   * account that approved it; nothing for a secret no live request has.
    */
   async claim(secret: string, client: SessionClient): Promise<ClaimAnswer | undefined> {
     if (!secret.startsWith(CONNECT_SECRET_PREFIX)) {
@@ -267,15 +276,13 @@ export class Connections {
       return claim;
     }
     const person = await findPerson(database, await this.#options.workspaceId(), claim.personId);
-    if (person === undefined) {
+    if (person === undefined || !mayApprove(person, claim.as)) {
       return undefined;
     }
     if (claim.as === "self") {
       const signedIn = await sessions.startCommand(person, claim.name, client);
       // The invitation that led a machine to an agent account ends when its command has signed in.
-      if (person.kind === "agent") {
-        await revokeInvitation(database, person.id);
-      }
+      await revokeInvitation(database, person.id);
       logger.info(
         { person: person.id, sessionId: signedIn.session.id },
         "a command signed in as its account",

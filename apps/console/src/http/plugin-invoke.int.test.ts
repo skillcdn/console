@@ -43,7 +43,7 @@ const h = pluginsOn(
     plugins: () => ({ webhooksPerMinute: 2 }),
   },
 );
-const { get, send, readAs, sendAs, idOf } = apiOf(h);
+const { get, send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
 const { enable, listIn } = pluginApiOf(h);
 let admin: string;
 let member: string;
@@ -381,9 +381,11 @@ describe("an endpoint of the plugin", () => {
     expect(await leaky.text()).toBe("<b>hi</b>");
   });
 
-  it("takes the command signed in as the member as it takes a token, with no page behind it (ADR-0084)", async () => {
-    // The command asks to be the member, the member says so on the console's own pages, and
+  it("takes the command signed in as an agent account itself as it takes a token, with no page behind it (ADR-0084)", async () => {
+    // The command asks to be the account, the account says so on the console's own pages, and
     // the command holds a session it presents as a token is presented.
+    const accountId = await makeAgent(admin, { login: "carol", handle: "mira", name: "Mira" });
+    await listIn(admin, "gate-board", accountId);
     const connection = await sendAs(
       restConnectionSchema,
       {},
@@ -392,7 +394,8 @@ describe("an endpoint of the plugin", () => {
       { agent: "console on a desk", as: "self" },
       201,
     );
-    const approved = await send(member, "POST", connectPath(connection.code, "approve"));
+    const account = await h.signIn("carol");
+    const approved = await send(account, "POST", connectPath(connection.code, "approve"));
     expect(approved.status).toBe(200);
     const claim = await sendAs(restClaimSchema, {}, "POST", CLAIM_PATH, {
       secret: connection.secret,
@@ -400,7 +403,7 @@ describe("an endpoint of the plugin", () => {
     if (claim.status !== "signed_in") {
       throw new Error(`the claim answered ${claim.status}`);
     }
-    // A change by it is the member's, as a token's is: no origin to name, and none asked for.
+    // A change by it is the account's, as a token's is its person's: no origin to name, and none asked for.
     const response = await h.request(`${AT}/x/ping`, {
       method: "POST",
       headers: { authorization: `Bearer ${claim.secret}`, "content-type": "text/plain" },

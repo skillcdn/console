@@ -77,7 +77,7 @@ import {
   touchToken,
 } from "./queries/tokens.js";
 import { ensureWorkspace } from "./queries/workspaces.js";
-import { decisions, runs, sessions } from "./schema.js";
+import { decisions, people, runs, sessions } from "./schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
 let testDatabase: TestDatabase;
@@ -355,6 +355,11 @@ describe("sessions", () => {
         now: T0,
       }),
     ).person;
+    // An agent account: a command is signed in as nobody else (ADR-0084).
+    await drizzleOf(database)
+      .update(people)
+      .set({ kind: "agent", handle: "carol-past" })
+      .where(eq(people.id, carol.id));
     const begin = (tokenHash: string, expiresAt: Date, more: object = {}) =>
       createSession(database, {
         personId: carol.id,

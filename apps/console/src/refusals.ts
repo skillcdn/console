@@ -25,6 +25,7 @@ export const REFUSALS = {
   "auth.forbidden_origin": 403,
   "auth.session_required": 403,
   "sign_in.expired": 400,
+  "connect.agent_account_only": 403,
   "connect.not_found": 404,
   "connect.approved": 409,
   "connect.too_many": 429,

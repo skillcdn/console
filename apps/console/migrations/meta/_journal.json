@@ -778,6 +778,13 @@
       "when": 1798627293999,
       "tag": "0110_agent_left",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798630388917,
+      "tag": "0111_persons_command_sign_ins",
+      "breakpoints": true
     }
   ]
 }

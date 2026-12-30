@@ -44,7 +44,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   live: true,
   feed: { heartbeatMs: 300, pollMs: 60_000 },
 });
-const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+const { get, send, readAs, sendAs, commandOf, tokenOf } = apiOf(h);
 
 let alice: string;
 let mira: string;
@@ -174,7 +174,7 @@ describe("what a session of an account's product reports through the console (AD
     // Nobody: a request that carries no token and comes from no page of the console, and a token that is none.
     expect((await post({}, report)).status).toBe(403);
     expect((await post(bearer("cns_a_no-session-of-anyone"), report)).status).toBe(401);
-    const person = await post(bearer(await commandOf(alice)), report);
+    const person = await post(bearer(await tokenOf(alice, "an agent")), report);
     expect(person.status).toBe(404);
     expect(await errorOf(person)).toBe("agent.not_found");
     const token = (

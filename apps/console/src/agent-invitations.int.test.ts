@@ -33,7 +33,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   listed: ["alice", "bob"],
   clock: { now: () => now },
 });
-const { get, send, readAs, sendAs, idOf } = apiOf(h);
+const { get, send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
 
 let alice: string;
 let bob: string;
@@ -340,26 +340,31 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
     const { code } = await invite();
     const line = ["agent", "setup", "--console", SIGN_IN_URL, "--code", code];
 
-    // A person at the browser says that the command is them: the command gives that sign-in up,
-    // sets nothing up, and the invitation stands for the account.
+    // Another account at the browser says that the command is it: the command gives that sign-in
+    // up, sets nothing up, and the invitation stands for the account.
+    await makeAgent(alice, { login: "dana", handle: "juno", name: "Juno" });
+    const dana = await h.signIn("dana");
     const mistaken = onMachine();
     const refused = runCli(line, mistaken.io);
-    await send(bob, "POST", connectPath(await mistaken.shown(), "approve"));
+    await send(dana, "POST", connectPath(await mistaken.shown(), "approve"));
     expect(await refused).toBe(EXIT.failed);
     expect(mistaken.err.join("")).toContain(
-      "The page said that this command is bob, who is not @mira.",
+      "The page said that this command is dana, who is not @mira.",
     );
     expect(mistaken.kept()).toBeUndefined();
     expect(mistaken.files.size).toBe(0);
-    expect(await commandsOf(bob)).toEqual([]);
+    expect(await commandsOf(dana)).toEqual([]);
     expect((await setup(code)).status).toBe(200);
 
-    // The account says so itself: the command is the account's from then on, the desk is
-    // written, and the invitation has done its work.
+    // A person there is told that it is the account's to say, and the command waits on. The
+    // account says so itself: the command is the account's from then on, the desk is written,
+    // and the invitation has done its work.
     const carol = await h.signIn("carol");
     const own = onMachine();
     const done = runCli(line, own.io);
-    await send(carol, "POST", connectPath(await own.shown(), "approve"));
+    const approving = connectPath(await own.shown(), "approve");
+    expect(await errorOf(await send(bob, "POST", approving))).toBe("connect.agent_account_only");
+    await send(carol, "POST", approving);
     expect(await done, own.err.join("")).toBe(EXIT.ok);
     expect(own.out.join("")).toContain("# Setting up @mira\n");
     expect(own.out.join("")).toContain("Signed in as @mira");

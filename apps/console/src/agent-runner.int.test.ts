@@ -54,7 +54,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   live: true,
   feed: { heartbeatMs: 300, pollMs: 60_000 },
 });
-const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+const { get, send, readAs, sendAs, commandOf, tokenOf } = apiOf(h);
 let alice: string;
 let bob: string;
 let mira: string;
@@ -172,7 +172,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     const helper = await send(bearer(token), "PUT", RUNNER, beat());
     expect(helper.status).toBe(403);
     expect(await errorOf(helper)).toBe("agent.own_command");
-    const person = await send(bearer(await commandOf(bob)), "PUT", RUNNER, beat());
+    const person = await send(bearer(await tokenOf(bob, "an agent")), "PUT", RUNNER, beat());
     expect(person.status).toBe(404);
     expect(await errorOf(person)).toBe("agent.not_found");
     expect((await send({}, "PUT", RUNNER, beat())).status).toBe(401);

@@ -188,17 +188,14 @@ describe("a sign-in of an agent account for an environment", () => {
     ];
     expect(await each({ origin: h.origin })).toEqual(both(401, "auth.required"));
     expect(await each(await h.signIn("dana"))).toEqual(both(403, "auth.forbidden"));
-    // A supervisor's agent, their own command, and a page that is not the console's.
+    // A supervisor's agent, and a page that is not the console's.
     expect(await each(bearer(await tokenOf(bob, "an agent")))).toEqual(
       both(403, "auth.session_required"),
     );
-    expect(await each(bearer(await commandOf(bob)))).toEqual(both(403, "auth.session_required"));
     // Nor where it says that it comes from the console's own pages, which a program may.
-    for (const secret of [await tokenOf(bob, "another agent"), await commandOf(bob)]) {
-      expect(await each({ ...bearer(secret), origin: h.origin })).toEqual(
-        both(403, "auth.session_required"),
-      );
-    }
+    expect(
+      await each({ ...bearer(await tokenOf(bob, "another agent")), origin: h.origin }),
+    ).toEqual(both(403, "auth.session_required"));
     for (const [status] of await each({ cookie: bob, origin: "https://elsewhere.example" })) {
       expect(status).toBe(403);
     }

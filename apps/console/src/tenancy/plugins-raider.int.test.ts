@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { HostShare } from "../plugins/host-share.js";
 import { type Kiosk, kiosksOf, SLOW, WAIT } from "../testing/kiosks.js";
 import { RAIDER_PLUGIN_DIR } from "../testing/plugins.js";
-import { type SignedIn, signedInTo } from "../testing/workspace-people.js";
+import { commandSessionIn, type SignedIn, signedInTo } from "../testing/workspace-people.js";
 
 // A plugin that means harm to the workspaces beside its own (ADR-0372), turned on in one of two
 // and then in both: what it reaches for by its role at the database, its thread, its host's
@@ -40,6 +40,8 @@ let north: Kiosk;
 let south: Kiosk;
 /** The other workspace's administrator, signed in there in every way there is. */
 let southAda: SignedIn;
+/** An agent account's command there, signed in as the account itself. */
+let southOwn: string;
 
 const raid = (side: Kiosk, ...argv: readonly string[]) =>
   ask(side, "POST", pluginPath("raider", "invoke"), { argv });
@@ -89,6 +91,12 @@ beforeAll(async () => {
   north = kiosks.of("north");
   south = kiosks.of("south");
   southAda = await signedInTo(kiosks.deployment, south.row);
+  const account = { host: "gh", login: "otis-works", handle: "otis", name: "Otis" };
+  const made = await ask(south, "POST", REST_ROUTES.agents, account, {
+    authorization: `Bearer ${southAda.token}`,
+  });
+  expect(made.status, made.text).toBe(201);
+  southOwn = await commandSessionIn(kiosks.deployment, south.row, account.login);
   const project = await ask(south, "POST", REST_ROUTES.projects, { key: "vault", name: "Vault" });
   expect(project.status, project.text).toBe(201);
   const task = await ask(south, "POST", projectPath("vault", "tasks"), {
@@ -267,10 +275,12 @@ describe.each([
   );
 
   it("answers no session of another workspace's at its address", SLOW, async () => {
+    const own = { authorization: `Bearer ${southOwn}` };
+    expect((await ask(south, "GET", REST_ROUTES.plugins, undefined, own)).status).toBe(200);
     const ways: readonly Readonly<Record<string, string>>[] = [
       { cookie: southAda.cookie, origin: `https://${north.row.host}` },
       { authorization: `Bearer ${southAda.token}` },
-      { authorization: `Bearer ${southAda.command}` },
+      own,
     ];
     const calls: readonly [string, string, unknown?][] = [
       ["GET", REST_ROUTES.plugins],

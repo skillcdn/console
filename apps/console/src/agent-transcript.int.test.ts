@@ -206,7 +206,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(await errorOf(browser)).toBe("agent.own_command");
     const helper = await tokenOf(mira, "a helper");
     expect((await send(bearer(helper), "POST", OWN, beginning())).status).toBe(403);
-    const person = await send(bearer(await commandOf(bob)), "POST", OWN, beginning());
+    const person = await send(bearer(await tokenOf(bob, "an agent")), "POST", OWN, beginning());
     expect(person.status).toBe(404);
     expect((await send({}, "POST", OWN, beginning())).status).toBe(401);
     for (const body of [

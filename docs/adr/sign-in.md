@@ -9,7 +9,7 @@ How these pages are kept is in [README.md](README.md).
 
 Nobody but the console's own processes connects to the database: the roles of the image hold its one credential, and what a member may do is expressed in no database grant.
 A member signed in holds a session (ADR-0005), and an agent, a script or a console of a person's own holds a console token: made by one person, scoped to them, revocable, expiring unless they chose otherwise, kept as a hash and presented to the REST API (ADR-0006).
-A token is its person and acts for nobody else, a command signed in as its member itself holds a session in place of one (ADR-0084), and the console hands an agent no credential of another's, at a git host, an identity provider or a pack's deployment (ADR-0028): what an agent account keeps of its own is that account's alone (ADR-0087).
+A token is its person and acts for nobody else, an agent account's command, signed in as the account itself, holds a session in place of one (ADR-0084), and the console hands an agent no credential of another's, at a git host, an identity provider or a pack's deployment (ADR-0028): what an agent account keeps of its own is that account's alone (ADR-0087).
 Every request is decided where it arrives: who asks, their membership and their role are checked each time, and what cannot be confirmed is denied.
 Why: there is one credential to protect, rotated without touching anyone's access, and everything of who may do what lives in the console, where it is tested and shown.
 Rejected: a database account for each person or agent, which splits the permission model in two and hands agents a credential the console can neither scope nor revoke.

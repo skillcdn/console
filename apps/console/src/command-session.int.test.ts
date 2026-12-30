@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import {
   agentPath,
   CLAIM_PATH,
@@ -16,7 +17,14 @@ import {
   restTaskSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
+import { like, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { hashToken, newToken } from "./auth/secrets.js";
+import { COMMAND_SESSION_PREFIX } from "./auth/sessions.js";
+import { drizzleOf } from "./db/client.js";
+import { approveConnectRequest } from "./db/queries/connect.js";
+import { createSession } from "./db/queries/sessions.js";
+import { sessions, workspaces } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -394,18 +402,117 @@ describe("the command signed in as the account itself (ADR-0084)", () => {
     mira = await h.signIn("carol");
   });
 
-  it("is a person's too, who says the same of a command of their own", async () => {
-    const held = await signInCommand(bob, "console on bob's laptop");
-    const me = await meOf(bearer(held.secret));
-    expect(me.person?.id).toBe(bobId);
-    expect(me.agent).toBeNull();
-    expect(me.session).toEqual({ kind: "command", name: "console on bob's laptop" });
-    // An administrator's command configures as they do (ADR-0021), on a session as on a token.
-    const admin = await signInCommand(alice, "console on alice's laptop");
-    const titled = await send(bearer(admin.secret), "PATCH", `${REST_ROUTES.people}/${bobId}`, {
-      title: "Engineer",
+  it("is an agent account's alone: a person is told who is to open the page, and the account may still say that it is it", async () => {
+    const asked = await sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
+      agent: "console on mac-mini",
+      as: "self",
     });
-    expect(titled.status).toBe(200);
+    // Its supervisor and an administrator among them, whose browser it is opened in by mistake.
+    for (const person of [bob, alice]) {
+      for (const refused of [
+        await get(person, connectPath(asked.code)),
+        await send(person, "POST", connectPath(asked.code, "approve")),
+      ]) {
+        expect(refused.status).toBe(403);
+        expect(await errorOf(refused)).toBe("connect.agent_account_only");
+      }
+    }
+    expect((await send({}, "POST", CLAIM_PATH, { secret: asked.secret })).status).toBe(202);
+    expect((await send(mira, "POST", connectPath(asked.code, "approve"))).status).toBe(200);
+    expect((await send({}, "POST", CLAIM_PATH, { secret: asked.secret })).status).toBe(200);
+    // A person's agent connects with a token, which they and the administrators see and end.
+    const agent = await sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
+      agent: "An agent",
+    });
+    expect((await get(bob, connectPath(agent.code))).status).toBe(200);
+  });
+
+  it("lets nobody in with what a person signed in with before that was so", async () => {
+    const [workspace] = await drizzleOf(h.database).select().from(workspaces).limit(1);
+    // Approved by a person at the version before, and claimed at this one.
+    const asked = await sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
+      agent: "console on bob's laptop",
+      as: "self",
+    });
+    await approveConnectRequest(h.database, {
+      workspaceId: workspace?.id ?? "",
+      code: asked.code,
+      personId: bobId,
+      name: "console on bob's laptop",
+      tokenDays: undefined,
+      now: new Date(now),
+      limit: 10,
+    });
+    const claimed = await send({}, "POST", CLAIM_PATH, { secret: asked.secret });
+    expect(claimed.status).toBe(404);
+    expect(await errorOf(claimed)).toBe("connect.not_found");
+    // And one a process of that version still made, of a person and of the account beside it.
+    for (const [cookie, personId, status] of [
+      [bob, bobId, 401],
+      [mira, miraId, 200],
+    ] as const) {
+      const secret = newToken(COMMAND_SESSION_PREFIX);
+      await createSession(h.database, {
+        personId,
+        tokenHash: hashToken(secret),
+        expiresAt: new Date(now + 30 * DAY),
+        now: new Date(now),
+        userAgent: null,
+        from: { address: null, country: null, region: null, city: null },
+        kind: "command",
+        name: "console of before",
+      });
+      expect((await get(bearer(secret), REST_ROUTES.people)).status).toBe(status);
+      const { items } = await readAs(restSessionsSchema, cookie, REST_ROUTES.sessions);
+      expect(items.some((one) => one.name === "console of before")).toBe(status === 200);
+    }
+  });
+
+  it("ended what a person was signed in with then, once, and left every other row as it was (ADR-0256)", async () => {
+    // As the version before kept them; the migration goes by the database's own clock.
+    const at = (days: number) => new Date(Date.now() + days * DAY);
+    const kept = (name: string, row: Partial<typeof sessions.$inferInsert>) => ({
+      personId: bobId,
+      kind: "command" as const,
+      name: `kept, ${name}`,
+      tokenHash: hashToken(newToken(COMMAND_SESSION_PREFIX)),
+      lastSeenAt: at(-6),
+      expiresAt: at(24),
+      ...row,
+    });
+    const db = drizzleOf(h.database);
+    await db.insert(sessions).values([
+      kept("living", {}),
+      kept("ended", { tokenHash: null, endedAt: at(-5), endedBy: "ended", expiresAt: at(-5) }),
+      kept("ended, its time left as it was", {
+        tokenHash: null,
+        endedAt: at(-5),
+        endedBy: "ended",
+      }),
+      kept("run out", { expiresAt: at(-1) }),
+      kept("of a browser", { kind: "browser" }),
+      kept("of the account", { personId: miraId }),
+    ]);
+    const rows = async () =>
+      Object.fromEntries(
+        (await db.select().from(sessions).where(like(sessions.name, "kept, %"))).map((row) => [
+          row.name ?? "",
+          row,
+        ]),
+      );
+    const before = await rows();
+    const migration = await readFile(
+      new URL("../migrations/0111_persons_command_sign_ins.sql", import.meta.url),
+      "utf8",
+    );
+    await db.execute(sql.raw(migration));
+    const { "kept, living": living, ...others } = await rows();
+    expect({ ...others, "kept, living": before["kept, living"] }).toEqual(before);
+    expect(living).toMatchObject({ endedBy: "expired", tokenHash: null });
+    expect(living?.lastSeenAt).toEqual(before["kept, living"]?.lastSeenAt);
+    expect(living?.endedAt).toEqual(living?.expiresAt);
+    expect(Math.abs((living?.endedAt?.getTime() ?? 0) - Date.now())).toBeLessThan(DAY);
+    await db.delete(sessions).where(like(sessions.name, "kept, %"));
   });
 });
 

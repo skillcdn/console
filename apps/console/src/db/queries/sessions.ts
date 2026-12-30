@@ -1,5 +1,18 @@
 import type { ProviderKey, SessionKind, SignInEnd } from "@skillcdn/console/api";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { answersFor } from "../../auth/policy.js";
 import { type Database, drizzleOf } from "../client.js";
@@ -166,8 +179,20 @@ const ended = (now: Date, by: SignInEnd | SQL<SignInEnd>) => ({
   tokenHash: null,
 });
 
-/** A session that lives at `now`: not ended, and within its time. */
-const living = (now: Date) => and(isNull(sessions.endedAt), gt(sessions.expiresAt, now));
+/**
+ * A session that lives at `now`: not ended, and within its time. A command's is an agent
+ * account's alone (ADR-0084): a person's, which only a process of the version before still makes,
+ * lets nobody in and is listed nowhere.
+ */
+const living = (now: Date) =>
+  and(
+    isNull(sessions.endedAt),
+    gt(sessions.expiresAt, now),
+    or(
+      ne(sessions.kind, "command"),
+      sql`exists (select 1 from ${people} as holder where holder.id = ${sessions.personId} and holder.kind = 'agent')`,
+    ),
+  );
 
 /**
  * Tells whoever is shown that members' sign-ins ended: their own windows, and the page of an

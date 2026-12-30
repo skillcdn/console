@@ -193,6 +193,8 @@ export const ko: Messages = {
     "comment.empty": "내용을 쓰거나 파일을 첨부하세요.",
     "comment.too_many": "이 작업에 달 수 있는 댓글 수를 다 채웠습니다.",
     "comment.too_many_files": "댓글에 파일이 너무 많습니다.",
+    "connect.agent_account_only":
+      "에이전트 계정 자신으로 로그인하려는 명령입니다. 그 계정으로 로그인한 브라우저에서 이 페이지를 여세요. 내 에이전트를 연결하려면 명령에서 --self를 빼고 다시 실행하세요.",
     "connect.approved": "이미 승인된 연결입니다.",
     "connect.not_found": "이 코드로 기다리는 연결이 없습니다.",
     "connect.too_many":

@@ -106,7 +106,7 @@ Some commands need more than their row:
 
 ## Signed in as the account itself
 
-`console login --self` signs the command in as the account ([ADR-0084](../../adr/agent-accounts.md)), which is how an agent account's own command signs in, and a person's where they work at it themselves.
+`console login --self` signs the command in as the account ([ADR-0084](../../adr/agent-accounts.md)), which is how an agent account's own command signs in, and nobody else's: opened by a person, the page says that it is that account's to open (`connect.agent_account_only`), and a person's command connects without `--self`, as an agent of theirs.
 The connection is the one every login makes ([ADR-0011](../../adr/sign-in.md)), asking to be the account (`as: "self"`): the command prints the address and the code, the account opens the page in a browser signed in as itself, and says "this is me".
 What the command is then handed and keeps is a session of its own in place of a token: kept for as long as it is used, ended when left unused for the deployment's `SESSION_TTL_DAYS`, so that an agent at work has nothing to renew and one that stopped lapses by itself.
 It is presented as a token is and is held to what a token may ask; it is taken, too, where a token the account made is refused: for what is the account's own, its secret store among it, and by the runner's routes, whose one credential it is ([rest/agent-runner.md](../rest/agent-runner.md)).

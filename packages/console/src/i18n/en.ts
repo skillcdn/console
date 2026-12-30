@@ -253,6 +253,8 @@ export const en = {
     "comment.empty": "Write something or attach a file.",
     "comment.too_many": "The task has as many comments as it can hold.",
     "comment.too_many_files": "The comment has too many files.",
+    "connect.agent_account_only":
+      "This command asks to sign in as an agent account itself. Open this page signed in as that account. To connect an agent of your own, run the command again without --self.",
     "connect.approved": "This connection has already been approved.",
     "connect.not_found": "No connection is waiting under this code.",
     "connect.too_many":

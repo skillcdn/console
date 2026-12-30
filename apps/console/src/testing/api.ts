@@ -159,7 +159,7 @@ export function apiOf(h: Pick<Harness, "request" | "signIn">) {
     return person;
   };
   const idOf = async (as: As): Promise<string> => (await personOf(as)).id;
-  /** The token of a member's own command, signed in as the member themselves. */
+  /** What an agent account's own command presents, signed in as the account itself. */
   const commandOf = async (cookie: string): Promise<string> => {
     const connection = await sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
       agent: "console",

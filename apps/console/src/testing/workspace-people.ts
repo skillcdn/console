@@ -26,7 +26,7 @@ export interface SignedIn {
   readonly cookie: string;
   /** The secret of a token an agent of theirs works with. */
   readonly token: string;
-  /** The secret of the command signed in as themselves: what an agent account's runner presents. */
+  /** The secret of the command signed in as an agent account itself, which its runner presents; a person's lets nobody in. */
   readonly command: string;
 }
 

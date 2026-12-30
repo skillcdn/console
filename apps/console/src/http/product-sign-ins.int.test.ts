@@ -24,7 +24,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   admins: ["alice"],
   listed: ["alice", "bob", "dana"],
 });
-const { get, send, readAs, sendAs, makeAgent, idOf, tokenOf, commandOf } = apiOf(h);
+const { get, send, readAs, sendAs, makeAgent, idOf, tokenOf } = apiOf(h);
 const PATH = agentPath("mira", "product-sign-ins");
 
 const file = (word: string) =>
@@ -114,17 +114,14 @@ describe("a product's sign-in, brought as a file", () => {
     const all = (status: number, code: string) => Array.from({ length: 5 }, () => [status, code]);
     expect(await each({ origin: h.origin })).toEqual(all(401, "auth.required"));
     expect(await each(await h.signIn("dana"))).toEqual(all(403, "auth.forbidden"));
-    // A token of the supervisor's, their own command, and a page that is not the console's.
+    // A token of the supervisor's, and a page that is not the console's.
     expect(await each(bearer(await tokenOf(bob, "an agent")))).toEqual(
       all(403, "auth.session_required"),
     );
-    expect(await each(bearer(await commandOf(bob)))).toEqual(all(403, "auth.session_required"));
     // Nor where it says that it comes from the console's own pages, which a program may.
-    for (const secret of [await tokenOf(bob, "another agent"), await commandOf(bob)]) {
-      expect(await each({ ...bearer(secret), origin: h.origin })).toEqual(
-        all(403, "auth.session_required"),
-      );
-    }
+    expect(
+      await each({ ...bearer(await tokenOf(bob, "another agent")), origin: h.origin }),
+    ).toEqual(all(403, "auth.session_required"));
     expect(
       (await each({ cookie: bob, origin: "https://elsewhere.example" })).map(([s]) => s),
     ).toEqual(all(403, "").map(([s]) => s));

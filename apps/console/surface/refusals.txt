@@ -46,6 +46,7 @@ client.too_new 426
 comment.empty 400
 comment.too_many 400
 comment.too_many_files 400
+connect.agent_account_only 403
 connect.approved 409
 connect.not_found 404
 connect.too_many 429
