@@ -32,7 +32,7 @@ import {
 import { signInOfText } from "../hosting/sign-in-files.js";
 import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
-import { createAgentGuards } from "./agent-guards.js";
+import { createAgentGuards, ownHand } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, sessionRequired } from "./auth.js";
 import type { AppEnv } from "./request-context.js";
@@ -73,16 +73,17 @@ export function registerProductSignInsRest(
   const invalid = (c: Context<AppEnv>, field: string): Response =>
     c.json(errorBody("request.invalid", `${field} cannot be read.`), 400);
 
+  /** What is said of an account's sign-ins to whoever reads; `hand` is the person who reads with their own hand, and nobody where a token, a command or an account does. */
   const answer = async (
     c: Context<AppEnv>,
     agent: PersonRecord,
-    reader: PersonRecord,
+    hand: PersonRecord | undefined,
   ): Promise<Response> => {
     const [items, linking] = await Promise.all([
       signInsOf(database, agent.id, clock.now()),
       linkingOf(database, agent.id),
     ]);
-    const yours = linking?.startedBy.id === reader.id;
+    const yours = hand !== undefined && linking?.startedBy.id === hand.id;
     const over = linking !== undefined && linking.endsAt.getTime() <= clock.now().getTime();
     const body: RestProductSignIns = {
       items: items.map((item) => ({
@@ -103,7 +104,8 @@ export function registerProductSignInsRest(
               yours,
               endsAt: linking.endsAt.toISOString(),
               // Whoever signs in at the link with the code signs the account in: they are for
-              // the eyes of the one who began it, and of nobody who looks beside them.
+              // the eyes of the one who began it, and of nobody who looks beside them, nor of
+              // what works for them: an agent that holds a token of theirs would sign it in.
               link: yours && !over ? (linking.link ?? null) : null,
               code: yours && !over ? (linking.code ?? null) : null,
               takesCode: linking.takesCode,
@@ -133,7 +135,11 @@ export function registerProductSignInsRest(
 
   app.get(ALL, async (c) => {
     const found = await reading(c);
-    return found instanceof Response ? found : answer(c, found.agent, found.caller.person);
+    if (found instanceof Response) {
+      return found;
+    }
+    const { agent, caller } = found;
+    return answer(c, agent, ownHand(caller) ? caller.person : undefined);
   });
 
   // The file a machine keeps the product's sign-in in, brought by its person.

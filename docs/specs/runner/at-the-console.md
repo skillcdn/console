@@ -92,7 +92,8 @@ Two ways, both on the account's page.
 | At the product's own page | They press *Link a sign-in*. The role starts the product's own command of signing in, in a home nobody is signed in in, and the page shows the link it prints: for Codex with a code to type there, for Claude Code with a field for the code that page gives back |
 | As a file | They bring the file a machine keeps the sign-in in, pasted or chosen: `~/.codex/auth.json`, or `~/.claude/.credentials.json`, which a Mac keeps in its keychain instead |
 
-- The link stands for fifteen minutes and is shown to whoever began it alone: whoever signs in there signs the account in as themselves.
+- The link stands for fifteen minutes and is shown to whoever began it alone, on their own session at a browser: whoever signs in there signs the account in as themselves.
+  A token of theirs and their own command are answered neither the link nor the code, since an agent holds the one and may run the other.
   A link that is not on one of the product's own hosts (`auth.openai.com`, `claude.ai`) is not shown.
 - One that came to nothing says why, for a day: `volume`, `network`, `platform` and `changed` as above, `room` (too many people sign in just now), `link` (the product gave none), `code` (it did not take the code, and waits for another), `expired`, `refused` (it ended without a sign-in), `left` (whoever began it does not supervise the account any more) or `cut` (the process ended).
 - The role waits for as many people at once as it runs calls, in all and of one workspace ([below](#a-call-of-the-product)), and counts the two apart: a person who signs in holds back no agent.

@@ -3831,7 +3831,7 @@ export const en = {
           again: "Link it again",
           unlink: "Unlink",
           stop: "Stop",
-          another: "Somebody else is linking a sign-in for this account.",
+          another: (by: string) => `${by} is linking a sign-in for this account.`,
           asked:
             "Asking the product for its link. This takes a few seconds, and longer the first time.",
           sent: "The code is with the product. This takes a few seconds.",

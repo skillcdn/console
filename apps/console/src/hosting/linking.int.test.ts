@@ -32,7 +32,7 @@ import {
   takeLink,
 } from "../db/queries/product-sign-ins.js";
 import { agentHosted, agentProductLinks, people } from "../db/schema.js";
-import { apiOf, boardOf, errorOf } from "../testing/api.js";
+import { type As, apiOf, bearer, boardOf, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { fakeChild } from "../testing/hosted.js";
 import { holdSignIns, linkIn } from "./linking.js";
@@ -52,7 +52,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   listed: ["alice", "bob"],
   secret: SECRET,
 });
-const { send, readAs, sendAs, makeAgent, idOf } = apiOf(h);
+const { send, readAs, sendAs, makeAgent, idOf, tokenOf, commandOf } = apiOf(h);
 const secrets = createSecrets(SECRET);
 const within = { timeout: 30_000, interval: 20 };
 const root = mkdtempSync(join(tmpdir(), "console-linking-"));
@@ -65,10 +65,10 @@ let open: { close(): Promise<void> }[] = [];
 let volumes = 0;
 
 const signInsPath = agentPath("mira", "product-sign-ins");
-const read = (as = alice) => readAs(restProductSignInsSchema, as, signInsPath);
+const read = (as: As = alice) => readAs(restProductSignInsSchema, as, signInsPath);
 const begin = (driver: HostedDriver, as = alice) =>
   sendAs(restProductSignInsSchema, as, "POST", `${signInsPath}/linking`, { driver });
-const linking = async (as = alice) => (await read(as)).linking;
+const linking = async (as: As = alice) => (await read(as)).linking;
 const inside = (dir: string): string[] => {
   chmodSync(dir, 0o700);
   return readdirSync(dir);
@@ -172,7 +172,7 @@ beforeAll(async () => {
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   mira = await makeAgent(alice, {
-    login: "mira-agent",
+    login: "carol",
     handle: "mira",
     name: "Mira",
     managerId: await idOf(bob),
@@ -231,6 +231,21 @@ describe("a sign-in at the product's own page", () => {
       link: null,
       code: null,
     });
+    // Nor does what works for whoever began it, an agent with a token of theirs or their own
+    // command: it would sign in there before them, with an account of its choosing.
+    for (const secret of [await tokenOf(alice, "an agent"), await commandOf(alice)]) {
+      for (const as of [bearer(secret), { ...bearer(secret), cookie: alice, origin: h.origin }]) {
+        expect(await linking(as)).toMatchObject({
+          state: "shown",
+          startedBy: { login: "Alice" },
+          yours: false,
+          link: null,
+          code: null,
+        });
+      }
+    }
+    const account = await h.signIn("carol");
+    expect(await linking(account)).toMatchObject({ yours: false, link: null, code: null });
     expect(one.signIns.waits()).toBe(true);
     expect((await read()).items).toEqual([]);
 

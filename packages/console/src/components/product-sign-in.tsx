@@ -83,7 +83,8 @@ function LinkingSteps(props: {
   readonly onCode: ProductSignInPanelProps["onCode"];
   readonly onStop: () => void;
 }) {
-  const words = useWords().agents.page.settings.signIn;
+  const all = useWords();
+  const words = all.agents.page.settings.signIn;
   const { linking, busy } = props;
   const [code, setCode] = useState("");
   const stop = (
@@ -94,7 +95,7 @@ function LinkingSteps(props: {
   if (!linking.yours) {
     return (
       <p>
-        {words.another} {stop}
+        {words.another(shownName(linking.startedBy, all.people.removed))} {stop}
       </p>
     );
   }

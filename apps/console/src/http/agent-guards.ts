@@ -54,6 +54,13 @@ export interface AgentGuards {
   ): Promise<{ readonly caller: AccessCaller; readonly agent: PersonRecord } | Response>;
 }
 
+/**
+ * Whether a person asks with their own hand: on their own session at a browser, with no token
+ * and no command, and no agent account. What only such a one may do is shown to no other.
+ */
+export const ownHand = (caller: AccessCaller): boolean =>
+  caller.token === undefined && caller.command === undefined && caller.person.kind === "person";
+
 export const noSuchAgent = (c: Context<AppEnv>): Response =>
   c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
 

@@ -61,12 +61,15 @@ export type LinkProblem = (typeof LINK_PROBLEMS)[number];
 
 const instant = z.iso.datetime();
 
-/** A sign-in that was begun and is not linked yet. The link and the code are answered to whoever began it alone. */
+/**
+ * A sign-in that was begun and is not linked yet. The link and the code are answered to whoever
+ * began it alone, on their own session at a browser, and to no token and no command of theirs.
+ */
 export const restProductSignInLinkingSchema = z.object({
   driver: z.string(),
   state: z.string(),
   startedBy: restPersonSchema,
-  /** Whether it is the reader's own. */
+  /** Whether it is the reader's own, read with their own hand: what a token of theirs reads is not. */
   yours: z.boolean(),
   endsAt: instant,
   /** The product's page to sign in at, on one of the product's own hosts. */

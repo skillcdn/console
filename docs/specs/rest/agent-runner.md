@@ -205,7 +205,7 @@ A change is `person.updated` in the workspace's feed, by whoever made it and thr
 `GET /api/v1/agents/<handle>/hosting` answers the same askers how the account stands at the console ([runner/at-the-console.md](../runner/at-the-console.md)):
 `{ "up", "hosted", "waits", "restingAt" }`, whether the deployment runs accounts itself now, whether this one is to run there, why it does not (`driver`, `machine`, `sign_in`, `volume`, `network`, `platform`, `changed`, `room`, `start`, or `null`), and since when it rests.
 `GET /api/v1/agents/<handle>/product-sign-ins` answers the same askers which sign-ins of its products are linked for the account, and never one ([runner/at-the-console.md](../runner/at-the-console.md#the-sign-in-of-its-product)): `{ "items", "linking" }`, of each `{ "driver", "form", "standing", "linkedBy", "linkedAt", "endsAt" }` with `standing` one of `good`, `out` and `left`.
-`linking` is the one that was begun, or `null`: `{ "driver", "state", "startedBy", "yours", "endsAt", "link", "code", "takesCode", "problem" }`, where `link` and `code` are `null` for whoever did not begin it, and `problem` is one of [the reasons](../runner/at-the-console.md#linking-one) it came to nothing.
+`linking` is the one that was begun, or `null`: `{ "driver", "state", "startedBy", "yours", "endsAt", "link", "code", "takesCode", "problem" }`, where `yours` is `false`, and `link` and `code` are `null`, for whoever did not begin it and for a token or a command of whoever did, and `problem` is one of [the reasons](../runner/at-the-console.md#linking-one) it came to nothing.
 
 A person who supervises the account changes them, on the console's own pages alone (`auth.session_required` else); each answers the whole as above.
 

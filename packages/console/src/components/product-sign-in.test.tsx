@@ -112,7 +112,7 @@ describe("the sign-in of an account's product", () => {
     expect(readOf(shown)).not.toContain(words.begin);
     expect(readOf(under({ state: "asked", link: null, code: null }))).toContain(words.asked);
     const others = readOf(under({ yours: false, link: null, code: null }));
-    expect(others).toContain(words.another);
+    expect(others).toContain(words.another("Alice Example"));
     expect(others).toContain(words.stop);
   });
 

@@ -107,7 +107,7 @@ Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The sign-i
 
 ## ADR-0387: A person who supervises the account links the sign-in, and it is used while they do
 
-Linking is an act at the console's own pages by a person who supervises the account: by the product's own command of signing in, which the role runs and whose link and code that person alone is shown, or by the file a machine keeps the sign-in in.
+Linking is an act at the console's own pages by a person who supervises the account: by the product's own command of signing in, which the role runs and whose link and code that person alone is shown, and no token or command of theirs, or by the file a machine keeps the sign-in in.
 Once they supervise the account no more it is not used.
 Why: the link signs whoever opens it in, so a token or an agent that could begin one could have a person sign in for it; and an account that passed to another manager would otherwise go on with the sign-in of the one before.
 Rejected: a link any supervisor reads; a sign-in that outlives the supervision, which the page would have to ask the next manager to notice; a form for a password or a sign-in page of the console's own, which would stand between a person and the product.
