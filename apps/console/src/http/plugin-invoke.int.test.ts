@@ -204,6 +204,11 @@ describe("a command by the words as typed", () => {
     const family = "Trip with \u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
     const taken = await invoke(member, ["plan", family]);
     expect(restPluginInvocationSchema.parse(await taken.json()).text).toContain(family);
+    // The space bar of a keyboard of Khmer, pressed twice, is one break between two words.
+    const twice = await invoke(member, ["plan", "\u1791\u17C5\u200B\u200B\u1795"]);
+    expect(restPluginInvocationSchema.parse(await twice.json()).text).toContain(
+      "\u1791\u17C5\u200B\u1795",
+    );
     const unknown = await invoke(member, ["nothing"]);
     expect(unknown.status).toBe(404);
     expect(restErrorSchema.parse(await unknown.json()).error.code).toBe("plugin.not_found");

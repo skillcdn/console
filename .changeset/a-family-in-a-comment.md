@@ -13,7 +13,7 @@ A text refused for a character that does not show says which it is and where it 
 The refusal carries the same as `error.character`, `{ codePoint, line, at }`, `ApiError.character` in the client, and the pages say it in their reader's language.
 `@skillcdn/console/api` exports the rule: `textProblem`, `textProblemWords`, `takenText`, a check for a schema, and `firstOf`, which cuts a text at a whole character.
 
-Breaking: a text is refused for characters it was taken with before, none of which is shown: tags (U+E0000 to U+E007F) but for those of a region's flag, a variation selector after anything but an emoji, a Han ideograph or a Mongolian letter, each its own kind and one at most, a soft hyphen that follows no character one sees, U+034F, U+061C, U+17B4, U+17B5, U+180E, U+206A to U+206F, U+FFF9 to U+FFFB and the characters Unicode keeps to be left out.
+Breaking: a text is refused for characters it was taken with before, none of which is shown: tags (U+E0000 to U+E007F) but for those of a region's flag, a variation selector after anything Unicode names no form of with it, and more than one, a soft hyphen that follows no character one sees, U+034F, U+061C, U+17B4, U+17B5, U+180E outside a word of Mongolian, U+206A to U+206F, U+FFF9 to U+FFFB and the characters Unicode keeps to be left out.
 The public lines of a workspace are held to the same rule of selectors.
 Such characters spell words that an agent reads and a person does not see. Take them out of what is sent; what was kept with them is answered as before, and is asked to be without them when it is written again.
 In a desk's records an entry that holds one is left out of the page, and `console desk check` names it.

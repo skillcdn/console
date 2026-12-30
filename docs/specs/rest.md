@@ -78,13 +78,18 @@ Read the conventions below, then the page of the resource at hand.
 - Request bodies are JSON, at most 256 KiB, and parsed once with the package's input schema.
   Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused where it holds a character the console takes in no text ([ADR-0358](../adr/documents-and-files.md)):
   a control character, half of a character, or one that is not shown, a space of no width, a mark of direction or a tag among them.
-  Not shown and taken all the same are one variation selector directly after what Unicode gives it a meaning for (U+FE0E and U+FE0F after an emoji or a pictograph held for one, and after a digit, `#` or `*` where the keycap U+20E3 follows; U+FE00 to U+FE02 and U+E0100 to U+E011F, those that name a form of one, after a Han ideograph; Mongolian's own after its letters),
+  Not shown and taken all the same are one variation selector directly after what Unicode gives it a meaning for (U+FE0E and U+FE0F after an emoji or a pictograph held for one, and after a digit, `#` or `*` where the keycap U+20E3 follows; U+FE00 to U+FE02 and U+E0100 to U+E011F, those that name a form of one, after a Han ideograph; Mongolian's own after its letters;
+  U+FE00 and those after it where Unicode's StandardizedVariants names a form with one: a sign of mathematics, zero, a script capital, a comma and its like in Chinese and Japanese, a letter of Myanmar or Phags-pa, a hieroglyph),
   the tags of a region's flag (a black flag, three to six letters or digits, and the tag that ends them), one soft hyphen directly after a character one sees, and the fillers of Hangul.
-  Words, a line of them (a title, a name, a label) as well as a text, take U+200B, U+200C and U+200D where a language is written with one, and never two in a run:
+  Words, a line of them (a title, a name, a label) as well as a text, take U+200B, U+200C, U+200D and U+180E where a language is written with one:
   either directly after a virama on a letter of its script, and U+200D directly before one (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala);
-  U+200C between two letters or digits, one of them at least a letter of a script whose letters join (Arabic, which Persian and Urdu are written in, Syriac, N'Ko, Mongolian, Mandaic, Adlam, Hanifi Rohingya), so that a word of English or a number takes its Persian ending;
-  and U+200B, where a line may end, between two letters of one script that writes no space between words (Thai, Lao, Khmer, Myanmar).
-  A handle, a key, an address, a path, a file's name and what a program calls itself take none of the three.
+  U+200C directly beside a letter of a script whose letters join (Arabic, which Persian and Urdu are written in, Syriac, N'Ko, Mongolian, Mandaic, Adlam, Hanifi Rohingya), so that a word of English, a number, or words in quotes, in brackets or in code take their Persian ending;
+  U+200D directly after such a letter where no letter or digit follows, as the heh of a year has it;
+  U+200B directly beside a character of a script that writes no space between words (Thai, Lao, Khmer, Myanmar, Javanese, Balinese and those of the Tai languages), whatever is on its other side: the space bar of a keyboard of Khmer writes it;
+  U+180E between two letters of Mongolian; and U+200C or U+200D beside a sign of Khmer for the register of a letter.
+  Of several of the first three in a run in such a place one is kept, and the rest go, as the space around a line does; in a run no language has, each is refused.
+  At an end of a line that is trimmed U+200B goes with the space.
+  A handle, a key, an address, a path, a file's name and what a program calls itself take none of the four.
   A text somebody reads, a body, a comment, a note, a report or a signal, takes line breaks and tabs too, and U+200D where it joins two emoji into one; a line takes none of these.
   What was kept before a rule is answered as it stands.
   Links are `https` URLs only, and hold no character that is not shown, one a word or an emoji is spelled with neither: a browser writes those in percents, and such a link is taken.

@@ -29,6 +29,7 @@ import {
   textProblem,
   textProblemWords,
   withoutForbiddenCodePoints,
+  withoutRepeatedJoiners,
 } from "@skillcdn/console/api";
 import {
   type ArgDescription,
@@ -512,6 +513,14 @@ export function operationsOf(
     }));
   return [...of("command", description.commands), ...of("query", description.queries)];
 }
+
+/** A value with one joiner wherever its words were typed with several (ADR-0358), as every other text the console takes. */
+const asTaken = (value: unknown): unknown =>
+  typeof value === "string"
+    ? withoutRepeatedJoiners(value)
+    : Array.isArray(value)
+      ? value.map(asTaken)
+      : value;
 
 /** What a text is refused for by its characters (ADR-0358), after its name; nothing where it is taken. */
 function hiddenIn(name: string, value: string): Problem | undefined {
@@ -1784,8 +1793,14 @@ export class Plugins {
     return entry as Entry & { manifest: PluginManifest; description: PluginDescription };
   }
 
-  /** Refuses values that the settings the manifest declares do not take. */
-  private checkSettings(manifest: PluginManifest, values: Readonly<Record<string, unknown>>): void {
+  /** The values as they are kept, once each is one that the settings the manifest declares take. */
+  private takenSettings(
+    manifest: PluginManifest,
+    sent: Readonly<Record<string, unknown>>,
+  ): Readonly<Record<string, unknown>> {
+    const values = Object.fromEntries(
+      Object.entries(sent).map(([key, value]) => [key, asTaken(value)]),
+    );
     for (const [key, value] of Object.entries(values)) {
       const setting = manifest.settings.find((candidate) => candidate.key === key);
       if (setting === undefined) {
@@ -1796,6 +1811,7 @@ export class Plugins {
         throw new RefusedValue(problem);
       }
     }
+    return values;
   }
 
   /** What a required setting that is not set, nor defaulted, is called; nothing when all are there. */
@@ -1987,8 +2003,8 @@ export class Plugins {
       }
     }
     const current = await this.installOf(workspace.id, key);
-    this.checkSettings(manifest, input.settings ?? {});
-    const settings = settingsWith(current?.settings ?? {}, input.settings ?? {});
+    const given = this.takenSettings(manifest, input.settings ?? {});
+    const settings = settingsWith(current?.settings ?? {}, given);
     const required = await this.missingRequired(entry, settings);
     if (required !== undefined) {
       throw new PluginRefusal("plugin.invalid_args", `the setting ${required} is required`);
@@ -2192,7 +2208,7 @@ export class Plugins {
   /** Changes the settings an administrator may set; `null` clears one. */
   async updateSettings(
     key: string,
-    values: Readonly<Record<string, unknown>>,
+    sent: Readonly<Record<string, unknown>>,
     by: Administrator,
   ): Promise<RestPluginDetail> {
     const entry = this.entryOf(key);
@@ -2210,7 +2226,7 @@ export class Plugins {
         "the plugin has not been enabled yet; enable it with its settings",
       );
     }
-    this.checkSettings(entry.manifest, values);
+    const values = this.takenSettings(entry.manifest, sent);
     if (Object.keys(values).length > 0) {
       await updateInstallSettings(this.options.database, {
         workspaceId: workspace.id,
@@ -2463,7 +2479,7 @@ export class Plugins {
     key: string,
     kind: "command" | "query",
     name: string,
-    args: Readonly<Record<string, unknown>>,
+    sent: Readonly<Record<string, unknown>>,
     by: Invoker,
   ): Promise<Invocation> {
     const entry = this.runnable(key);
@@ -2485,6 +2501,15 @@ export class Plugins {
         `the ${kind} ${name} needs a role you do not hold in the plugin`,
       );
     }
+    // A secret is what it is: what it holds is nobody's to mend.
+    const args = Object.fromEntries(
+      Object.entries(sent).map(([name, value]) => [
+        name,
+        Object.hasOwn(operation.args, name) && operation.args[name]?.secret === true
+          ? value
+          : asTaken(value),
+      ]),
+    );
     const problem = argsFault(operation.args, args);
     if (problem !== undefined) {
       throw new RefusedValue(problem);

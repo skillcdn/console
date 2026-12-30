@@ -4,8 +4,10 @@
 
 Words of Persian, Hindi, Marathi, Bengali, Malayalam, Kannada, Telugu, Sinhala and the other languages that are spelled with U+200C or U+200D are taken, in a title, a name, a label and a status as well as in a text.
 The console refused the whole of what was written for one before.
-A joiner is taken where such a word has one, beside a virama or a letter of a script whose letters join, one at a time, a word of English or a number with its Persian ending among them; between letters of English, or two in a run, it is refused by its name and its place as before.
-So is U+200B taken between two letters of Thai, Lao, Khmer or Burmese, which are written with no space between words.
+A joiner is taken where such a word has one, beside a virama or a letter of a script whose letters join, a word of English, of code or in quotes with its Persian ending among them; between letters of English it is refused by its name and its place as before.
+So is U+200B taken beside a letter, a digit or a sign of Thai, Lao, Khmer or Burmese, which are written with no space between words: the space bar of a keyboard of Khmer writes it, and a title, a date or a whole sentence typed there was refused.
+Where one of them was typed twice, one is kept.
+Mongolian's U+180E is taken between two of its letters.
 A handle, a key, an address, a path and a file's name take none.
 In what a messenger brings an agent account such words stay as they were written.
 

@@ -4,6 +4,7 @@ import {
   type ArgsOf,
   arg,
   argProblem,
+  argsFault,
   argsProblem,
   argUsage,
   argValueFromWord,
@@ -120,6 +121,15 @@ describe("argProblem", () => {
       "names[1] holds a character that does not show, U+200B, at character 2",
     );
     expect(argProblem("key", arg.text({ secret: true }), "a\u200Bb")).toBeUndefined();
+    // The field of a character is the argument's name, and the item's place in a list.
+    const definitions = { names: arg.list(arg.text()), why: arg.text() };
+    expect(argsFault(definitions, { names: ["a", "b\u2060"], why: "c" })?.character).toEqual({
+      codePoint: "U+2060",
+      line: 1,
+      at: 2,
+      field: "names.1",
+    });
+    expect(argsFault(definitions, { names: ["a"], why: "c\u2060" })?.character?.field).toBe("why");
     // On one line too: what a phone writes in a reason for leave, and a tab.
     expect(
       argProblem("why", arg.text(), "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\taway"),

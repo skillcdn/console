@@ -21,8 +21,12 @@ const SOFT_HYPHEN = 0xad;
 const JOINER = 0x200d;
 /** What keeps two letters apart that would join, which words of other languages are spelled with. */
 const NON_JOINER = 0x200c;
-/** Where a line may end between two words, which languages that write no space between them are typeset by. */
+/** Where a line may end between two words: the space bar of a keyboard of Khmer writes it, and Thai, Lao and Burmese are typeset by it. */
 const WORD_BREAK = 0x200b;
+/** What sets the last vowel of a word of Mongolian apart from the letters before it. */
+const VOWEL_SEPARATOR = 0x180e;
+/** All of these: what a language spells or parts its words with, and nobody sees. */
+const JOINERS: ReadonlySet<number> = new Set([JOINER, NON_JOINER, WORD_BREAK, VOWEL_SEPARATOR]);
 const PICTURE_BEFORE = /\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?$/u;
 const PICTURE_AFTER = /^\p{Extended_Pictographic}/u;
 
@@ -69,51 +73,121 @@ const JOINING_SCRIPTS = [
   "Hanifi_Rohingya",
 ];
 
-/** The scripts that write no space between words, in daily use: U+200B between two letters says where a line may end. */
-const UNSPACED_SCRIPTS = ["Thai", "Lao", "Khmer", "Myanmar"];
+/**
+ * The scripts whose words are written with no space between them, those a line of which is broken
+ * by a dictionary (Unicode, chapters 16 and 17): U+200B says where a word ends.
+ */
+const UNSPACED_SCRIPTS = [
+  ...["Thai", "Lao", "Khmer", "Myanmar", "Tai_Le", "New_Tai_Lue", "Tai_Tham", "Tai_Viet"],
+  ...["Javanese", "Balinese"],
+];
 
+const oneOf = (scripts: readonly string[]): string =>
+  `[${scripts.map((script) => `\\p{Script=${script}}`).join("")}]`;
 const letterOf = (script: string): string => `(?=\\p{L})\\p{Script=${script}}`;
 /** A letter or a digit of any script, and none of the fillers, which nobody sees. */
 const LETTER_OR_DIGIT = "(?:(?!\\p{Default_Ignorable_Code_Point})[\\p{L}\\p{Nd}])";
-const JOINING_LETTER = `(?:(?=\\p{L})[${JOINING_SCRIPTS.map((script) => `\\p{Script=${script}}`).join("")}])`;
+const JOINING_LETTER = `(?:(?=\\p{L})${oneOf(JOINING_SCRIPTS)})`;
+/** A letter, a digit or a sign of a script that writes no space between words, one that is seen. */
+const UNSPACED = `(?:(?!\\p{Default_Ignorable_Code_Point})${oneOf(UNSPACED_SCRIPTS)})`;
 /** A mark on a letter, a vowel or a dot say, and none that is refused: what a joiner is taken by stays when a text is cleaned. */
 const MARK = "(?:(?!\\p{Default_Ignorable_Code_Point})\\p{M})";
 
 /**
- * A joiner where a language spells a word with one: directly after a virama; U+200D directly
- * before one, which Bengali spells a common syllable with and Sinhala its touching letters; or
- * U+200C between two letters or digits, one of them at least a letter of a script whose letters
- * join. The standard of international names (RFC 5892, appendix A) takes the first of these, and
- * of the last only what changes how a letter is drawn; Persian writes it after a letter that
- * joins to none as well. And U+200B between two letters of one script that writes no space
- * between words, of which one of Burmese has up to eight marks. All are told by what is beside
- * them, so one between letters of English, or a second one in a run, is none. What stands
- * directly beside it is asked first, and the letter it belongs to only then: a text of joiners
- * alone costs little.
+ * A joiner or a break where a language is written with one. All are told by what is directly
+ * beside them, so one between letters of English is none, and neither is any of two in a run:
+ * no other character that may be refused stands beside one, or it would be left alone where a
+ * text is cleaned of that. In a line a tab and a line break are such ones.
+ *
+ * - Directly after a virama, and U+200D directly before one, which Bengali spells a common
+ *   syllable with and Sinhala its touching letters (RFC 5892, appendix A, takes the first).
+ * - U+200C directly after a letter of a script whose letters join, or directly before one:
+ *   between two letters, as Persian spells a plural and a verb, wider than that standard, since it
+ *   does so after a letter that joins to none as well; before an ending set behind a word in code, in
+ *   quotes or in brackets, or a percentage; and at a word's end, as Kurdish has it.
+ * - U+200D directly after such a letter where no other follows, which has it drawn as it stands
+ *   within a word: the heh of a year in Persian.
+ * - U+200B directly beside a character of a script that writes no space between words, whatever is
+ *   on its other side, a digit, a full stop, a word of English, a space or nothing: it is what the
+ *   space bar writes there.
+ * - U+180E between two letters of Mongolian, and U+200C or U+200D beside a sign of Khmer that
+ *   says the register of a letter (Unicode, chapters 13 and 16).
+ *
+ * What stands directly beside it is asked first, and the letter it belongs to only then: a text
+ * of joiners alone costs little.
  */
-const WORD_JOINER = new RegExp(
-  [
+const wordJoinerOf = (refused: string): string => {
+  const noneAfter = `(?!${refused})`;
+  // A selector is none of its own: what it is on is what stands before.
+  const noneBefore = (joiner: string): string =>
+    `(?:(?<!${refused}${joiner})|(?<=(?!${refused})[^][\\uFE00-\\uFE0F]${joiner}))`;
+  return [
     `[\\u200C\\u200D](?:${VIRAMAS.map(
       ([script, virama]) => `(?<=${letterOf(script)}${MARK}?${virama}[\\u200C\\u200D])`,
     ).join("|")})`,
     `\\u200D(?:${VIRAMAS.map(
       ([script, virama]) => `(?=${virama})(?<=${letterOf(script)}${MARK}?\\u200D)`,
     ).join("|")})`,
-    `\\u200C(?=${LETTER_OR_DIGIT})(?:${[
-      `(?=${JOINING_LETTER})(?<=${LETTER_OR_DIGIT}${MARK}{0,3}\\u200C)`,
-      `(?<=${JOINING_LETTER}${MARK}{0,3}\\u200C)`,
-    ].join("|")})`,
-    `\\u200B(?=\\p{L})(?:${UNSPACED_SCRIPTS.map(
-      (script) => `(?=${letterOf(script)})(?<=${letterOf(script)}${MARK}{0,8}\\u200B)`,
-    ).join("|")})`,
-  ].join("|"),
-  "uy",
-);
+    `\\u200C${noneAfter}(?:(?<=${JOINING_LETTER}${MARK}{0,3}\\u200C)|(?=${JOINING_LETTER})${noneBefore("\\u200C")})`,
+    `\\u200D${noneAfter}(?!${LETTER_OR_DIGIT})(?<=${JOINING_LETTER}${MARK}{0,3}\\u200D)`,
+    `\\u200B${noneAfter}(?:(?<=${UNSPACED}\\u200B)|(?=${UNSPACED})${noneBefore("\\u200B")})`,
+    `\\u180E(?=${letterOf("Mongolian")})(?<=${letterOf("Mongolian")}[\\u180B-\\u180D\\u180F]?\\u180E)`,
+    `[\\u200C\\u200D]${noneAfter}(?:(?<=(?<![\\u200C\\u200D])[\\u17C9\\u17CA][\\u200C\\u200D])|(?=[\\u17C9\\u17CA])(?<=${letterOf("Khmer")}[\\u200C\\u200D]))`,
+  ].join("|");
+};
+const IGNORED = "\\p{Cs}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\uFFF9-\\uFFFB";
+/** The controls but for a tab and the ends of a line, which a text holds. */
+const CONTROLS = "\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F";
+const WORD_JOINER_IN_A_TEXT = new RegExp(wordJoinerOf(`[${IGNORED}${CONTROLS}]`), "uy");
+const WORD_JOINER_IN_A_LINE = new RegExp(wordJoinerOf(`[${IGNORED}\\p{Cc}]`), "uy");
 
 /** Whether what stands at a place is a joiner a word is spelled with, or a break between two words. */
-function joinsWord(value: string, at: number): boolean {
-  WORD_JOINER.lastIndex = at;
-  return WORD_JOINER.test(value);
+function joinsWord(value: string, at: number, kind: TextKind): boolean {
+  // Each is set to the place by its own name: what is written to at the top of a module is told by it.
+  if (kind === "text") {
+    WORD_JOINER_IN_A_TEXT.lastIndex = at;
+    return WORD_JOINER_IN_A_TEXT.test(value);
+  }
+  WORD_JOINER_IN_A_LINE.lastIndex = at;
+  return WORD_JOINER_IN_A_LINE.test(value);
+}
+
+/** Several of them in a run: the space bar pressed twice, a key that was held. */
+const RUN_OF_JOINERS = /[\u200B-\u200D]{2,}/g;
+/** How far back what a joiner stands behind may begin: a letter and its marks. */
+const BEFORE_A_JOINER = 24;
+
+/**
+ * Words with one joiner, or one break between two, where they have several in a run and a
+ * language is written with one there: nobody sees the others, and whoever typed them has nothing
+ * to look for. A run anywhere else stays as it is, and is refused.
+ */
+export function withoutRepeatedJoiners(value: string, kind: TextKind = "text"): string {
+  if (kind === "key" || kind === "address") {
+    return value;
+  }
+  return value.replace(RUN_OF_JOINERS, (run, at: number) => {
+    const before = value.slice(Math.max(0, at - BEFORE_A_JOINER), at);
+    const after = value.slice(at + run.length, at + run.length + 2);
+    const taken = [...new Set(run)].find((one) =>
+      joinsWord(`${before}${one}${after}`, before.length, kind),
+    );
+    return taken ?? run;
+  });
+}
+
+/** A break between words that stands before or after all of a line, with the space around it, as an end of it that no trim takes. */
+function trimmedOfBreaks(value: string): string {
+  const spare = (at: number): boolean => value[at] === "\u200B" || value[at]?.trim() === "";
+  let from = 0;
+  let upTo = value.length;
+  while (from < upTo && spare(from)) {
+    from += 1;
+  }
+  while (upTo > from && spare(upTo - 1)) {
+    upTo -= 1;
+  }
+  return value.slice(from, upTo);
 }
 
 /** The flag of a region: a black flag, three to six letters and digits written in tags, and the tag that ends them. */
@@ -123,22 +197,38 @@ const REGION_TAGS = /^[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{3,6}\u{E007F}/u;
 /** A variation selector: it says how the character before it is drawn, and is none of its own. */
 const SELECTOR = /^\p{Variation_Selector}$/u;
 
+/** The signs of Unicode's StandardizedVariants that have another form with U+FE00: of mathematics, of a script capital, of Chinese and Japanese typesetting, and zero. */
+const SIGNS_WITH_A_FORM =
+  "0\\u2018\\u2019\\u201C\\u201D\\u2205\\u2229\\u222A\\u223D\\u2242\\u2243\\u2248\\u2268\\u2269\\u2272\\u2273\\u228A\\u228B\\u2293-\\u2295\\u2297\\u229C\\u22CD\\u22DA-\\u22DD\\u29B7\\u2A3C\\u2A3D\\u2A6C\\u2A9D\\u2A9E\\u2AAC\\u2AAD\\u2ACB\\u2ACC\\u31C0\\u31C6\\u31C9\\u31CF-\\u31D2\\u31D4\\u31D5\\u31D7\\u31DB-\\u31DD\\u31E5\\uFF10\\u{10AC5}\\u{10AC6}\\u{10AD6}\\u{10AD7}\\u{10AE1}\\u{1DB10}";
+/** Those that have a second one with U+FE01 as well. */
+const SIGNS_WITH_TWO =
+  "\\u210B\\u2110\\u2112\\u211B\\u212C\\u2130\\u2131\\u2133\\u3001\\u3002\\uFF01\\uFF0C\\uFF0E\\uFF1A\\uFF1B\\uFF1F\\u{1D49C}\\u{1D49E}\\u{1D49F}\\u{1D4A2}\\u{1D4A5}\\u{1D4A6}\\u{1D4A9}-\\u{1D4AC}\\u{1D4AE}-\\u{1D4B5}";
+/** The letters that have one: of Myanmar the dotted forms Khamti and Aiton are written with, and of Phags-pa. */
+const LETTERS_WITH_A_FORM =
+  "\\u1000\\u1002\\u1004\\u1010\\u1011\\u1015\\u1019\\u101A\\u101C\\u101D\\u1022\\u1031\\u1075\\u1078\\u107A\\u1080\\uAA60-\\uAA66\\uAA6B\\uAA6C\\uAA6F\\uAA7A\\uA856\\uA85C\\uA85E-\\uA860\\uA868";
+
 /**
  * A selector where Unicode gives it a meaning, at the end of a text: the two that choose between
  * a picture and its plain form after an emoji, the pictographs held for later among them; those of
- * an ideograph's forms after an ideograph; Mongolian's own after its letters. There are 260 of
+ * an ideograph's forms after an ideograph; Mongolian's own after its letters; and U+FE00 and the
+ * few after it on the signs, letters and hieroglyphs that have a form with one. There are 260 of
  * them, so one taken after any character at all would carry a byte beside each, which nobody
  * sees; and a second one follows none of these.
  *
  * Of the forms of ideographs, those that name one: U+FE00 to U+FE02 in Unicode's
  * StandardizedVariants, and up to U+E011F, the highest in its Ideographic Variation Database
- * (2025-07-14). A form registered past it is refused until this says so.
+ * (2025-07-14). A form registered past it is refused until this says so, and so is one of a sign
+ * past the StandardizedVariants of Unicode 18 (2026-07-29).
  */
 const SELECTS = new RegExp(
   [
     "(?![0-9#*])[\\p{Emoji}\\p{Extended_Pictographic}][\\uFE0E\\uFE0F]",
     "\\p{Unified_Ideograph}[\\uFE00-\\uFE02\\u{E0100}-\\u{E011F}]",
     "(?=\\p{L})\\p{Script=Mongolian}[\\u180B-\\u180D\\u180F]",
+    `[${SIGNS_WITH_A_FORM}${SIGNS_WITH_TWO}${LETTERS_WITH_A_FORM}]\\uFE00`,
+    `[\\u2018\\u2019\\u201C\\u201D\\u31C6\\u31CF\\u31DD${SIGNS_WITH_TWO}]\\uFE01`,
+    "[\\u2018\\u2019\\u201C\\u201D\\u{1D4CF}]\\uFE02",
+    "[\\u{13000}-\\u{143FF}][\\uFE00-\\uFE06]",
   ]
     .map((each) => `(?:${each})$`)
     .join("|"),
@@ -196,7 +286,7 @@ interface Refused {
  * it. What is not shown and taken all the same: the fillers of Hangul; one soft hyphen, directly
  * after a character one sees; one variation selector, directly after a character it has a meaning
  * for; the tags of a region's flag; in words, a line of them or a text, a joiner where a language
- * is spelled with one and a break where one writes no space (`joinsWord`); and in a text, line
+ * is spelled with one and a break where one writes no space (`wordJoinerOf`); and in a text, line
  * breaks, tabs, and the joiner between two emoji. An address takes none of all these. Linear in
  * the text.
  */
@@ -218,8 +308,8 @@ export function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
       if (kind === "text") {
         continue;
       }
-    } else if (codePoint === JOINER || codePoint === NON_JOINER || codePoint === WORD_BREAK) {
-      if (kind !== "key" && joinsWord(value, at)) {
+    } else if (JOINERS.has(codePoint)) {
+      if (kind !== "key" && joinsWord(value, at, kind)) {
         continue;
       }
       if (kind === "text" && codePoint === JOINER && joinsPictures(value, at)) {
@@ -266,7 +356,7 @@ export interface TextProblem {
 
 const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
 /** What stands as a character of its own though nobody sees it: a break between words, a soft hyphen. */
-const TAKEN_ALONE = /^[\u200B\u00AD]$/;
+const TAKEN_ALONE = /^[\u200B\u180E\u00AD]$/;
 
 /**
  * The first character of a text the console does not take, and where it stands, or nothing for a
@@ -314,6 +404,7 @@ export const notRefused = (text: { readonly issues: readonly unknown[] }): boole
 
 /** What a check of a schema is given to refuse with: the part of zod's that `takenText` uses. */
 interface RefusesWith {
+  value: unknown;
   readonly issues: readonly unknown[];
   addIssue(issue: {
     code: "custom";
@@ -327,12 +418,18 @@ interface RefusesWith {
  * The check every schema of a text the console takes asks, given to `superRefine`: a character
  * it does not take is refused by its name and its place, in words, and beside them as they are
  * (`params.character`), for a page that says it in its reader's language. One refused already,
- * for its length say, is refused for that alone.
+ * for its length say, is refused for that alone. What is taken has one joiner where it was typed
+ * with several (`withoutRepeatedJoiners`).
  */
 export const takenText =
   (kind: TextKind) =>
   (value: string, refused: RefusesWith): void => {
-    refuseFor(notRefused(refused) ? textProblem(value, kind) : undefined, value, refused);
+    if (!notRefused(refused)) {
+      return;
+    }
+    const kept = withoutRepeatedJoiners(value, kind);
+    refuseFor(textProblem(kept, kind), value, refused);
+    refused.value = kept;
   };
 
 const refuseFor = (
@@ -350,16 +447,25 @@ const refuseFor = (
  * The same check for a text that is trimmed, asked before the trim: what is kept is judged, and
  * the place said is the one it has in what was written, with the lines and the spaces before it.
  * One longer than `most` when it is trimmed is refused by its bound, and is not looked through.
+ * A break between words at an end of it goes with the space there: it is what the space bar
+ * writes on a keyboard of Khmer.
  */
 export const takenTrimmed =
   (kind: TextKind, most: number) =>
   (value: string, refused: RefusesWith): void => {
-    const kept = value.trim();
-    const found = kept.length <= most ? textProblem(kept, kind) : undefined;
-    if (found === undefined) {
+    const ofWords = kind === "line" || kind === "text";
+    const written = ofWords ? trimmedOfBreaks(value) : value.trim();
+    if (written.length > most) {
       return;
     }
-    const before = value.slice(0, value.length - value.trimStart().length).split(/\r\n?|\n/);
+    const kept = withoutRepeatedJoiners(written, kind);
+    const found = textProblem(kept, kind);
+    if (found === undefined) {
+      refused.value = kept;
+      return;
+    }
+    const spaces = value.slice(0, value.indexOf(written)).replaceAll("\u200B", "");
+    const before = spaces.split(/\r\n?|\n/);
     const line = found.line + before.length - 1;
     const at = found.at + (found.line === 1 ? (before.at(-1)?.length ?? 0) : 0);
     refuseFor({ ...found, line, at }, value, refused);
@@ -391,7 +497,7 @@ export function hasHiddenCharacter(value: string): boolean {
       SPACE.test(character) ||
       (SELECTOR.test(character)
         ? selects(value, at, character)
-        : /[\u200B-\u200D]/.test(character) && joinsWord(value, at));
+        : JOINERS.has(character.charCodeAt(0)) && joinsWord(value, at, "line"));
     if (!shows) {
       return true;
     }
@@ -405,14 +511,15 @@ export function hasHiddenCharacter(value: string): boolean {
  * elsewhere and are carried on as someone's, a message of a messenger say, where refusing the
  * whole for one character that does not show would lose what was said. What stays is what a text
  * of its kind may hold, so what this answers is taken as it is: a character is kept by what stands
- * directly beside it, and that is kept too.
+ * directly beside it, and that is kept too. Of several joiners in a run where a language is
+ * written with one, that one is kept: without it the word would be misspelled.
  */
 export function withoutForbiddenCodePoints(
   value: string,
   kind: TextKind = "key",
   instead = "",
 ): string {
-  const text = value.toWellFormed();
+  const text = withoutRepeatedJoiners(value.toWellFormed(), kind);
   let kept = "";
   let from = 0;
   for (const { at, codePoint } of refusedIn(text, kind)) {
@@ -436,7 +543,9 @@ const CUT_KEYCAP = /(?<=[0-9#*])[\uFE0E\uFE0F]$/;
 function closed(cut: string): string {
   const whole = cut.replace(CUT_FLAG, "").replace(CUT_KEYCAP, "");
   const last = whole.length - 1;
-  return /[\u200B-\u200D]$/.test(whole) && !joinsWord(whole, last) ? whole.slice(0, -1) : whole;
+  return JOINERS.has(whole.charCodeAt(last)) && !joinsWord(whole, last, "line")
+    ? whole.slice(0, -1)
+    : whole;
 }
 
 /**

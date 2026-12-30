@@ -32,15 +32,16 @@ Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../tas
 
 Every text the console is sent is held to one rule, by what Unicode says of its characters (`text.ts`): a control character, half of one and any a reader's program leaves out are refused, but for those a picture or a language is spelled with.
 A joiner is taken between two emoji, in a text somebody reads and in no title or name.
-In words, titles and names too, one joiner, non-joiner or break of no width is taken where a language is spelled with it: beside a virama of India or Sri Lanka; between two letters or digits, one of them of a script that joins them, wider than RFC 5892, since Persian is spelled so after any; and between two letters of Thai, Lao, Khmer or Burmese; none in a key, handle, address or file's name.
-In any text: a variation selector after what Unicode gives it a meaning for, a region's flag, a soft hyphen after a character one sees, Hangul's fillers.
+In words, titles and names too, a joiner or a break of no width is taken where a language writes one, told by what is directly beside it: a virama, a letter of a script that joins, a character of one that writes no space between words, whatever is on the other side; none in a key, handle, address or file's name.
+Typed twice there it is kept once, and nobody is told: that is mended, not refused.
+In any text: a variation selector where Unicode names a form with it, a region's flag, a soft hyphen after a character one sees, Hangul's fillers.
 A refusal says which character and where, a page in its reader's language.
-What nobody is there to mend, a messenger's words, a provider's or a pack's names, is cleaned by the rule and never refused; what was kept before is read as it stands.
-A session's transcript is kept as its product wrote it, and its page draws a small mark, `U+E0041 ×12`, for what the rule would refuse.
-Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
-Still carried: a few bits an emoji, a flag, an ideograph or a letter that may have such a character beside it; and what is drawn as a gap, in any number.
-Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner anywhere, by which two names read alike; taking it out of what a member sends, which keeps other words than they wrote.
-Open, true writing that is refused: U+200C at a word's end, as Kurdish has it, or after the mark that ends bold words; U+200D after heh in the abbreviation of a year; U+180E of Mongolian.
+What nobody is there to mend, a messenger's words, a provider's or a pack's names, is cleaned by the rule; what was kept before is read as it stands.
+A session's transcript is kept as written, and its page marks what the rule would refuse.
+Why: a phone writes a family with a joiner and the space bar of Khmer a break, and whole texts were refused; tags, and a selector beside each letter, spell a sentence only an agent reads.
+Still carried: a few bits beside an emoji, a flag, an ideograph or a letter; and gaps in any number.
+Rejected: Unicode's list of joined emoji, which phones are ahead of; a joiner anywhere, by which names read alike.
+Refused though true: marks of direction, in dates and sums programs write in Arabic and Hebrew; U+2060 to U+2064 of formulas; U+034F; a selector on a sign with no form (an arrow kept plain); joiners of scripts not in daily use; U+000B and U+2028 pasted as line breaks.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/rest/refusals.md).
 
 ## ADR-0359: What Markdown leaves out of what it draws is drawn as it was written

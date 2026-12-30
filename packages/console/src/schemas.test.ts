@@ -702,7 +702,7 @@ describe("categories and goals", () => {
       { key: "research-", name: "x" },
       { key: "research", name: "" },
       { key: "research", name: "x", color: "#fff" },
-      { key: "research", name: `x${String.fromCodePoint(0x200b)}` },
+      { key: "research", name: `x${String.fromCodePoint(0x2060)}` },
     ]) {
       expect(restCategoryInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(false);
     }

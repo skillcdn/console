@@ -149,6 +149,14 @@ describe("the plugins' routes", () => {
     });
     expect(good.status).toBe(200);
     expect(restPluginDetailSchema.parse(await good.json()).settings[0]?.value).toBe("Hey");
+    // A joiner typed twice is one, as in every other text.
+    const twice = await send(admin, "PATCH", pluginPath("hello", "settings"), {
+      values: { greeting: "\u0645\u06CC\u200C\u200C\u062E" },
+    });
+    expect(restPluginDetailSchema.parse(await twice.json()).settings[0]?.value).toBe(
+      "\u0645\u06CC\u200C\u062E",
+    );
+    await send(admin, "PATCH", pluginPath("hello", "settings"), { values: { greeting: "Hey" } });
   });
 
   it("runs a command as a person through the registry, with the settings and the roles, and leaves its event", async () => {

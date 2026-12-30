@@ -1146,6 +1146,7 @@ entry ./api
 ./api wakeTextOf
 ./api wakerOfSource
 ./api withoutForbiddenCodePoints
+./api withoutRepeatedJoiners
 
 entry ./plugin
 ./plugin ANSWER_PATH

@@ -999,6 +999,7 @@ export {
   textProblem,
   textProblemWords,
   withoutForbiddenCodePoints,
+  withoutRepeatedJoiners,
 } from "./text.js";
 export {
   AGENT_STATE_REASONS,
