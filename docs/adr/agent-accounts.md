@@ -97,6 +97,20 @@ Rejected: an optional project, two onboardings to keep and to explain; a decisio
 the message in the name of whoever made the account, which reads as a supervisor's word; the words handed over by the runner or the setup, since the record of signals carries the console's words already and counts what is delivered.
 Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
+## ADR-0393: An agent account for its product's cloud is made without a login and set up on one page, step by step
+
+Whoever makes an account says where it works, on a machine or, where the console runs accounts itself, in its product's cloud and with which product.
+One for the cloud needs no login: nothing of it ever signs in to the console, `@` and its handle stand where a login would, which no provider spells one as, and it is listed for nobody.
+An administrator gives it one, once, and it is then as an account made with one is; a machine, whose command signs in as the account, waits for that.
+What it takes to its first answer is one page, `/agents/<handle>/cloud`: its product, that product's sign-in, its desk, the place it works at, and a first word with its answer.
+Each step is said done by what the console holds, by nothing the page remembers, so a person leaves at any of them and goes on where they were, in another window or as another supervisor, and a step that no longer holds is the next one again.
+What happens at a provider's page is said by the names it has there, with what is taken along to copy, and what is brought back is read before it is sent.
+The desk's files are handed over as they are, one archive and each by itself, and the console asks the git host for nothing.
+An account at work on a machine moves by the same steps, and by one change at the fourth ([ADR-0392](runner-service.md)).
+Why: a login asked for an account that never uses it is a name at a git host that whoever registers it could sign in with; and steps spread over the settings, a repository and two providers' pages are followed by nobody who has not done it before.
+Rejected: a wizard that keeps where a person is, which is wrong once anything changed beside it; the repository made by the console, which would hold a right to write at the git host for one act; a turn begun to look whether the environment works, which spends the account's allowance unasked.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Setting an account up"; [rest/agent-accounts.md](../specs/rest/agent-accounts.md); [cli/agent-accounts.md](../specs/cli/agent-accounts.md).
+
 ## ADR-0143, ADR-0146: An agent account's profiles say its name and its role, and nothing of what the member is
 
 An agent account's profiles at the services it works with carry a name, a role and a picture, as any member's do, and nothing of what the member is: the onboarding has it set them so, and the desk's template says it in one sentence.

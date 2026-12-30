@@ -109,6 +109,8 @@ describe("matchRoute", () => {
     ["/agents/mira/work?week=2026-11-09", { ...mira, tab: "work", week: "2026-11-09" }],
     ["/agents/mira/settings", { ...mira, tab: "settings" }],
     ["/agents/mira/turns", { ...mira, tab: "turns" }],
+    // Where a person sets one up to work in its product's cloud (ADR-0393).
+    ["/agents/mira/cloud", { ...mira, tab: "cloud" }],
     // What an agent's link asks its supervisor to approve (ADR-0331), and one whose words are none.
     [
       "/agents/mira/settings?approve=site.password&host=id.example.com&within=store.example.com:8443",
@@ -255,6 +257,7 @@ describe("matchRoute", () => {
     "/agents/me",
     "/agents/secrets",
     "/agents/mira/elsewhere",
+    "/agents/mira/cloud/more",
     "/agents/mira/sessions/not-an-id",
     `/agents/mira/sessions/${ID}/more`,
     "/agents/mira/settings/more",

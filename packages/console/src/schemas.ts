@@ -15,6 +15,7 @@ import {
 } from "@skillcdn/core/rest";
 import * as z from "zod/mini";
 import { restAgentPlaceSchema } from "./agent-hosting.js";
+import { AGENT_RUNS, SETTING_WORDS } from "./agent-settings.js";
 import { isDocumentPath } from "./documents.js";
 import { isIconName } from "./icons/index.js";
 import {
@@ -364,6 +365,16 @@ export function isLoginAt(host: ProviderKey, login: string): boolean {
     ? /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login)
     : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login);
 }
+
+/**
+ * What stands in the place of a login for an agent account that has none (ADR-0393), one that
+ * works in its product's cloud and signs in nowhere itself: its handle, as it is called. No
+ * provider spells a login so, so nobody can sign in as the account.
+ */
+export const noLoginOf = (handle: string): string => `@${handle}`;
+
+/** Whether a member's login is one at a provider, and not what stands for an account that has none. */
+export const hasLogin = (login: string): boolean => !login.startsWith("@");
 
 /**
  * A login an administrator let in, which has not signed in yet (ADR-0022): whoever signs in
@@ -2911,6 +2922,18 @@ export const restAgentElsewhereSchema = z.record(
 );
 export type RestAgentElsewhere = z.infer<typeof restAgentElsewhereSchema>;
 
+/** The login of an account as it is typed: what is around it is no part of it. */
+const accountLogin = plainLine(MAX_LOGIN_LENGTH);
+/** Whether the provider and the login are named together, the login as that provider spells one, or neither. */
+const loginAtItsHost = (input: {
+  readonly host?: ProviderKey | undefined;
+  readonly login?: string | undefined;
+}): boolean =>
+  input.host === undefined || input.login === undefined
+    ? input.host === input.login
+    : isLoginAt(input.host, input.login);
+const LOGIN_AT_HOST_WORDS = "must be a login at the host, the two named together";
+
 /**
  * What `PATCH /api/v1/agents/<handle>` is sent: by a supervisor, the persona to keep, one or
  * more of its name, its title (`null` for none) and its avatar; by a supervisor or the account
@@ -2937,17 +2960,25 @@ export const restAgentPatchSchema = z
     /** The parts of the avatar, and optionally the seed they were rolled from, `null` for parts chosen by hand. */
     avatarParts: z.optional(restAvatarPartsSchema),
     avatarSeed: z.optional(z.nullable(avatarSeed)),
+    /**
+     * The login of an account that was made with none (ADR-0393), by an administrator and once:
+     * the provider and the login there, the two together. What moves it to a machine needs one.
+     */
+    host: z.optional(z.enum(PROVIDER_KEYS)),
+    login: z.optional(accountLogin),
   })
   .check(
+    z.refine(loginAtItsHost, LOGIN_AT_HOST_WORDS),
     z.refine(
       (patch) =>
         patch.name !== undefined ||
         patch.title !== undefined ||
+        patch.login !== undefined ||
         patch.avatarParts !== undefined ||
         patch.dayStart !== undefined ||
         patch.dayEnd !== undefined ||
         (patch.accounts !== undefined && Object.keys(patch.accounts).length > 0),
-      "must name a name, a title, the parts of an avatar, an hour of its day or an account held elsewhere",
+      "must name a name, a title, a login, the parts of an avatar, an hour of its day or an account held elsewhere",
     ),
   );
 export type RestAgentPatch = z.infer<typeof restAgentPatchSchema>;
@@ -3020,12 +3051,21 @@ export type RestAgents = z.infer<typeof restAgentsSchema>;
  * with, at one of the providers the deployment has, as a listing names one; its persona; its
  * manager, whoever makes it where none is named. A login a member already carries is made an
  * agent account only where `convert` asks for it, once (ADR-0104). An account is made in no
- * project (ADR-0181): it is put in one later, as any member is.
+ * project (ADR-0181): it is put in one later, as any member is. One that is to run at the
+ * console (`settings.runs`) may be made with no login (ADR-0393): it signs in nowhere itself.
  */
 export const restAgentInputSchema = z
   .object({
-    host: z.enum(PROVIDER_KEYS),
-    login: plainLine(MAX_LOGIN_LENGTH),
+    /** The provider and the login there, the two together; left out for an account with none. */
+    host: z.optional(z.enum(PROVIDER_KEYS)),
+    login: z.optional(accountLogin),
+    /** Where it runs and with which product, from the start (ADR-0393); left out, a machine, whose setup says the product. */
+    settings: z.optional(
+      z.strictObject({
+        runs: z.optional(z.enum(AGENT_RUNS)),
+        driver: z.optional(SETTING_WORDS.driver),
+      }),
+    ),
     handle,
     name: line(MAX_PERSON_NAME_LENGTH),
     title: z.optional(z.nullable(line(MAX_PERSON_TITLE_LENGTH))),
@@ -3041,7 +3081,13 @@ export const restAgentInputSchema = z
      */
     convert: z.optional(z.boolean()),
   })
-  .check(z.refine((input) => isLoginAt(input.host, input.login), "must be a login at the host"));
+  .check(
+    z.refine(loginAtItsHost, LOGIN_AT_HOST_WORDS),
+    z.refine(
+      (input) => input.login !== undefined || input.settings?.runs === "hosted",
+      "must name the login the account signs in with, but for one that runs at the console",
+    ),
+  );
 export type RestAgentInput = z.infer<typeof restAgentInputSchema>;
 
 /** The words under `/projects/` that are the pages' own, which no project may be called. */

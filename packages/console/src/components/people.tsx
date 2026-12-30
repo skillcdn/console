@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
+  hasLogin,
   hostOfLogin,
   isLoginAt,
   type PersonRole,
@@ -318,7 +319,8 @@ export function PeopleList(props: PeopleListProps) {
             {title !== "" && !writesTitle && <span className="sc-person-card-title">{title}</span>}
             <span className="sc-person-card-note">
               {typeof person.handle === "string" && <>@{person.handle} · </>}
-              {person.name !== null && <>{person.login} · </>}
+              {/* One with no login says its handle in the login's place, which stands there already. */}
+              {person.name !== null && hasLogin(person.login) && <>{person.login} · </>}
               {person.invited === true ? people.invited : noteOf(person)}
             </span>
           </div>
@@ -594,7 +596,7 @@ export function PeopleList(props: PeopleListProps) {
               <li key={person.id} className="sc-person-row sc-person-row-out">
                 <PersonChip person={person} size="md" />
                 <span className="sc-person-name sc-muted">
-                  {person.name !== null && <>{person.login} · </>}
+                  {person.name !== null && hasLogin(person.login) && <>{person.login} · </>}
                   <span className="sc-person-note">
                     {person.source === "organization" ? people.leftOrganization : noteOf(person)}
                     {person.deactivatedAt !== null && (

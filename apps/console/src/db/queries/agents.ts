@@ -1,4 +1,10 @@
-import type { ProviderKey, RestAvatarParts } from "@skillcdn/console/api";
+import {
+  type AgentSettings,
+  hasLogin,
+  noLoginOf,
+  type ProviderKey,
+  type RestAvatarParts,
+} from "@skillcdn/console/api";
 import { and, asc, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DomainError } from "../../errors.js";
@@ -6,6 +12,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentAccounts, listings, people, workspaces } from "../schema.js";
 import { writeSignal } from "./agent-runners.js";
 import { beginSettings } from "./agent-settings.js";
+import { tellAgent } from "./changes.js";
 import { handleDigest } from "./erasure.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -24,6 +31,8 @@ export class AgentError extends DomainError {
       | "agent.handle_taken"
       | "agent.exists"
       | "agent.login_is_member"
+      | "agent.login_taken"
+      | "agent.has_login"
       | "agent.invalid_manager"
       | "agent.too_many_accounts",
   ) {
@@ -37,6 +46,8 @@ const AGENT_ERROR_WORDS = {
   "agent.exists": "the login is an agent account already",
   "agent.login_is_member":
     "a member carries the login already; say convert to make that member the agent account",
+  "agent.login_taken": "another member signs in with that login already",
+  "agent.has_login": "the account has a login already, which is never changed here",
   "agent.invalid_manager":
     "the manager is not another active member of the workspace, or reports to this account",
   "agent.too_many_accounts": "the account records as many accounts held elsewhere as one may",
@@ -81,14 +92,62 @@ async function reportsTo(tx: Transaction, managerId: string, personId: string): 
   return false;
 }
 
+/**
+ * Lets an account in as a listing lets a login in (ADR-0022), and the listing is the account's
+ * from the start. One an administrator made for the login before is taken over; one bound to a
+ * member who has since been renamed is spelled as they are called now, since the login is
+ * theirs no longer.
+ */
+async function listAccount(
+  tx: Transaction,
+  input: {
+    readonly workspaceId: string;
+    readonly actor: Actor;
+    readonly host: ProviderKey;
+    readonly login: string;
+    readonly personId: string;
+  },
+): Promise<void> {
+  const { workspaceId, actor, host, login, personId } = input;
+  const spelledSo = [
+    eq(listings.workspaceId, workspaceId),
+    eq(listings.host, host),
+    sql`lower(${listings.login}) = lower(${login})`,
+  ];
+  await tx
+    .update(listings)
+    .set({ login: sql`(select p.login from ${people} p where p.id = ${listings.personId})` })
+    .where(and(...spelledSo, isNotNull(listings.personId)));
+  const [listed] = await tx
+    .update(listings)
+    .set({ personId })
+    .where(and(...spelledSo, isNull(listings.personId)))
+    .returning({ id: listings.id });
+  if (listed === undefined) {
+    // A listing may still spell the login for a member bound to another account, whom the
+    // console has not seen since the host gave the name away: it stays theirs, and none is
+    // written beside it. The account is then let in by the organization, which is what said
+    // whose the login is.
+    await tx
+      .insert(listings)
+      .values({ workspaceId, host, login, personId, listedById: actor.id })
+      .onConflictDoNothing();
+  }
+}
+
 export interface AgentAccountInput {
   readonly workspaceId: string;
   readonly actor: Actor;
   /** How many agent accounts the workspace holds at most (ADR-0365); unbounded where left out. */
   readonly agentAccountsAtMost?: number | undefined;
-  /** The account it signs in with: the provider, and the login there, as the administrator spelled it. */
-  readonly host: ProviderKey;
-  readonly login: string;
+  /**
+   * The account it signs in with: the provider, and the login there, as the administrator
+   * spelled it. None for one that signs in nowhere itself (ADR-0393): its handle stands where a
+   * login would, nothing is listed, and nobody can sign in as it.
+   */
+  readonly at: { readonly host: ProviderKey; readonly login: string } | undefined;
+  /** Where it runs and with which product, as whoever makes it said; empty where nothing was. */
+  readonly settings: AgentSettings;
   /**
    * The host's immutable id of the account the login is, where the host said (ADR-0126): the
    * account is bound to it from the start. None where the host was not asked or did not say.
@@ -138,9 +197,9 @@ export async function createAgentAccount(
   database: Database,
   input: AgentAccountInput,
 ): Promise<AgentRecord> {
-  const { workspaceId, actor, host, login, handle, name, title, avatarSeed, avatarParts, now } =
-    input;
+  const { workspaceId, actor, handle, name, title, avatarSeed, avatarParts, now } = input;
   const { hostAccountId } = input;
+  const { host, login } = input.at ?? { host: "gh" as const, login: noLoginOf(handle) };
   return drizzleOf(database).transaction(async (tx) => {
     // The workspace's row first, as every change to the directory takes it.
     await tx
@@ -268,46 +327,8 @@ export async function createAgentAccount(
           lastLoginAt: null,
         })
         .returning(personColumns(people));
-      if (row !== undefined) {
-        // Let in as a listing lets a login in (ADR-0022), and the listing is the account's from
-        // the start. One an administrator made for the login before is taken over; one bound to
-        // a member who has since been renamed is spelled as they are called now, since the
-        // login is theirs no longer.
-        await tx
-          .update(listings)
-          .set({
-            login: sql`(select p.login from ${people} p where p.id = ${listings.personId})`,
-          })
-          .where(
-            and(
-              eq(listings.workspaceId, workspaceId),
-              eq(listings.host, host),
-              isNotNull(listings.personId),
-              sql`lower(${listings.login}) = lower(${login})`,
-            ),
-          );
-        const [listed] = await tx
-          .update(listings)
-          .set({ personId: row.id })
-          .where(
-            and(
-              eq(listings.workspaceId, workspaceId),
-              eq(listings.host, host),
-              isNull(listings.personId),
-              sql`lower(${listings.login}) = lower(${login})`,
-            ),
-          )
-          .returning({ id: listings.id });
-        if (listed === undefined) {
-          // A listing may still spell the login for a member bound to another account, whom
-          // the console has not seen since the host gave the name away: it stays theirs, and
-          // none is written beside it. The account is then let in by the organization, which
-          // is what said whose the login is.
-          await tx
-            .insert(listings)
-            .values({ workspaceId, host, login, personId: row.id, listedById: actor.id })
-            .onConflictDoNothing();
-        }
+      if (row !== undefined && input.at !== undefined) {
+        await listAccount(tx, { workspaceId, actor, ...input.at, personId: row.id });
       }
       await recordEvent(tx, {
         workspaceId,
@@ -321,7 +342,7 @@ export async function createAgentAccount(
       throw new Error("agent account write returned no row");
     }
     const person = toPerson(row);
-    await beginSettings(tx, person.id, now);
+    await beginSettings(tx, person.id, input.settings, now);
     // The console's own words, by nobody: whoever made the account is on the feed, and a
     // message under their name would read as a supervisor's.
     const first = input.firstMessage(person);
@@ -507,6 +528,86 @@ export async function takenHandles(database: Database, workspaceId: string): Pro
     .from(people)
     .where(and(eq(people.workspaceId, workspaceId), isNotNull(people.handle)));
   return rows.flatMap((row) => (row.handle === null ? [] : [row.handle]));
+}
+
+/**
+ * Gives an account that was made with none the login it signs in with (ADR-0393), once: from
+ * then on it is let in as one made with it is, and its first sign-in is held to the same. A
+ * login another member signs in with is refused, and so is an account the host says is
+ * another's: nobody becomes this account by it, and nothing of theirs changes.
+ */
+export async function giveAgentLogin(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly actor: Actor;
+    readonly handle: string;
+    readonly host: ProviderKey;
+    readonly login: string;
+    readonly hostAccountId?: string | undefined;
+    readonly now: Date;
+  },
+): Promise<void> {
+  const { workspaceId, actor, handle, host, login, hostAccountId, now } = input;
+  await drizzleOf(database).transaction(async (tx) => {
+    await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for("update");
+    const [current] = await tx
+      .select(personColumns(people))
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          eq(people.kind, "agent"),
+          eq(people.handle, handle),
+        ),
+      )
+      .limit(1);
+    if (current === undefined) {
+      throw new AgentError("agent.not_found");
+    }
+    if (hasLogin(current.login)) {
+      throw new AgentError("agent.has_login");
+    }
+    const [other] = await tx
+      .select({ id: people.id })
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          eq(people.host, host),
+          isNull(people.erasedAt),
+          hostAccountId === undefined
+            ? sameLogin(login)
+            : or(
+                eq(people.hostAccountId, hostAccountId),
+                and(sameLogin(login), isNull(people.hostAccountId)),
+              ),
+        ),
+      )
+      .limit(1);
+    if (other !== undefined) {
+      throw new AgentError("agent.login_taken");
+    }
+    await tx
+      .update(people)
+      .set({ host, login, hostAccountId: hostAccountId ?? null, updatedAt: now })
+      .where(eq(people.id, current.id));
+    if (current.status === "active") {
+      await listAccount(tx, { workspaceId, actor, host, login, personId: current.id });
+    }
+    await recordEvent(tx, {
+      workspaceId,
+      kind: "person.updated",
+      actor,
+      data: { login, personId: current.id, handle, fields: ["login"] },
+      now,
+    });
+    await tellAgent(tx, current.id);
+  });
 }
 
 /**

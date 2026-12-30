@@ -1,6 +1,7 @@
 import { HOSTED_DRIVERS, type HostedDriver, namesPlace, worksInCloud } from "./agent-hosting.js";
 import type { AgentSettings } from "./agent-settings.js";
 import type { RestProductSignIn } from "./product-sign-in.js";
+import { hasLogin } from "./schemas.js";
 
 // An agent account moved between a machine and its product's cloud (ADR-0392,
 // docs/specs/runner/at-the-console.md): which settings say it, all of them in one change, what is
@@ -10,8 +11,12 @@ import type { RestProductSignIn } from "./product-sign-in.js";
 export const AGENT_MOVES = ["cloud", "machine"] as const;
 export type AgentMoveTo = (typeof AGENT_MOVES)[number];
 
-/** What has to be there before an account moves to the cloud: the role that runs it, a sign-in of its product, a place for that to work in. */
-export const MOVE_NEEDS = ["hosting", "sign_in", "place"] as const;
+/**
+ * What has to be there before an account moves. To the cloud: the role that runs it, a sign-in of
+ * its product, a place for that to work in. To a machine: a login of its own, which the command
+ * there signs in with and an account made for the cloud may have none of (ADR-0393).
+ */
+export const MOVE_NEEDS = ["hosting", "sign_in", "place", "login"] as const;
 export type MoveNeed = (typeof MOVE_NEEDS)[number];
 
 /**
@@ -46,8 +51,9 @@ type Cloud = NonNullable<AgentSettings["cloud"]>;
 /**
  * The change that moves an account, all of its keys together: where its runner is, its driver,
  * and where the product works there. `cloud` is what is said of the place, beside what the
- * settings name already. Nothing where no driver says it: the account runs a product of which
- * the console has none at its provider.
+ * settings name already, but for a session, which is one product's: another's begins with none.
+ * Nothing where no driver says it: the account runs a product of which the console has none at
+ * its provider.
  */
 export function moveChange(
   settings: AgentSettings,
@@ -57,7 +63,7 @@ export function moveChange(
   | {
       readonly runs: "hosted" | "machine";
       readonly driver: string;
-      readonly cloud?: Cloud | undefined;
+      readonly cloud?: Cloud | null | undefined;
     }
   | undefined {
   if (to === "machine") {
@@ -68,9 +74,32 @@ export function moveChange(
   if (!worksInCloud(driver)) {
     return undefined;
   }
-  const cloud = { ...settings.cloud, ...said.cloud };
-  return { runs: "hosted", driver, ...(Object.keys(cloud).length === 0 ? {} : { cloud }) };
+  const { session, ...named } = settings.cloud ?? {};
+  const same = settings.driver === undefined || cloudDriverOf(settings.driver) === driver;
+  const cloud = {
+    ...named,
+    ...(session === undefined || !same ? {} : { session }),
+    ...said.cloud,
+  };
+  const says = Object.keys(cloud).length > 0;
+  return {
+    runs: "hosted",
+    driver,
+    // What the settings name is taken out where nothing of it is this product's.
+    ...(says ? { cloud } : settings.cloud === undefined ? {} : { cloud: null }),
+  };
 }
+
+/** One of the things a move needs, and whether it is there. */
+export interface MoveNeeded {
+  readonly need: MoveNeed;
+  readonly ready: boolean;
+}
+
+/** What is there of what a move to a machine needs, for the login the account has. */
+export const machineNeeds = (login: string): readonly MoveNeeded[] => [
+  { need: "login", ready: hasLogin(login) },
+];
 
 /** What is there of what a move to the cloud needs, for the driver and the place it moves to. */
 export function moveNeeds(
@@ -79,7 +108,7 @@ export function moveNeeds(
     readonly up: boolean;
     readonly signIns: { readonly items: readonly Pick<RestProductSignIn, "driver" | "standing">[] };
   },
-): readonly { readonly need: MoveNeed; readonly ready: boolean }[] {
+): readonly MoveNeeded[] {
   return [
     { need: "hosting", ready: at.up },
     {

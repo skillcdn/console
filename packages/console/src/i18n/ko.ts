@@ -322,6 +322,10 @@ export const ko: Messages = {
       "이미 멤버가 쓰는 로그인 아이디입니다. 바뀐 것은 없습니다. 에이전트가 쓸 계정의 로그인 아이디를 적거나, 이 멤버를 에이전트 계정으로 바꾼다고 표시하세요.",
     "agent.invalid_manager":
       "매니저는 활성 상태인 다른 구성원이어야 하고, 이 계정에게 보고하는 구성원은 될 수 없습니다.",
+    "agent.login_taken": "다른 구성원이 이미 쓰는 로그인입니다. 다른 로그인을 적어 주세요.",
+    "agent.has_login": "이 에이전트 계정에는 이미 로그인이 있으며, 바꿀 수 없습니다.",
+    "agent.no_login":
+      "이 에이전트 계정에는 아직 로그인이 없습니다. 머신에서는 로그인이 필요합니다.",
     "agent.unknown_host": "이 콘솔에서는 그 제공자로 로그인하지 않습니다.",
     "note.closed": "이미 닫힌 메모입니다.",
     "note.not_found": "메모를 찾을 수 없습니다.",
@@ -2797,12 +2801,12 @@ export const ko: Messages = {
           },
         },
         hosted: {
-          says: "이 계정은 머신 없이 콘솔에서 실행됩니다. 제품 로그인을 연결하면 일을 시작합니다. Claude Code는 일할 세션도 적어야 합니다.",
-          goOn: "설정으로 가기",
+          says: "이 계정은 머신 없이 제품의 클라우드에서 일하고, 콘솔이 실행합니다. 아직 일을 시작하지 않았습니다.",
+          goOn: "이어서 설정하기",
         },
         orHosted: {
           says: "이 콘솔은 에이전트 계정을 직접 실행합니다. 클라우드에서 일하는 제품을 고르면 머신도, 아래 단계도 필요하지 않습니다.",
-          goOn: "설정에서 고르기",
+          goOn: "클라우드에서 일하게 하기",
         },
         steps: "진행 상황",
         stepsIntro:
@@ -2822,6 +2826,8 @@ export const ko: Messages = {
                 `${provider}의 ${login} 계정입니다. 확인되지 않았습니다. 어느 계정인지 그곳에 묻지 못했습니다. 그곳에 이미 있고 조직이 가진 계정이어야 합니다. 이 계정으로 처음 로그인하기 전에는 그 이름을 가진 사람이 누구든 이 계정으로 들어옵니다. 로그인 정보는 머신을 설정할 때 한 번 필요합니다.`,
             },
           },
+          none: "아직 로그인이 없습니다. 머신에서는 자기 계정으로 이 콘솔에 로그인하므로 먼저 로그인을 정해 주세요.",
+          give: "이 로그인으로 정하기",
           notConfirmed: "확인 안 됨",
           done: (login) => `${login} 계정으로 로그인했습니다.`,
         },
@@ -2838,6 +2844,149 @@ export const ko: Messages = {
           title: "러너",
           body: "설정이 끝나면 러너가 시작됩니다. 러너가 연결되면 이 페이지에 에이전트가 하는 일이 보입니다.",
           done: "러너가 연결되었습니다.",
+        },
+      },
+      cloud: {
+        title: "클라우드에서 일하게 하기",
+        intro:
+          "제품이 제공하는 컴퓨터에서 일하고 이 콘솔이 실행하므로 머신이 필요하지 않습니다. 아래 순서대로 진행하세요. 어느 단계에서든 멈췄다가 나중에 이어서 할 수 있습니다.",
+        ready: "설정이 끝났고, 계정이 답했습니다.",
+        toItsPage: "계정 페이지 열기",
+        down: "지금은 콘솔에서 에이전트 계정을 실행할 수 없어 이 계정도 시작하지 못합니다. 콘솔 운영자가 실행 기능을 켜야 합니다. 여기서 한 설정은 그대로 남습니다.",
+        viaToken:
+          "로그인은 콘솔에 직접 로그인한 사람만 연결하고 만들 수 있습니다. 콘솔에서 이 페이지를 열어 주세요.",
+        toDo: "할 일",
+        where: {
+          title: "제품",
+          body: "제품마다 자기 제공사의 클라우드에서 일합니다.",
+          moves:
+            "지금은 머신에서 일하고 있습니다. 네 번째 단계에서 클라우드에 일할 곳이 생길 때까지는 그 머신에서 계속 일합니다.",
+          product: "제품",
+          choose: "여기서 일하게 하기",
+          change: "제품 바꾸기",
+          goOn: "계속",
+          done: (product) => `${product} 제품으로 일합니다.`,
+          stays: "머신에 남는 것",
+          look: "계정이 자기 머신을 직접 살펴보고, 가져갈 것을 푸시할 수 있습니다. 답은 계정 페이지에 나옵니다.",
+          ask: "살펴보게 하기",
+          asked: "계정에 요청했습니다.",
+          text: (origin: string) =>
+            `제품의 클라우드로 옮길 거야. 옮기면 머신에 무엇이 남는지 살펴봐. 데스크에서 console agent move me --to cloud --check --url ${origin} 명령을 실행해. 가져갈 것은 푸시하고, 이 대화에서 남겨야 할 내용은 데스크에 적어. 거기서는 데스크를 체크아웃해서 일하고, 컴퓨터는 매번 새것일 수 있어. 데스크의 AGENTS.md에 그렇게 적어. 그다음 무엇이 남는지 답으로 알려줘.`,
+        },
+        signIn: {
+          title: "제품 로그인",
+          body: "여기서 연결한 제품 로그인으로 일합니다.",
+          done: "연결되었습니다.",
+        },
+        desk: {
+          title: "데스크",
+          body: "계정이 누구이고 어떻게 일하는지, 무엇을 남겨야 하는지를 담는 비공개 저장소입니다. 일하는 컴퓨터는 매번 새것일 수 있어 남길 것은 모두 여기에 둡니다.",
+          along:
+            "지금 쓰는 데스크를 그대로 씁니다. GitHub에 있고, 제품에 연결한 로그인으로 접근할 수 있는 저장소여야 합니다.",
+          make: "비공개 저장소를 하나 만드세요. 제품에 연결한 로그인으로 접근할 수 있는 곳이어야 합니다.",
+          form: "GitHub에서 만들기",
+          files: "아래 파일을 그대로 저장소에 넣으세요.",
+          compare:
+            "클라우드에서 쓰는 데스크의 파일입니다. 지금 데스크에 없는 것이 있으면 옮겨 담으세요.",
+          archive: "모두 내려받기",
+          upload:
+            "압축을 풀어 저장소 페이지의 ‘uploading an existing file’에 끌어다 놓으세요. 점으로 시작하는 파일은 컴퓨터에서 보이지 않을 수 있습니다. 그런 파일은 저장소에서 ‘Create new file’로 이름을 그대로 적어 만드세요.",
+          address: "저장소 주소",
+          problem: "https://github.com/owner/name 같은 주소나 owner/name을 적어 주세요.",
+          save: "저장",
+          done: (repository) => `${repository} 저장소입니다.`,
+          open: "저장소 열기",
+          unseen:
+            "콘솔은 저장소 안을 확인하지 않습니다. 파일이 모두 들어갔는지 저장소에서 확인하세요.",
+          named: "제품에서 일할 곳이 이미 정해져 있습니다.",
+        },
+        place: {
+          titles: { "codex-cloud": "환경", "claude-cloud": "세션" },
+          bodies: {
+            "codex-cloud":
+              "Codex에 만드는 환경입니다. 제품은 이 환경으로 계정이 일할 컴퓨터를 만듭니다.",
+            "claude-cloud":
+              "Claude Code에서 직접 한 번 만드는 세션입니다. 계정은 이 세션에서 대화를 이어 갑니다.",
+          },
+          open: {
+            "codex-cloud": "Codex 환경 페이지 열기",
+            "claude-cloud": "Claude Code 열기",
+          },
+          make: {
+            "codex-cloud": (repository) =>
+              `설정의 Codex Cloud, Environments에서 환경을 새로 만들고 ${repository} 저장소를 고르세요.`,
+            "claude-cloud": () =>
+              "메시지 입력창 아래의 환경을 누르고 ‘Add environment’를 고르세요.",
+          },
+          itsRepository: "데스크",
+          script: {
+            "codex-cloud": "Install script에 넣을 내용:",
+            "claude-cloud": "Setup script에 넣을 내용:",
+          },
+          variables: {
+            "codex-cloud":
+              "이 환경에서 쓸 로그인을 만들고, 두 줄을 환경 변수(Environment variables)로 넣으세요. 시크릿으로 넣으면 계정의 프로그램이 읽지 못합니다.",
+            "claude-cloud":
+              "이 환경에서 쓸 로그인을 만들고, 두 줄을 환경 변수(Environment variables)로 넣으세요.",
+          },
+          network: "네트워크 접근은 패키지 관리자 도메인과 이 콘솔의 주소를 허용하세요:",
+          last: {
+            "codex-cloud": () => "저장하고 게시(Publish)한 뒤, 환경의 주소나 ID를 여기에 적으세요.",
+            "claude-cloud": (repository) =>
+              `그 환경에서 ${repository} 저장소로 세션을 시작해 첫마디를 보내고, 세션의 주소를 여기에 적으세요.`,
+          },
+          fields: { "codex-cloud": "환경의 주소나 ID", "claude-cloud": "세션 주소" },
+          problems: {
+            "codex-cloud":
+              "Codex에 있는 그 환경 페이지의 주소나 ID를 적어 주세요. ID는 영문자와 숫자, 점, 하이픈, 밑줄로 되어 있습니다.",
+            "claude-cloud": "https://claude.ai/code/session_… 같은 주소를 적어 주세요.",
+          },
+          save: "저장",
+          move: "클라우드로 옮기기",
+          signInFirst: "위에서 제품 로그인을 먼저 연결하세요.",
+          done: {
+            "codex-cloud": (named) => `${named} 환경입니다.`,
+            "claude-cloud": () => "세션이 정해졌습니다.",
+          },
+          openSession: "제품 페이지에서 열기",
+          unsigned:
+            "이 환경에서 쓸 수 있는 로그인이 없습니다. 로그인이 없으면 거기서 콘솔에 연결하지 못합니다.",
+        },
+        first: {
+          title: "첫마디",
+          body: "말을 걸고, 답을 여기서 확인하세요.",
+          before: "앞 단계를 모두 마치면 할 수 있습니다.",
+          done: "계정이 답했습니다.",
+        },
+        besides: {
+          title: "메신저를 쓰려면",
+          body: "메신저가 없어도 계정 페이지에서 말을 걸 수 있습니다. 워크스페이스에 메신저가 있으면 거기서 쓸 봇은 계정이 직접 요청합니다.",
+          goOn: "계정 설정",
+        },
+        back: {
+          title: "머신에서 일하게 하려면",
+          stays: "제품에 남는 것",
+          press: "머신으로 옮기기",
+          moved: "이제 머신에서 일합니다. 준비된 머신이 없으면 설정에서 초대를 만드세요.",
+          administrator: "머신에서 쓸 로그인이 없습니다. 관리자가 먼저 정해야 합니다.",
+        },
+        left: {
+          machine: {
+            work: "데스크와 그 머신의 프로젝트에서 푸시하지 않은 작업",
+            ignored: "git이 제외하는 파일",
+            memory: "제품이 데스크 밖에 기억해 둔 것",
+            jobs: "그 머신의 러너가 실행하는 반복 작업. 클라우드에서는 실행되지 않습니다",
+            browser: "그 머신의 브라우저에 남은 로그인",
+            secrets: "세션에 넘겨주던 시크릿. 클라우드에서는 콘솔에서 직접 읽습니다",
+            conversation: "대화. 새 대화가 시작됩니다",
+          },
+          cloud: {
+            work: "거기서 푸시하지 않은 작업",
+            environment:
+              "환경과 그 환경에 넣은 로그인. 더 쓰지 않으면 설정에서 로그인을 종료하세요",
+            turn: "진행 중인 턴. 끝난 뒤에 옮겨집니다",
+            conversation: "대화. 새 대화가 시작됩니다",
+          },
         },
       },
       notFound: {
@@ -3659,6 +3808,7 @@ export const ko: Messages = {
         runs: {
           title: "실행 방식",
           where: "실행 위치",
+          steps: "클라우드에서 일하게 하는 순서 보기",
           places: { machine: "머신", hosted: "콘솔" },
           hosting: {
             chosen:
@@ -3819,6 +3969,7 @@ export const ko: Messages = {
       invited: "초대됨",
       invitedHint: "아직 아무도 이 계정으로 로그인하지 않았습니다. 작업은 지금도 맡길 수 있습니다.",
       login: "로그인 계정",
+      noLogin: "아직 로그인이 없습니다",
       managerUnseen: "나에게는 보이지 않음",
       savePicture: "프로필 사진 받기 (PNG)",
       savePictureHint: "메신저나 로그인 제공자의 프로필에 올릴, 한 변이 1024픽셀인 PNG입니다.",
@@ -3841,6 +3992,16 @@ export const ko: Messages = {
         title: "직함",
         titlePlaceholder: "하는 일을 한 줄로",
         who: "누구인가",
+        place: {
+          title: "어디서 일하는가",
+          machine: "직접 준비한 머신",
+          cloud: "제품의 클라우드 (이 콘솔이 실행)",
+          cloudHint:
+            "머신이 필요하지 않습니다. 필요한 것은 제품 로그인과 저장소이며, 다음 페이지에서 차례대로 안내합니다.",
+          product: "제품",
+          withLogin: "자기 로그인도 정하기",
+          withLoginHint: "나중에 머신에서 일하게 할 때만 필요합니다.",
+        },
         signsIn: "로그인할 계정",
         signsInHint:
           "에이전트 계정도 사람처럼 자기 계정으로 이 콘솔에 로그인합니다. 그 계정을 정확히 적어 주세요. 콘솔은 여기 적은 계정만 들여보냅니다.",
@@ -3875,6 +4036,7 @@ export const ko: Messages = {
           "워크스페이스 설정의 서비스에서 만든 이름입니다. 계정 이름이 다르면 바꾸세요.",
         reports: "보고할 사람",
         next: "추가한 뒤에는 계정의 페이지에서 머신으로 이어지는 초대를 만듭니다.",
+        nextCloud: "추가한 뒤에는 계정의 페이지에서 첫 답을 받을 때까지 차례대로 진행합니다.",
         manager: "매니저",
         managerHint:
           "매니저는 에이전트가 먼저 찾는 사람이자 이 계정을 책임지는 사람입니다. 관리자가 언제든 바꿀 수 있습니다. 비공개 프로젝트에는 다른 멤버처럼 추가합니다.",

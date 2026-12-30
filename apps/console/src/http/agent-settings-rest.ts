@@ -27,7 +27,7 @@ import {
 import type { Actor } from "../db/queries/events.js";
 import { roleOf } from "../db/queries/hosting.js";
 import type { Clock } from "../ports/clock.js";
-import { createAgentGuards } from "./agent-guards.js";
+import { createAgentGuards, noHosting } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin } from "./auth.js";
 import { type Problem, problemOf } from "./problem.js";
@@ -153,13 +153,7 @@ export function registerAgentSettingsRest(
       !(await roleOf(database, found.agent.workspaceId, clock.now())).up &&
       (await settingsOf(database, found.agent.id)).settings.runs !== "hosted"
     ) {
-      return c.json(
-        errorBody(
-          "agent.no_hosting",
-          "This console runs no agent account itself: its operator starts the role that does. The account runs on a machine.",
-        ),
-        409,
-      );
+      return noHosting(c);
     }
     try {
       const kept = await changeSettings(database, {

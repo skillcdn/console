@@ -99,6 +99,7 @@ import type {
   RestWorkspace,
   RestWorkspaceUsage,
 } from "../schemas.js";
+import { hasLogin } from "../schemas.js";
 import { namedServicesOf } from "../services.js";
 import { firstOf } from "../text.js";
 import {
@@ -320,7 +321,9 @@ export function formatPersonLine(person: RestPerson, reportsTo?: string | undefi
   const email = typeof person.email === "string" ? `  <${person.email}>` : "";
   // Called by its handle too, where it has one; and by what they do, where a title says.
   const who =
-    typeof person.handle === "string" ? `${person.login} @${person.handle}` : person.login;
+    typeof person.handle === "string" && hasLogin(person.login)
+      ? `${person.login} @${person.handle}`
+      : person.login;
   const called = [person.name, person.title].filter(
     (word): word is string => typeof word === "string" && word.length > 0,
   );
@@ -340,7 +343,7 @@ export function formatAgentLine(agent: RestAgent, listed = false): string {
     (word): word is string => typeof word === "string" && word.length > 0,
   );
   const standing = [
-    `signs in as ${person.login}`,
+    hasLogin(person.login) ? `signs in as ${person.login}` : "has no login",
     ...(manager === null ? [] : [`reports to ${calledOf(manager)}`]),
     ...(person.invited === true
       ? [

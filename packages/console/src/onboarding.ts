@@ -1,6 +1,6 @@
 import { MAX_SIGNAL_LENGTH } from "./limits.js";
 import { agentHref } from "./router.js";
-import type { RestWorkspace } from "./schemas.js";
+import { hasLogin, type RestWorkspace } from "./schemas.js";
 import { BROWSER_OF_AN_AGENT, guideServicesOf } from "./setup-guide.js";
 
 // The onboarding of an agent account (ADR-0181): the
@@ -26,6 +26,8 @@ export interface OnboardingInput {
    * what the workspace's identity service makes of its names.
    */
   readonly login?: string | undefined;
+  /** Whether it is made to work in its product's cloud (ADR-0393), where no machine and no browser is its own. */
+  readonly cloud?: boolean | undefined;
 }
 
 /**
@@ -63,13 +65,23 @@ export function onboardingOf(input: OnboardingInput): {
 } {
   const { handle } = input;
   const title = onboardingTitle(handle);
-  const services = guideServicesOf(input.workspace, handle, input.login);
+  // One with no login has no account at the organization's sign-in or its git host either
+  // (ADR-0393): its desk is reached by its product's sign-in, which a person linked.
+  const alone = input.login !== undefined && !hasLogin(input.login);
+  const services = guideServicesOf(input.workspace, handle, input.login).filter(
+    (one) => !alone || one.roles.some((role) => role !== "identity" && role !== "git"),
+  );
   const own = [
     ...services.flatMap((one) => one.onboarding.map((step) => item(step.title, step.body))),
-    item(
-      "Sign in at a page in the browser you are started with",
-      `Use the browser your runner.json names as "browser": it keeps a profile, so a sign-in stays there from one session to the next. ${BROWSER_OF_AN_AGENT} Nothing you sign in with goes into a message, a task or a comment.`,
-    ),
+    input.cloud === true
+      ? item(
+          "Know what is kept where you work",
+          "You work in your product's cloud: no browser is started with you, and nothing on that computer is yours to keep. What has to last goes into your desk's repository, pushed, or into the console. What only a page gives, a sign-up or a token, you ask a person for.",
+        )
+      : item(
+          "Sign in at a page in the browser you are started with",
+          `Use the browser your runner.json names as "browser": it keeps a profile, so a sign-in stays there from one session to the next. ${BROWSER_OF_AN_AGENT} Nothing you sign in with goes into a message, a task or a comment.`,
+        ),
     item(
       "Put your picture on your profiles",
       `\`console agent ${handle} --avatar avatar.png\` writes it as a file. Put it on your profile at each service where you have one, with that service's own tool or in a browser.`,

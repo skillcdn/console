@@ -17,6 +17,8 @@ const NAMING = new Set([
 /** Fields that no request names beside another, each with why nothing is missed by it. */
 const ASIDE: Readonly<Record<string, string>> = {
   "restDecisionInputSchema.deciderId": "deciderIds with one in it, and read as that",
+  "restAgentPatchSchema.login":
+    "given once, to an account made with none, as agents-in-the-cloud.int.test.ts does",
 };
 
 interface Said {

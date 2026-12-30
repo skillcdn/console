@@ -375,6 +375,7 @@ entry ./api
 ./api formatVersion
 ./api guideServicesOf
 ./api hasForbiddenCodePoint
+./api hasLogin
 ./api hasVisibleCharacter
 ./api hostOfLogin
 ./api iconElement
@@ -414,6 +415,7 @@ entry ./api
 ./api nameOf
 ./api namedServicesOf
 ./api namesPlace
+./api noLoginOf
 ./api normalizeConnectCode
 ./api notificationKindFor
 ./api notificationSettingsOf

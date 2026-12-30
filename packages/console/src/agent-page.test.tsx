@@ -12,9 +12,10 @@ const UNHEARD = { state: null, runner: null };
 describe("the agent accounts (ADR-0084)", () => {
   it("shows an account's work to whoever sees it, and the rest of its page to its supervisors alone", () => {
     // The picture and the names of the secrets are on the settings, which a supervisor reads.
-    for (const tab of ["live", "sessions", "turns", "settings"] as const) {
+    for (const tab of ["live", "sessions", "turns", "settings", "cloud"] as const) {
       expect(agentViewOf(tab, true)).toBe(tab);
     }
+    expect(agentViewOf("cloud", false)).toBe("closed");
     expect(agentViewOf("sessions", false)).toBe("closed");
     expect(agentViewOf("turns", false)).toBe("closed");
     expect(agentViewOf("settings", false)).toBe("closed");

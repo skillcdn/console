@@ -43,6 +43,8 @@ It takes the account the agent will sign in with, as a listing names one, `host`
 `new`, `me`, `proposals`, `setup`, `invite`, `secret`, `secrets`, `signals`, `record`, `turns`, `messages`, `say`, `listen`, `hear`, `settings`, `move`, `tell`, `interrupt`, `stop`, `restart`, `reset`, `set`, `wake`; one among the workspace's agent accounts, `agent.handle_taken`;
 it never changes), `name` (a line up to `MAX_PERSON_NAME_LENGTH`), `title` (optional, a line up to `MAX_PERSON_TITLE_LENGTH`), and its avatar, `avatarParts` with optionally the `avatarSeed` they were rolled from, or neither, and the console rolls the parts, from the seed where one is given;
 `managerId`, an active member of the workspace, a person or an agent account, whoever makes the account where none is named (`agent.invalid_manager` for anyone else, or for one who reports to the account).
+`settings` says where it runs from the start, `runs` and `driver` of [its settings](agent-runner.md) and no other key: with `runs: "hosted"` it is refused where nothing runs accounts (`agent.no_hosting`, `409`), and `host` and `login` may be left out, the two together ([ADR-0393](../../adr/agent-accounts.md)).
+Such an account answers `@` and its handle as its `login`, no `invited` and no `firstSignIn`; nobody can sign in as it, and it writes no listing.
 The account is made in no project ([ADR-0181](../../adr/agent-accounts.md)): it is in every project open to the workspace as every member is, and a private one lists it when an owner adds it.
 The member's row is written at once, so that work is assigned to it before anyone signed in with it, and the login is let in as a listing lets one in ([ADR-0022](../../adr/workspace.md)); its first sign-in is the account's `person.joined`.
 A listing made for the login before is the account's from then on, and a grant of the administrator's role that waits on it ([ADR-0244](../../adr/workspace.md)) waits on for the account's first sign-in.
@@ -102,6 +104,9 @@ the accounts it holds elsewhere ([ADR-0089](../../adr/agent-accounts.md)), an ob
 It answers the agent, and writes `person.updated` with `login`, `handle` and the `fields` that changed, among `name`, `title` and `avatar`; what is already so writes nothing.
 Whoever sees the account and does not supervise it is `auth.forbidden`.
 The handle never changes, and neither does what the account signs in with: its login is the provider's, as a person's is.
+An account made with none is given one with `host` and `login`, the two together, by an administrator alone and once: from then on it is let in, and its first sign-in held, as of one made with that login.
+Refused with `agent.has_login` where it has one, with `agent.login_taken` where another member signs in with it or the host says that the account there is another member's (`409` each), and with `agent.unknown_host`.
+Until then its invitation is refused with `agent.no_login` (`409`), since a machine's command signs in as the account.
 
 `PATCH` also records the accounts it holds elsewhere, `accounts`, for a supervisor and for the account itself, which keeps nothing else of itself here: a service named with a name is kept, one named with `null` is taken away, one left out stays as it is.
 A service is spelled as a kind is, lowercase letters, digits and hyphens; a name is a line up to `MAX_ELSEWHERE_NAME_LENGTH`; an account records up to `MAX_AGENT_ELSEWHERE` (`agent.too_many_accounts`, 409).

@@ -1,4 +1,13 @@
-import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { HOSTED_DRIVERS, type HostedDriver } from "../agent-hosting.js";
 import { type AgentMachine, machineInUse, machineSystem, partOf } from "../agent-machines.js";
 import {
   type AgentStanding,
@@ -95,7 +104,7 @@ const SAVE_GRACE_MS = 60_000;
  * after, and not in the same breath: a browser that begins the download a moment after the
  * press finds nothing at an address already let go.
  */
-function saveBlob(blob: Blob, name: string): void {
+export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -621,6 +630,137 @@ export function memberSignedInAs(
   );
 }
 
+/** What an account signs in with, as a form holds it, and the fields it is said in. */
+interface LoginSaid {
+  readonly host: ProviderKey | undefined;
+  readonly login: string;
+  /** Whether the login is one at that provider. */
+  readonly ok: boolean;
+  readonly fields: ReactNode;
+}
+
+/**
+ * The login of an agent account, at one of the providers the deployment has: put together from
+ * the workspace's services and the handle until one is typed, and said what kind of name it is.
+ */
+function useLoginFields(of: {
+  readonly handle: string;
+  /** Whether the handle will do: a login put together from one that will not is not marked itself. */
+  readonly handleOk: boolean;
+  readonly providers: readonly RestProvider[];
+  readonly workspace: RestWorkspace | undefined;
+}): LoginSaid {
+  const form = useWords().agents.accounts.form;
+  const { handle, providers, workspace } = of;
+  // Where the workspace names the service its agents sign in through, that is the provider.
+  const through = workspace === undefined ? undefined : agentLoginOf(workspace, "agent")?.host;
+  const [host, setHost] = useState<ProviderKey | undefined>(
+    providers.some((candidate) => candidate.key === through) ? through : providers[0]?.key,
+  );
+  /** The login as typed; while nothing was typed, the one the handle and the provider suggest. */
+  const [typed, setTyped] = useState<string | undefined>(undefined);
+  const provider = providers.find((candidate) => candidate.key === host);
+  const named = workspace === undefined ? undefined : agentLoginOf(workspace, handle);
+  /** Whether the login is the one the workspace's services put together, and not one typed. */
+  const derived =
+    typed === undefined && named !== undefined && named.host === host && handle.length > 0;
+  const login = typed ?? (derived ? named.login : suggestLogin(handle, provider));
+  const ok = host !== undefined && isLoginAt(host, login.trim());
+  const words = host === undefined ? undefined : form.loginAt[host];
+  const fields = (
+    <>
+      <div className="sc-field-row">
+        {providers.length > 1 && (
+          <label className="sc-field">
+            <span className="sc-field-label">{form.provider}</span>
+            <select
+              className="sc-input"
+              value={host ?? ""}
+              onChange={(event) => {
+                setHost(event.target.value as ProviderKey);
+                // A login typed for one provider is no login at another.
+                setTyped(undefined);
+              }}
+            >
+              {providers.map((candidate) => (
+                <option key={candidate.key} value={candidate.key}>
+                  {candidate.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="sc-field">
+          <span className="sc-field-label">{words?.label ?? form.login}</span>
+          <input
+            className="sc-input"
+            value={login}
+            maxLength={MAX_LOGIN_LENGTH}
+            placeholder={words?.example}
+            autoComplete="off"
+            spellCheck={false}
+            // Put together from a handle that will not do, it is the handle that is marked: nobody
+            // typed this one.
+            aria-invalid={login !== "" && !ok && (typed !== undefined || of.handleOk)}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </label>
+      </div>
+      {provider !== undefined && (
+        <p className="sc-field-hint" aria-live="polite">
+          {login.trim() !== "" && !ok
+            ? words?.invalid
+            : [
+                login.trim() === ""
+                  ? words?.unnamed(provider.label)
+                  : words?.named(login.trim(), provider.label),
+                ...(derived ? [form.loginDerived] : []),
+              ].join(" ")}
+        </p>
+      )}
+    </>
+  );
+  return { host, login, ok, fields };
+}
+
+export interface AgentLoginFormProps {
+  /** The account's handle, from which its login is suggested. */
+  readonly handle: string;
+  readonly providers: readonly RestProvider[];
+  readonly workspace?: RestWorkspace | undefined;
+  readonly busy?: boolean | undefined;
+  readonly onGive: (login: { readonly host: ProviderKey; readonly login: string }) => void;
+}
+
+/** A login given to an account that was made with none (ADR-0393), by an administrator, for good. */
+export function AgentLoginForm(props: AgentLoginFormProps) {
+  const words = useWords().agents.page.start.account;
+  const { host, login, ok, fields } = useLoginFields({
+    handle: props.handle,
+    handleOk: true,
+    providers: props.providers,
+    workspace: props.workspace,
+  });
+  return (
+    <form
+      className="sc-agent-invitation"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ok && host !== undefined) {
+          props.onGive({ host, login: login.trim() });
+        }
+      }}
+    >
+      {fields}
+      <div className="sc-agent-invitation-actions">
+        <Button type="submit" disabled={props.busy === true || !ok}>
+          {words.give}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export interface AgentAccountFormProps {
   /** A few personas to choose from, rolled again with `onRoll`; none while they are asked for. */
   readonly proposals: readonly RestAgentProposal[];
@@ -642,6 +782,8 @@ export interface AgentAccountFormProps {
   readonly people: readonly RestPerson[];
   /** Whoever makes the account, who is its manager unless another is chosen. */
   readonly me?: RestPerson | undefined;
+  /** Whether the console runs accounts itself: only then is one offered its product's cloud (ADR-0393). */
+  readonly cloud?: boolean | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
   readonly onSubmit: (input: RestAgentInput) => void;
@@ -649,11 +791,13 @@ export interface AgentAccountFormProps {
 }
 
 /**
- * "Add an agent account", in the three things it settles: who the account is, a persona chosen
- * among the proposals and edited; the account it signs in to this console with, at one of the
+ * "Add an agent account", in what it settles: who the account is, a persona chosen among the
+ * proposals and edited; where it works, a machine or, where the console runs accounts itself,
+ * its product's cloud (ADR-0393); the account it signs in to this console with, at one of the
  * providers the deployment has, put together from the workspace's services and edited freely;
  * and whom it reports to. It names no project (ADR-0181): an account is put in one later, as
- * any member is. The one thing the form has to get right is that
+ * any member is. One for the cloud never signs in, so it needs no login, and is made with none
+ * unless one is asked for. The one thing the form has to get right is that
  * login, so it says what kind of name it is and when the account has to be there: at a git host,
  * before the account is added, since a login nobody holds there is whoever registers it first.
  * Who makes the account at the provider is the organization's to say, and the form says nothing
@@ -668,26 +812,16 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
   const [handle, setHandle] = useState("");
   const [typingHandle, setTypingHandle] = useState(false);
   const [title, setTitle] = useState("");
-  // Where the workspace names the service its agents sign in through, that is the provider.
-  const through =
-    props.workspace === undefined ? undefined : agentLoginOf(props.workspace, "agent")?.host;
-  const [host, setHost] = useState<ProviderKey | undefined>(
-    props.providers.some((candidate) => candidate.key === through)
-      ? through
-      : props.providers[0]?.key,
-  );
-  /** The login as typed; while nothing was typed, the one the handle and the provider suggest. */
-  const [typedLogin, setTypedLogin] = useState<string | undefined>(undefined);
+  const [place, setPlace] = useState<"machine" | "cloud">("machine");
+  const inCloud = props.cloud === true && place === "cloud";
+  const [driver, setDriver] = useState<HostedDriver>(HOSTED_DRIVERS[0]);
+  /** Whether one for the cloud is given a login all the same. */
+  const [withLogin, setWithLogin] = useState(false);
+  const signsIn = !inCloud || withLogin;
   const [manager, setManager] = useState<RestPerson | undefined>(props.me);
   /** The login of the member whom the person said is to become the account, as it was then. */
   const [converting, setConverting] = useState<string | undefined>(undefined);
-  const provider = props.providers.find((candidate) => candidate.key === host);
-  const named = props.workspace === undefined ? undefined : agentLoginOf(props.workspace, handle);
-  const login =
-    typedLogin ??
-    (named !== undefined && named.host === host && handle.length > 0
-      ? named.login
-      : suggestLogin(handle, provider));
+  const placeName = useId();
 
   // The first proposal stands chosen as soon as there is one, and again when they are rolled.
   const [first] = props.proposals;
@@ -706,29 +840,39 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
   };
   const takesHandle = (value: string) => isHandle(value) && !RESERVED_HANDLES.includes(value);
   const handleOk = takesHandle(handle);
-  const loginOk = host !== undefined && isLoginAt(host, login.trim());
+  const {
+    host,
+    login,
+    ok: loginOk,
+    fields: loginFields,
+  } = useLoginFields({
+    handle,
+    handleOk,
+    providers: props.providers,
+    workspace: props.workspace,
+  });
   // The member who signs in with the login written, if one does: a persona's proposed login may
   // spell a colleague's, and adding the account would make them it for good. An agent account
   // is refused by the console in its own words.
   const spelled = login.trim().toLowerCase();
-  const member = loginOk ? memberSignedInAs(props.people, host, login) : undefined;
+  const member = signsIn && loginOk ? memberSignedInAs(props.people, host, login) : undefined;
   const convert = member !== undefined && converting === spelled;
   // A persona is a suggestion: an account is made without one, where the proposals could not
   // be read say, and the console then draws its picture.
   const valid =
     name.trim() !== "" &&
     handleOk &&
-    loginOk &&
+    (!signsIn || loginOk) &&
     (member === undefined || convert) &&
     manager !== undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!valid || host === undefined || manager === undefined) {
+    if (!valid || manager === undefined) {
       return;
     }
     props.onSubmit({
-      host,
-      login: login.trim(),
+      ...(signsIn ? { host, login: login.trim() } : {}),
+      ...(inCloud ? { settings: { runs: "hosted", driver } } : {}),
       handle,
       name: name.trim(),
       ...(title.trim() === "" ? {} : { title: title.trim() }),
@@ -737,10 +881,6 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
       ...(convert ? { convert: true } : {}),
     });
   };
-  /** Whether the login is the one the workspace's services put together, and not one typed. */
-  const derived =
-    typedLogin === undefined && named !== undefined && named.host === host && handle.length > 0;
-  const hostWords = host === undefined ? undefined : form.loginAt[host];
   return (
     <form className="sc-form" aria-label={form.aria} onSubmit={submit}>
       <section className="sc-form-part" aria-label={form.who}>
@@ -835,57 +975,67 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
           </label>
         </div>
       </section>
+      {props.cloud === true && (
+        <section className="sc-form-part" aria-label={form.place.title}>
+          <h2 className="sc-section-title">{form.place.title}</h2>
+          <ul className="sc-check-list">
+            {(["machine", "cloud"] as const).map((where) => (
+              <li key={where}>
+                <label className="sc-check">
+                  <input
+                    type="radio"
+                    name={placeName}
+                    checked={place === where}
+                    onChange={() => setPlace(where)}
+                  />
+                  {form.place[where]}
+                </label>
+              </li>
+            ))}
+          </ul>
+          {inCloud && (
+            <>
+              <p className="sc-field-hint">{form.place.cloudHint}</p>
+              <div className="sc-field-row">
+                <label className="sc-field">
+                  <span className="sc-field-label">{form.place.product}</span>
+                  <select
+                    className="sc-input"
+                    value={driver}
+                    onChange={(event) => setDriver(event.target.value as HostedDriver)}
+                  >
+                    {HOSTED_DRIVERS.map((name) => (
+                      <option key={name} value={name}>
+                        {words.agents.page.settings.runs.drivers[name]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </>
+          )}
+        </section>
+      )}
       <section className="sc-form-part" aria-label={form.signsIn}>
         <h2 className="sc-section-title">{form.signsIn}</h2>
-        <p className="sc-field-hint">{form.signsInHint}</p>
-        <div className="sc-field-row">
-          {props.providers.length > 1 && (
-            <label className="sc-field">
-              <span className="sc-field-label">{form.provider}</span>
-              <select
-                className="sc-input"
-                value={host ?? ""}
-                onChange={(event) => {
-                  setHost(event.target.value as ProviderKey);
-                  // A login typed for one provider is no login at another.
-                  setTypedLogin(undefined);
-                }}
-              >
-                {props.providers.map((candidate) => (
-                  <option key={candidate.key} value={candidate.key}>
-                    {candidate.label}
-                  </option>
-                ))}
-              </select>
+        {inCloud && (
+          <>
+            <label className="sc-check">
+              <input
+                type="checkbox"
+                checked={withLogin}
+                onChange={(event) => setWithLogin(event.target.checked)}
+              />
+              {form.place.withLogin}
             </label>
-          )}
-          <label className="sc-field">
-            <span className="sc-field-label">{hostWords?.label ?? form.login}</span>
-            <input
-              className="sc-input"
-              value={login}
-              maxLength={MAX_LOGIN_LENGTH}
-              placeholder={hostWords?.example}
-              autoComplete="off"
-              spellCheck={false}
-              // Put together from a handle that will not do, it is the handle that is marked: nobody
-              // typed this one.
-              aria-invalid={login !== "" && !loginOk && (typedLogin !== undefined || handleOk)}
-              onChange={(event) => setTypedLogin(event.target.value)}
-            />
-          </label>
-        </div>
-        {provider !== undefined && (
-          <p className="sc-field-hint" aria-live="polite">
-            {login.trim() !== "" && !loginOk
-              ? hostWords?.invalid
-              : [
-                  login.trim() === ""
-                    ? hostWords?.unnamed(provider.label)
-                    : hostWords?.named(login.trim(), provider.label),
-                  ...(derived ? [form.loginDerived] : []),
-                ].join(" ")}
-          </p>
+            <p className="sc-field-hint">{form.place.withLoginHint}</p>
+          </>
+        )}
+        {signsIn && (
+          <>
+            <p className="sc-field-hint">{form.signsInHint}</p>
+            {loginFields}
+          </>
         )}
         {member !== undefined && (
           <Callout tone="warning">
@@ -935,7 +1085,7 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
             {words.common.cancel}
           </Button>
         )}
-        <span className="sc-field-hint">{form.next}</span>
+        <span className="sc-field-hint">{inCloud ? form.nextCloud : form.next}</span>
       </div>
     </form>
   );

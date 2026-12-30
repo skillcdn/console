@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SERVICE_VALUE_LENGTH, MAX_SIGNAL_LENGTH } from "./limits.js";
 import { ONBOARDING_KEY, onboardingOf, onboardingTitle } from "./onboarding.js";
+import { noLoginOf } from "./schemas.js";
 import { servicesAnswerOf } from "./services.js";
 import { BROWSER_OF_AN_AGENT } from "./setup-guide.js";
 
@@ -47,6 +48,23 @@ describe("the onboarding of an agent account", () => {
     // Nothing of a task that the console made: none is taken, reported on or commented.
     expect(body).not.toMatch(/your first task|Work it as any task|comment on this task/);
     expect(body).not.toContain("console take");
+  });
+
+  it("says of one in its product's cloud what is kept there, and of no browser and no address it has not (ADR-0393)", () => {
+    const { body } = onboardingOf({
+      handle: "mira",
+      workspace: WORKSPACE,
+      login: noLoginOf("mira"),
+      cloud: true,
+    });
+    expect(body).toContain("**Know what is kept where you work.**");
+    expect(body).not.toContain(BROWSER_OF_AN_AGENT);
+    expect(body).not.toContain("runner.json");
+    expect(body).not.toMatch(/your address is|mira@acme\.example/);
+    // Nor an account at the git host: nobody made one, and its desk is reached without.
+    expect(body).not.toMatch(/Sign in at the git host|acme-mira\/desk/);
+    // A messenger it may still be brought to, by asking.
+    expect(body).toContain("Slack");
   });
 
   describe("what the agent does itself", () => {
@@ -450,7 +468,8 @@ describe("the onboarding of an agent account", () => {
     const lengths: number[] = [];
     let before = { said: whole, full: false };
     let gone = 0;
-    for (let login = 0; login <= 4000 && gone < 300; login += 1) {
+    // From a character on: a login that begins with its `@` is none (ADR-0393).
+    for (let login = 1; login <= 4000 && gone < 300; login += 1) {
       const body = cutAt(login);
       const at = `a login of ${login}`;
       expect(body.length, at).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);

@@ -74,6 +74,16 @@ const noAgentHere = (c: Context<AppEnv>): Response =>
     404,
   );
 
+/** What an account sent to run at a console that runs none is refused with: it would run nowhere. */
+export const noHosting = (c: Context<AppEnv>): Response =>
+  c.json(
+    errorBody(
+      "agent.no_hosting",
+      "This console runs no agent account itself: its operator starts the role that does. The account runs on a machine.",
+    ),
+    409,
+  );
+
 export function createAgentGuards(database: Database, access: Access): AgentGuards {
   const ownCommand = (c: Context<AppEnv>, message: string): Response =>
     c.json(errorBody("agent.own_command", message), 403);

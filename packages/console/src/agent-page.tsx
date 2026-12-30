@@ -1,12 +1,13 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { RestAgentEnvironmentMade } from "./agent-environment.js";
-import type { HostedDriver, RestAgentPlace } from "./agent-hosting.js";
+import { AgentCloudPage, KeptEnvironments, KeptProductSignIn } from "./agent-cloud.js";
+import type { RestAgentPlace } from "./agent-hosting.js";
 import { settingsSaid } from "./agent-settings.js";
 import { needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
 import {
   type ConsoleClient,
+  hasLogin,
   isLoginAt,
   type RestAgent,
   type RestAgentInvitationMade,
@@ -20,10 +21,10 @@ import {
   type RestSession,
   type RestSignal,
   type RestTranscriptEvent,
+  type RestWorkspace,
   type RestWorkspaceServices,
   usageStanding,
 } from "./api.js";
-import { AgentEnvironments } from "./components/agent-environments.js";
 import { AgentAway, placeWords, runsWithoutMachine } from "./components/agent-hosting.js";
 import {
   AgentApproval,
@@ -65,10 +66,9 @@ import {
 } from "./components/agent-page.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentWakeList } from "./components/agent-wakes.js";
-import { AgentPictureSave } from "./components/agents.js";
+import { AgentLoginForm, AgentPictureSave } from "./components/agents.js";
 import { useChanging } from "./components/changed.js";
 import { RECORD_PAGE_SIZE, restOf, useRun } from "./components/paged.js";
-import { ProductSignInPanel } from "./components/product-sign-in.js";
 import {
   AgentHandOver,
   AgentInvitationPanel,
@@ -110,7 +110,9 @@ const LOOK_BACK_STEPS = 5;
 /** The name that says something of the account's page changed (ADR-0316). */
 const agentName = (handle: string): string => `agent:${handle}`;
 
-const TABS: readonly AgentTab[] = ["live", "work", "sessions", "turns", "settings"];
+/** The views a person goes between; the page an account is set up on is led to where it has a use. */
+type ShownTab = Exclude<AgentTab, "cloud">;
+const TABS: readonly ShownTab[] = ["live", "work", "sessions", "turns", "settings"];
 
 /** What a session's events say to whoever puts something at the conversation's foot. */
 interface SessionRead {
@@ -356,6 +358,8 @@ function AgentStart(props: {
   readonly handOver: HandOver;
   /** Whether it stands among the settings, where nothing leads to them. */
   readonly amongSettings?: boolean | undefined;
+  /** The way to give the account a login, where it has none and whoever looks may. */
+  readonly giveLogin: ReactNode;
 }) {
   const words = useWords().agents.page.start;
   const { client, agent, handle, viaToken, handOver } = props;
@@ -426,7 +430,7 @@ function AgentStart(props: {
       {props.amongSettings !== true && (
         <>
           {" "}
-          <a href={agentHref(handle, "settings")}>{said.goOn}</a>
+          <a href={agentHref(handle, "cloud")}>{said.goOn}</a>
         </>
       )}
     </p>
@@ -459,12 +463,13 @@ function AgentStart(props: {
       <AgentStartSteps
         login={agent.person.login}
         provider={props.provider}
-        signedIn={agent.person.invited !== true}
+        signedIn={hasLogin(agent.person.login) && agent.person.invited !== true}
         firstSignIn={agent.firstSignIn}
         invited={made !== undefined || (standing !== null && standing !== undefined)}
         onMachine={(signIns.value?.items ?? []).some((one) => one.kind === "command")}
         heard={heard}
         invitation={panel}
+        giveLogin={props.giveLogin}
       />
     </div>
   );
@@ -509,7 +514,7 @@ function AgentAwayPanel(props: {
             ? undefined
             : (signIns.value.items.find((item) => item.driver === driver) ?? null)
         }
-        settingsHref={agentHref(handle, "settings")}
+        settingsHref={agentHref(handle, "cloud")}
       />
     </section>
   );
@@ -525,6 +530,9 @@ function AgentLive(props: {
   /** What the provider the account signs in through is called. */
   readonly provider: string;
   readonly handOver: HandOver;
+  readonly giveLogin: ReactNode;
+  /** Whether the conversation stands by itself, on the page an account is set up on, whether it was heard from or not. */
+  readonly alone?: boolean | undefined;
   readonly onChanged: () => void;
 }) {
   const words = useWords().agents.page;
@@ -539,7 +547,7 @@ function AgentLive(props: {
   );
   const sessions = useRead(keeperOf(client), read, { on: agentName(handle) });
   const session = sessions.value?.items[0];
-  const heard = agent.state !== null && agent.state !== undefined;
+  const heard = props.alone === true || (agent.state !== null && agent.state !== undefined);
   // The account's record of signals: what was told and not taken yet stands at the
   // conversation's foot, and the files of a signal are named there.
   const readSignals = useCallback(
@@ -628,66 +636,70 @@ function AgentLive(props: {
       }
     />
   );
+  const talk =
+    sessions.value === undefined ? (
+      sessions.failed === undefined ? (
+        <div className="sc-loading">
+          <Spinner label={words.loading} />
+        </div>
+      ) : (
+        <Callout tone="danger">{words.live.couldNotLoad}</Callout>
+      )
+    ) : !heard ? (
+      // An account no runner has spoken for has no session to show and is told nothing yet:
+      // what stands between it and its first one is shown in its place.
+      <section className="sc-panel" aria-label={words.start.title}>
+        <h2 className="sc-section-title">{words.start.title}</h2>
+        <AgentStart
+          client={client}
+          agent={agent}
+          handle={handle}
+          viaToken={props.viaToken}
+          provider={props.provider}
+          handOver={props.handOver}
+          giveLogin={props.giveLogin}
+        />
+      </section>
+    ) : (
+      <ChatPane label={words.live.transcript} composer={composer} said={said}>
+        {session === undefined ? (
+          <TranscriptView
+            events={[]}
+            fileHref={() => ""}
+            empty={
+              <EmptyState title={words.live.noSession.title} body={words.live.noSession.body} />
+            }
+            foot={foot([], undefined)}
+          />
+        ) : (
+          <>
+            {session.ended !== null && (
+              <p className="sc-field-hint sc-agent-live-lead">{words.live.last}</p>
+            )}
+            <SessionTranscript
+              key={session.id}
+              client={client}
+              handle={handle}
+              session={session}
+              agent={agent.person}
+              signals={signals ?? []}
+              working={session.ended === null && state === "running"}
+              foot={({ events, taken }) => foot(events, taken)}
+              onEnded={() => {
+                sessions.again();
+                onChanged();
+              }}
+            />
+          </>
+        )}
+      </ChatPane>
+    );
+  if (props.alone === true) {
+    return talk;
+  }
   return (
     <div className="sc-agent-live">
-      <div className="sc-agent-live-main">
-        {sessions.value === undefined ? (
-          sessions.failed === undefined ? (
-            <div className="sc-loading">
-              <Spinner label={words.loading} />
-            </div>
-          ) : (
-            <Callout tone="danger">{words.live.couldNotLoad}</Callout>
-          )
-        ) : !heard ? (
-          // An account no runner has spoken for has no session to show and is told nothing yet:
-          // what stands between it and its first one is shown in its place.
-          <section className="sc-panel" aria-label={words.start.title}>
-            <h2 className="sc-section-title">{words.start.title}</h2>
-            <AgentStart
-              client={client}
-              agent={agent}
-              handle={handle}
-              viaToken={props.viaToken}
-              provider={props.provider}
-              handOver={props.handOver}
-            />
-          </section>
-        ) : (
-          <ChatPane label={words.live.transcript} composer={composer} said={said}>
-            {session === undefined ? (
-              <TranscriptView
-                events={[]}
-                fileHref={() => ""}
-                empty={
-                  <EmptyState title={words.live.noSession.title} body={words.live.noSession.body} />
-                }
-                foot={foot([], undefined)}
-              />
-            ) : (
-              <>
-                {session.ended !== null && (
-                  <p className="sc-field-hint sc-agent-live-lead">{words.live.last}</p>
-                )}
-                <SessionTranscript
-                  key={session.id}
-                  client={client}
-                  handle={handle}
-                  session={session}
-                  agent={agent.person}
-                  signals={signals ?? []}
-                  working={session.ended === null && state === "running"}
-                  foot={({ events, taken }) => foot(events, taken)}
-                  onEnded={() => {
-                    sessions.again();
-                    onChanged();
-                  }}
-                />
-              </>
-            )}
-          </ChatPane>
-        )}
-      </div>
+      <div className="sc-agent-live-main">{talk}</div>
       <aside className="sc-agent-live-side">
         {agent.place?.works === "cloud" && (
           <AgentAwayPanel client={client} agent={agent} handle={handle} place={agent.place} />
@@ -1229,6 +1241,12 @@ function AgentRuns(props: {
     <section className="sc-panel" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {props.who === "supervisor" &&
+        (hosting.value?.up === true || hosting.value?.hosted === true) && (
+          <p className="sc-agent-cloud-way">
+            <a href={agentHref(handle, "cloud")}>{words.steps}</a>
+          </p>
+        )}
       {kept === undefined ? (
         found.failed !== undefined && <p className="sc-field-hint">{words.couldNotLoad}</p>
       ) : (
@@ -1263,7 +1281,6 @@ function AgentRuns(props: {
 function AgentProductSignIns(props: { readonly client: ConsoleClient; readonly handle: string }) {
   const words = useWords().agents.page.settings.signIn;
   const { client, handle } = props;
-  const { busy, error, act } = useAction();
   const on = agentName(handle);
   const readSettings = useCallback(
     (signal: AbortSignal) => client.agentSettings(handle, signal),
@@ -1289,28 +1306,17 @@ function AgentProductSignIns(props: { readonly client: ConsoleClient; readonly h
   ) {
     return null;
   }
-  const change = (work: () => Promise<unknown>): Promise<boolean> =>
-    act(() => work().finally(found.again));
   return (
     <section className="sc-panel" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
-      {error !== undefined && <Callout tone="danger">{error}</Callout>}
-      <ProductSignInPanel
+      <KeptProductSignIn
+        client={client}
         handle={handle}
         signIns={signIns}
         driver={kept.driver ?? ""}
         links={signIns.changes && kept.runs === "hosted" && hosting.value?.up === true}
         unlinks={signIns.changes}
-        busy={busy}
-        onBegin={(driver) =>
-          void change(() => client.linkProductSignIn(handle, { driver: driver as HostedDriver }))
-        }
-        onCode={(code) => change(() => client.answerProductSignIn(handle, { code }))}
-        onStop={() => void change(() => client.stopProductSignIn(handle))}
-        onFile={(driver, text) =>
-          change(() => client.keepProductSignIn(handle, { driver: driver as HostedDriver, text }))
-        }
-        onUnlink={(driver) => void change(() => client.unlinkProductSignIn(handle, driver))}
+        onChanged={found.again}
       />
     </section>
   );
@@ -1326,8 +1332,6 @@ function AgentEnvironmentsPanel(props: {
 }) {
   const words = useWords().agents.page.settings.environments;
   const { client, handle } = props;
-  const { busy, error, act } = useAction();
-  const [made, setMade] = useState<RestAgentEnvironmentMade | undefined>(undefined);
   const on = agentName(handle);
   const readSettings = useCallback(
     (signal: AbortSignal) => client.agentSettings(handle, signal),
@@ -1346,27 +1350,15 @@ function AgentEnvironmentsPanel(props: {
   ) {
     return null;
   }
-  const change = (work: () => Promise<unknown>) => void act(() => work().finally(found.again));
   return (
     <section className="sc-panel" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
-      {error !== undefined && <Callout tone="danger">{error}</Callout>}
-      <AgentEnvironments
+      <KeptEnvironments
+        client={client}
+        handle={handle}
         environments={items}
         changes={found.value?.changes === true}
-        made={made}
-        busy={busy}
-        onMake={(input) =>
-          change(async () => setMade(await client.makeAgentEnvironment(handle, input)))
-        }
-        onDone={() => setMade(undefined)}
-        onEnd={(environment) =>
-          change(async () => {
-            await client.endAgentEnvironment(handle, environment.id);
-            // What it was made with is good for nothing now.
-            setMade((shown) => (shown?.environment.id === environment.id ? undefined : shown));
-          })
-        }
+        onChanged={found.again}
       />
     </section>
   );
@@ -1383,6 +1375,7 @@ function AgentSettings(props: {
   readonly provider: string;
   readonly services: RestWorkspaceServices | undefined;
   readonly handOver: HandOver;
+  readonly giveLogin: ReactNode;
   /** What the address asks to be approved (ADR-0331). */
   readonly approval: SecretApprovalAsked | "unread" | undefined;
   readonly onChanged: () => void;
@@ -1475,7 +1468,9 @@ function AgentSettings(props: {
             <div className="sc-person-fact">
               <dt>{words.agents.accounts.login}</dt>
               <dd>
-                {agent.person.login} · {props.provider}
+                {hasLogin(agent.person.login)
+                  ? `${agent.person.login} · ${props.provider}`
+                  : words.agents.accounts.noLogin}
               </dd>
             </div>
           </dl>
@@ -1636,6 +1631,7 @@ function AgentSettings(props: {
             provider={props.provider}
             handOver={props.handOver}
             amongSettings
+            giveLogin={props.giveLogin}
           />
         </section>
         <section className="sc-panel" aria-label={page.settings.secrets.title}>
@@ -1688,6 +1684,8 @@ export interface AgentPageProps {
   readonly providers?: readonly RestProvider[] | undefined;
   /** The services of the workspace, by which a place at one of its messengers is opened there. */
   readonly services?: RestWorkspaceServices | undefined;
+  /** The workspace, by which an account's desk and its login are called (ADR-0393). */
+  readonly workspace?: RestWorkspace | undefined;
   /** The agent's plate, which the console draws as it draws a person's. */
   readonly work: (agent: RestAgent) => ReactNode;
   /** The member who looks at the page, by their id: the account itself is offered no secret of its own. */
@@ -1741,6 +1739,7 @@ export function AgentPage(props: AgentPageProps) {
   const found = useRead(keeperOf(client), read, { on: agentName(handle), again: "often" });
   const pressedAs = `${props.me ?? ""}:${handle}`;
   const [pressed, setPressed] = useState(() => handedOverOf(client).get(pressedAs));
+  const giving = useAction();
   const agent = found.value;
   if (agent === undefined) {
     if (found.failed === undefined) {
@@ -1753,7 +1752,7 @@ export function AgentPage(props: AgentPageProps) {
     return <AgentUnread failure={found.failed} />;
   }
   const { person } = agent;
-  const labels: Readonly<Record<AgentTab, string>> = words.tabs;
+  const labels: Readonly<Record<ShownTab, string>> = words.tabs;
   const provider = providerOf(person.login, props.providers ?? []);
   const view = agentViewOf(tab, agent.supervised);
   const handOver: HandOver = {
@@ -1764,6 +1763,24 @@ export function AgentPage(props: AgentPageProps) {
       setPressed(now);
     },
   };
+  // An account made for the cloud has no login (ADR-0393): an administrator gives it one, once.
+  const giveLogin = !hasLogin(person.login) && props.administrator === true && (
+    <>
+      {giving.error !== undefined && <Callout tone="danger">{giving.error}</Callout>}
+      <AgentLoginForm
+        handle={person.handle ?? handle}
+        providers={props.providers ?? []}
+        workspace={props.workspace}
+        busy={giving.busy}
+        onGive={(login) =>
+          void giving.act(async () => {
+            await client.updateAgent(handle, login);
+            found.again();
+          })
+        }
+      />
+    </>
+  );
   // What its product last said of its allowance (ADR-0156), a window whose reset has passed left out.
   const usage = usageStanding(agent.usage, Date.now());
   // Where it works, for whoever reads its runner (ADR-0391).
@@ -1878,8 +1895,35 @@ export function AgentPage(props: AgentPageProps) {
           viaToken={props.viaToken}
           provider={provider}
           handOver={handOver}
+          giveLogin={giveLogin}
           onChanged={found.again}
         />
+      ) : view === "cloud" ? (
+        <section className="sc-panel" aria-label={words.cloud.title}>
+          <h2 className="sc-section-title">{words.cloud.title}</h2>
+          <AgentCloudPage
+            client={client}
+            agent={agent}
+            handle={handle}
+            workspace={props.workspace}
+            on={agentName(handle)}
+            talk={
+              <AgentLive
+                client={client}
+                agent={agent}
+                handle={handle}
+                viaToken={props.viaToken}
+                provider={provider}
+                handOver={handOver}
+                giveLogin={giveLogin}
+                alone
+                onChanged={found.again}
+              />
+            }
+            giveLogin={giveLogin === false ? undefined : giveLogin}
+            onChanged={found.again}
+          />
+        </section>
       ) : view === "turns" ? (
         <AgentTurns
           client={client}
@@ -1904,6 +1948,7 @@ export function AgentPage(props: AgentPageProps) {
           provider={provider}
           services={props.services}
           handOver={handOver}
+          giveLogin={giveLogin}
           approval={props.approval}
           onChanged={found.again}
         />

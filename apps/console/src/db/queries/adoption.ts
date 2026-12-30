@@ -1,3 +1,4 @@
+import { hasLogin } from "@skillcdn/console/api";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { listings, people, pluginInstalls, workspaces } from "../schema.js";
@@ -67,7 +68,8 @@ export async function listEverybody(database: Database): Promise<number> {
         login: people.login,
         status: people.status,
       });
-    const active = kept.filter((person) => person.status === "active");
+    // An account that has no login signs in nowhere, and is listed nowhere (ADR-0393).
+    const active = kept.filter((person) => person.status === "active" && hasLogin(person.login));
     for (const person of active) {
       const [bound] = await tx
         .select({ id: listings.id })

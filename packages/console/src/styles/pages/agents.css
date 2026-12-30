@@ -1,4 +1,4 @@
-/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/agent-wakes.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
+/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/agent-wakes.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, components/agent-cloud.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
 
 /* An agent account's card (ADR-0084): a person's card, with how the account stands across from
    its name, where every card says it. Where the card leads to the account's page, the name's
@@ -1765,6 +1765,39 @@
 
 .sc-agent-hand-over-fold + * {
   margin-top: var(--sc-space-2);
+}
+
+/* How an account in the cloud stands, in the narrow column beside its conversation: a line of words
+   each, which stands under its name, or it breaks at every word beside it. */
+.sc-agent-away {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sc-space-3);
+}
+
+.sc-agent-away .sc-person-fact :is(dt, dd) {
+  min-height: 0;
+}
+
+/* The way from an account's settings to its setup in the cloud, over the fields of the same. */
+.sc-agent-cloud-way {
+  margin-bottom: var(--sc-space-3);
+}
+
+/* What stays where an account leaves: each a thing to think of, so each has its mark. */
+.sc-agent-cloud-left {
+  padding-inline-start: var(--sc-space-5);
+  list-style: disc;
+}
+
+/* What is done within a numbered step begins where the step's words do, and what stands under a
+   form or a button of it keeps apart from that. */
+.sc-agent-start .sc-setup-steps {
+  gap: var(--sc-space-4);
+  padding-inline-start: 0;
+}
+
+.sc-agent-start .sc-setup-steps > li > :is(form, .sc-button) + * {
+  margin-top: var(--sc-space-3);
 }
 
 /* The invitation under an agent account, and the guide its code opens (ADR-0088). */

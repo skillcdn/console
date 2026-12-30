@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_RUNNER_CONFIG, movedKeysOf, parseRunnerConfig } from "./config.js";
 import {
   awayDeskFiles,
+  CODEX_PLACE,
   DESK_FOLDER,
   DESK_INSTRUCTIONS_AT_MOST,
   DESK_SECTIONS,
@@ -664,16 +665,17 @@ describe("the template of a desk away", () => {
     expect(readme).toContain(
       "```sh\nconsole agent settings mira --set cloud.session=<the session's address>\n```",
     );
+    // Whose runner it is it leaves open, since an account moves with the file as it is, and it
+    // names the page that leads through the place (ADR-0393).
+    expect(readme).toContain("my runner, the console's own or one on a machine of mine,");
+    expect(readme).toContain("\nhttps://console.acme.example/agents/mira/cloud\n");
+    expect(readme).toContain("The environment's setup script installs");
+    expect(readme).not.toContain("not as secrets of the environment");
     // For a product whose settings name an environment, and which reads no hooks of a desk: that
     // is what a person makes and names, and the desk holds no file of hooks and speaks of none.
     const other = awayDeskFiles({
       ...MIRA,
-      place: {
-        what: "environment",
-        setting: "cloud.environment",
-        value: "the environment's id",
-        hooks: false,
-      },
+      place: CODEX_PLACE,
     });
     expect([...other.keys()]).toEqual([...deskFiles(MIRA).keys()]);
     expect(other.get(".gitignore")).toBe(deskFiles(MIRA).get(".gitignore"));
@@ -681,6 +683,8 @@ describe("the template of a desk away", () => {
       "```sh\nconsole agent settings mira --set cloud.environment=<the environment's id>\n```",
     );
     expect(other.get("README.md")).not.toMatch(/session|\.claude/);
+    expect(other.get("README.md")).toContain("The environment's install script installs");
+    expect(other.get("README.md")).toContain("not as secrets of the environment");
     // A name is written as text there too, and the desk's own README says none of it.
     expect(own).not.toContain("CONSOLE_TOKEN");
     expect(own).not.toContain(".claude/settings.json");

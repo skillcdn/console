@@ -143,7 +143,7 @@ export function AgentAway(props: AgentAwayProps): ReactNode {
     ],
   ];
   return (
-    <dl className="sc-person-facts sc-agent-runner-facts">
+    <dl className="sc-person-facts sc-agent-runner-facts sc-agent-away">
       {facts.map(([name, value]) => (
         <div key={name} className="sc-person-fact">
           <dt>{name}</dt>

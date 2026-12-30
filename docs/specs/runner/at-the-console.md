@@ -60,6 +60,27 @@ The role looks every fifteen seconds at which accounts are to run.
 - **A runner on a machine stands back** while the settings say `hosted`: started there, or running as they change, it hands its agent nothing, says so once, leaves what it keeps to the console's own and asks for the settings again every minute.
   It goes on by itself once they say a machine again, from where the console's own left off.
 
+## Setting an account up
+
+An account is made for the cloud on the page that makes any, *Where it works*, or with `console agent new <handle> --to cloud --driver codex-cloud|claude-cloud`, and needs no login ([ADR-0393](../../adr/agent-accounts.md)).
+What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: five steps in order, each done as the console sees it.
+
+| Step | Done once | What a person does |
+|---|---|---|
+| Its product | the settings say `runs: hosted` with a driver that works in the cloud | They choose it; for an account just made it is chosen already |
+| The sign-in of its product | one is linked and good | They link theirs ([below](#linking-one)) |
+| Its desk | `cloud.repository` is named, or the place is | They make a private repository, put the files in as they are, five for Codex and six for Claude Code, and paste its address |
+| Its environment, for Codex; its session, for Claude Code | the settings name it | They make it at the product's page, with the install line, the two variables of a sign-in made for it there and then, and the domains it reaches; and paste its address |
+| A first word | a turn with this product was finished | They write to it and read the answer on the same page |
+
+- **It can be left at any step.** Nothing of it is kept but what the console holds of the account anyway, so another window, another supervisor or the same person a week later finds the same step next.
+  What was typed and not sent, and a sign-in shown this once, are gone with the page: that sign-in is ended there and another made.
+- **What stops holding is the next step again**: a sign-in that ended stands before a first word that was answered long ago.
+- **What is pasted is read before it is sent**: a repository as `owner/name` or its address, an environment by its id or its page's address, a session by its address; anything else is said to be none, under the field.
+- **The console looks into nothing at the providers**: neither whether every file has arrived nor whether an environment has the two variables. What comes of it is seen in the first answer, or in what the account is said to wait for.
+- **An account at work on a machine** opens the same page from its settings: the first step names what stays behind, and offers to have the account look at its machine itself; the place is named and the account moved by one press at the fourth, and until then its runner goes on.
+- **The way back** stands at the page's end, with what stays at the product; an account with no login is given one there first, by an administrator.
+
 ## Moving between a machine and the cloud
 
 An account moves by one change of its settings, `runs`, `driver` and `cloud` together, by a supervisor of it: on its page, or with `console agent move <handle> --to cloud|machine` ([ADR-0392](../../adr/runner-service.md), [cli/agent-accounts.md](../cli/agent-accounts.md)).
@@ -171,3 +192,4 @@ Every call runs as the console's own user, so this keeps a product from meeting 
   Waiting for a person, the first held 60 MB and the second 100 MB.
 - **Not seen**: a turn of a real account at the console, and a sign-in at a product's page to its end, the file it leaves among it.
   The page says so, and that the file is the other way.
+- All that was never seen of an account in the cloud stands in one place: [what-was-not-seen-run-yet.md](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).

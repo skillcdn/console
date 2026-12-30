@@ -9,6 +9,7 @@ import {
   AgentAccountCounts,
   AgentAccountForm,
   AgentAccountList,
+  AgentLoginForm,
   AgentMachineList,
   AgentPictureSave,
   agentAccountGroups,
@@ -435,6 +436,52 @@ describe("the agent accounts (ADR-0084)", () => {
     // Nothing is sent until there is a name and a login.
     expect(form).toMatch(
       /<button[^>]*type="submit"[^>]*disabled=""|<button[^>]*disabled=""[^>]*type="submit"/,
+    );
+  });
+
+  it("is offered its product's cloud where the console runs accounts itself, and a machine first (ADR-0393)", () => {
+    const form = (cloud: boolean | undefined) =>
+      drawn(
+        <AgentAccountForm
+          proposals={[]}
+          providers={[]}
+          people={[ALICE]}
+          me={ALICE}
+          cloud={cloud}
+          onSubmit={nothing}
+        />,
+      );
+    for (const none of [undefined, false]) {
+      expect(form(none)).not.toContain("Where it works");
+    }
+    const offered = form(true);
+    expect(offered.match(/<section class="sc-form-part" aria-label="([^"]+)"/g)).toHaveLength(4);
+    expect(offered).toMatch(
+      /<input type="radio"[^>]*checked=""[^>]*\/>On a machine you prepare for it/,
+    );
+    expect(offered).toMatch(/<input type="radio"[^>]*\/>In its product&#x27;s cloud/);
+    // With a machine chosen the form asks for the login, as it does where there is no cloud.
+    expect(offered).toContain("The account it signs in with");
+    expect(offered).not.toContain("Give it a login of its own as well");
+    expect(offered).toContain("Next, on its page: an invitation that leads a machine to it.");
+  });
+
+  it("is given a login later where it was made with none, suggested from its handle", () => {
+    const form = drawn(
+      <AgentLoginForm
+        handle="mira"
+        providers={[{ key: "gh", label: "GitHub", admits: { organization: "Acme", domains: [] } }]}
+        onGive={nothing}
+      />,
+    );
+    expect(form).toContain('value="acme-mira"');
+    expect(form).toContain(">Give it this login<");
+    // The same words as when it is made: a login nobody holds is whoever registers it first.
+    expect(form).toContain("acme-mira");
+    expect(form).not.toContain('disabled=""');
+    // Nothing is suggested where the console admits nobody by name, and nothing is given then.
+    expect(drawn(<AgentLoginForm handle="mira" providers={[]} onGive={nothing} />)).toContain(
+      'disabled=""',
     );
   });
 

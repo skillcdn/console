@@ -65,6 +65,8 @@ console agent <handle|me> --account
 console agent <handle|me> --avatar
 console agent <handle|me> --day-end
 console agent <handle|me> --day-start
+console agent <handle|me> --host
+console agent <handle|me> --login
 console agent hear
 console agent hear --default
 console agent hear --gathered
@@ -89,12 +91,14 @@ console agent move --session
 console agent move --to
 console agent new <handle>
 console agent new <handle> --convert
+console agent new <handle> --driver
 console agent new <handle> --host
 console agent new <handle> --login
 console agent new <handle> --manager
 console agent new <handle> --name
 console agent new <handle> --seed
 console agent new <handle> --title
+console agent new <handle> --to
 console agent record
 console agent reset <handle>
 console agent reset <handle> --file

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import type { RestAgent, RestPerson } from "../api.js";
 import { en } from "../i18n/en.js";
@@ -18,6 +19,30 @@ import {
 const drawAgentInvitationPanel = drawer(AgentInvitationPanel, {
   onInvite: nothing,
   onRevoke: nothing,
+});
+
+describe("the steps of an account that has no login (ADR-0393)", () => {
+  it("say that it is given one first, offer that to whoever may, and take no invitation before", () => {
+    const steps = (giveLogin?: ReactNode) =>
+      drawn(
+        <AgentStartSteps
+          login="@mira"
+          provider="Google"
+          signedIn={false}
+          invited={false}
+          onMachine={false}
+          heard={false}
+          invitation={<button type="button">invite</button>}
+          giveLogin={giveLogin}
+        />,
+      );
+    const none = steps();
+    expect(none).toContain("It has no login yet.");
+    expect(none).not.toContain("invite<");
+    expect(none).not.toContain("@mira,");
+    expect(steps(<p>the login</p>)).toContain("the login");
+    expect(none).toMatch(/sc-step sc-step-next" aria-current="step">[\s\S]*?signs in with/);
+  });
 });
 
 describe("the agent accounts (ADR-0084)", () => {

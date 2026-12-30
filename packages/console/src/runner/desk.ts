@@ -1,3 +1,4 @@
+import type { HostedDriver } from "../agent-hosting.js";
 import { agentHref } from "../router.js";
 import type { RestWorkspace } from "../schemas.js";
 import { describeService, namedServicesOf, serviceNamesOf } from "../services.js";
@@ -37,6 +38,20 @@ export const CLAUDE_PLACE: AwayPlace = {
   setting: "cloud.session",
   value: "the session's address",
   hooks: true,
+};
+
+/** The place of Codex: an environment, whose id the account's settings name. */
+export const CODEX_PLACE: AwayPlace = {
+  what: "environment",
+  setting: "cloud.environment",
+  value: "the environment's id",
+  hooks: false,
+};
+
+/** The place of each product the console runs in its cloud, by the driver's name. */
+export const AWAY_PLACES: Readonly<Record<HostedDriver, AwayPlace>> = {
+  "codex-cloud": CODEX_PLACE,
+  "claude-cloud": CLAUDE_PLACE,
 };
 
 export interface DeskInput {
@@ -140,7 +155,8 @@ ${place === undefined ? "" : awayPlace(input, place)}`;
  * What the README of a desk away says besides: the place a person makes once at the product's
  * page, as the block they paste there. The setup script installs the command and signs nothing
  * in, since the command reads its sign-in from the two variables at every call; the second is
- * a place for a secret, and never the secret.
+ * a place for that sign-in, and never the sign-in. Whose runner it is it leaves open, since an
+ * account moves between the console's and a machine's with this file as it is (ADR-0392).
  */
 function awayPlace(input: DeskInput, place: AwayPlace): string {
   const session = place.what === "session";
@@ -148,22 +164,24 @@ function awayPlace(input: DeskInput, place: AwayPlace): string {
     "",
     "## Where I work",
     "",
-    `I work in a checkout of this repository on a machine of my product's provider, and my runner, on a machine of its own, hands each message to my ${session ? "session" : "product"} there. A person makes that place once, at the product's page: an environment with this repository${session ? ", and a session in it" : ""}.`,
+    `I work in a checkout of this repository on a machine of my product's provider, and my runner, the console's own or one on a machine of mine, hands each message to my ${session ? "session" : "product"} there. A person makes that place once, at the product's page: an environment with this repository${session ? ", and a session in it" : ""}. My page at the console leads through it:`,
     "",
-    "The environment's setup script installs the console's command as a machine is made:",
+    `${input.console.url}${agentHref(input.agent.handle, "cloud")}`,
+    "",
+    `The environment's ${session ? "setup" : "install"} script installs the console's command as a machine is made:`,
     "",
     "```sh",
     "npm install -g @skillcdn/console",
     "```",
     "",
-    "Its variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:",
+    "Its environment variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:",
     "",
     "```sh",
     `CONSOLE_URL=${input.console.url}`,
     "CONSOLE_TOKEN=<this account's own sign-in, made for this environment>",
     "```",
     "",
-    "Whoever supervises me makes the pair on my page at the console, under Settings, for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.",
+    `Whoever supervises me makes the pair on my page at the console for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk.${session ? "" : " Both are put in as variables there and not as secrets of the environment, which may reach its setup and not my programs."} The environment's network access reaches the console's address and the package registry.`,
     "",
     `${place.value.charAt(0).toUpperCase()}${place.value.slice(1)} is then said in my settings at the console, by me or by a supervisor:`,
     "",

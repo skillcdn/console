@@ -108,12 +108,24 @@ export async function settingsRevisionOf(database: Database, personId: string): 
  * Marks an account that is made as one with no desk's file to hand over (ADR-0385): only a desk
  * written before the console kept the settings names any, and an account made since has none.
  * What its first desk's file says of them is then never taken, so that no file is a way round
- * whose word a setting is.
+ * whose word a setting is. What whoever makes it said of where it runs stands from the start
+ * (ADR-0393), and counts as said once.
  */
-export async function beginSettings(tx: Transaction, personId: string, now: Date): Promise<void> {
+export async function beginSettings(
+  tx: Transaction,
+  personId: string,
+  settings: AgentSettings,
+  now: Date,
+): Promise<void> {
+  const said = Object.values(settings).some((value) => value !== undefined);
   await tx
     .insert(agentSettings)
-    .values({ personId, settings: {}, movedAt: now })
+    .values({
+      personId,
+      settings,
+      movedAt: now,
+      ...(said ? { revision: 1, updatedAt: now } : {}),
+    })
     .onConflictDoNothing();
 }
 

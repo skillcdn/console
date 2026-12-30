@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { cloudDriverOf, leftBehind, machineDriverOf, moveChange, moveNeeds } from "./agent-move.js";
+import {
+  cloudDriverOf,
+  leftBehind,
+  machineDriverOf,
+  machineNeeds,
+  moveChange,
+  moveNeeds,
+} from "./agent-move.js";
 import { restAgentSettingsInputSchema } from "./agent-settings.js";
+import { noLoginOf } from "./schemas.js";
 
 // The move of an account between a machine and its product's cloud (ADR-0392): the settings
 // that say it, all in one change, and what it needs first.
@@ -31,6 +39,27 @@ describe("the change that moves an account", () => {
     ]) {
       expect(restAgentSettingsInputSchema.safeParse({ settings: change }).success).toBe(true);
     }
+  });
+
+  it("takes what the account had there along, but for a conversation of another product's", () => {
+    const cloud = { repository: "acme/desk-mira", session: "session_01", environment: "env_1" };
+    const { session, ...others } = cloud;
+    expect(moveChange({ driver: "claude", cloud }, "cloud")?.cloud).toEqual(cloud);
+    expect(
+      moveChange({ driver: "claude", cloud }, "cloud", { driver: "codex-cloud" })?.cloud,
+    ).toEqual(others);
+    expect(
+      moveChange({ driver: "codex-cloud", runs: "hosted", cloud }, "cloud", {
+        driver: "claude-cloud",
+        cloud: { session: "session_02" },
+      })?.cloud,
+    ).toEqual({ ...others, session: "session_02" });
+    // Nothing is left of it, and it is taken out: a key that is not said would stay as it is.
+    const gone = moveChange({ driver: "claude-cloud", cloud: { session } }, "cloud", {
+      driver: "codex-cloud",
+    });
+    expect(gone).toEqual({ runs: "hosted", driver: "codex-cloud", cloud: null });
+    expect(restAgentSettingsInputSchema.safeParse({ settings: gone }).success).toBe(true);
   });
 
   it("takes another product by name, and none that works on a machine alone", () => {
@@ -64,6 +93,11 @@ describe("the change that moves an account", () => {
       "sign_in",
       false,
     ]);
+  });
+
+  it("needs a login on a machine, which an account made for the cloud may have none of", () => {
+    expect(machineNeeds("acme-mira")).toEqual([{ need: "login", ready: true }]);
+    expect(machineNeeds(noLoginOf("mira"))).toEqual([{ need: "login", ready: false }]);
   });
 
   it("leaves the conversation behind either way, and a machine's things only where one is left", () => {

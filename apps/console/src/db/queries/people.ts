@@ -1,4 +1,5 @@
 import {
+  hasLogin,
   isProviderKey,
   type MembershipSource,
   type PersonKind,
@@ -78,9 +79,12 @@ export interface PersonRecord {
   readonly erased?: boolean | undefined;
 }
 
-/** Whether nobody has signed in with the account yet: an agent account an administrator made, until its first sign-in. */
+/**
+ * Whether nobody has signed in with the account yet: an agent account an administrator made,
+ * until its first sign-in. One made with no login waits for none (ADR-0393).
+ */
 export const isInvited = (person: PersonRecord): boolean =>
-  !person.signedIn && person.erased !== true;
+  !person.signedIn && person.erased !== true && hasLogin(person.login);
 
 /** What is wrong with a change to a person. `code` is what the API answers with. */
 export class PersonError extends DomainError {
@@ -1302,7 +1306,7 @@ export async function updatePersonStatus(
       throw new PersonError("person.not_found");
     }
     const changed = toPerson(row);
-    if (status === "active" && changed.source === "listed") {
+    if (status === "active" && changed.source === "listed" && hasLogin(changed.login)) {
       // Listed again, under the login they carry: an unbound listing spelled so is theirs now.
       const [spelled] = await tx
         .update(listings)

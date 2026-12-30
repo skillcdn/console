@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type FirstSignIn,
+  hasLogin,
   hostOfLogin,
   type RestAgent,
   type RestAgentInvitation,
@@ -18,13 +19,13 @@ import {
 } from "../setup-guide.js";
 import { stateReasonWords } from "./agent-page.js";
 import { supervisedBy } from "./people.js";
+import { type Step, StepList } from "./step-list.js";
 import {
   AvatarPicture,
   Badge,
   Button,
   Callout,
   CopyButton,
-  cx,
   personName,
   shownName,
   Time,
@@ -44,7 +45,7 @@ function withCode(text: string): ReactNode[] {
 }
 
 /** A line to copy as it is. */
-function Line(props: { readonly text: string }) {
+export function Line(props: { readonly text: string }) {
   return (
     <div className="sc-copyable">
       <pre className="sc-code">{props.text}</pre>
@@ -367,6 +368,8 @@ export interface AgentStartStepsProps {
   readonly heard: boolean;
   /** The invitation, with the way to make one: shown under its step. */
   readonly invitation?: ReactNode;
+  /** The way to give an account a login that was made with none (ADR-0393), for whoever may. */
+  readonly giveLogin?: ReactNode;
 }
 
 /**
@@ -383,35 +386,38 @@ export function AgentStartSteps(props: AgentStartStepsProps) {
   // A step further on that is done says the ones before it are: a runner heard from was set up.
   const heard = props.heard;
   const onMachine = props.onMachine || heard;
-  const signedIn = props.signedIn || onMachine;
+  const has = hasLogin(props.login);
+  const signedIn = has && (props.signedIn || onMachine);
   const atGitHost = hostOfLogin(props.login) === "gh";
   const heldTo = props.firstSignIn ?? "login";
-  const steps: readonly {
-    readonly key: string;
-    readonly title: string;
-    readonly body: string;
-    readonly done: boolean;
-    /** What is to be seen of a step that is not done, beside its title. */
-    readonly mark?: string | undefined;
-    readonly more?: ReactNode;
-  }[] = [
-    {
-      key: "account",
-      title: words.account.title,
-      body: signedIn
-        ? words.account.done(props.login)
-        : atGitHost
-          ? words.account.at.gh[heldTo](props.login, props.provider)
-          : words.account.at.google(props.login, props.provider),
-      done: signedIn,
-      mark: !signedIn && atGitHost && heldTo !== "account" ? words.account.notConfirmed : undefined,
-    },
+  const steps: readonly Step[] = [
+    has
+      ? {
+          key: "account",
+          title: words.account.title,
+          body: signedIn
+            ? words.account.done(props.login)
+            : atGitHost
+              ? words.account.at.gh[heldTo](props.login, props.provider)
+              : words.account.at.google(props.login, props.provider),
+          done: signedIn,
+          mark:
+            !signedIn && atGitHost && heldTo !== "account" ? words.account.notConfirmed : undefined,
+        }
+      : {
+          // One made for its product's cloud has none, and a machine's command signs in with one.
+          key: "account",
+          title: words.account.title,
+          body: words.account.none,
+          done: false,
+          more: props.giveLogin,
+        },
     {
       key: "invitation",
       title: words.invitation.title,
       body: words.invitation.body,
       done: props.invited || onMachine,
-      more: onMachine ? undefined : props.invitation,
+      more: onMachine || !has ? undefined : props.invitation,
     },
     {
       key: "machine",
@@ -432,28 +438,5 @@ export function AgentStartSteps(props: AgentStartStepsProps) {
   const next = steps.some((step, index) => index > open && step.done)
     ? steps.findIndex((step, index) => index > open && !step.done)
     : open;
-  return (
-    <ol className="sc-steps" aria-label={words.title}>
-      {steps.map((step, index) => (
-        <li
-          key={step.key}
-          className={cx("sc-step", step.done && "sc-step-done", index === next && "sc-step-next")}
-          aria-current={index === next ? "step" : undefined}
-        >
-          <span className="sc-step-mark" aria-hidden="true">
-            {index + 1}
-          </span>
-          <div className="sc-step-what">
-            <span className="sc-step-title">
-              {step.title}
-              {step.done && <Badge tone="success">{words.done}</Badge>}
-              {!step.done && step.mark !== undefined && <Badge tone="warning">{step.mark}</Badge>}
-            </span>
-            <p className="sc-step-body">{step.body}</p>
-            {step.more}
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
+  return <StepList label={words.title} steps={steps} next={next} done={words.done} />;
 }

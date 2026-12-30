@@ -408,6 +408,60 @@ describe("configuring, as the person", () => {
     );
   });
 
+  it("makes one for its product's cloud with no login, and says where to go on (ADR-0393)", async () => {
+    const made = {
+      person: {
+        ...BOB,
+        id: "0199c4d8-0000-7000-8000-000000000009",
+        login: "@kai",
+        name: "Kai",
+        kind: "agent",
+        handle: "kai",
+      },
+      manager: null,
+      supervised: true,
+      state: null,
+      runner: null,
+    };
+    const { calls, cli } = fakeConsole({
+      ...accounts("kai"),
+      "GET /api/v1/me": { body: ME },
+      "POST /api/v1/agents": { status: 201, body: made },
+      "PATCH /api/v1/agents/kai": {
+        body: { ...made, person: { ...made.person, login: "acme-kai", invited: true } },
+      },
+    });
+    const { out } = await cli("agent new kai --to cloud --driver codex-cloud");
+    // No login is made up from the workspace's names either: one would be nobody's yet.
+    expect(calls.filter((call) => call.key === "POST /api/v1/agents")).toMatchObject([
+      { body: { handle: "kai", name: "Kai", settings: { runs: "hosted", driver: "codex-cloud" } } },
+    ]);
+    expect(calls.find((call) => call.key === "POST /api/v1/agents")?.body).not.toHaveProperty(
+      "login",
+    );
+    expect(out()).toContain("@kai  Kai  (has no login)");
+    expect(out()).toContain("/agents/kai/cloud");
+    expect(out()).toContain("console member add @kai --project <key>");
+    expect(out()).not.toContain("agent invite");
+    // Which product, or a product with no word of where, is asked for before anything is sent.
+    for (const line of [
+      "agent new kai --to cloud",
+      "agent new kai --to cloud --driver codex",
+      "agent new kai --login acme-kai --driver codex-cloud",
+      "agent new kai --to elsewhere",
+    ]) {
+      const { err } = await cli(line, { exit: EXIT.usage });
+      expect(err()).toContain("--to cloud with --driver codex-cloud or claude-cloud");
+    }
+    // The login of one made with none, once a machine is to be its place.
+    await cli("agent kai --login acme-kai");
+    expect(calls.at(-1)).toMatchObject({
+      key: "PATCH /api/v1/agents/kai",
+      body: { host: "gh", login: "acme-kai" },
+    });
+    await cli("agent kai --host gh", { exit: EXIT.usage });
+  });
+
   it("makes a member an agent account only where that is said (ADR-0104)", async () => {
     const converted = {
       person: { ...BOB, kind: "agent", handle: "bolt", name: "Bolt" },

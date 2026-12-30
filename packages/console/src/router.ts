@@ -437,7 +437,7 @@ export function matchRoute(pathname: string, search = ""): Route {
       const approval = approvalAsked(params);
       return { ...agent, tab, ...(approval === undefined ? {} : { approval }) };
     }
-    return tab === "turns" ? { ...agent, tab } : NOT_FOUND;
+    return tab === "turns" || tab === "cloud" ? { ...agent, tab } : NOT_FOUND;
   }
   if (path === PATHS.categories) {
     return { name: "categories" };
@@ -670,8 +670,11 @@ export function agentsHref(view?: AgentsView): string {
   return view === undefined ? PATHS.agents : `${PATHS.agents}?view=${view}`;
 }
 
-/** The views of an agent account's page. */
-export type AgentTab = "live" | "sessions" | "turns" | "work" | "settings";
+/**
+ * The views of an agent account's page. `cloud` is where a person sets it up to work in its
+ * product's cloud (ADR-0393): a page of steps, reached from what leads there and no tab.
+ */
+export type AgentTab = "live" | "sessions" | "turns" | "work" | "settings" | "cloud";
 
 /** Where an agent account's page is, by its handle: what it is doing now, another of its views, or one session. */
 export function agentHref(handle: string, tab: AgentTab = "live", session?: string): string {

@@ -4,8 +4,15 @@ import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
 import type { PackRead, ReadOutput } from "@skillcdn/cli";
 import type { ToolWords } from "@skillcdn/core";
-import { HOSTED_DRIVERS, type HostedDriver, worksInCloud } from "../agent-hosting.js";
-import { AGENT_MOVES, type MoveNeed, moveChange, moveNeeds } from "../agent-move.js";
+import { HOSTED_DRIVERS, worksInCloud } from "../agent-hosting.js";
+import {
+  AGENT_MOVES,
+  type MoveNeed,
+  type MoveNeeded,
+  machineNeeds,
+  moveChange,
+  moveNeeds,
+} from "../agent-move.js";
 import {
   AGENT_SETTING_KEYS,
   type AgentSettings,
@@ -140,6 +147,7 @@ import {
 } from "../runner/runner.js";
 import type { Driver, Service, ServiceCommand, ServiceInput, WakeHost } from "../runner/types.js";
 import {
+  hasLogin,
   hostOfLogin,
   isPackNotePath,
   type RestAgentInput,
@@ -1536,7 +1544,9 @@ function whoOf(person: {
 }): string {
   return person.handle === null
     ? `${person.login} (${person.role})`
-    : `@${person.handle} (${person.login}, ${person.role})`;
+    : hasLogin(person.login)
+      ? `@${person.handle} (${person.login}, ${person.role})`
+      : `@${person.handle} (${person.role})`;
 }
 
 /**
@@ -7168,6 +7178,7 @@ const agentUsage = (): string =>
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
 // name is the handle's, capitalized, and the console rolls the avatar from the seed, or from one
 // of its own. It is made in no project (ADR-0181), and the console leaves it its first message.
+// One made for its product's cloud needs no login, and no machine follows (ADR-0393).
 const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {
     login: { type: "string" },
@@ -7177,17 +7188,32 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     host: { type: "string" },
     seed: { type: "string" },
     convert: { type: "boolean" },
+    to: { type: "string" },
+    driver: { type: "string" },
   });
   const handle = handleOf(theOne(positionals, agentUsage()));
+  const where = text(values, "to");
+  const driver = text(values, "driver");
+  const cloud = where === "cloud";
+  if (
+    (where !== undefined && where !== "cloud" && where !== "machine") ||
+    (cloud ? !worksInCloud(driver) : driver !== undefined)
+  ) {
+    throw misuse(
+      `Say where it is to work: --to cloud with --driver ${HOSTED_DRIVERS.join(" or ")}, or --to machine, which is so where nothing is said and whose setup says the product.`,
+    );
+  }
   const session = await open(io, values);
   // The account it signs in with: said, or what the workspace's identity service makes of the
   // two handles and the domain (ADR-0089).
   // A console that does not say its workspace's services names no login: one is asked for.
   const asked =
-    text(values, "login") === undefined ? await answeredOrNothing(session.client.me()) : undefined;
+    text(values, "login") === undefined && !cloud
+      ? await answeredOrNothing(session.client.me())
+      : undefined;
   const derived = asked === undefined ? undefined : agentLoginOf(asked.workspace, handle);
   const login = text(values, "login") ?? derived?.login;
-  if (login === undefined) {
+  if (login === undefined && !cloud) {
     // The line as it was typed, with all it says of the account.
     const typed = typedAgain("console agent new", args);
     throw misuse(
@@ -7195,13 +7221,18 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     );
   }
   const chosen = text(values, "host");
-  const host = chosen === undefined ? (derived?.host ?? hostOfLogin(login)) : providerOf(chosen);
+  const host =
+    login === undefined
+      ? undefined
+      : chosen === undefined
+        ? (derived?.host ?? hostOfLogin(login))
+        : providerOf(chosen);
   const manager = text(values, "manager");
   const seed = text(values, "seed");
   const title = text(values, "title");
   const input: RestAgentInput = {
-    host,
-    login,
+    ...(host === undefined || login === undefined ? {} : { host, login }),
+    ...(cloud ? { settings: { runs: "hosted", driver } } : {}),
     handle,
     name: text(values, "name") ?? `${handle.slice(0, 1).toUpperCase()}${handle.slice(1)}`,
     ...(title === undefined ? {} : { title }),
@@ -7226,11 +7257,15 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
               ? `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: not confirmed, since the organization at the git host has no member called so, or could not be asked. It is let in once it is a member there, and nobody else is under that login.`
               : `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: not confirmed, since this console reads no organization at the git host. That account has to be the organization's own at the git host already, since until its first sign-in binds it here the console lets in whoever holds that login.`
           : `It is a member now, and work can be assigned to it. It signs in as ${made.person.login}: that account is made at the provider before its machine is set up, and its first sign-in with it binds it here.`
-        : `${made.person.login} is an agent account from now on, with everything it did.`,
+        : hasLogin(made.person.login)
+          ? `${made.person.login} is an agent account from now on, with everything it did.`
+          : "It is a member now, and work can be assigned to it. It has no login of its own, since it works in its product's cloud and signs in nowhere itself.",
       // What setting it up takes: the console left it as its first message to the account,
       // made in no project (ADR-0181).
       `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: ${lineToRun(`console member add ${made.person.login} --project <key>`)}`,
-      `Next, a machine: ${lineToRun(`console agent invite ${handle}`)} makes the invitation that leads one to it.`,
+      cloud
+        ? `Next, on one page, its product's sign-in, its desk, where it works there and a first word to it: ${session.url}${agentHref(handle, "cloud")}`
+        : `Next, a machine: ${lineToRun(`console agent invite ${handle}`)} makes the invitation that leads one to it.`,
     ].join("\n"),
   );
   return EXIT.ok;
@@ -9169,10 +9204,10 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
 const agentMoveUsage = (): string =>
   `Say whom and where to: ${lineToRun("console agent move <handle> --to cloud|machine [--check]")}; an account asks for itself with ${lineToRun("console agent move me --to cloud --check")}, at its desk.`;
 
-/** What is said of each thing a move to the cloud needs: that it is there, and what brings it about where it is not. */
+/** What is said of each thing a move needs: that it is there, and what brings it about where it is not. */
 const moveNeedLine = (
-  one: { readonly need: MoveNeed; readonly ready: boolean },
-  of: { readonly driver: HostedDriver; readonly page: string },
+  one: MoveNeeded,
+  of: { readonly driver: string; readonly page: string; readonly handle: string },
 ): string => {
   const words: Record<MoveNeed, readonly [is: string, missing: string]> = {
     hosting: [
@@ -9188,6 +9223,10 @@ const moveNeedLine = (
       of.driver === "claude-cloud"
         ? "no session is named: make one at the product's page, as the desk's README.md says, and say its address with --session"
         : "no environment is named: make one at the product's page, as the desk's README.md says, and say its id with --environment",
+    ],
+    login: [
+      "the account has a login of its own to sign in with there",
+      `the account has no login, and a machine's command signs in with one: an administrator gives it one with ${lineToRun(`console agent ${of.handle} --login <login>`)}`,
     ],
   };
   return one.ready ? `there: ${words[one.need][0]}` : `needed: ${words[one.need][1]}`;
@@ -9257,8 +9296,8 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
   ]);
   const { driver } = change;
   const needs = worksInCloud(driver)
-    ? moveNeeds({ driver, cloud: change.cloud }, { up: hosting.up, signIns })
-    : [];
+    ? moveNeeds({ driver, cloud: change.cloud ?? undefined }, { up: hosting.up, signIns })
+    : machineNeeds(agentRead.person.login);
   const leaves = await lookBehind({
     to,
     settings: kept.settings,
@@ -9269,9 +9308,10 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
   const ready = needs.every((one) => one.ready);
   const page = `${session.url}${agentHref(handle, "settings")}`;
   const there = to === "cloud" ? "the cloud" : "a machine";
-  const needed = worksInCloud(driver)
-    ? needs.map((one) => `  ${moveNeedLine(one, { driver, page })}`)
-    : [];
+  // Of a move to a machine only what is missing is said: it needs nothing but a login.
+  const needed = needs
+    .filter((one) => to === "cloud" || !one.ready)
+    .map((one) => `  ${moveNeedLine(one, { driver, page, handle })}`);
   if (!check && !ready) {
     throw failed(
       [`@${handle} was not moved to ${there}: something is needed first.`, ...needed].join("\n"),
@@ -11202,6 +11242,8 @@ const agent: Command = async (args, io) => {
     account: { type: "string", multiple: true },
     "day-start": { type: "string" },
     "day-end": { type: "string" },
+    login: { type: "string" },
+    host: { type: "string" },
   });
   const given = theOne(positionals, agentUsage());
   // `--account` names a service here, with what the agent is called there; one that is a login
@@ -11227,7 +11269,13 @@ const agent: Command = async (args, io) => {
   };
   const dayStart = hourOf("day-start");
   const dayEnd = hourOf("day-end");
-  if (held.length > 0 || dayStart !== undefined || dayEnd !== undefined) {
+  // The login of an account that was made with none, an administrator's to give, once (ADR-0393).
+  const login = text(values, "login");
+  const loginAt = text(values, "host");
+  if (login === undefined && loginAt !== undefined) {
+    throw misuse("--host says where a --login is: say the login too.");
+  }
+  if (held.length > 0 || dayStart !== undefined || dayEnd !== undefined || login !== undefined) {
     // The accounts it holds elsewhere (ADR-0089), each as <service>=<name>, or =none to take
     // one away: what it is called there, and never a secret.
     const accounts: Record<string, string | null> = {};
@@ -11247,6 +11295,9 @@ const agent: Command = async (args, io) => {
       ...(held.length === 0 ? {} : { accounts }),
       ...(dayStart === undefined ? {} : { dayStart }),
       ...(dayEnd === undefined ? {} : { dayEnd }),
+      ...(login === undefined
+        ? {}
+        : { login, host: loginAt === undefined ? hostOfLogin(login) : providerOf(loginAt) }),
     });
     answer(io, session, kept, () => formatAgent(kept, io.now()));
     return EXIT.ok;

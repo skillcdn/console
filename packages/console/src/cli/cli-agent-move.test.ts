@@ -12,6 +12,8 @@ import { type Answer, accounts, fakeConsole } from "./testing/cli.js";
 const DESK = "/Users/mira/desk";
 
 interface Stands {
+  /** The login it has, or what stands for one where it has none. */
+  readonly login?: string;
   readonly settings?: Record<string, unknown>;
   readonly up?: boolean;
   readonly signIn?: "good" | "out" | null;
@@ -35,6 +37,10 @@ const consoleWith = (stands: Stands = {}, me: Answer = { body: ME }) => {
     [`GET ${at}`]: {
       body: {
         ...mira,
+        person: {
+          ...mira?.person,
+          ...(stands.login === undefined ? {} : { login: stands.login }),
+        },
         state:
           state === null
             ? null
@@ -250,6 +256,23 @@ describe("a supervisor who moves an account back to a machine", () => {
     expect(await of({ state: "running" })).toBe("not_looked_at");
     expect(await of({ state: "unheard", turn: true })).toBe("not_looked_at");
     expect(await of({ state: null })).toBe("not_looked_at");
+  });
+});
+
+describe("an account that has no login (ADR-0393)", () => {
+  it("is moved to no machine before an administrator gave it one", async () => {
+    const { calls, cli } = consoleWith({
+      login: "@mira",
+      settings: { driver: "codex-cloud", runs: "hosted" },
+      up: true,
+      signIn: "good",
+      state: "running",
+      environments: [],
+    });
+    const { err } = await cli("agent move mira --to machine", { exit: EXIT.failed });
+    expect(err()).toContain("was not moved to a machine");
+    expect(err()).toContain("console agent mira --login <login>");
+    expect(changes(calls)).toEqual([]);
   });
 });
 

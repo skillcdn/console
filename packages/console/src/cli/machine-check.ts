@@ -1,6 +1,6 @@
 import { HEADLESS_TOOL, headlessToolCommand, headlessToolKnowsWords } from "../runner/browser.js";
 import type { RunnerBrowser } from "../runner/config.js";
-import { type AwayPlace, CLAUDE_PLACE } from "../runner/desk.js";
+import { type AwayPlace, CLAUDE_PLACE, CODEX_PLACE } from "../runner/desk.js";
 import { type SetupMachine, screenOf } from "./setup-machine.js";
 import { lineToRun } from "./to-run.js";
 
@@ -104,12 +104,7 @@ export const PRODUCTS: readonly Product[] = [
     named: true,
     // A thread begun with no environment named was read-only in the one real turn run so.
     elsewhere: {
-      place: {
-        what: "environment",
-        setting: "cloud.environment",
-        value: "the environment's id",
-        hooks: false,
-      },
+      place: CODEX_PLACE,
       needs:
         "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the account's settings: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
     },

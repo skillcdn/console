@@ -133,6 +133,7 @@ What a runner leaves undone is done where the agent works, and the desk says how
   A person makes the pair on the account's page ([below](#the-sign-in-an-environment-is-given)).
 - **The report's hook**, for a product that reads one from the repository it works in: `.claude/settings.json` for Claude Code ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end)).
 - **The block a person pastes** at the product's page is in the desk's `README.md`: the setup script, the two variables with a place for the sign-in, and the network access the command needs ([the driver's page](the-claude-cloud-driver.md#the-place-a-person-makes)).
+  The account's own page leads through the same, with each to copy ([Setting an account up](at-the-console.md#setting-an-account-up)).
 
 ## The sign-in an environment is given
 

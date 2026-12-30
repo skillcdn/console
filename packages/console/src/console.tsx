@@ -4647,6 +4647,7 @@ const PROPOSALS_SHOWN = 4;
  * once one is made.
  */
 function NewAgentPage(props: {
+  readonly client: ConsoleClient;
   readonly data: ConsoleData;
   readonly components: ConsoleComponents;
   readonly navigation: Navigation;
@@ -4666,6 +4667,14 @@ function NewAgentPage(props: {
   const taken = data.agents.map((agent) => agent.person.handle ?? "").join(" ");
   const me = data.me?.person ?? undefined;
   const administrator = me?.role === "admin";
+  // Whether the console runs accounts itself, by which the form offers a product's cloud: where
+  // that cannot be read, a machine alone.
+  const { client } = props;
+  const readHosting = useCallback(
+    (signal: AbortSignal) => (administrator ? client.hosting(signal) : Promise.resolve(undefined)),
+    [client, administrator],
+  );
+  const hosting = useRead(keeperOf(client), readHosting);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `round` is the trigger, rolled again by the form
   useEffect(() => {
     if (!administrator) {
@@ -4715,14 +4724,20 @@ function NewAgentPage(props: {
             workspace={data.me?.workspace}
             people={data.people}
             me={me}
+            cloud={hosting.value?.up === true}
             busy={busy}
             error={error}
             onSubmit={(input) =>
               void act(
                 () => data.actions.createAgent(input).catch(ofJobTitle),
                 // To the account's page, which says what is next: the invitation that leads a
-                // machine to it, made there.
-                () => navigation.replace(agentHref(input.handle)),
+                // machine to it, made there, or the steps into its product's cloud.
+                () =>
+                  navigation.replace(
+                    input.settings?.runs === "hosted"
+                      ? agentHref(input.handle, "cloud")
+                      : agentHref(input.handle),
+                  ),
               )
             }
             onCancel={() => navigation.back(PATHS.agents)}
@@ -5083,6 +5098,7 @@ function WorkspacePage(props: {
           viaToken={holdsToken(data)}
           providers={data.me?.signIn}
           services={data.me?.workspace.services}
+          workspace={data.me?.workspace}
           me={data.me?.person?.id}
           administrator={data.me?.person?.role === "admin"}
           agents={data.agents}
@@ -5097,6 +5113,7 @@ function WorkspacePage(props: {
   if (route.name === "new-agent") {
     return (
       <NewAgentPage
+        client={client}
         data={data}
         components={components}
         navigation={navigation}

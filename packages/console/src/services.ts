@@ -1,5 +1,6 @@
 import { agentHref } from "./router.js";
 import {
+  hasLogin,
   isDiscordId,
   type RestWorkspace,
   type RestWorkspaceService,
@@ -587,7 +588,7 @@ export function agentAddressOf(
   login?: string,
 ): string | undefined {
   const signsInWith = login ?? agentLoginOf(workspace, agent)?.login;
-  return signsInWith?.includes("@") === true ? signsInWith : undefined;
+  return signsInWith?.includes("@") === true && hasLogin(signsInWith) ? signsInWith : undefined;
 }
 
 /**

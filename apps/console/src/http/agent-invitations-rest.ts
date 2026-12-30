@@ -8,6 +8,7 @@ import { randomInt } from "node:crypto";
 import {
   CONNECT_CODE_ALPHABET,
   CONNECT_CODE_LENGTH,
+  hasLogin,
   INVITATION_DAYS,
   normalizeConnectCode,
   type ProviderKey,
@@ -99,6 +100,16 @@ export function registerAgentInvitationsRest(
     const found = await supervising(c, true);
     if (found instanceof Response) {
       return found;
+    }
+    // A machine's command signs in as the account: one with no login is given one first (ADR-0393).
+    if (!hasLogin(found.agent.login)) {
+      return c.json(
+        errorBody(
+          "agent.no_login",
+          "The account has no login to sign in with on a machine: an administrator gives it one first.",
+        ),
+        409,
+      );
     }
     const now = clock.now();
     const code = newCode();

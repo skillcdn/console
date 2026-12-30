@@ -387,6 +387,9 @@ export const en = {
       "A member signs in with this login already. Nothing was changed: write the login of the agent's own account, or say that this member is to become the agent account.",
     "agent.invalid_manager":
       "A manager must be another active member, and not one who reports to this account.",
+    "agent.login_taken": "Another member signs in with that login already. Name another.",
+    "agent.has_login": "This agent account has a login already, and it stays as it is.",
+    "agent.no_login": "This agent account has no login yet, and a machine signs in with one.",
     "agent.unknown_host": "Nobody signs in through that provider here.",
     "note.closed": "The note is closed already.",
     "note.not_found": "The note was not found.",
@@ -3014,12 +3017,12 @@ export const en = {
         },
         /** An account that is to run at the console (ADR-0380): no machine, and a sign-in of its product. */
         hosted: {
-          says: "It runs at the console, with no machine. It begins once a sign-in of its product is linked and, for Claude Code, the session it works in is named.",
-          goOn: "Set it up under Settings",
+          says: "It works in its product's cloud, run by this console, with no machine. It is not at work yet.",
+          goOn: "Go on with setting it up",
         },
         orHosted: {
           says: "This console runs agent accounts itself: with a product that works in the cloud, this one needs no machine and none of the steps below.",
-          goOn: "Choose it under Settings",
+          goOn: "Set it up in the cloud",
         },
         steps: "How far it is",
         stepsIntro:
@@ -3044,6 +3047,9 @@ export const en = {
                 `${login}, at ${provider}. Not confirmed: the host was not asked which account that is. It has to be there already, an account the organization holds: until it has signed in here, whoever holds that login is let in as this account. What it signs in with is asked for once, on its machine.`,
             },
           },
+          /** Of one made with none, for its product's cloud (ADR-0393). */
+          none: "It has no login yet. On a machine it signs in to this console with one of its own, so it is given one first.",
+          give: "Give it this login",
           notConfirmed: "Not confirmed",
           done: (login: string) => `It has signed in as ${login}.`,
         },
@@ -3060,6 +3066,165 @@ export const en = {
           title: "Its runner",
           body: "The setup starts it. Once it is heard from, this page shows what the agent is doing.",
           done: "Its runner is heard from.",
+        },
+      },
+      /** Setting an account up to work in its product's cloud, on one page (ADR-0393). */
+      cloud: {
+        title: "Setting it up in the cloud",
+        intro:
+          "It works on its product's own computers and this console runs it, so it needs no machine. Take the steps in this order. You can leave at any of them and go on later.",
+        ready: "It is set up, and has answered.",
+        toItsPage: "Open its page",
+        down: "This console does not run agent accounts now, so this one would not begin. Whoever operates the console starts its runner role. What is done here is kept.",
+        viaToken:
+          "Its sign-ins are linked and made by a person signed in at the console itself: open this page there.",
+        toDo: "What to do",
+        where: {
+          title: "Its product",
+          body: "Each product works at its own provider.",
+          moves:
+            "It works on a machine now, and goes on there until it has its place in the cloud, the fourth of these steps.",
+          product: "Product",
+          choose: "Let it work there",
+          change: "Change the product",
+          goOn: "Go on",
+          done: (product: string) => `It works with ${product}.`,
+          stays: "What stays on its machine",
+          look: "The account can look at its machine itself and push what should come along. It answers on its page.",
+          ask: "Have it look",
+          asked: "It was asked.",
+          /** What the account is told, by whoever presses: the command names the console it was pressed at. */
+          text: (origin: string) =>
+            `You are to move to your product's cloud. Look at what would stay on your machine: run console agent move me --to cloud --check --url ${origin} at your desk. Push what should come along, and write into the desk what should last of this conversation. There you work in a checkout of the desk, on a computer that may be a new one every time: make its AGENTS.md say so. Then say in your answer what is left behind.`,
+        },
+        signIn: {
+          title: "The sign-in of its product",
+          body: "The account works with a sign-in of the product that you link here.",
+          done: "It is linked.",
+        },
+        desk: {
+          title: "Its desk",
+          body: "A private repository of its own, which says who it is and how it works, and keeps whatever is to last: the computer it works on may be a new one every time.",
+          /** Of one that works on a machine, and has its desk already. */
+          along:
+            "It keeps the desk it has: the repository at GitHub, reached by your sign-in at the product.",
+          make: "Make a private repository for it, one that your sign-in at the product reaches.",
+          form: "Open the form at GitHub",
+          files: "Put these files into it, as they are.",
+          compare:
+            "These are the files of a desk in the cloud: what its own desk lacks of them, it takes over.",
+          archive: "Download all of them",
+          upload:
+            "Unpack them and drop them onto the repository's page, at “uploading an existing file”. Your computer may hide a name that begins with a dot: make such a file there, with “Create new file” and its whole name.",
+          address: "The repository's address",
+          problem: "An address as https://github.com/owner/name, or owner/name.",
+          save: "Keep it",
+          done: (repository: string) => `It is ${repository}.`,
+          open: "Open it",
+          unseen: "The console does not look into it: see there that every file has arrived.",
+          named: "Its place at the product is named already.",
+        },
+        place: {
+          titles: {
+            "codex-cloud": "Its environment",
+            "claude-cloud": "Its session",
+          } as Readonly<Record<string, string>>,
+          bodies: {
+            "codex-cloud":
+              "An environment at Codex: from it the product makes the computer the account works on.",
+            "claude-cloud":
+              "A session at Claude Code, made once by you: it is the account's conversation there.",
+          } as Readonly<Record<string, string>>,
+          open: {
+            "codex-cloud": "Open the environments of Codex",
+            "claude-cloud": "Open Claude Code",
+          } as Readonly<Record<string, string>>,
+          /** What is pressed at the product's page, by the names it has there. */
+          make: {
+            "codex-cloud": (repository: string) =>
+              `In its settings, under Codex Cloud and Environments, create an environment and choose ${repository}.`,
+            "claude-cloud": () =>
+              "Choose the environment under the box you write in, and there “Add environment”.",
+          } as Readonly<Record<string, (repository: string) => string>>,
+          itsRepository: "the desk's repository",
+          script: {
+            "codex-cloud": "Its install script:",
+            "claude-cloud": "Its setup script:",
+          } as Readonly<Record<string, string>>,
+          variables: {
+            "codex-cloud":
+              "Make a sign-in for it, and put both lines in as environment variables. What is put in as a secret there does not reach the account's programs.",
+            "claude-cloud":
+              "Make a sign-in for it, and put both lines in as environment variables.",
+          } as Readonly<Record<string, string>>,
+          network:
+            "Its network access: the domains of the package managers, and this console's own:",
+          last: {
+            "codex-cloud": () =>
+              "Save it and publish it. Then bring its address or its id back here.",
+            "claude-cloud": (repository: string) =>
+              `Begin a session in that environment with ${repository}, and write a first line to it. Then bring its address back here.`,
+          } as Readonly<Record<string, (repository: string) => string>>,
+          fields: {
+            "codex-cloud": "The environment's address or id",
+            "claude-cloud": "The session's address",
+          } as Readonly<Record<string, string>>,
+          problems: {
+            "codex-cloud":
+              "The address of the environment's own page at Codex, or its id: letters, digits, dots, hyphens and underscores.",
+            "claude-cloud": "An address as https://claude.ai/code/session_…",
+          } as Readonly<Record<string, string>>,
+          save: "Keep it",
+          move: "Move it there",
+          signInFirst: "A sign-in of its product comes first: link it above.",
+          done: {
+            "codex-cloud": (named: string) => `It is ${named}.`,
+            "claude-cloud": () => "It is named.",
+          } as Readonly<Record<string, (named: string) => string>>,
+          openSession: "Open it at the product's page",
+          unsigned:
+            "No sign-in made for its environment is good now: without one the account does not reach the console from there.",
+        },
+        first: {
+          title: "A first word",
+          body: "Write to it, and read its answer here.",
+          before: "Once the steps before this one are done.",
+          done: "It has answered.",
+        },
+        besides: {
+          title: "A messenger, if you want one",
+          body: "None is needed: you write to the account on its page. Where the workspace has one, the account asks for the bot it needs there.",
+          goOn: "Its settings",
+        },
+        back: {
+          title: "To have it work on a machine",
+          stays: "What stays at the product",
+          press: "Move it to a machine",
+          moved:
+            "It works on a machine now. Where none is set up for it, make its invitation under Settings.",
+          administrator: "It has no login to sign in with there: an administrator gives it one.",
+        },
+        /** What stays where an account leaves, by what `agent-move.ts` calls it. */
+        left: {
+          machine: {
+            work: "Work that was not pushed, in its desk and in the projects it has there",
+            ignored: "Files that git leaves out",
+            memory: "What its product remembers outside the desk",
+            jobs: "The jobs its runner runs there: none of them runs in the cloud",
+            browser: "What its browser there is signed in at",
+            secrets: "Secrets handed to its sessions: it reads each from the console itself there",
+            conversation: "The conversation: a new one begins",
+          },
+          cloud: {
+            work: "Work that was not pushed from there",
+            environment:
+              "The environment, with the sign-in made for it: end that under Settings once nothing works there",
+            turn: "A turn at work: the account moves once it is over",
+            conversation: "The conversation: a new one begins",
+          },
+        } as {
+          readonly machine: Readonly<Record<string, string>>;
+          readonly cloud: Readonly<Record<string, string>>;
         },
       },
       notFound: {
@@ -4001,6 +4166,8 @@ export const en = {
         runs: {
           title: "How it runs",
           where: "Runs",
+          /** The way to the page of steps (ADR-0393). */
+          steps: "Set it up in the cloud, step by step",
           places: { machine: "On a machine", hosted: "At the console" } as Readonly<
             Record<string, string>
           >,
@@ -4173,6 +4340,8 @@ export const en = {
       invited: "Invited",
       invitedHint: "Nobody has signed in with it yet. Work can be assigned to it already.",
       login: "Signs in as",
+      /** Of an account made for its product's cloud, which signs in nowhere (ADR-0393). */
+      noLogin: "It has no login yet",
       managerUnseen: "Not shown to you",
       savePicture: "Download its profile picture (PNG)",
       savePictureHint:
@@ -4197,6 +4366,16 @@ export const en = {
         title: "Title",
         titlePlaceholder: "What it does, in a line",
         who: "Who it is",
+        place: {
+          title: "Where it works",
+          machine: "On a machine you prepare for it",
+          cloud: "In its product's cloud, run by this console",
+          cloudHint:
+            "It needs no machine. What it takes, a sign-in of the product and a repository, is on its page next, step by step.",
+          product: "Product",
+          withLogin: "Give it a login of its own as well",
+          withLoginHint: "Needed only once it is to work on a machine.",
+        },
         signsIn: "The account it signs in with",
         signsInHint:
           "An agent account signs in to this console as a person does, with an account of its own. Name that account exactly: the console lets in this one and no other.",
@@ -4232,6 +4411,7 @@ export const en = {
           "Put together from the workspace's services; change it where the account is called otherwise.",
         reports: "Whom it reports to",
         next: "Next, on its page: an invitation that leads a machine to it.",
+        nextCloud: "Next, on its page: the steps to its first answer.",
         manager: "Manager",
         managerHint:
           "Its manager is whom it turns to first and who answers for it; an administrator names another at any time. A private project adds it as it adds any member.",

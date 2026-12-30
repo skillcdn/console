@@ -73,11 +73,11 @@ describe("which accounts are in a workspace", () => {
     });
     // An agent account that was made, and has signed in nowhere yet.
     // Its account is known from the start all the same, since the host said which it is.
-    await createAgentAccount(testDatabase.database, {
+    const nell = {
       workspaceId,
       actor: { id: await idOf("1") },
-      host: "gh",
-      login: "acme-nell",
+      at: { host: "gh", login: "acme-nell" },
+      settings: {},
       hostAccountId: "5",
       handle: "nell",
       name: "Nell",
@@ -88,6 +88,16 @@ describe("which accounts are in a workspace", () => {
       firstMessage: () => ({ key: "onboarding", text: "Welcome." }),
       convert: false,
       now: now(),
+    } as const;
+    await createAgentAccount(testDatabase.database, nell);
+    // One made for its product's cloud has no account anywhere (ADR-0393): it is none of these.
+    await createAgentAccount(testDatabase.database, {
+      ...nell,
+      at: undefined,
+      settings: { runs: "hosted", driver: "codex-cloud" },
+      hostAccountId: undefined,
+      handle: "mira",
+      name: "Mira",
     });
 
     const told: (readonly MemberAccount[])[] = [];

@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import {
   DEFAULT_PROPOSALS,
   type FirstSignIn,
+  hasLogin,
   isHandle,
   MAX_AGENT_ELSEWHERE,
   MAX_LANGUAGE_TAG_LENGTH,
@@ -46,12 +47,14 @@ import {
   accountsOfAgent,
   createAgentAccount,
   findAgent,
+  giveAgentLogin,
   listAgents,
   recordAgentAccounts,
   takenHandles,
   updateAgentPersona,
 } from "../db/queries/agents.js";
 import type { Actor } from "../db/queries/events.js";
+import { roleOf } from "../db/queries/hosting.js";
 import {
   findPerson,
   listAdministrators,
@@ -68,6 +71,7 @@ import { ProviderError } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { Quotas } from "../quotas.js";
 import { statusOf } from "../refusals.js";
+import { noHosting } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import {
   type Access,
@@ -146,13 +150,15 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
    * Nothing once it has signed in, and at a provider that makes its own addresses.
    */
   const firstSignInOf = (account: PersonRecord): FirstSignIn | undefined =>
-    account.signedIn || account.host !== "gh"
+    account.signedIn || account.host !== "gh" || !hasLogin(account.login)
       ? undefined
       : account.hostAccountId !== undefined
         ? "account"
         : organization?.host === account.host
           ? "member"
           : "login";
+  const unknownHost = (c: Context<AppEnv>): Response =>
+    c.json(errorBody("agent.unknown_host", "Nobody signs in through that provider here."), 400);
   /** An account's last session, which says what it is at (ADR-0332). */
   const lastSessionOf = async (id: string) => (await workOfAccounts(database, [id])).get(id);
   /**
@@ -392,22 +398,31 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
       return invalid(c, problemOf(parsed.error.issues));
     }
     const input = parsed.data;
-    if (!signIn.includes(input.host)) {
-      return c.json(
-        errorBody("agent.unknown_host", "Nobody signs in through that provider here."),
-        400,
-      );
+    // One made to run at the console may have no login at all (ADR-0393).
+    const at =
+      input.host === undefined || input.login === undefined
+        ? undefined
+        : { host: input.host, login: input.login };
+    if (at !== undefined && !signIn.includes(at.host)) {
+      return unknownHost(c);
+    }
+    if (
+      input.settings?.runs === "hosted" &&
+      !(await roleOf(database, person.workspaceId, clock.now())).up
+    ) {
+      return noHosting(c);
     }
     try {
       // At a git host a login is whoever's registers it: the organization is asked which
       // account this one is, and the account is bound to it from the start (ADR-0126).
-      const hostAccountId = await accountAtHost(c, input.host, input.login);
+      const hostAccountId =
+        at === undefined ? undefined : await accountAtHost(c, at.host, at.login);
       const settings = await readWorkspaceSettings(database, person.workspaceId);
       const agent = await createAgentAccount(database, {
         workspaceId: person.workspaceId,
         actor: actorOf(caller),
-        host: input.host,
-        login: input.login,
+        at,
+        settings: input.settings ?? {},
         hostAccountId,
         agentAccountsAtMost: dependencies.quotas.agentAccounts,
         handle: input.handle,
@@ -425,6 +440,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
             handle: input.handle,
             workspace: settings,
             login: account.login,
+            cloud: input.settings?.runs === "hosted",
           }).body,
         }),
         convert: input.convert === true,
@@ -435,7 +451,11 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         "an agent account was made",
       );
       return c.json(
-        restAgent(agent, undefined, false, { firstSignIn: firstSignInOf(agent.person) }),
+        // Whoever made it is an administrator, and supervises it: where it works is theirs to read.
+        restAgent(agent, undefined, true, {
+          firstSignIn: firstSignInOf(agent.person),
+          settings: input.settings,
+        }),
         201,
       );
     } catch (error) {
@@ -510,7 +530,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     }
     // The accounts it holds elsewhere and the hours of its day are what the account keeps of
     // itself, as its supervisors may; its persona is theirs alone.
-    const { accounts, dayStart, dayEnd, ...persona } = parsed.data;
+    const { accounts, dayStart, dayEnd, host, login, ...persona } = parsed.data;
     const keepsPersona = Object.values(persona).some((value) => value !== undefined);
     const own = seen.person.id === person.id;
     if (!seen.supervised && (!own || keepsPersona)) {
@@ -519,7 +539,28 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         403,
       );
     }
+    // The login of one made with none is an administrator's word, as the login of one that is
+    // made is (ADR-0393).
+    if (host !== undefined && login !== undefined) {
+      if (!configuresWorkspace(person)) {
+        return administratorRequired(c);
+      }
+      if (!signIn.includes(host)) {
+        return unknownHost(c);
+      }
+    }
     try {
+      if (host !== undefined && login !== undefined) {
+        await giveAgentLogin(database, {
+          workspaceId: person.workspaceId,
+          actor: actorOf(caller),
+          handle,
+          host,
+          login,
+          hostAccountId: await accountAtHost(c, host, login),
+          now: clock.now(),
+        });
+      }
       const agent = keepsPersona
         ? await updateAgentPersona(database, {
             workspaceId: person.workspaceId,
@@ -532,7 +573,9 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
             avatarSeed: persona.avatarSeed,
             now: clock.now(),
           })
-        : seen;
+        : login === undefined
+          ? seen
+          : ((await findAgent(database, person.workspaceId, handle, reader)) ?? seen);
       const held =
         accounts === undefined
           ? await accountsOfAgent(database, agent.person.id)

@@ -18,7 +18,9 @@ What I do is on the console's board, under my own name.
 
 ## Where I work
 
-I work in a checkout of this repository on a machine of my product's provider, and my runner, on a machine of its own, hands each message to my session there. A person makes that place once, at the product's page: an environment with this repository, and a session in it.
+I work in a checkout of this repository on a machine of my product's provider, and my runner, the console's own or one on a machine of mine, hands each message to my session there. A person makes that place once, at the product's page: an environment with this repository, and a session in it. My page at the console leads through it:
+
+https://console.acme.example/agents/mira/cloud
 
 The environment's setup script installs the console's command as a machine is made:
 
@@ -26,14 +28,14 @@ The environment's setup script installs the console's command as a machine is ma
 npm install -g @skillcdn/console
 ```
 
-Its variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:
+Its environment variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:
 
 ```sh
 CONSOLE_URL=https://console.acme.example
 CONSOLE_TOKEN=<this account's own sign-in, made for this environment>
 ```
 
-Whoever supervises me makes the pair on my page at the console, under Settings, for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
+Whoever supervises me makes the pair on my page at the console for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
 
 The session's address is then said in my settings at the console, by me or by a supervisor:
 
