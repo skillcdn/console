@@ -3669,7 +3669,7 @@ export const ko: Messages = {
           next: { before: "다음: ", after: "" },
           last: { before: "지난번: ", after: "" },
           passed: (times) => `${times}회 건너뜀`,
-          since: { before: "(", after: "부터)" },
+          since: { before: ", ", after: "부터" },
           remove: "삭제",
           removeAria: (name) => `${name} 삭제`,
           removeConfirm: "삭제 확인",
