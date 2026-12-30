@@ -83,6 +83,50 @@ interface StaticFile {
   readonly etag: string;
   readonly size: number;
   readonly cacheControl: string;
+  /** Its bytes, one buffer for as long as anybody is being sent them, and their reading while it is under way. */
+  bytes: WeakRef<Uint8Array> | undefined;
+  reading: Promise<Uint8Array> | undefined;
+}
+
+/** The bytes of a file, one buffer however many ask for it at once. */
+async function bytesOf(file: StaticFile): Promise<Uint8Array> {
+  const held = file.bytes?.deref();
+  if (held !== undefined) {
+    return held;
+  }
+  file.reading ??= readFile(file.file)
+    .then((bytes) => {
+      file.bytes = new WeakRef(bytes);
+      return bytes;
+    })
+    .finally(() => {
+      file.reading = undefined;
+    });
+  return file.reading;
+}
+
+/** How much of a file is handed over at a time. */
+const PIECE_BYTES = 64 * 1024;
+
+/**
+ * The bytes as a body that is taken a piece at a time, none of them a copy: a body given whole is
+ * copied for each answer, and held whole until whoever asked has read it.
+ */
+function inPieces(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  let sent = 0;
+  return new ReadableStream(
+    {
+      pull(controller) {
+        if (sent < bytes.length) {
+          controller.enqueue(bytes.subarray(sent, sent + PIECE_BYTES));
+          sent += PIECE_BYTES;
+        } else {
+          controller.close();
+        }
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 export interface WebRoot {
@@ -138,6 +182,8 @@ export async function loadWebRoot(directory: string, of: WebPage = "index.html")
       etag: `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
       size: info.size,
       cacheControl: immutable ? "public, max-age=31536000, immutable" : "no-cache",
+      bytes: undefined,
+      reading: undefined,
     });
   }
 
@@ -161,7 +207,7 @@ export async function loadWebRoot(directory: string, of: WebPage = "index.html")
       if (request.headers.get("if-none-match") === found.etag) {
         return new Response(null, { status: 304, headers });
       }
-      return new Response(head ? null : new Uint8Array(await readFile(found.file)), {
+      return new Response(head ? null : inPieces(await bytesOf(found)), {
         status: 200,
         headers: { ...headers, "content-length": String(found.size) },
       });

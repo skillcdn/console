@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadWebRoot, type WebRoot, WebRootError } from "./web.js";
 
+/** Of more than one piece, and no whole number of them. */
+const LARGE = "0123456789".repeat(20_000);
+
 let root: string;
 let web: WebRoot;
 
@@ -16,6 +19,7 @@ beforeAll(async () => {
   mkdirSync(join(root, "assets"));
   writeFileSync(join(root, "assets", "index-abc123.js"), "console.log(1)");
   writeFileSync(join(root, "assets", "index-abc123.css"), "body{}");
+  writeFileSync(join(root, "assets", "large-abc123.js"), LARGE);
   writeFileSync(join(root, "favicon.svg"), "<svg/>");
   web = await loadWebRoot(root);
 });
@@ -29,7 +33,7 @@ const request = (path: string, init?: RequestInit) =>
 
 describe("a web root", () => {
   it("serves the files it has, with their types, and bundles as immutable", async () => {
-    expect(web.files).toBe(3);
+    expect(web.files).toBe(4);
     const script = await request("/assets/index-abc123.js");
     expect(script?.status).toBe(200);
     expect(script?.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
@@ -44,6 +48,21 @@ describe("a web root", () => {
     const head = await request("/assets/index-abc123.js", { method: "HEAD" });
     expect(head?.status).toBe(200);
     expect(await head?.text()).toBe("");
+  });
+
+  it("holds a file once however many are being sent it, and sends it whole", async () => {
+    const asked = await Promise.all([1, 2, 3].map(() => request("/assets/large-abc123.js")));
+    const readers = asked.map((answer) => answer?.body?.getReader());
+    const pieces = await Promise.all(readers.map((reader) => reader?.read()));
+    // One more asks while the others have not read it all.
+    const late = await request("/assets/large-abc123.js");
+    const lates = await late?.body?.getReader().read();
+    const buffers = new Set([...pieces, lates].map((piece) => piece?.value?.buffer));
+    expect(buffers.size).toBe(1);
+    expect([...buffers][0]?.byteLength).toBe(LARGE.length);
+    const whole = await request("/assets/large-abc123.js");
+    expect(whole?.headers.get("content-length")).toBe(String(LARGE.length));
+    expect(await whole?.text()).toBe(LARGE);
   });
 
   it("answers every path of the app with the page, under a policy that runs nothing inline", async () => {
