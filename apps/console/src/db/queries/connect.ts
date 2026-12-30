@@ -1,6 +1,6 @@
 import type { ConnectAs } from "@skillcdn/console/api";
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
-import { type ConnectRoom, makingWay } from "../../auth/connect-room.js";
+import { makingWay } from "../../auth/connect-room.js";
 import { DomainError } from "../../errors.js";
 import type { ClientPlace } from "../../http/client-place.js";
 import { type Database, drizzleOf } from "../client.js";
@@ -116,9 +116,9 @@ const toRecord = (row: Row): ConnectRequestRecord => ({
 const live = (now: Date) => gt(connectRequests.expiresAt, now);
 
 /**
- * Writes a request down. The workspace holds a bounded number that nobody approved yet, and one
- * network a bounded number of those (ADR-0047): at either bound older ones make way for the new
- * one, as `makingWay` says, so that nobody who begins one is ever refused for what others hold.
+ * Writes a request down. The workspace holds a bounded number that nobody approved yet
+ * (ADR-0047): at the bound an older one makes way for the new one, as `makingWay` says, so that
+ * nobody who begins one is ever refused for what others hold.
  * An approved request is about to be claimed: it stays, and takes nobody's room
  * (`approveConnectRequest` bounds those). What waits is read and the new one written under one
  * lock, so that two asked at once cannot both be the last one there is room for. A code taken by
@@ -142,7 +142,7 @@ export async function createConnectRequest(
     readonly expiresAt: Date;
     readonly now: Date;
     /** How many may wait at once that nobody approved, this one included. */
-    readonly room: ConnectRoom;
+    readonly atMost: number;
   },
 ): Promise<ConnectRequestRecord> {
   return drizzleOf(database).transaction(async (tx) => {
@@ -173,7 +173,7 @@ export async function createConnectRequest(
     const makes = makingWay(
       waiting.map((one) => ({ id: one.id, address: one.address ?? undefined })),
       request.clientAddress,
-      request.room,
+      request.atMost,
     );
     if (makes.length > 0) {
       // One approved since it was read stays: it is its person's by now.

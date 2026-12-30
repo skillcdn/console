@@ -52,12 +52,13 @@ Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/tokens-and-sessions.md](
 The command asks to connect as nobody and is answered a short code, the console's page for it, and a secret of its own to claim with.
 A person approves there, signed in and never with a token: they compare the code with the one their agent showed, and the page says where the request came from, and cautions where that is another address than their browser's.
 The token, or a session where the command asks to be the account itself (ADR-0084), is made when the command claims it and handed over once: until then the console holds only the hash of that secret.
-A request lasts `REQUEST_TTL_MS`, and the console holds a bounded number that nobody approved yet, fewer of them from one network.
-Whoever begins one is let in: past a bound the oldest of the same network makes way, or of the network that holds most, looked for from the widest networks to the narrowest (`makingWay`).
+A request lasts `REQUEST_TTL_MS`, and the console holds a bounded number that nobody approved yet.
+Whoever begins one is let in: where the room is full the oldest of the network that holds most makes way, looked for from the widest networks to the narrowest (`makingWay`).
 One that is approved is never let go and takes nobody's room; a person holds a few of those.
 A token made by hand stays for scripts; an administrator removes anyone's, and `TOKEN_DAYS_AT_MOST` has every token end.
-Why: a token copied by hand is a secret on a screen, in a clipboard and sometimes in a chat; someone sent the link of a request they never made sees that it came from elsewhere; a route open to anyone must be filled by nobody, and one client may hold 48 bits of addresses.
-Rejected: the token made at approval and kept until claimed, a secret at rest; the person typing the code, where comparing it is enough; refusing a request from another address, ordinary for a command on a remote server; a long-lived code, which widens the window in which one shown to the wrong person is approved; refusing whoever comes to a full room, which leaves it to who filled it.
+Why: a token copied by hand is a secret on a screen, in a clipboard, sometimes in a chat; someone sent the link of a request they never made sees that it came from elsewhere; a route open to anyone must be filled by nobody, and one client may hold 48 bits of addresses.
+Rejected: the token made at approval and kept until claimed, a secret at rest; the person typing the code, where comparing it is enough; refusing a request from another address, ordinary for a command on a remote server;
+a long-lived code, which the wrong person has longer to approve; refusing whoever comes to a full room, left then to who filled it; a share for each network before it is full, by which an office of one address lost its own.
 Known limits: whoever begins from as many unrelated wide networks as there is room for, or from a person's own address, faster than people approve, pushes theirs out: a flood the proxy is to hold, and nobody gains a connection by it.
 Spec: [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "Connecting an agent"; [cli/signing-in.md](../specs/cli/signing-in.md), "Signing in".
 

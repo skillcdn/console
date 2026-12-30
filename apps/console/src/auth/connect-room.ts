@@ -1,10 +1,11 @@
 import { networksOf } from "../http/client-address.js";
 
 // Which connections make way for one that begins (ADR-0047). Beginning one is open to anybody,
-// so the room is shared by where they come from: whoever begins is let in, and what goes is the
-// oldest one nobody approved, of their own network where that holds its share, else of the
-// network that holds most. An approved one is no part of it, and is never let go. Pure: the rows
-// are read, and taken away, by `db/queries/connect.ts`.
+// so the room is shared by where they come from: whoever begins is let in, and where the room is
+// full, what goes is the oldest one nobody approved of the network that holds most. While there is
+// room no network is asked how many it holds, for an office of thirty is one. An approved one is no
+// part of it, and is never let go. Pure: the rows are read, and taken away, by
+// `db/queries/connect.ts`.
 
 /** A connection nobody approved yet, and the address it was begun from, where the console could tell. */
 export interface Waiting {
@@ -12,13 +13,7 @@ export interface Waiting {
   readonly address: string | undefined;
 }
 
-/** How many connections nobody approved yet are held at once: in the workspace, and of those from one network. */
-export interface ConnectRoom {
-  readonly inAll: number;
-  readonly ofOneNetwork: number;
-}
-
-/** How many networks an address lies in at most, as `networksOf` says them. */
+/** How many networks an address is weighed by, one within another, as `networksOf` says them: the last is what one client is handed. */
 const NETWORKS_DEEP = 4;
 
 /** A connection with the networks it comes from, the widest first, looked up once. */
@@ -34,8 +29,6 @@ const placed = ({ id, address }: Waiting): Placed => ({
 /** The network `depth` steps from the widest; those with no address are one network's. */
 const networkAt = ({ networks }: Placed, depth: number): string =>
   networks[depth] ?? networks.at(-1) ?? "";
-/** The network one client is handed. */
-const ownNetwork = (one: Placed): string => networkAt(one, NETWORKS_DEEP);
 
 /**
  * The oldest of the network that holds most: of the widest networks the one with the most, in it
@@ -57,18 +50,17 @@ function oldestOfTheMost(waiting: readonly Placed[]): Placed | undefined {
 
 /**
  * The ids of those that make way for one that begins from `address`. `waiting` is every one
- * nobody approved yet, the oldest first.
+ * nobody approved yet, the oldest first, and `atMost` how many are held at once.
  */
 export function makingWay(
   waiting: readonly Waiting[],
   address: string | undefined,
-  room: ConnectRoom,
+  atMost: number,
 ): readonly string[] {
   const begins = placed({ id: "", address });
   const held = waiting.map(placed);
-  const theirs = held.filter((one) => ownNetwork(one) === ownNetwork(begins));
-  const goes = new Set(theirs.slice(0, Math.max(0, theirs.length + 1 - room.ofOneNetwork)));
-  while (held.length - goes.size >= room.inAll) {
+  const goes = new Set<Placed>();
+  while (held.length - goes.size >= atMost) {
     // The one that begins is counted with its network, the youngest of all: it never goes itself.
     const oldest = oldestOfTheMost([...held.filter((one) => !goes.has(one)), begins]);
     if (oldest === undefined || oldest === begins) {

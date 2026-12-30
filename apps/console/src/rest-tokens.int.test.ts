@@ -19,8 +19,11 @@ import {
   restTokenCreatedSchema,
   restTokensSchema,
 } from "@skillcdn/console/api";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { MAX_WAITING, MAX_WAITING_PER_NETWORK } from "./auth/connect.js";
+import { MAX_APPROVED_PER_PERSON, MAX_WAITING } from "./auth/connect.js";
+import { drizzleOf } from "./db/client.js";
+import { connectRequests } from "./db/schema.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { apiOf, bearer, boardOf, errorOf, fromPages, JSON_HEADERS } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -30,7 +33,7 @@ import { createHarness, HARNESS_VERSION, SIGN_IN_URL } from "./testing/harness.j
 // code a person approves. The describes share one database and run in order. Needs PostgreSQL.
 
 const h = boardOf(process.env.TEST_DATABASE_URL, { providers: [createFixtureProvider()] });
-const { get, send, readAs, sendAs } = apiOf(h);
+const { get, send, readAs, sendAs, idOf } = apiOf(h);
 let alice: string;
 let bob: string;
 
@@ -306,32 +309,94 @@ describe("connecting an agent", () => {
       { peer },
     );
 
-  it("holds a bounded number of requests from one address, the oldest not yet approved making way (ADR-0047)", async () => {
-    const first = restConnectionSchema.parse(await (await from("203.0.113.7")).json());
-    // Approved, it stays whatever comes after it from the same address: it is about to be claimed.
-    const approve = await send(bob, "POST", connectPath(first.code, "approve"), {
+  /** Forgets every request there is: what a test before left is no part of a full room. */
+  const nobodyAsks = () => drizzleOf(h.database).delete(connectRequests);
+  const begunFrom = async (peer: string) => {
+    const begun = await from(peer);
+    expect(begun.status).toBe(201);
+    return restConnectionSchema.parse(await begun.json());
+  };
+  /** Claims what is approved, and takes the token away again. */
+  const takenUp = async (secret: string): Promise<void> => {
+    const kept = await claim(secret);
+    expect(kept.status).toBe(200);
+    const connected = restClaimSchema.parse(await kept.json());
+    if (connected.status !== "connected") {
+      throw new Error("expected the token");
+    }
+    const removed = await send(bob, "DELETE", `${REST_ROUTES.tokens}/${connected.token.id}`);
+    expect(removed.status).toBe(204);
+  };
+
+  it("holds a hundred requests, all of them one office's where nobody else asks, the oldest not yet approved making way (ADR-0047)", async () => {
+    await nobodyAsks();
+    const oldest = await begunFrom("203.0.113.7");
+    // Approved, it takes nobody's room, and stays whatever comes after it: it is about to be claimed.
+    const approved = await begunFrom("203.0.113.7");
+    const approve = await send(bob, "POST", connectPath(approved.code, "approve"), {
       name: "kept",
       expiresInDays: 30,
     });
     expect(approve.status).toBe(200);
-    const second = restConnectionSchema.parse(await (await from("203.0.113.7")).json());
-    // The approved one takes nobody's room.
-    for (let made = 1; made < MAX_WAITING_PER_NETWORK; made += 1) {
-      expect((await from("203.0.113.7")).status).toBe(201);
+    for (let made = 1; made < MAX_WAITING; made += 1) {
+      await begunFrom("203.0.113.7");
     }
-    // One past the bound from the same address: the second, the oldest not approved, goes.
-    expect((await from("203.0.113.7")).status).toBe(201);
-    expect(await errorOf(await claim(second.secret))).toBe("connect.not_found");
-    const kept = await claim(first.secret);
-    expect(kept.status).toBe(200);
-    const connected = restClaimSchema.parse(await kept.json());
-    if (connected.status === "connected") {
-      expect(
-        (await send(bob, "DELETE", `${REST_ROUTES.tokens}/${connected.token.id}`)).status,
-      ).toBe(204);
+    expect((await claim(oldest.secret)).status).toBe(202);
+    await begunFrom("203.0.113.7");
+    expect(await errorOf(await claim(oldest.secret))).toBe("connect.not_found");
+    await takenUp(approved.secret);
+  });
+
+  it("keeps one that is approved at the moment it would make way", async () => {
+    await nobodyAsks();
+    const oldest = await begunFrom("203.0.113.7");
+    for (let made = 1; made < MAX_WAITING; made += 1) {
+      await begunFrom("203.0.113.7");
     }
-    // Another address has room of its own.
-    expect((await from("203.0.113.8")).status).toBe(201);
+    const bobs = await idOf(bob);
+    let begins: Promise<unknown> | undefined;
+    await drizzleOf(h.database).transaction(async (tx) => {
+      await tx
+        .update(connectRequests)
+        .set({ approvedAt: new Date(), approvedById: bobs, name: "kept" })
+        .where(eq(connectRequests.code, oldest.code));
+      // It read the oldest as nobody's yet, and waits for this to end before it takes it away.
+      begins = begunFrom("203.0.113.7");
+      await expect
+        .poll(
+          async () =>
+            (
+              await drizzleOf(h.database).execute<{ waiting: number }>(
+                sql`select count(*)::int as waiting from pg_stat_activity
+                    where datname = current_database() and wait_event_type = 'Lock'`,
+              )
+            ).rows[0]?.waiting,
+          { timeout: 10_000 },
+        )
+        .toBe(1);
+    });
+    await begins;
+    await takenUp(oldest.secret);
+  });
+
+  it("counts the connections a person approved against them alone", async () => {
+    await nobodyAsks();
+    const alices = await idOf(alice);
+    for (let n = 0; n < MAX_APPROVED_PER_PERSON; n += 1) {
+      await begunFrom("203.0.113.7");
+    }
+    await drizzleOf(h.database)
+      .update(connectRequests)
+      .set({ approvedAt: new Date(), approvedById: alices, name: "an agent" });
+    const { code, secret } = await begunFrom("203.0.113.7");
+    expect((await send(alice, "POST", connectPath(code, "approve"), { name: "hers" })).status).toBe(
+      429,
+    );
+    expect((await send(bob, "POST", connectPath(code, "approve"), { name: "his" })).status).toBe(
+      200,
+    );
+    await takenUp(secret);
+    await nobodyAsks();
   });
 
   it("lets a person's connection begin, wait and be claimed however many a stranger begins, from one line or from a network of their own", async () => {

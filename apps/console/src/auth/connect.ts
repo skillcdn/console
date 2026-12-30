@@ -48,12 +48,6 @@ const CLAIM_INTERVAL_SECONDS = 3;
  */
 export const MAX_WAITING = 100;
 /**
- * How many of those one network holds (ADR-0047), an IPv4 address or the 64 bits of an IPv6 one
- * that one client is handed: a machine's agents, or an office's behind one address, each asking
- * within the quarter of an hour. Past it, its own oldest makes way.
- */
-export const MAX_WAITING_PER_NETWORK = 10;
-/**
  * How many requests one person approved that no command took up yet: each is claimed within
  * seconds, by a command that asks every few, and nothing else makes one go before its time.
  */
@@ -200,7 +194,7 @@ export class Connections {
           userAgent: from?.said.userAgent?.slice(0, MAX_REQUEST_USER_AGENT_LENGTH),
           expiresAt,
           now,
-          room: { inAll: MAX_WAITING, ofOneNetwork: MAX_WAITING_PER_NETWORK },
+          atMost: MAX_WAITING,
         });
         return {
           code: made.code,
