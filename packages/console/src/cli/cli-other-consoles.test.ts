@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { VERSION_HEADER } from "../compat.js";
 import { notificationSettingsOf } from "../notifications.js";
+import { CONSOLES_ANSWER_BYTES } from "../runner/consoles.js";
 import { idOf } from "../testing/fixtures.js";
 import { EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
@@ -65,13 +67,14 @@ describe("the runner of an account that is signed in at another console (ADR-039
   const runs = async (
     store: Credentials,
     until: (one: { readonly url: string; readonly at: number }) => boolean,
+    answers?: () => Response,
   ) => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
       now: STARTED,
     });
     try {
-      return await runsBy(store, until);
+      return await runsBy(store, until, answers);
     } finally {
       vi.useRealTimers();
     }
@@ -79,6 +82,8 @@ describe("the runner of an account that is signed in at another console (ADR-039
   const runsBy = async (
     store: Credentials,
     until: (one: { readonly url: string; readonly at: number }) => boolean,
+    /** What the other console answers everything with, where a test says. */
+    answers?: () => Response,
   ) => {
     const raised: unknown[] = [];
     const home = fakeConsole(
@@ -159,7 +164,7 @@ describe("the runner of an account that is signed in at another console (ADR-039
           stop.resolve();
         }
         if (url.startsWith(OTHER)) {
-          return other.fetch(url.replace(OTHER, ORIGIN), init);
+          return answers?.() ?? other.fetch(url.replace(OTHER, ORIGIN), init);
         }
         if (init?.method === "POST" && url === `${ORIGIN}/api/v1/agents/me/signals`) {
           raised.push(JSON.parse(String(init.body)));
@@ -208,6 +213,36 @@ describe("the runner of an account that is signed in at another console (ADR-039
     );
     // The other says it is a version far newer: this runner neither installs it nor says so.
     expect(out).not.toContain("99.0.0");
+  });
+
+  it("reads no more of another console's answer than its bound, of one that refuses a request as one too many either", async () => {
+    const CHUNK = 64 * 1024;
+    let sent = 0;
+    // It does not end, but for the test's own sake: a hundred times what is read of an answer.
+    const endless = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull: (body) => {
+            sent += CHUNK;
+            body.enqueue(new Uint8Array(CHUNK).fill(32));
+            if (sent > 100 * CONSOLES_ANSWER_BYTES) {
+              body.close();
+            }
+          },
+        }),
+        { status: 429, headers: { "retry-after": "1", [VERSION_HEADER]: "0.9.0" } },
+      );
+    let answered = 0;
+    await runs(
+      signedIn(login(OTHER, "octomira", TOKENS.other)),
+      ({ at }) => answered > 0 && at > 10 * 60_000,
+      () => {
+        answered += 1;
+        return endless();
+      },
+    );
+    expect(sent).toBeGreaterThan(0);
+    expect(sent / answered).toBeLessThan(2 * CONSOLES_ANSWER_BYTES);
   });
 
   it("asks no other console from a folder that keeps the sign-ins of more accounts than its own, and says so once", async () => {

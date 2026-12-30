@@ -63,13 +63,17 @@ type FileRead =
   | { readonly kind: "missing" }
   | { readonly kind: "problem"; readonly problem: RecordProblem };
 
-/** The text of an answer, as far as `max` bytes: nothing where it is longer. */
+/**
+ * The text of an answer, as far as `max` bytes: nothing where it is longer. That the rest is
+ * let go of is not waited for: of a copy it is only once whoever has the other lets go too.
+ */
 export async function boundedText(response: Response, max: number): Promise<string | undefined> {
   const declared = Number(response.headers.get("content-length") ?? "");
+  const body = response.body;
   if (Number.isFinite(declared) && declared > max) {
+    void body?.cancel().catch(() => undefined);
     return undefined;
   }
-  const body = response.body;
   if (body === null) {
     const whole = await response.text();
     return whole.length > max ? undefined : whole;
@@ -85,7 +89,7 @@ export async function boundedText(response: Response, max: number): Promise<stri
     }
     read += value.byteLength;
     if (read > max) {
-      await reader.cancel().catch(() => undefined);
+      void reader.cancel().catch(() => undefined);
       return undefined;
     }
     text += decoder.decode(value, { stream: true });

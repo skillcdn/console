@@ -12740,19 +12740,21 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
       );
     }
   };
-  const asOne: FetchLike = async (input, init) => {
-    const held = name === "serve" ? undefined : kept.before(input, init?.signal);
-    if (held !== undefined) {
-      sayWait(kept.named(input));
-      await held;
-    }
-    const response = await io.fetch(input, init);
-    const noting = kept.after(input, response);
-    if (noting !== undefined) {
-      await noting;
-    }
-    return response;
-  };
+  const asOneBy =
+    (ask: FetchLike): FetchLike =>
+    async (input, init) => {
+      const held = name === "serve" ? undefined : kept.before(input, init?.signal);
+      if (held !== undefined) {
+        sayWait(kept.named(input));
+        await held;
+      }
+      const response = await ask(input, init);
+      const noting = kept.after(input, response);
+      if (noting !== undefined) {
+        await noting;
+      }
+      return response;
+    };
   const asOften = askingAgain((input, init) => io.fetch(input, init), kept, sayWait);
   const seeing =
     (ask: FetchLike, seen: ConsoleSeen): FetchLike =>
@@ -12775,9 +12777,10 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
   const watched: CliIo = {
     ...io,
     consoleVersion: () => seen.version,
-    fetch: seeing(asOne, seen),
+    fetch: seeing(asOneBy(io.fetch), seen),
     fetchPatiently: seeing(asOften, seen),
-    fetchApart: () => seeing(asOne, {}),
+    // Bounded under whatever reads an answer or a copy of one, and over whatever waits before it.
+    fetchApart: () => answeredWithin(seeing(asOneBy(answeredWithin(io.fetch)), {})),
     askAgainAt: (address) => kept.named(address),
   };
   try {

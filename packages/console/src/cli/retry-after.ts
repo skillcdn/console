@@ -1,5 +1,6 @@
 import { ApiError, type FetchLike, retryAfterOf } from "../client.js";
 import { VERSION_HEADER } from "../compat.js";
+import { boundedText } from "../desk-records.js";
 import { restErrorSchema } from "../schemas.js";
 
 // What a run of the command keeps of a console that refused a request as one too many (`429`
@@ -17,6 +18,9 @@ import { restErrorSchema } from "../schemas.js";
 
 /** The code of the refusal that holds every request of a run back. */
 const LIMITED = "request.limited";
+
+/** How many bytes of such an answer are read, by any console: a refusal is a code and a sentence. */
+const REFUSAL_BYTES = 64 * 1024;
 
 /** How often a wait is looked at again before it is let go: a clock that stands still ends no run. */
 const ROUNDS_AT_MOST = 100;
@@ -110,7 +114,11 @@ export function keepingRetryAfter(clock: RetryAfterClock): KeptRetryAfter {
   };
 
   const noted = async (origin: string, seconds: number, copy: Response): Promise<boolean> => {
-    const said = restErrorSchema.safeParse(await copy.json().catch(() => undefined));
+    const said = restErrorSchema.safeParse(
+      await boundedText(copy, REFUSAL_BYTES)
+        .then((text) => JSON.parse(text ?? ""))
+        .catch(() => undefined),
+    );
     if (!said.success || said.data.error.code !== LIMITED) {
       return false;
     }

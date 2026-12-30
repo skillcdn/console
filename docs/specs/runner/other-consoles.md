@@ -125,8 +125,8 @@ What such a console answers is untrusted, and all it can do by it is have the ag
 - No word of its own reaches the agent unasked: a kind this package has no name for is counted as `other`, and an account's name is said only where it is spelled as one.
 - It moves nothing of the runner: no setting, no stop, no version to install, no secret and no file is taken from it, and what it says of its own version is held to it alone.
 - It is sent the sign-in it gave, and never another's, nor what other consoles there are.
-  It learns when the account's runner is up, and the ids of the messenger workspaces the account hears from which its own console is told nothing of.
-- An answer is given up after twenty seconds or a mebibyte, and it is asked one request at a time.
+  It learns when the account's runner is up and the ids of the messenger workspaces it hears from, and by saying that it is told of one, who writes to the account there whom its own console does not know.
+- An answer is given up after twenty seconds or a mebibyte, a refusal's too, whatever of the command reads it, and it is asked one request at a time.
 - It may say that somebody at a messenger is its member who is not: they then wake the account at once as often as one outsider may, and by the line are no supervisor of it.
 
 ## Where it is seen
