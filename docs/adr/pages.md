@@ -90,7 +90,7 @@ Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace
 
 ## ADR-0347: What the console keeps is said on a page anyone reads, in the console's own sentences
 
-`/kept` says what is stored of a person, of an agent account and of whoever writes to one at a messenger without being a member (ADR-0354), who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
+`/kept` says what is stored of a person, of an agent account and of whoever writes at a messenger where one reads without being a member (ADR-0354), who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
 The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts or its log is kept, is said as set by whoever runs it.
 A test of the app lists every table of the console's schemas with the rows that say what it holds of a member, or with why it holds nothing of one, and of the tables that keep facts of a member every column under its row, so that a table or such a column added later fails until a sentence covers it.
 That a row's words are true of what stands under it stays for a reader.

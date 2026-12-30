@@ -4,11 +4,12 @@ import { MAX_SAID_BEFORE, TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
 import { outsideHref } from "../workspace-lines.js";
 
-// What the console keeps (ADR-0347): of a person and of an agent account, who reads it, for how
-// long, and how it is removed, said to whoever is asked to sign in before they do and to every
-// member after. The console's own sentences, each of what the code does, with the figures read
-// from where the code keeps them; under them what the installation adds of its own, a contact
-// and a policy, where it says any. Takes its data as props and nothing from the network.
+// What the console keeps (ADR-0347): of a person, of an agent account and of whoever writes
+// where one reads without being a member, who reads it, for how long, and how it is removed,
+// said to whoever is asked to sign in before they do and to every member after. The console's own
+// sentences, each of what the code does, with the figures read from where the code keeps them;
+// under them what the installation adds of its own, a contact and a policy, where it says any.
+// Takes its data as props and nothing from the network.
 
 export interface WhatIsKeptProps {
   /** Whom to ask about it, as the installation says, in a line; nothing where it names nobody. */
@@ -81,6 +82,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         rows={[
           outside.who,
           { name: outside.kept.name, says: outside.kept.says(MAX_SAID_BEFORE) },
+          outside.beside,
           outside.goes,
           {
             name: outside.readers.name,

@@ -47,6 +47,7 @@ const TRANSCRIPT = agent("Its transcript");
 const SECRETS = agent("Its secrets");
 /** Of someone outside who wrote to an agent account: their words, and their id beside a count or a setting. */
 const OUTSIDE_WORDS = outside("What is kept");
+const OUTSIDE_BESIDE = outside("What is kept with it");
 const OUTSIDE_IDS = outside("For how long");
 /** What a plugin keeps is said where the page says what a plugin reads. */
 const PLUGINS = row(kept.readers.title, "Plugins");
@@ -62,7 +63,7 @@ const ROWS: readonly string[] = [
     kept.agent.transcript,
     kept.agent.secrets,
   ].map((one) => agent(one.name)),
-  ...[kept.outside.kept, kept.outside.time].map((one) => outside(one.name)),
+  ...[kept.outside.kept, kept.outside.beside, kept.outside.time].map((one) => outside(one.name)),
   ...kept.readers.rows.map((one) => row(kept.readers.title, one.name)),
 ];
 
@@ -140,7 +141,7 @@ const TABLES: Readonly<Record<string, Placed>> = {
   },
   // What the account was sent, a messenger's wake among it: that carries what someone wrote
   // there, an outsider too, with the id the messenger gives them.
-  "public.agent_signals": { rows: [SENDS, TRANSCRIPT, OUTSIDE_WORDS] },
+  "public.agent_signals": { rows: [SENDS, TRANSCRIPT, OUTSIDE_WORDS, OUTSIDE_BESIDE] },
   "public.agent_signal_files": { rows: [SENDS, TRANSCRIPT] },
   // What a session where the product works reports of a turn, until the runner has it.
   "public.agent_reports": { rows: [TRANSCRIPT] },
@@ -158,9 +159,9 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_secret_approvals": { rows: [SECRETS, WRITES] },
   "public.agent_secret_offers": { rows: [SECRETS, SENDS, WRITES] },
   "transcript.sessions": { rows: [TRANSCRIPT] },
-  "transcript.events": { rows: [TRANSCRIPT, OUTSIDE_WORDS] },
+  "transcript.events": { rows: [TRANSCRIPT, OUTSIDE_WORDS, OUTSIDE_BESIDE] },
   "transcript.files": { rows: [TRANSCRIPT] },
-  "transcript.blobs": { rows: [TRANSCRIPT, OUTSIDE_WORDS] },
+  "transcript.blobs": { rows: [TRANSCRIPT, OUTSIDE_WORDS, OUTSIDE_BESIDE] },
   // What a plugin keeps, and what the console keeps of a plugin for a member.
   "public.plugin_installs": { rows: [PLUGINS, WRITES] },
   "public.plugin_grants": { rows: [PLUGINS, WRITES] },
@@ -301,7 +302,6 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "day_start",
       "day_end",
       "sign_in",
-      "sign_in_told",
       "jobs",
     ],
     [MACHINE]: ["machine", "load"],
@@ -315,6 +315,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "listens",
       "briefed_on",
       "wrapped_on",
+      // When its manager was last told that the product's sign-in ends: no route answers it.
+      "sign_in_told",
       "updated_at",
     ],
   },
@@ -367,6 +369,50 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
   "public.agent_reports": {
     [TRANSCRIPT]: ["text", "sent_at"],
     [BARE]: ["person_id", "key", "created_at"],
+  },
+  "public.agent_signals": {
+    // What a member sent, and what a wake source, the board or the account's own word raised.
+    [SENDS]: ["kind", "by_id", "agent", "text", "set", "waits", "created_at"],
+    [TRANSCRIPT]: ["plugin", "source", "key"],
+    [BARE]: ["person_id", "number"],
+  },
+  "transcript.sessions": {
+    [TRANSCRIPT]: [
+      "started_at",
+      "ended_at",
+      "ended",
+      "product",
+      "model",
+      "effort",
+      "resumed",
+      "machine",
+      "work",
+      "last_event_at",
+    ],
+    [BARE]: ["id", "workspace_id", "person_id", "month", "events", "chain", "sealed"],
+  },
+  "transcript.events": {
+    // A sealed one says who sealed it, when and why, in place of what it held.
+    [TRANSCRIPT]: [
+      "kind",
+      "at",
+      "text",
+      "data",
+      "files",
+      "sealed_at",
+      "sealed_by_id",
+      "sealed_reason",
+    ],
+    [BARE]: [
+      "month",
+      "session_id",
+      "n",
+      "person_id",
+      "received_at",
+      "text_sha256",
+      "text_size",
+      "digest",
+    ],
   },
   "public.agent_wakes": {
     [TRANSCRIPT]: ["key", "at", "text", "agent"],
@@ -440,7 +486,7 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
     ] as const) {
       expect(korean.agent[key].name).not.toBe("");
     }
-    for (const key of ["who", "kept", "goes", "readers", "time", "removal"] as const) {
+    for (const key of ["who", "kept", "beside", "goes", "readers", "time", "removal"] as const) {
       expect(korean.outside[key].name).not.toBe("");
     }
   });

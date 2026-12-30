@@ -1110,7 +1110,7 @@ export const en = {
    */
   kept: {
     title: "What this console keeps",
-    lead: "What is stored of whoever works here, and of whoever writes to an agent account from outside, who reads it, for how long, and how it is removed.",
+    lead: "What is stored of whoever works here, and of whoever writes from outside where an agent account reads, who reads it, for how long, and how it is removed.",
     /** The way on for whoever reads the page before signing in: the workspace's name, on the link to its sign-in page. */
     signIn: (workspace: string) => `Sign in to ${workspace}`,
     person: {
@@ -1130,11 +1130,11 @@ export const en = {
         },
         {
           name: "What you send to an agent account",
-          says: "The words and files you send an agent account are kept with it: as what it was told, and in its transcript. A secret you offer it keeps its name, your note, the day its value ends where you said one, that it came from you, and what became of the offer, which the account and whoever supervises it read. Its value goes to the account alone, and is gone from the offer once the account takes it or leaves it, or the days it waits run out.",
+          says: "The words and files you send an agent account are kept with it: as what it was told, and in its transcript. So is what you write at a messenger where the account reads, as the group on writing from outside says. A secret you offer it keeps its name, your note, the day its value ends where you said one, that it came from you, and what became of the offer, which the account and whoever supervises it read. Its value goes to the account alone, and is gone from the offer once the account takes it or leaves it, or the days it waits run out.",
         },
         {
           name: "Your settings",
-          says: "The language you read in, how you arranged your front page, what you chose to be told of, and what you were told.",
+          says: "The language you read in, how you arranged your front page, what you chose to be told of, what you were told, and when you read it.",
         },
         {
           name: "Your sign-ins",
@@ -1166,7 +1166,7 @@ export const en = {
       },
       standing: {
         name: "How it stands",
-        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs and what that offers to choose from, the model, the effort and the hours chosen for it, when its product's sign-in ends and when that was last told, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads. Of one that runs at the console, how far its runner is in its work, which the runner alone reads.",
+        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs and what that offers to choose from, the model, the effort and the hours chosen for it, when its product's sign-in ends, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads. Of one that runs at the console, how far its runner is in its work, which the runner alone reads.",
       },
       machine: {
         name: "Its machine",
@@ -1179,28 +1179,32 @@ export const en = {
       transcript: {
         name: "Its transcript",
         says: (supervisor: number, administrator: number) =>
-          `What its sessions were told, said and did. The account and whoever supervises it read the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody. What the account was sent, the account reads at any age, and whoever supervises it too while it is not delivered yet. A wake it keeps for itself for later, with its words and its hour, is kept until it comes, and whoever supervises the account reads it. What a session where the product works reports of a turn waits for the account's runner, which alone reads it, and its words are removed once the runner has them.`,
+          `What its sessions were told, said and did; and of each session when it began and ended, its product and model, and the machine it ran on. An administrator can take the words out of a part of it: who did, when and why then stands there instead. The account and whoever supervises it read the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody. What the account was sent, the account reads at any age, and whoever supervises it too while it is not delivered yet. A wake it keeps for itself for later, with its words and its hour, is kept until it comes, and whoever supervises the account reads it. What a session where the product works reports of a turn waits for the account's runner, which alone reads it, and its words are removed once the runner has them.`,
       },
       secrets: {
         name: "Its secrets",
         says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone. Beside each stand its name, the address of the service it is used at, when it was set and by whom, the day its value ends, and the sign-ins with it that were approved, by whom and when. A record says who set, read or removed one, or approved a sign-in with one or took that back, when, and through which agent. Whoever supervises the account reads all of this, and never a value.",
       },
     },
-    /** For whoever is no member and wrote to an agent account at a messenger: they read this group. */
+    /** For whoever is no member and wrote where an agent account reads, to it or not: they read this group. */
     outside: {
-      title: "If you write to an agent account from outside",
+      title: "If you write from outside where an agent account reads",
       who: {
         name: "Who this is about",
-        says: "Whoever writes to an agent account of this workspace at Slack or Discord without being a member here, and whoever wrote before them in the same conversation: a colleague at the messenger who never signed in to this console, a guest, someone of another organization in a shared channel. You have no account in this console.",
+        says: "Whoever writes at Slack or Discord, or anywhere else an agent account of this workspace takes messages, without being a member here. That is whoever writes to the account. It is also whoever writes in a channel or a conversation the account is in, though not to it, and whoever wrote a message that somebody else passes on there. It may be a colleague at the messenger who never signed in to this console, a guest, or someone of another organization in a shared channel. You have no account in this console.",
       },
       kept: {
         name: "What is kept",
         says: (earlier: number) =>
-          `Your messages, as the agent account was handed them. With a message goes what was written before it in the same thread, or outside a thread in the same channel or direct conversation, whoever wrote it: up to ${earlier} messages, and at Discord the one it answers. So words of yours may be kept though you never wrote to the account. Of messages handed over together, the beginning of a few is kept with a count of the rest, or only how many there were and where. What the agent reads of a conversation by itself is kept too. With each message stand the id the messenger gives your account, the conversation, and when it came; at Discord the name you show there as well, where a message mentions you. Of a file or a picture you send, its name is kept, and where the agent opened it, what it read or saw in it. Your e-mail address and the picture of your profile do not come with a message.`,
+          `Messages, as the agent account was handed them, a long one cut. What you write to the account is handed to it at once, or later together with others. With a message go up to ${earlier} written before it in the same thread, channel or conversation, whoever wrote them, and at Discord the one it answers. What anybody writes in a channel or a conversation the account is in is handed to it from time to time too, though nobody writes to the account: the beginning of a few messages, and how many there were. A message of yours that somebody passes on there is handed over with theirs. The agent also reads by itself, further back in a conversation or in a mailbox say, and what it read is kept.`,
+      },
+      beside: {
+        name: "What is kept with it",
+        says: "With each message, the id the messenger gives your account, the conversation, and when you wrote it. With a message somebody passed on, who wrote it only where the messenger says so, which Discord does not. At Discord, the name you show there, where a message mentions you. Of a file or a picture, its name, and where the agent opened it, what it read or saw in it. What you change or delete at the messenger afterwards stays here as it was handed over. Your e-mail address and the picture of your profile do not come with a message.",
       },
       goes: {
         name: "Where it goes",
-        says: "The agent reads it to answer. What it reads goes to the provider of the model it runs on, as part of its conversation, and stays in the account's transcript, the record of what it was told, said and did. The agent may also write of it in the tasks, comments and documents of this console.",
+        says: "The agent reads it for its work, and to answer. What it reads goes to the provider of the model it runs on, as part of its conversation, and stays in the account's transcript, the record of what it was told, said and did. The agent may also write of it in the tasks, comments and documents of this console.",
       },
       readers: {
         name: "Who reads it",
@@ -1213,7 +1217,7 @@ export const en = {
       },
       removal: {
         name: "Having it removed",
-        says: "Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then removes what it keeps of your account there: the messages handed to the agent account that hold its id, the parts of the transcript that name it, and the id where it stood with a number or a choice. A message of someone else that was handed over together with yours goes from the account's record with it. What stays is what a member or an agent wrote in the tasks, comments and documents here, what a member told the agent account, and what the agent read or said where your account is not named, such as what it read in a file of yours. For two days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. Not reached: old transcripts that whoever runs this console moved out of its database, and what the agent's own machine, the messenger and the model's provider hold. For the first two ask the same contact, and for the others the messenger and the provider themselves.",
+        says: "Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For two days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. Not reached: old transcripts that whoever runs this console moved out of its database, and what the agent's own machine, the messenger and the model's provider hold. For the first two ask the same contact, and for the others the messenger and the provider themselves.",
       },
     },
     readers: {

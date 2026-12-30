@@ -118,9 +118,12 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 
 ## What is kept of a writer, and its removal
 
-Of someone outside, the console keeps what a wake carries, in the account's record of signals and in its transcript: the id their messenger gives them, the conversation, when each message came, and the beginning of what they wrote, with the names of files and no file.
+Of someone outside, the console keeps what a wake carries, in the account's record of signals and in its transcript: the id their messenger gives them, the conversation, when each message was written, and what they wrote or the beginning of it, with the names of files.
+They need not have written to the account: a wake carries what was said before the message that woke it, whoever said it, a source gathers what is written where the account is a member or follows, and what somebody passes on is carried with their message, at Discord with no word of who wrote it.
+What the agent read by itself stands in the transcript besides, further back in a conversation or in a file it opened, a picture as it was shown to it.
+A message edited or deleted at the messenger afterwards stays as it was carried.
 Beside it are the account's word of the writer and, for a day, their id among the three who wrote most.
-An administrator removes all of it by that id, `console person erase --writer <source>:<account> --for-good` ([Erasing a member](../rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`"), which says what goes, what stays and what the console does not reach.
+An administrator removes what holds that id, `console person erase --writer <source>:<account> --for-good` ([Erasing a member](../rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`"), which says what goes, what stays and what the console does not reach.
 
 **The account's runner lets go of them too** ([ADR-0357](../../adr/workspace.md)), without being started again.
 It reads whom with the account's words (`WakeHost.removedWriters`), a digest each and never an id, and finds the writer by making the same digest of each one it knows.

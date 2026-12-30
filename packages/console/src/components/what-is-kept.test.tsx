@@ -42,7 +42,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(
       `whoever supervises it reads the last ${TRANSCRIPT_READ_DAYS} days of its transcript and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
     );
-    expect(text).toContain(`whoever wrote it: up to ${MAX_SAID_BEFORE} messages`);
+    expect(text).toContain(`With a message go up to ${MAX_SAID_BEFORE} written before it`);
     // No figure is written into a sentence of either language: each takes it as it is given.
     for (const pack of [ENGLISH, KOREAN]) {
       const { agent, outside, time } = pack.messages.kept;
@@ -87,6 +87,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
         ...[
           outside.who,
           outside.kept,
+          outside.beside,
           outside.goes,
           outside.readers,
           outside.time,
