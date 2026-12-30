@@ -476,6 +476,28 @@ describe("a name another member carries too", () => {
     expect(await namesOfLast(readerId)).toEqual([{ id: readerId, as: "lou" }]);
   });
 
+  it("goes where the console calls them, and not from a word that is spelled the same", async () => {
+    const readerId = await makeAgent(alice, { login: "acme-ann", handle: "ann", name: "Ann" });
+    const by = await accountOf(
+      await makeAgent(alice, { login: "acme-mail", handle: "mail", name: "Mail" }),
+    );
+    await sendSignal(h.database, {
+      account: await accountOf(readerId),
+      kind: "tell",
+      by: undefined,
+      source: "console",
+      key: undefined,
+      text: "@mail offers you a secret, mail.password. Its note: for mail.",
+      names: [calledInWords(by)],
+      set: undefined,
+      now: clock.now(),
+    });
+    expect((await erase(by.id)).namesLeft).toBe(false);
+    expect((await signalsTo(readerId)).at(-1)?.text).toBe(
+      `${ERASED_LOGIN} offers you a secret, mail.password. Its note: for mail.`,
+    );
+  });
+
   it("is answered as left where a message of before alone says it", async () => {
     const namesake = await makeAgent(alice, { login: "solo", handle: "namesake", name: "Two" });
     const id = await makeAgent(alice, { login: "acme-solo", handle: "solo", name: "Solo" });
