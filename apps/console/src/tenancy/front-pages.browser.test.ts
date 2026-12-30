@@ -6,6 +6,7 @@ import { REST_ROUTES } from "@skillcdn/console/api";
 import { FRONT_PAGES, FRONT_ROUTES } from "@skillcdn/console/front-door/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { listOpenInvitations, revokeInvitation } from "../db/control/invitations.js";
 import { freePort } from "../testing/browser-console.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { deploymentOf } from "../testing/workspaces.js";
@@ -262,14 +263,18 @@ describe("a browser at the front door", () => {
       await page.getByRole("listitem").filter({ hasText: note }).waitFor();
     }
     const rowOf = (note: string) => page.getByRole("listitem").filter({ hasText: note });
+    // The link of the last one made stands there to be copied.
+    const link = page.locator(".sc-copyable pre");
+    await link.waitFor();
     const asked: string[] = [];
-    const answers = [true, false];
+    const answers = [true, false, true];
     page.on("dialog", async (dialog) => {
       asked.push(dialog.message());
       await (answers.shift() === true ? dialog.accept() : dialog.dismiss());
     });
     await rowOf("Orchard team").getByRole("button").click();
     await rowOf("Orchard team").getByText("Taken back", { exact: true }).waitFor();
+    expect(await link.isVisible()).toBe(false);
     // Another stands in its place now: a press there asks by its name, and takes nothing back unasked.
     await rowOf("Harbor team").getByRole("button").click();
     expect(asked).toHaveLength(2);
@@ -277,6 +282,16 @@ describe("a browser at the front door", () => {
     expect(asked[1]).toContain("Harbor team");
     await rowOf("Harbor team").getByRole("button").waitFor();
     await rowOf("Harbor team").getByText("Open", { exact: true }).waitFor();
+    // One that a colleague takes back meanwhile says what became of it, and the list which.
+    const open = await listOpenInvitations(deployment.control, new Date());
+    const harbor = open.find(({ invitation }) => invitation.note === "Harbor team")?.invitation;
+    expect(await revokeInvitation(deployment.control, harbor?.id ?? "", new Date())).toBe("done");
+    await rowOf("Harbor team").getByRole("button").click();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "this invitation was used or taken back already" })
+      .waitFor();
+    await rowOf("Harbor team").getByText("Taken back", { exact: true }).waitFor();
     await alice.own.close();
   }, 120_000);
 

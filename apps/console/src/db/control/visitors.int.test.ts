@@ -155,7 +155,7 @@ describe("an invitation", () => {
     expect(await findInvitation(control(), hash, other, NOW)).toBeUndefined();
     // Whoever used it goes on finding it past its end, for as long as it is kept.
     expect(await findInvitation(control(), hash, by, after(30))).toBeDefined();
-    expect(await revokeInvitation(control(), id, NOW)).toBe(false);
+    expect(await revokeInvitation(control(), id, NOW)).toBe("not_open");
   });
 
   it("is not spent where the row it was to make is another's", async () => {
@@ -181,7 +181,7 @@ describe("an invitation", () => {
       ),
     ).toBe("invitation_spent");
     const back = await invite();
-    expect(await revokeInvitation(control(), back.id, NOW)).toBe(true);
+    expect(await revokeInvitation(control(), back.id, NOW)).toBe("done");
     expect(await findInvitation(control(), back.hash, bob, NOW)).toBeUndefined();
     expect(await insertWorkspaceRow(control(), rowOf("back"), { id: back.id, by: bob })).toBe(
       "invitation_spent",
@@ -221,7 +221,7 @@ describe("an invitation", () => {
       byAt: "gh",
       made: row.id,
     });
-    expect(await revokeInvitation(control(), back.id, NOW)).toBe(true);
+    expect(await revokeInvitation(control(), back.id, NOW)).toBe("done");
     expect(await keptOf(back.id)).toEqual({ ...NOBODY, forAt: "gh", made: null });
     // Over by the clock alone, which writes nothing: the worker's next look takes it.
     expect(await keptOf(over.id)).toMatchObject({ for: "Bob" });
@@ -277,7 +277,7 @@ describe("an invitation", () => {
     expect(await removeWorkspaceRow(control(), row.id, act)).toBe(true);
     expect(await keptOf(id)).toEqual({ ...NOBODY, forAt: "gh", made: row.id });
     expect(await findInvitation(control(), hash, bob, NOW)).toBeUndefined();
-    expect(await revokeInvitation(control(), id, NOW)).toBe(false);
+    expect(await revokeInvitation(control(), id, NOW)).toBe("not_open");
     expect(await insertWorkspaceRow(control(), rowOf("another"), { id, by: bob })).toBe(
       "invitation_spent",
     );

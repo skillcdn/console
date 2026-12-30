@@ -127,20 +127,23 @@ export function InviteForm(
   props: InviteFieldsProps & {
     /** The one just made, whose link is shown this once. */
     readonly made?: OperatorMadeInvitation | undefined;
+    /** Whether that one opens for nobody any more: its link is no longer there to be copied. */
+    readonly over?: boolean | undefined;
   },
 ) {
   const words = useFrontWords().invite;
   const { made } = props;
+  const link = props.over === true ? undefined : made;
   const heading = useHeadingOf(made?.invitation.id ?? "none");
   return (
     <Pane title={words.new} heading={heading}>
-      <Said>{made === undefined ? undefined : `${words.made.title}. ${words.made.body}`}</Said>
-      {made !== undefined && (
+      <Said>{link === undefined ? undefined : `${words.made.title}. ${words.made.body}`}</Said>
+      {link !== undefined && (
         <Callout title={words.made.title} inRegion>
           <p>{words.made.body}</p>
           <div className="sc-copyable">
-            <pre className="sc-code">{made.url}</pre>
-            <CopyButton key={made.url} text={made.url} size="sm" />
+            <pre className="sc-code">{link.url}</pre>
+            <CopyButton key={link.url} text={link.url} size="sm" />
           </div>
         </Callout>
       )}

@@ -388,6 +388,8 @@ export const ko: Messages = {
     "invitation.no_room":
       "지금은 워크스페이스를 더 만들 자리가 없습니다. 초대한 사람에게 알려 주세요.",
     "invitation.not_now": "지금은 워크스페이스를 만들지 못했습니다. 1분 뒤 다시 시도하세요.",
+    "invitation.not_open":
+      "바뀐 것은 없습니다. 이미 썼거나 취소된 초대입니다. 어느 쪽인지는 목록에 있습니다.",
     "invitation.too_many": "초대를 너무 많이 시도했습니다. 1분 뒤 다시 시도하세요.",
     "invitation.unknown": "기간이 끝났거나, 이미 썼거나, 다른 계정에 보낸 초대입니다.",
     "visitor.required": "계속하려면 로그인하세요.",

@@ -199,15 +199,20 @@ describe("an operator's invitations", () => {
 
   it("show the link of the one just made, once and to be copied", () => {
     const url = "https://console.example.com/new?code=cns_w_made-up";
-    const html = drawn(
-      <InviteForm
-        sets={[{ name: "default", bounds: {} }]}
-        busy={false}
-        made={{ invitation, url }}
-        onSubmit={nothing}
-      />,
-    );
+    const form = (over: boolean) =>
+      drawn(
+        <InviteForm
+          sets={[{ name: "default", bounds: {} }]}
+          busy={false}
+          made={{ invitation, url }}
+          over={over}
+          onSubmit={nothing}
+        />,
+      );
+    const html = form(false);
     expect(html).toContain(`<pre class="sc-code">${url}</pre>`);
+    // Taken back since, it is the last thing to send to anybody.
+    expect(form(true)).not.toContain(url);
     // One set is no choice.
     expect(html).not.toContain("<select");
     expect(

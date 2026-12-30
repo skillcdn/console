@@ -776,9 +776,19 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
 
   app.delete("/invitations/:id", async (c) => {
     const id = c.req.param("id");
-    return UUID.test(id) && (await revokeInvitation(theirs(c), id, clock.now()))
-      ? c.body(null, 204)
-      : nothing(c);
+    switch (UUID.test(id) ? await revokeInvitation(theirs(c), id, clock.now()) : "unknown") {
+      case "done":
+        return c.body(null, 204);
+      case "not_open":
+        // Said by a word of its own: whoever takes one back that leaked has to know it was used.
+        return refuse(
+          c,
+          "invitation.not_open",
+          "The invitation was used or taken back already: the list says which.",
+        );
+      default:
+        return nothing(c);
+    }
   });
 
   app.get("/record", takes(recordQuery), async (c) => {

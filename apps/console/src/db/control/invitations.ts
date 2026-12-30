@@ -193,12 +193,15 @@ export async function noteInvitationRefused(
   return rows.length === 1;
 }
 
+/** What came of taking an invitation back: it is taken back now, it was used or taken back before, or there is none of that id. */
+export type TakenBack = "done" | "not_open" | "unknown";
+
 /** Takes an invitation back, where it has made no workspace: whoever opens it is told it is over. */
 export async function revokeInvitation(
   control: ControlDatabase,
   id: string,
   now: Date,
-): Promise<boolean> {
+): Promise<TakenBack> {
   return controlDrizzleOf(control).transaction(async (tx) => {
     const [row] = await tx
       .update(workspaceInvitations)
@@ -212,7 +215,11 @@ export async function revokeInvitation(
       )
       .returning({ limitSet: workspaceInvitations.limitSet });
     if (row === undefined) {
-      return false;
+      const kept = await tx
+        .select({ id: workspaceInvitations.id })
+        .from(workspaceInvitations)
+        .where(eq(workspaceInvitations.id, id));
+      return kept.length === 0 ? "unknown" : "not_open";
     }
     await writeOperatorAct(control, tx, {
       act: "invitation revoke",
@@ -220,7 +227,7 @@ export async function revokeInvitation(
       detail: { set: row.limitSet ?? "default" },
       now,
     });
-    return true;
+    return "done";
   });
 }
 

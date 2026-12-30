@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -431,7 +431,11 @@ describe("an invitation", () => {
 
     const back = `${OPERATOR_ROUTES.invitations}/${made.invitation.id}`;
     expect((await ask("DELETE", back)).status).toBe(204);
-    expect((await ask("DELETE", back)).status).toBe(404);
+    const twice = await ask("DELETE", back);
+    expect(twice.status).toBe(409);
+    expect(codeOf(twice)).toBe("invitation.not_open");
+    const none = `${OPERATOR_ROUTES.invitations}/${randomUUID()}`;
+    expect((await ask("DELETE", none)).status).toBe(404);
     // It opens for nobody now, and nobody's login is kept nor said with it.
     const after = operatorInvitationsSchema.parse(
       (await ask("GET", OPERATOR_ROUTES.invitations)).json(),

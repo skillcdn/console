@@ -221,6 +221,7 @@ export const FRONT_DOOR_REFUSALS = {
   "invitation.no_address": 503,
   "invitation.no_room": 503,
   "invitation.not_now": 503,
+  "invitation.not_open": 409,
 } as const;
 
 const STATUSES = { ...REFUSALS, ...FRONT_DOOR_REFUSALS };

@@ -55,6 +55,7 @@ import {
   MAKING_STEPS,
   type OperatorAct,
   type OperatorFigures,
+  type OperatorInvitation,
   type OperatorMadeInvitation,
   type OperatorRecord,
   type OperatorWorkspace,
@@ -761,6 +762,25 @@ function InvitationsPage(props: OperatorPageProps) {
     ({ id, standing }) => id === asked && standing === "revoked",
   );
   const heading = useHeadingOf(taken?.id ?? "none");
+  const { again } = list;
+  const takeBack = ({ id }: OperatorInvitation): void => {
+    setAsked(undefined);
+    void taking
+      .act(
+        () => client.takeBack(id),
+        () => setAsked(id),
+      )
+      .then((went) => {
+        // Where it is not taken back the list says what became of it.
+        if (!went) {
+          again();
+        }
+      });
+  };
+  /** Whether the one just made opens for nobody any more, as its row says. */
+  const over = list.value?.items.some(
+    ({ id, standing }) => id === made?.invitation.id && standing !== "open",
+  );
   return (
     <>
       <div className="sc-page-head">
@@ -777,6 +797,7 @@ function InvitationsPage(props: OperatorPageProps) {
                 busy={making.busy}
                 error={making.error}
                 made={made}
+                over={over}
                 onSubmit={(asked) => void making.act(() => client.invite(asked), setMade)}
               />
             ) : (
@@ -790,10 +811,7 @@ function InvitationsPage(props: OperatorPageProps) {
                 items={items}
                 hrefOf={FRONT_PAGES.operatorWorkspace}
                 busy={taking.busy}
-                onTakeBack={({ id }) => {
-                  setAsked(id);
-                  void taking.act(() => client.takeBack(id));
-                }}
+                onTakeBack={takeBack}
               />
               <ShowMore
                 rest={next === null ? 0 : undefined}
