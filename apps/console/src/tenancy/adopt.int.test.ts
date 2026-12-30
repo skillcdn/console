@@ -669,6 +669,48 @@ describe("an adoption that stops at a step", () => {
     await heldApart(inRows, "door");
   }, 120_000);
 
+  it("says who stands there too where the console's database lets nobody in, and has written nothing", async () => {
+    const single = await copyOf("shut_door");
+    const { admin, control, run } = inRows;
+    const stands = `console_test_${run}_stands`;
+    const password = randomBytes(18).toString("base64url");
+    inRows.dropLater("role", stands);
+    await admin.query(`create role ${stands} login password '${password}'`);
+    const connectionString = inRows.urlOf("postgres", stands, password);
+    const [holds, waits] = [new Client({ connectionString }), new Client({ connectionString })];
+    await Promise.all([holds.connect(), waits.connect()]);
+    // A drop that waits for whoever holds the lock lets nobody in meanwhile. It is refused then.
+    await holds.query(
+      `begin; alter role current_user in database "${single.database}" set work_mem = '4MB'`,
+    );
+    const dropping = waits.query(`drop database "${single.database}"`).catch(() => {});
+    try {
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin.query(
+                "select 1 from pg_stat_activity where usename = $1 and wait_event_type = 'Lock'",
+                [stands],
+              )
+            ).rows,
+          { timeout: 20_000, interval: 50 },
+        )
+        .toHaveLength(1);
+      expect(await adopt(inRows, single, { slug: "shut-door" })).toMatchObject({
+        refused: true,
+        said: expect.stringMatching(
+          `; somebody at the server, the role "${stands}", holds or waits for a lock on "${single.database}", and whoever connects there may wait for as long as it does; mend it, as a superuser, with: select pg_terminate_backend\\(pid\\) from pg_stat_activity where usesysid = [0-9]+ and pid in \\([0-9]+, [0-9]+\\)`,
+        ),
+      });
+      expect(await findWorkspaceRow(control, { slug: "shut-door" })).toBeUndefined();
+    } finally {
+      await holds.end();
+      await dropping;
+      await waits.end();
+    }
+  }, 120_000);
+
   it("keeps the secret it came with until every value opens under its own, and goes on from there", async () => {
     const single = await copyOf("held_up");
     const within = async (...statements: string[]) =>
