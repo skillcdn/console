@@ -28,7 +28,7 @@ import {
   type PluginSqlClient,
   type RecordSchema,
 } from "@skillcdn/console/plugin";
-import { lineKept } from "./frames.js";
+import { beginningOf, lineKept } from "./frames.js";
 import type { FromWorker, PluginCall, ToWorker, WireError } from "./protocol.js";
 import { CALL_BYTES_AT_MOST, tooLarge } from "./protocol.js";
 
@@ -296,19 +296,20 @@ function contextOf(
         return asCaller(undefined);
       },
     },
-    // Cut here already: what is handed over as it was made waits for the host's main thread as long as it is.
     log: {
-      info: (message, fields) =>
-        post({ t: "log", level: "info", ...lineKept(String(message), fields) }),
-      warn: (message, fields) =>
-        post({ t: "log", level: "warn", ...lineKept(String(message), fields) }),
-      error: (message, fields) =>
-        post({ t: "log", level: "error", ...lineKept(String(message), fields) }),
+      info: (message, fields) => log("info", message, fields),
+      warn: (message, fields) => log("warn", message, fields),
+      error: (message, fields) => log("error", message, fields),
     },
     now: () => new Date(),
     language: call.language,
     signal,
   };
+}
+
+/** Hands a line over, cut here already: one as it was made would wait for the host's main thread as long as it is. */
+function log(level: "info" | "warn" | "error", message: unknown, fields: unknown): void {
+  post({ t: "log", level, ...lineKept(String(message), fields) });
 }
 
 function errorOf(error: unknown): WireError {
@@ -319,12 +320,8 @@ function errorOf(error: unknown): WireError {
     return { code: error.code, message: error.message, data: error.data };
   }
   // The message is the plugin's own and may say anything; it goes to the log, never to the caller.
-  post({
-    t: "log",
-    level: "error",
-    message: "the plugin's code failed",
-    fields: { error: error instanceof Error ? `${error.name}: ${error.message}` : String(error) },
-  });
+  const said = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  log("error", "the plugin's code failed", { error: beginningOf(said) });
   return { code: "plugin.failed", message: "the plugin's code failed" };
 }
 

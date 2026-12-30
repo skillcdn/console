@@ -156,16 +156,23 @@ export function sizeOfValue(value: unknown): number | undefined {
   return walk(value, 0) && size <= VALUE_SIZE_AT_MOST ? size : undefined;
 }
 
-/** How much of the message of a line a plugin logs is kept, in characters. */
+/** How much of the message of a line a plugin logs is kept, in characters, and of what it failed with. */
 export const LOG_MESSAGE_CHARS_AT_MOST = 2_000;
 /** What the fields of a line a plugin logs may come to; past it the line is kept without them. */
 const LOG_FIELDS_SIZE_AT_MOST = 16 * 1024;
 
+/** The beginning of what a plugin says, as much as a line keeps of it. */
+export const beginningOf = (words: string): string =>
+  words.length > LOG_MESSAGE_CHARS_AT_MOST
+    ? `${words.slice(0, LOG_MESSAGE_CHARS_AT_MOST)}…`
+    : words;
+
 /**
  * What is kept of a line a plugin logs: its message cut, and fields that come to more than a
- * line holds, or are none, left out. The thread cuts a line as it hands it over and the host as it
- * writes it, so that none waits anywhere as long as the plugin made it, and the parent cuts what
- * it reads once more, since a thread can write past its host.
+ * line holds, or are none, left out. The thread cuts every line as it hands it over, so that none
+ * waits anywhere as long as the plugin made it, and the parent cuts what it reads once more: a
+ * plugin's code can post to its host, and write past it, by itself. The host does not cut: what is
+ * posted to it that no frame holds it leaves out, and anything shorter is the parent's to cut.
  */
 export function lineKept(
   message: string,
@@ -174,10 +181,7 @@ export function lineKept(
   const kept = fields ?? {};
   const size = isRecord(kept) ? sizeOfValue(kept) : undefined;
   return {
-    message:
-      message.length > LOG_MESSAGE_CHARS_AT_MOST
-        ? `${message.slice(0, LOG_MESSAGE_CHARS_AT_MOST)}…`
-        : message,
+    message: beginningOf(message),
     fields:
       isRecord(kept) && size !== undefined && size <= LOG_FIELDS_SIZE_AT_MOST
         ? kept

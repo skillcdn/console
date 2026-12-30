@@ -205,6 +205,22 @@ export default {
     throw: command("Fails with a detail nobody should read.", async () => {
       throw new Error("the secret detail");
     }),
+    throwLong: command("Fails with more than a frame holds.", async () => {
+      throw new Error(`the page said ${"y".repeat(12 * 1024 * 1024)}`);
+    }),
+    postLong: command("Posts a line no frame holds to its host by itself.", async (ctx) => {
+      // The thread's port, which no module gives a plugin: taken as the console's own code posts by it.
+      const { postMessage } = MessagePort.prototype;
+      let port;
+      MessagePort.prototype.postMessage = function (...args) {
+        port = this;
+        return postMessage.apply(this, args);
+      };
+      ctx.log.info("a line");
+      MessagePort.prototype.postMessage = postMessage;
+      port.postMessage({ t: "log", level: "info", message: "y".repeat(12 * 1024 * 1024) });
+      return { text: "posted" };
+    }),
     refuse: command("Refuses in its own words.", async () => {
       const error = new Error("Ten days at most.");
       error.name = "PluginError";

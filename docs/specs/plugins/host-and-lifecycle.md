@@ -47,7 +47,7 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   Nor does the host: a call on `ctx` that no frame holds is refused to the plugin as `plugin.too_many`, and an answer that none holds fails its call so ([ADR-0284](../../adr/plugins.md)).
   Every value read is walked first, each place it stands counted, a shared reference and a cycle each time they are met: past a million places, 256 levels, or twice a frame's bytes in characters and binary bytes, or of a kind V8 does not read back, it is no message; a call on `ctx` carries 32 arguments at most.
   An answer over the bound of a message fails its call.
-  A line a plugin logs is cut to 2,000 characters, its fields left out past 16 KiB, as its thread hands it over, and counted among its lines a minute before the host writes it; both once more as the console reads it, wherever in the host it was written.
+  A line a plugin logs is cut to 2,000 characters, its fields left out past 16 KiB, as its thread hands it over, one that says what its code failed with too, and counted among its lines a minute before the host writes it; both once more as the console reads it, wherever in the host it was written.
   What a thread hands over is its own until the console has read it: what waits in its host's channel counts with the bytes the thread holds, and is looked at for every 64 MiB that are written besides.
   Whose a host is stands in the machine's list of processes, `--plugin=<key>` at the end of its line and, where a deployment holds several workspaces, `--workspace=<id>` after it.
   With `LOG_LEVEL=debug` the log says each start and end of one, `the plugin's host is started` and `the plugin's host is gone`, with the process's number as `hostPid`.

@@ -449,6 +449,26 @@ describe("the plugin host", () => {
     });
   });
 
+  it("fails the one call whose code fails with more than a frame holds, and keeps the beginning of what it said", async () => {
+    const before = threadsEnded.length;
+    const beside = evil("slow", 2_000);
+    expect(await evil("throwLong", 20_000)).toEqual({
+      ok: false,
+      error: { code: "plugin.failed", message: "the plugin's code failed" },
+    });
+    // The other call in the same host was never cut off by it.
+    expect(await beside).toEqual({ ok: true, value: { text: "aborted" } });
+    const said = logs.filter((line) => String(line.error).startsWith("Error: the page said yyy"));
+    expect(said.map((line) => String(line.error).length)).toEqual([2_001]);
+    // What its code posts past the console's own words for it is left out, where no frame holds it.
+    expect(await evil("postLong", 20_000)).toEqual({ ok: true, value: { text: "posted" } });
+    expect(await evil("ok")).toMatchObject({ ok: true });
+    expect(threadsEnded.slice(before)).toEqual([]);
+    expect(logs.filter((line) => String(line.msg).includes("wrote what is no message"))).toEqual(
+      [],
+    );
+  }, 60_000);
+
   it("carries a call on ctx to the parent, and the parent's refusal back", async () => {
     expect(await evil("secret")).toEqual({ ok: true, value: { text: "deadbeef" } });
     expect(contextCalls.at(-1)).toMatchObject({

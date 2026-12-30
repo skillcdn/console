@@ -231,10 +231,10 @@ class PluginThread {
           this.minute = minute;
           this.lines = 0;
         }
-        this.lines += 1;
-        // One more than are kept, by which the parent says that the rest of them is not.
-        if (this.lines <= LOG_LINES_A_MINUTE + 1) {
-          send(message);
+        // One more than are kept, by which the parent says that the rest of them is not: those that
+        // were written, as the parent counts them.
+        if (this.lines <= LOG_LINES_A_MINUTE && sendWithin(message)) {
+          this.lines += 1;
         }
         return;
       }
