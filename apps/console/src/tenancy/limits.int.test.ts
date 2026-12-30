@@ -9,6 +9,7 @@ import {
 import { DEFAULT_QUOTAS, quotasOf } from "../quotas.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
+import { limitsMark } from "./limits.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
 // What a workspace is held to (ADR-0365), against a real control database: the operator's word
@@ -229,6 +230,31 @@ describe("admin workspace limits", () => {
     expect(last?.before).toBe(middle?.after);
     expect(last?.after).toBe(`default people=${(await rowOf("acme")).limits?.people}`);
     await limits("acme", "--clear");
+  });
+});
+
+describe("the mark of what a workspace is held to", () => {
+  it("is another where the set, a bound or the end alone is, and the same in whatever order they are kept", () => {
+    type Held = Parameters<typeof limitsMark>[0];
+    const markOf = (over: Partial<Held> = {}) =>
+      limitsMark({
+        limitSet: "large",
+        limits: { people: 40, projectsPerWorkspace: 3 },
+        limitsUntil: new Date("2031-05-01T00:00:00.000Z"),
+        ...over,
+      });
+    const marks = [
+      markOf(),
+      markOf({ limitSet: null }),
+      markOf({ limits: { people: 41, projectsPerWorkspace: 3 } }),
+      markOf({ limits: { people: 40 } }),
+      // One this image does not read counts as those it does.
+      markOf({ limits: { people: 40, projectsPerWorkspace: 3, ofALaterVersion: 1 } }),
+      markOf({ limitsUntil: new Date("2031-06-01T00:00:00.000Z") }),
+      markOf({ limitsUntil: null }),
+    ];
+    expect(new Set(marks).size).toBe(marks.length);
+    expect(markOf({ limits: { projectsPerWorkspace: 3, people: 40 } })).toBe(markOf());
   });
 });
 
