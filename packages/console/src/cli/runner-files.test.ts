@@ -85,6 +85,7 @@ describe("what a wake source kept, as its file says it", () => {
         message: (text) => /^[0-9]{19}$/.test(text),
         before: (one, other) => one < other,
         writtenAt: () => now,
+        direct: () => true,
         who: (one) => one,
         where: (one) => one,
       },

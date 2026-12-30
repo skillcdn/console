@@ -22,20 +22,23 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 - **What a read finds is taken message by message.**
   After a while in which nothing listened ([Wake sources](wake-sources.md), "One wake a place"), and where a gathering's read finds what was said to the account, each message a wake is owed still is taken by its writer, the oldest first, as an event of it would have been.
   An outsider's is counted and held for the hand-over, every one the read holds, the latest two hundred of a place, or left by the account's word; the latest of the others is the place's one wake, whoever wrote after it there and however many.
-  Past the two hundred, or where more was written there than the read reached, the next hand-over says so of the place, before it names any writer: `More was written than was read in the channel <id>. Read there: console agent messages <source>:<place>`.
+  Past the two hundred, or where more was written there than the read reached, the next hand-over says so of the place, before it names any writer: `More was written than was read in the channel <id>, 2 hours ago. Read there: console agent messages <source>:<place>`.
+  The moment is that of the first message the read held there, since a mark alone raises no wake and may wait for days.
   It says that of five places and counts the others, whoever wrote there is kept by name still or not, and a runner started again says it as well (`out:more:<place>`); the account's own later word in a direct conversation or a thread ends it, as it ends the wait of what was written before it.
-  Several of an outsider's that would each have woken at once are that one wake, and count once.
-  In a live place an outsider's takes that wake from a member's message no more than three before its own, which it carries; where more were written since, the member's message wakes and theirs wait for the hand-over.
+  An outsider's never takes a member's wake, however little stands between the two and in a live place too: the member's message wakes, and theirs wait for the hand-over.
+  Where nobody else's wakes in a live place, all of theirs that would each have woken at once are one wake, for the latest, and count once.
   The runner's line of the read says what became of them after its wakes: `..., 1 wake raised, 5 messages gathered by who wrote, for the hand-over`, or `..., 1 message left by the account's word of who wrote`.
 - **The console is asked of all of them at once.**
   Every writer it said nothing of yet is asked of within one wait of five seconds, a hundred accounts a question and four questions side by side, each writer first by the workspace or the server the message is of.
   Whoever it did not answer for by then, for one of their accounts, is not asked of again for a minute, unless an answer it did give says a supervisor.
-  A message of such a writer wakes only where nobody's does whom it did answer for; otherwise it is held for the hand-over, so that a console that takes its time hides nobody's message.
+  A message of such a writer takes no wake from anybody it did answer for, nor from a webhook or an app: where one of those wakes, what stands behind it is looked at again as soon as the console took that wake, and whoever it did not answer for is asked of once more.
+  A supervisor's or a member's message then wakes in a wake of its own; where the console still says nothing, the latest of those it says nothing of does.
+  Every other message of such a writer is held for the hand-over, whose line says of them `of whom the console said nothing in time`, until a wake carried it: a console that is away or takes its time hides nobody's message.
 - **Who a writer is.**
   The console is asked first, as for a wake's own line ([ADR-0164](../../adr/messenger.md)), once for both, and within one wait of five seconds: a supervisor, a member, nobody it knows, or nothing.
   Nothing is two answers.
   **Told nothing**, no plugin having said whose the accounts of that workspace or server are, the writer wakes at once: a workspace that says nothing of its messenger's accounts is woken as it was.
-  **Not answered**, in time or at all, the writer wakes at once too, and nobody is left by the account's word then (`--off` below): a supervisor of the account may be the writer, so what they wrote is gathered until the console says who they are.
+  **Not answered**, in time or at all, the writer wakes at once too, by the rule above where a read found the message, and nobody is left by the account's word then (`--off` below): a supervisor of the account may be the writer, so what they wrote is gathered until the console says who they are.
   What was said of a writer is gone by for ten minutes, and what could not be said, either way, for one.
   - **At Slack**, of an account the console knows nobody for: one of another workspace than the member's own is outside; one of its own is asked of Slack (`users.info`, with the member's token and the scope `users:read`), and is outside where Slack says a guest of one channel or of several, or an account of another organization (`is_restricted`, `is_ultra_restricted`, `is_stranger`).
     Where Slack does not say, the store keeping no token, the token no such scope or the answer not read, the writer is taken as a full member, asked again a minute on, and the runner writes one line a reason: `the slack wake source could not ask whether a member is a guest of the workspace (missing_scope): it takes each as a full member until the account's token reads users.info`.
@@ -112,6 +115,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 - **What is kept.**
   Counts, ids and moments under names that begin `out:`, among what the source keeps: the day's counts, a line a writer, with its wakes of the last hour by the minute, two digits each, and a line a writer's place, the latest hundred and fifty of each.
   Past them the oldest writer goes, and of the places the oldest in which nothing waits, or else the oldest of the writer who holds the most, so that no writer's many places put another's out, and a direct conversation, where nobody else answers, only where no other place is kept; what waited there is counted on, unnamed (`200 messages of 150 writers or more`).
+  A runner started again knows a direct conversation too, by its id at Slack and at Discord by those the source keeps.
   Each line is within the two hundred characters the runner reads back of its file, a whole hour of wakes among them, so a runner started again keeps every bound.
   No word of a message is kept: the beginnings a hand-over carries are held in memory, so a runner started again hands over the counts and where to read.
   A message a messenger sends twice is counted once.

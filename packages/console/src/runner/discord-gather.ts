@@ -438,7 +438,10 @@ export async function raiseDiscordGathered(
     for (const one of gathered.own) {
       saidTo.own(one.channel, one.message);
     }
-    for (const place of saidTo.places()) {
+    const said = saidTo.places();
+    /** The places a wake went up of in this hand-over, and that are looked at once more. */
+    const twice = new Set<string>();
+    for (const [index, place] of said.entries()) {
       // The latest there that is owed a wake, as the read after a gap chooses it: one that
       // woke already, or that a wake counted as said to the agent, leaves the wake to the
       // latest before it that the agent has nothing of.
@@ -456,6 +459,8 @@ export async function raiseDiscordGathered(
         servers,
         reading,
         new Map(),
+        undefined,
+        twice.has(place),
       );
       const heard = taken !== undefined ? taken.wakes : latest.bare === true ? undefined : latest;
       if (heard === undefined) {
@@ -481,6 +486,10 @@ export async function raiseDiscordGathered(
       }
       if (has !== true) {
         return;
+      }
+      if (taken?.again !== undefined) {
+        twice.add(place);
+        said.splice(index + 1, 0, place);
       }
     }
     // No read was answered: nothing is known of any channel, nothing is said, and every note stays.

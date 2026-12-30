@@ -49,6 +49,8 @@ const SHAPE: OutsiderShape = {
   message: (text) => /^[0-9]{1,15}$/.test(text),
   before: (one, other) => Number(one) < Number(other),
   writtenAt: (message) => Number(message),
+  // As a messenger whose source keeps the direct conversations it heard in.
+  direct: (place, kept) => kept.has(`direct:${place}`),
   who: (writer) => `the account ${writer}`,
   where: (place) => `the place ${place}`,
 };
@@ -1288,7 +1290,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
 
   it("says of a place that more was written there than the read reached, once, however many wrote there", async () => {
     const more =
-      "More was written than was read in the channel P1. Read there: console agent messages chat:P1";
+      "More was written than was read in the channel P1, 9 days ago. Read there: console agent messages chat:P1";
     for (const many of [1, 140, 160, 230]) {
       let takes = false;
       const t = desk({ takes: () => takes });
@@ -1301,6 +1303,8 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
       }
       // Whoever wrote first there is kept by name no more, and a wake carried what they wrote.
       t.outside.brought("P1", [String(T0 + 1)]);
+      // It raises no wake by itself, and says of when it is, however long after that is.
+      await t.pass(9 * 24 * HOUR);
       t.take("W900", "P2", "outsider");
       await t.outside.handOver(t.host);
       expect(t.raised).toHaveLength(0);
@@ -1333,7 +1337,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(lines).toEqual([
       ...[1, 3, 4, 5, 6].map(
         (place) =>
-          `More was written than was read in the place P${place}. Read there: console agent messages chat:P${place}`,
+          `More was written than was read in the place P${place}, 1 second ago. Read there: console agent messages chat:P${place}`,
       ),
       "More was written than was read in 2 places more, not named here: read them at the messenger",
     ]);
@@ -1402,6 +1406,21 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(lines[0]).toContain("501 messages of 150 writers");
     expect(lines[1]).toContain("the account W1, outside the console, 1 message in the direct");
     expect(t.text(t.raised[0])).toContain("> Your payment page is down.");
+    // So does a runner started again before they wrote, which heard nothing there itself: it
+    // goes by what the source keeps, and names whoever wrote directly first.
+    const before = desk();
+    for (let writer = 2; writer <= 61; writer += 1) {
+      before.take(`W${writer}`, `P${writer}`, "outsider", { direct: false, where: "the channel" });
+    }
+    before.take("W1", "P1", "outsider");
+    const again = desk({ kept: new Map([...before.kept, ["direct:P1", String(before.now())]]) });
+    for (let writer = 102; writer <= 351; writer += 1) {
+      for (const place of [writer, writer + 1000]) {
+        again.take(`W${writer}`, `P${place}`, "outsider", { direct: false, where: "the channel" });
+      }
+    }
+    await again.outside.handOver(again.host);
+    expect(again.lines(again.raised[0])[1]).toContain("the account W1, 1 message in the place P1,");
     // Where nothing else is kept, the oldest of them goes as any does.
     const direct = desk();
     for (let writer = 1; writer <= OUTSIDERS_PLACES_MOST + 1; writer += 1) {
@@ -1822,7 +1841,7 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
     if (over.live === true) {
       outside.own("P1", t.now());
     }
-    const ones = Array.from({ length: over.strangers + 1 }, (_, at) => ({
+    let ones = Array.from({ length: over.strangers + 1 }, (_, at) => ({
       writer: `W${at + 1}`,
       message: String(T0 - HOUR + at * 1000),
     }));
@@ -1833,45 +1852,56 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
       }));
     const quiet = new Map<string, "gathered" | "left">();
     const live = new AbortController().signal;
-    const going = wakesAmong(
-      host,
-      SHAPE,
-      ones,
-      ({ writer, message }) => ({
-        writer,
-        place: "P1",
-        within: "P1",
-        message,
-        waits: false,
-        whole: true,
-        name: message,
-        accounts: () => accounts(writer),
-      }),
-      async ({ writer, message }, how) => {
-        const was = outside.stood(writer);
-        const said = was ?? (await consoleStands(host, accounts(writer), [], live));
-        const stands = said === "stranger" ? "outsider" : said;
-        outside.stands(writer, stands);
-        return outside.take({
+    const look = (behind: boolean) =>
+      wakesAmong(
+        host,
+        SHAPE,
+        ones,
+        ({ writer, message }) => ({
           writer,
           place: "P1",
+          within: "P1",
           message,
-          stands,
           waits: false,
-          direct: false,
-          who: `the account ${writer}`,
-          where: "the channel P1",
-          words: "Hello.",
-          ...how,
-        });
-      },
-      quiet,
-      { signal: live, gap: { more: false } },
-    );
-    if (over.takes !== undefined) {
-      await t.pass(10_000);
+          whole: true,
+          name: message,
+          accounts: () => accounts(writer),
+        }),
+        async ({ writer, message }, how) => {
+          const was = outside.stood(writer);
+          const said = was ?? (await consoleStands(host, accounts(writer), [], live));
+          const stands = said === "stranger" ? "outsider" : said;
+          outside.stands(writer, stands);
+          return outside.take({
+            writer,
+            place: "P1",
+            message,
+            stands,
+            waits: false,
+            direct: false,
+            who: `the account ${writer}`,
+            where: "the channel P1",
+            words: "Hello.",
+            ...how,
+          });
+        },
+        quiet,
+        { signal: live, gap: { more: false }, behind },
+      );
+    // As its source raises it: the one that wakes, and what stands behind it looked at once more
+    // where the console did not answer for everybody there.
+    const wakes: (string | undefined)[] = [];
+    for (let again = true; again; ) {
+      const going = look(wakes.length > 0);
+      if (over.takes !== undefined) {
+        await t.pass(10_000);
+      }
+      const among = await going;
+      wakes.push(among?.wakes?.writer);
+      again = among?.again !== undefined;
+      ones = ones.filter(({ writer }) => Number(writer.slice(1)) > Number(wakes.at(-1)?.slice(1)));
     }
-    return { t, asked, atOnce, outside, quiet, wakes: (await going)?.wakes?.writer };
+    return { t, asked, atOnce, outside, quiet, wakes };
   }
   /** What the console says of an account: the first writer is a supervisor of the agent's, by the first workspace alone, and nobody else is anybody's. */
   const saidOf = (one: WakeAccount): WakeWriter => ({
@@ -1899,10 +1929,17 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
         takes,
       });
       const row = `${strangers} strangers, ${workspaces} workspaces, ${takes} ms`;
-      expect(wakes, row).toBe("W1");
+      // Where it answered for everybody within the two looks, the supervisor's alone wakes, and
+      // else the latest of those it did not answer for besides.
+      const late = takes === 2000;
+      expect(
+        wakes.filter((one) => one !== undefined),
+        row,
+      ).toEqual(late ? ["W1", "W200"] : ["W1"]);
       // Nobody's message is lost behind it: each waits for the hand-over.
-      expect(outside.counts().waiting, row).toBe(strangers);
-      expect([...quiet.values()], row).toEqual(Array(strangers).fill("gathered"));
+      const waiting = strangers - (late ? 1 : 0);
+      expect(outside.counts().waiting, row).toBe(waiting);
+      expect([...quiet.values()], row).toEqual(Array(waiting).fill("gathered"));
       // Every writer is asked of first by the workspace the message is of, side by side.
       expect(atOnce, row).toBe(Math.min(4, Math.ceil(((strangers + 1) * workspaces) / 100)));
       const first = asked.flat().slice(0, strangers + 1);
@@ -1913,7 +1950,7 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
 
   it("asks once of every account, however many, where the console answers at once", async () => {
     const { asked, wakes } = await found({ strangers: 199, workspaces: 20 });
-    expect(wakes).toBe("W1");
+    expect(wakes).toEqual(["W1"]);
     expect(asked).toHaveLength(40);
   });
 
@@ -1925,9 +1962,10 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
       answers: (accounts) =>
         accounts.some((one) => one.account === "W1") ? accounts.map(saidOf) : undefined,
     });
-    expect(some.wakes).toBe("W1");
-    expect(some.asked).toHaveLength(2);
-    expect(some.outside.counts()).toMatchObject({ waiting: 120, wakes: 0 });
+    // The supervisor's wakes first, and the latest of the others besides, in a wake of its own.
+    expect(some.wakes).toEqual(["W1", "W121"]);
+    expect(some.asked).toHaveLength(3);
+    expect(some.outside.counts()).toMatchObject({ waiting: 119, wakes: 0 });
     expect(some.outside.stood("W100")).toBe("outsider");
     expect(some.outside.stood("W101")).toBe("unanswered");
     // One counted so is counted once, whoever the console says wrote it by the next time.
@@ -1935,21 +1973,192 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
     expect(some.outside.waits("W111", "P1", message)).toBe(true);
 
     const none = await found({ strangers: 120, workspaces: 1, answers: () => undefined });
-    expect(none.wakes).toBe("W121");
+    expect(none.wakes).toEqual(["W121"]);
     // Each of the questions under way fails, and nothing more is asked.
     expect(none.asked).toHaveLength(2);
-    expect(none.outside.counts().waiting).toBe(0);
+    // Any of them may be a supervisor's: whatever that wake does not carry is handed over.
+    expect(none.outside.counts().waiting).toBe(120);
   });
 
-  it("wakes for a member's message in a conversation the account answers in, where so many outside wrote after it that no wake would carry it, and otherwise once for all of them", async () => {
-    const many = await found({ strangers: 30, workspaces: 1, live: true });
-    expect(many.wakes).toBe("W1");
-    expect(many.outside.counts()).toMatchObject({ waiting: 30, wakes: 0 });
-    expect(many.quiet.size).toBe(30);
-    const few = await found({ strangers: 3, workspaces: 1, live: true });
-    expect(few.wakes).toBe("W4");
-    expect(few.outside.counts()).toMatchObject({ waiting: 3, wakes: 1 });
-    expect(few.quiet.size).toBe(0);
+  it("wakes for a member's message in a conversation the account answers in, however few outside wrote after it, and otherwise once for all of them", async () => {
+    for (const strangers of [1, 3, 30]) {
+      const some = await found({ strangers, workspaces: 1, live: true });
+      expect(some.wakes, `${strangers} strangers`).toEqual(["W1"]);
+      expect(some.outside.counts()).toMatchObject({ waiting: strangers, wakes: 0 });
+      expect([...some.quiet.values()]).toEqual(Array(strangers).fill("gathered"));
+    }
+    const none = await found({
+      strangers: 3,
+      workspaces: 1,
+      live: true,
+      answers: (accounts) => accounts.map((one) => ({ ...one, told: true, member: null })),
+    });
+    expect(none.wakes).toEqual(["W4"]);
+    expect(none.outside.counts()).toMatchObject({ waiting: 4, wakes: 1 });
+    expect(none.quiet.size).toBe(0);
+  });
+
+  /**
+   * What is raised of a place, as a source raises it: the message that wakes, which the agent
+   * then has with whatever was written before it, and what the place comes to where it is
+   * looked at again. Each message is by its writer and its order; `-` is one of nobody's, as a
+   * webhook's. The console fails in the looks named.
+   */
+  async function raisedOf(
+    writers: readonly string[],
+    over: {
+      readonly knows?: Record<string, WriterStands>;
+      readonly fails: (look: number) => boolean;
+      readonly live?: boolean;
+    },
+  ) {
+    const t = desk();
+    let look = 0;
+    let asked = 0;
+    const host = {
+      ...t.host,
+      writers: async (accounts: readonly WakeAccount[]): Promise<WakeWriter[]> => {
+        asked += 1;
+        if (over.fails(look)) {
+          throw new Error("away");
+        }
+        // W1 is a supervisor of the agent's, W2 a member, and nobody else is anybody's.
+        return accounts.map((one) => ({
+          ...one,
+          told: true,
+          member:
+            one.account === "W1" || one.account === "W2"
+              ? { login: one.account, kind: "person", supervisor: one.account === "W1" }
+              : null,
+        }));
+      },
+    };
+    const outside = outsidersOf(host, SHAPE);
+    for (const [writer, stands] of Object.entries(over.knows ?? {})) {
+      outside.stands(writer, stands);
+    }
+    if (over.live === true) {
+      outside.own("P1", t.now());
+    }
+    let owed = writers.map((writer, at) => ({
+      writer: writer === "-" ? undefined : writer,
+      message: String(T0 - HOUR + at * 1000),
+      name: `${writer} ${at + 1}`,
+    }));
+    const quiet = new Map<string, "gathered" | "left">();
+    const signal = new AbortController().signal;
+    const raised: string[] = [];
+    const gaps: boolean[] = [];
+    for (let gap: { more: boolean } | undefined = { more: true }; gap !== undefined; ) {
+      look += 1;
+      gaps.push(gap.more);
+      const among: Awaited<ReturnType<typeof wakesAmong<(typeof owed)[number]>>> = await wakesAmong(
+        host,
+        SHAPE,
+        owed,
+        ({ writer, message, name }) => ({
+          writer,
+          place: "P1",
+          within: "P1",
+          message,
+          waits: false,
+          whole: true,
+          name,
+          accounts: () => [{ workspace: "T1", account: writer ?? "" }],
+        }),
+        async ({ writer, message }, how) => {
+          if (writer === undefined) {
+            return "wake";
+          }
+          const said =
+            outside.stood(writer) ??
+            (await consoleStands(host, [{ workspace: "T1", account: writer }], [], signal));
+          const stands = said === "stranger" ? "outsider" : said;
+          outside.stands(writer, stands);
+          return outside.take({
+            writer,
+            place: "P1",
+            message,
+            stands,
+            waits: false,
+            direct: false,
+            who: `the account ${writer}`,
+            where: "the channel P1",
+            words: "Hello.",
+            ...how,
+          });
+        },
+        quiet,
+        { signal, gap, behind: look > 1 },
+      );
+      const wakes = among?.wakes;
+      if (wakes !== undefined) {
+        raised.push(wakes.name);
+        owed = owed.slice(owed.indexOf(wakes) + 1);
+      }
+      gap = among?.again;
+    }
+    return { raised, quiet: [...quiet.keys()], outside, asked, gaps, t };
+  }
+
+  it("hides no message of a writer the console did not answer for behind another's: the place is looked at again once that one's wake went up", async () => {
+    // The connection breaks for a moment: a member the runner heard lately writes, or a webhook,
+    // and then a supervisor it did not. The console does not answer who that is.
+    const table: {
+      writes: string[];
+      back?: boolean;
+      live?: boolean;
+      raised: string[];
+      quiet?: string[];
+    }[] = [
+      // It answers again once the first wake went up, or does not: either way both wake.
+      { writes: ["W2", "W1"], back: true, raised: ["W2 1", "W1 2"] },
+      { writes: ["W2", "W1"], raised: ["W2 1", "W1 2"] },
+      { writes: ["-", "W1"], back: true, raised: ["- 1", "W1 2"] },
+      { writes: ["-", "W1"], raised: ["- 1", "W1 2"] },
+      // However many outside wrote after the supervisor, and one of them between.
+      {
+        writes: ["W2", "W8", "W1", "W9", "W8"],
+        back: true,
+        raised: ["W2 1", "W1 3"],
+        quiet: ["W8 2", "W9 4", "W8 5"],
+      },
+      // Where it answers for nobody, the latest wakes, and what that wake does not carry waits.
+      { writes: ["W2", "W1", "W9"], raised: ["W2 1", "W9 3"], quiet: ["W1 2"] },
+      { writes: ["W8", "W1"], raised: ["W1 2"], quiet: ["W8 1"] },
+      // An outsider behind the member's wakes for no slow console either, in a live place.
+      { writes: ["W2", "W9"], back: true, live: true, raised: ["W2 1"], quiet: ["W9 2"] },
+      // What stands before the message that wakes is carried by its wake, or handed over.
+      { writes: ["W1", "W2"], raised: ["W2 2"], quiet: ["W1 1"] },
+      { writes: ["W1", "-"], raised: ["- 2"], quiet: ["W1 1"] },
+    ];
+    for (const { writes, back = false, live = false, raised, quiet = [] } of table) {
+      const got = await raisedOf(writes, {
+        knows: { W2: "member" },
+        fails: (look) => !back || look === 1,
+        live,
+      });
+      const row = `${writes.join(", ")}${back ? ", answered then" : ""}${live ? ", live" : ""}`;
+      expect(got.raised, row).toEqual(raised);
+      expect(got.quiet, row).toEqual(quiet);
+      expect(got.outside.counts().waiting, row).toBe(quiet.length);
+      // Asked once a look, and never of whoever it answered for.
+      expect(got.asked, row).toBe(got.gaps.length);
+    }
+  });
+
+  it("says once of a place looked at twice that more was written there, with the first message held", async () => {
+    const more = (got: Awaited<ReturnType<typeof raisedOf>>): string | undefined =>
+      got.t.kept.get("out:more:P1");
+    const knows = { W2: "member", W7: "outsider" } as const;
+    const fails = (look: number): boolean => look === 1;
+    // Held by the first look, and by the second alone.
+    const first = await raisedOf(["W7", "W2", "W9"], { knows, fails });
+    expect(first.gaps).toEqual([true, false]);
+    expect(more(first)).toBe(String(T0 - HOUR));
+    const second = await raisedOf(["W2", "W9"], { knows, fails });
+    expect(second.gaps).toEqual([true, true]);
+    expect(more(second)).toBe(String(T0 - HOUR + 1000));
   });
 });
 

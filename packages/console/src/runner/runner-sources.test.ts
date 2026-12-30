@@ -32,6 +32,7 @@ const SLACK_LIKE: OutsiderShape = {
   message: (text) => /^[0-9]+$/.test(text),
   before: (one, other) => Number(one) < Number(other),
   writtenAt: () => 0,
+  direct: (place) => place.startsWith("D"),
   who: (writer) => writer,
   where: (place) => place,
 };

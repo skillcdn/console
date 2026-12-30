@@ -1,4 +1,5 @@
 import type { DiscordHeard } from "./discord-event.js";
+import { directAs } from "./discord-kept.js";
 import { discordAccountsOf, discordWriterOf, wordsAmong } from "./discord-message.js";
 import { isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
 import {
@@ -8,6 +9,7 @@ import {
   type OutsiderRead,
   type OutsiderShape,
   type OutsiderTaken,
+  type OutsideWakes,
   outsidersOf,
   patientOf,
   standsSaid,
@@ -32,6 +34,8 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
   message: isSnowflake,
   before: snowflakeBefore,
   writtenAt: momentOfSnowflake,
+  // The id of a direct conversation is one as any channel's: it is one the source heard in.
+  direct: (place, kept) => kept.has(directAs(place)),
   who: (writer) => `the account ${writer}`,
   where: (place) => `the place ${place}`,
 };
@@ -110,7 +114,8 @@ export const discordWakesAmong = (
   reading: AbortSignal,
   quiet: OutsideQuiet,
   gap?: OutsideGap,
-): Promise<{ readonly wakes: DiscordHeard | undefined } | undefined> =>
+  behind?: boolean,
+): Promise<OutsideWakes<DiscordHeard> | undefined> =>
   wakesAmong(
     host,
     DISCORD_OUTSIDE,
@@ -127,5 +132,5 @@ export const discordWakesAmong = (
     }),
     (one, found) => discordTaken(host, one, servers, reading, found),
     quiet,
-    { signal: reading, gap },
+    { signal: reading, gap, behind },
   );

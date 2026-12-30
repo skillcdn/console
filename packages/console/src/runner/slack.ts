@@ -55,6 +55,7 @@ import {
   type OutsiderShape,
   type Outsiders,
   type OutsiderTaken,
+  type OutsideWakes,
   outsiderBounds,
   outsidersKept,
   outsidersKeptFits,
@@ -2583,6 +2584,7 @@ const OUTSIDE: OutsiderShape = {
   message: (text) => KEPT_MOMENT.test(text),
   before,
   writtenAt: (moment) => Number(moment) * 1000,
+  direct: (place) => place.startsWith("D"),
   who: (writer) => `the member ${writer}`,
   where: (place) => {
     const named = NAMED.exec(place);
@@ -2785,7 +2787,8 @@ const slackWakesAmong = (
   reading: AbortSignal,
   quiet: OutsideQuiet,
   gap?: OutsideGap,
-): Promise<{ readonly wakes: Heard | undefined } | undefined> =>
+  behind?: boolean,
+): Promise<OutsideWakes<Heard> | undefined> =>
   wakesAmong(
     host,
     OUTSIDE,
@@ -2802,7 +2805,7 @@ const slackWakesAmong = (
     }),
     (heard, found) => takenOf(host, heard, reading, found),
     quiet,
-    { signal: reading, gap },
+    { signal: reading, gap, behind },
   );
 
 /**
@@ -3742,6 +3745,8 @@ async function raiseGathered(
       mine(place, moment);
     }
     const places = said.places();
+    /** The places a wake went up of in this hand-over, and that are looked at once more. */
+    const twice = new Set<string>();
     for (const [index, place] of places.entries()) {
       // The latest there that is owed one: where the latest woke already, or is on its way, an
       // earlier one that nothing woke for is not lost behind it.
@@ -3752,7 +3757,14 @@ async function raiseGathered(
         continue;
       }
       // Each owed one there is taken by who wrote it, and the latest that wakes is raised.
-      const taken = await slackWakesAmong(host, said.owed(place, owed), reading, new Map());
+      const taken = await slackWakesAmong(
+        host,
+        said.owed(place, owed),
+        reading,
+        new Map(),
+        undefined,
+        twice.has(place),
+      );
       const heard =
         taken !== undefined ? taken.wakes : latest.words === undefined ? undefined : latest;
       if (heard === undefined) {
@@ -3797,6 +3809,10 @@ async function raiseGathered(
         return false;
       }
       again.unread.delete(place);
+      if (taken?.again !== undefined) {
+        twice.add(place);
+        places.splice(index + 1, 0, place);
+      }
     }
     return true;
   };
@@ -4661,6 +4677,8 @@ function raisesOf(
   let untaken = false;
   /** The places whose wake came back unread in this pass: each is tried once a pass. */
   const unreadNow = new Set<string>();
+  /** The places a wake went up of, and that are looked at once more (`OutsideWakes.again`). */
+  const twice = new Map<string, OutsideGap>();
   /**
    * Whether a wake is owed a message still: nothing woke for it, nor was it, said to others,
    * carried since among what was said before another, which is read already.
@@ -4690,7 +4708,11 @@ function raisesOf(
       return;
     }
     tried += 1;
-    const outcome: { late: boolean | "unread"; quiet: boolean } = { late: false, quiet: false };
+    const outcome: {
+      late: boolean | "unread";
+      quiet: boolean;
+      again?: OutsideGap | undefined;
+    } = { late: false, quiet: false };
     const has = await raisedInTurn(
       host,
       queue,
@@ -4709,8 +4731,10 @@ function raisesOf(
           owed.length > 0 ? owed : [heard],
           reading,
           left.quiet,
-          { more: left.places.more(place) },
+          twice.get(place) ?? { more: left.places.more(place) },
+          twice.has(place),
         );
+        outcome.again = among?.again;
         const wakes =
           among !== undefined ? among.wakes : heard.words === undefined ? undefined : heard;
         if (wakes === undefined) {
@@ -4738,8 +4762,14 @@ function raisesOf(
       left.handed.add(place);
       tried -= 1;
     } else if (has && outcome.late === true) {
-      left.handed.add(place);
       counts.raised += 1;
+      if (outcome.again === undefined) {
+        left.handed.add(place);
+      } else {
+        // Somebody the console did not answer for wrote there after it.
+        twice.set(place, outcome.again);
+        await handOver(place);
+      }
     } else if (has) {
       // It woke by its own event meanwhile, which is no try of this pass: the place's wake is
       // the latest before it that is owed one, where any is.

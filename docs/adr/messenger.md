@@ -67,6 +67,7 @@ Who wrote decides whether a message said to an agent account wakes it at once.
 A member of the console does, and a full member of the messenger's own workspace; what anyone else wrote, a guest, someone of another organization in a shared channel, at Discord whoever is no member of the console, is counted and handed over in one wake at an interval of its own, writer by writer, with the beginning of a few messages and when each came.
 Where the account wrote within the hour, what is written there wakes it at once, within a bound an hour for each writer and one a day for all of them.
 A supervisor of the account always wakes it, and so does a writer the console can say nothing of.
+Of what a read finds in one place (ADR-0325), nobody outside takes the wake of a member's message, nor does a writer the console did not answer for.
 The interval and the bounds are settings its supervisors alone say (ADR-0385), since they are cost.
 What the console keeps of such a writer an administrator removes (ADR-0357).
 Why: a turn reads the account's whole conversation again (ADR-0213), so an account anyone may write to costs what anyone chooses; a person at a messenger answers colleagues at once and reads the rest when they look.

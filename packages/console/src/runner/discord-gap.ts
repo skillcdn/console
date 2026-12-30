@@ -56,7 +56,7 @@ import {
   saidLatest,
   sharedOut,
 } from "./messenger-gap.js";
-import { type OutsideQuiet, quietSaid } from "./messenger-outsiders.js";
+import { type OutsideGap, type OutsideQuiet, quietSaid } from "./messenger-outsiders.js";
 import type { WakeQueue } from "./messenger-queue.js";
 import { stretchOf } from "./messenger-words.js";
 import type { WakeHost } from "./types.js";
@@ -621,6 +621,8 @@ export async function sweepDiscordGap(
   let untaken = false;
   /** The places whose wake came back unread in this pass: each is tried once a pass. */
   const unreadNow = new Set<string>();
+  /** The places a wake went up of, and that are looked at once more (`OutsideWakes.again`). */
+  const twice = new Map<string, OutsideGap>();
   /**
    * Whether a wake is owed a message still: nothing woke for it, no wake counted it as said to
    * the agent, nor was it, said to others, carried since among what was said before another,
@@ -647,10 +649,12 @@ export async function sweepDiscordGap(
     tried += 1;
     // What this sweep judged said to the agent there, which the wake's own read may not reach.
     const judged = new Set(left.places.woke(place));
-    const outcome: { late: boolean | "unread"; quiet: boolean; woke?: DiscordHeard } = {
-      late: false,
-      quiet: false,
-    };
+    const outcome: {
+      late: boolean | "unread";
+      quiet: boolean;
+      woke?: DiscordHeard;
+      again?: OutsideGap | undefined;
+    } = { late: false, quiet: false };
     const has = await raisedInTurn(
       host,
       running.queue,
@@ -671,8 +675,10 @@ export async function sweepDiscordGap(
           servers,
           reading,
           left.quiet,
-          { more: left.places.more(place) },
+          twice.get(place) ?? { more: left.places.more(place) },
+          twice.has(place),
         );
+        outcome.again = among?.again;
         const wakes = among !== undefined ? among.wakes : latest.bare === true ? undefined : latest;
         if (wakes === undefined) {
           outcome.quiet = true;
@@ -707,9 +713,15 @@ export async function sweepDiscordGap(
       left.handed.add(place);
       tried -= 1;
     } else if (has && outcome.late === true) {
-      left.handed.add(place);
       counts.raised += 1;
       running.types(outcome.woke ?? latest);
+      if (outcome.again === undefined) {
+        left.handed.add(place);
+      } else {
+        // Somebody the console did not answer for wrote there after it.
+        twice.set(place, outcome.again);
+        await handOver(place);
+      }
     } else if (has) {
       // It woke by its own event meanwhile, which is no try of this pass: the place's wake is
       // the latest before it that is owed one, where any is.
