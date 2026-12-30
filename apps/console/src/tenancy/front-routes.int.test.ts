@@ -765,6 +765,11 @@ describe("an invitation", () => {
 
   it("is asked of a few times a minute at most by somebody who has none", async () => {
     const eve = await visiting("carol");
+    // They are counted by the minute of the clock, and all of these belong to one.
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 15_000) {
+      await new Promise((resolve) => setTimeout(resolve, left));
+    }
     const statuses: number[] = [];
     for (let n = 0; n < 11; n += 1) {
       statuses.push((await eve.look(n % 2 === 0 ? newToken("cns_w_") : "not a code")).status);

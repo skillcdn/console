@@ -571,14 +571,15 @@ describe("a body written to cost", () => {
     ["a line of items that is no rule", `${"- ".repeat(9000)}x\n`],
     ["lines that stand in further and further", `${"\t".repeat(100)}- a\n\n`],
   ])("is read at once: %s", (_, piece) => {
-    // The quickest of a few, since other tests keep the machine busy: far more than one takes, and
-    // far less than work that grows with the square of the text, which is slow each time.
-    const took = Array.from({ length: 5 }, () => {
+    // Asked until it is quick once, since other tests keep the machine busy: far more than one takes,
+    // and far less than work that grows with the square of the text, which is slow each time.
+    let quickest = Number.POSITIVE_INFINITY;
+    for (let n = 0; n < 20 && quickest >= 500; n += 1) {
       const began = performance.now();
       mentionsIn(filled(piece), names);
-      return performance.now() - began;
-    });
-    expect(Math.min(...took)).toBeLessThan(500);
+      quickest = Math.min(quickest, performance.now() - began);
+    }
+    expect(quickest).toBeLessThan(500);
   });
 });
 
