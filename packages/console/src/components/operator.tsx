@@ -834,13 +834,16 @@ const TYPED_BOUND = / (\w+)=(\d+)\b/g;
 const ASKED_FOR: ReadonlySet<string> = new Set(["set", "bounds", "until"]);
 
 /**
- * What an act was written with, in the reader's words, its bounds and its moments among them.
- * What has none is for the server's own list of the acts, and a no or a none says nothing.
+ * What an act was written with, in the reader's words, its bounds and its moments among them,
+ * in the order the pack has the words in: what it was before what it is, whatever order the
+ * database answers them in. What has no word is for the server's own list of the acts, and a no
+ * or a none says nothing.
  */
 function useDetails(): (act: OperatorAct) => readonly string[] {
   const { record, one } = useFrontWords();
   const { tag } = useLanguage();
   const { called, shown } = useBoundWords();
+  const order = Object.keys(record.details);
   const read = (value: string): string =>
     value
       .replace(
@@ -851,7 +854,8 @@ function useDetails(): (act: OperatorAct) => readonly string[] {
       .replace(MOMENT, (moment) => formatInstant(moment, tag));
   return (act) => {
     const changed = act.detail.some(({ name }) => name === "after");
-    return act.detail.flatMap(({ name, value }) => {
+    const inOrder = [...act.detail].sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+    return inOrder.flatMap(({ name, value }) => {
       const word = own(record.details, name);
       const said = name === "step" ? own(one.making.steps, value) : read(value);
       if (

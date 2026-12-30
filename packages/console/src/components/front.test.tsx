@@ -242,6 +242,26 @@ describe("an operator's invitations", () => {
     expect(gone).not.toContain("<a ");
   });
 
+  it("are in the record with what was before what is, whatever order the server answers them in", () => {
+    const act: OperatorAct = {
+      id: "7",
+      act: "workspace limits",
+      workspace: "acme",
+      operator: "alice",
+      outcome: "done",
+      detail: [
+        { name: "after", value: "large" },
+        { name: "before", value: "default" },
+      ],
+      at: NOW,
+      stands: true,
+    };
+    const { details } = frontEn.record;
+    expect(drawn(<OperatorRecordRows acts={[act]} />)).toContain(
+      `${details.before}: default · ${details.after}: large`,
+    );
+  });
+
   it("are in the record in the reader's words: no name of a field, no time as a machine writes it", () => {
     const html = drawn(
       <OperatorRecordRows

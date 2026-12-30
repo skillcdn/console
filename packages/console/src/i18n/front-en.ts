@@ -364,7 +364,7 @@ export const frontEn = {
     byInvitation: "By an invitation",
     more: "Show earlier ones",
     outcome: { refused: "Refused", failed: "Failed" },
-    /** What a line of the record says beside the act, by the name it is kept under. */
+    /** What a line of the record says beside the act, by the name it is kept under, in the order they are read in. */
     details: {
       before: "before",
       after: "after",
