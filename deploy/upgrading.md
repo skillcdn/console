@@ -206,6 +206,22 @@ Only then is the room given back, with the command the script ends with, which i
 docker compose exec -T postgres dropdb -U console console_before_<moment>
 ```
 
+### Whoever was erased since
+
+A backup, as every copy of a board, holds its members as they were when it was taken: whoever was taken out or erased after it is in again on the board it restores, by name and with their sessions, and may sign in.
+The board that was put aside says who they are, by the ids both boards know them by, for as long as it is there: ask it before it is removed.
+
+```sh
+docker compose exec -T postgres psql -U console -d console_before_<moment> -c "SELECT id, erased_at IS NOT NULL AS erased FROM people WHERE status = 'deactivated'"
+docker compose exec -T postgres psql -U console -d console -c "SELECT id, login, status FROM people WHERE erased_at IS NULL AND id IN ('<id>', '<id>')"
+```
+
+The first names everyone who was out, and the second who of them the restored board still knows.
+An administrator takes each of those out again on the People page, and erases again whoever was erased ([Erasing a member](../docs/specs/rest/erasing-a-member.md)).
+The backup holds them still, and so does the board put aside of whoever is erased from now on: let go of both when you no longer need them.
+
+### A secret that was replaced since
+
 A backup taken before `AUTH_SECRET` was replaced opens with the secret of then: it is given as `AUTH_SECRET_PREVIOUS` beside the one of now, and sealed again as [Rotating the secret](README.md#rotating-the-secret) says from its second step.
 A bucket is restored by the store's own means; objects written after the backup stay in it, named by nothing.
 

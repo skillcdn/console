@@ -1334,7 +1334,7 @@ export const en = {
         },
         {
           name: "Being erased",
-          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them names nobody once it is through, which takes a while where there is much, and the agent they acted through is no longer named; words that say only a login or a handle another member goes by too are left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, and what a plugin kept is the plugin's to remove. Not reached: the console's log, and the months of a transcript that were moved out of its database.",
+          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, those they linked for an agent account among them, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them names nobody once it is through, which takes a while where there is much, and the agent they acted through is no longer named; words that say only a login or a handle another member goes by too are left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, an agent account that runs on a machine of theirs keeps the machine's name and its user's, and what a plugin kept is the plugin's to remove. Not reached: the console's log, the months of a transcript that were moved out of its database, and the backups and copies whoever runs this console keeps.",
         },
       ],
     },
@@ -2735,7 +2735,7 @@ export const en = {
     reactivate: "Reactivate",
     erase: "Erase",
     eraseAsk: (name: string) =>
-      `Erase ${name}? This cannot be undone.\n\nGoes: their name, login, e-mail, picture, sign-ins, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
+      `Erase ${name}? This cannot be undone.\n\nGoes: their name, login, e-mail, picture, sign-ins, also those they linked for agent accounts, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
     removed: "Removed member",
     /** In place of the name of the agent an erased member acted through, after "as" and "through". */
     anAgent: "an agent",

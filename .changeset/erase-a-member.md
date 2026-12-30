@@ -11,4 +11,5 @@ An administrator erases a member who was taken out, for good: on the People page
 - The feed has the kind `person.erased`, whose data is `personId` alone. An event that names a member says whose line it is by id beside the login: `personId` (`memberId` on the lines of a project's member), `managerId` beside `manager`, and `deciderIds` in the order of `deciders`.
 - The summary of a run that was taken over is `Taken over.` and names no agent; the event `run.taken_over` says who took it.
 - `filterTasks` takes the reader's words for a removed member as a fourth argument, by which a task of theirs is found.
+- The page of what the console keeps, `/kept`, says what an erasure does and what it does not reach: the console's log, the months of a transcript that were moved out of its database, and the backups and copies whoever runs the console keeps.
 - A plugin that keeps data of a person should handle `console:person.erased`: it reaches every plugin that holds `events:console`, with `data.personId`, and the plugin removes what it keeps of that member then. The console reaches none of a plugin's tables.

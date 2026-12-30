@@ -94,6 +94,7 @@ One that stays is served again with `admin workspace resume acme`, and its secre
 - **What was sealed**, without the file of its secret: the pack tokens, the agent accounts' secrets, the secrets offered to them and the sign-ins to the products they work with at the console are in the copy, and open under that secret alone.
   A console started without it answers as before, and each value is entered again by whoever holds it.
 - **What is written after it**, which is why the workspace is suspended first.
+- **Who was taken out or erased after it.** They are in the copy as they were, and are taken out and erased there again, as on a board that was restored ([upgrading.md](upgrading.md#whoever-was-erased-since)).
 
 ## A console of its own becomes a workspace
 
@@ -132,7 +133,7 @@ pg_restore --exit-on-error --no-owner --no-privileges --dbname='postgres://acme_
 ```
 
 `--no-owner` gives everything in it to that role, a plugin's tables too.
-Then go on with that database: the console stays stopped from its backup on, or what is written after it is not in the copy.
+Then go on with that database: the console stays stopped from its backup on, or what is written after it is not in the copy, who was erased after it among it ([upgrading.md](upgrading.md#whoever-was-erased-since)).
 
 ### The steps
 

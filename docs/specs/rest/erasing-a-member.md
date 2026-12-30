@@ -50,6 +50,9 @@ What goes is everything that says who the member was.
   One an administrator made after that is that administrator's word: it stays, and so does the `person.listed` line that says it.
 - An agent account's word of how it takes a writer ([ADR-0355](../../adr/messenger.md)), where the writer is an account at a messenger said to be theirs: the word goes with the id, who they are decides again, and that account's runner reads its words anew.
 - Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, what its sessions reported of their turns, its settings, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
+  The environments its command is signed in at go too, and where it runs at the console, the sign-ins to its product, a linking of one under way, and what the console's runner keeps for it.
+- Of a person besides: every sign-in to a product they linked for an agent account, a linking they began, and every environment they signed an account in at ([At the console](../runner/at-the-console.md), [A desk away](../runner/a-desk-away.md)).
+  The account goes on without it: its page then shows none and not why, and what comes for it waits in order until somebody links another or signs it in again.
 - The name of the agent they acted through, kept beside what they did: `agent` of a task, a comment, a run, a goal, a page, its versions and its files, a note on skills, a signal, a decision's answer and its outcome, a record of a plugin, what they set up or offered an agent account and an event of the feed becomes `an agent`.
 - Where they connected the Workspace's directory, the grant is dropped and the board told `workspace.directory_changed`; the grant is not revoked at Google.
 - Where they kept the organization's skills, nobody does.
@@ -59,6 +62,8 @@ A member who reported to them still names the anchor as their manager, as with a
 
 - A text that names them stays as written: a comment's words, a task's, a page's, a message a member sent to an agent account, what another agent account's transcript holds of a message from them, and the `excerpt` in which an event quotes the beginning of any of those.
   The console removes no comment and searches no text for a name; the mention kept beside a comment, by id, is taken away, so that the name in the text is a word and no link.
+- The name of a machine and of its user on it stays with every other agent account that runs or ran there, on its runner's row and its sessions: a person's own machine may be called by their name, and nothing links a machine to a person.
+  It goes with that account, or, of its runner, once the account runs elsewhere.
 - Pictures they sent with a message to an agent account stay in the store, named by no row.
 - What they wrote to an agent account at a messenger stays in that account's record as its wake carried it, under the id the messenger gives them.
   Once they are erased that id is nobody's here, so what names it is removed as an outsider's is, by `POST /api/v1/outsiders/erase` (below), which refuses the account of a member.
@@ -67,6 +72,8 @@ A member who reported to them still names the anchor as their manager, as with a
 - Nothing in the console's log is rewritten.
   It names a member by id, but for two lines: a sign-in that was refused stands there with the login the provider gave, and a request about an agent account with the account's handle in its path.
   How long a log is kept is for whoever runs the console.
+- A backup of the database, and every copy made of a workspace or a console, holds the member as they were when it was taken; nothing here reaches it.
+  On a board restored from one they are in again and are erased again, by the id: [deploy/upgrading.md](../../../deploy/upgrading.md#whoever-was-erased-since) says how to find who.
 - An erased agent account's handle stays taken ([ADR-0353](../../adr/workspace.md)): `POST /api/v1/agents` with it answers `agent.handle_taken`.
   A person's login is free: the same account signing in again is a new member with a new `id`, let in by whatever lets anyone in, a domain, an organization or a new listing, and nothing says they were taken out before.
 

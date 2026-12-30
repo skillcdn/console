@@ -143,6 +143,7 @@ A person who supervises the account makes it, on the account's page under Settin
 - Its secret is shown once, as the two lines the environment's page takes, and kept as a hash.
 - It is good while whoever made it supervises the account: they alone were shown it.
   Once they do not, or are out, it lets nobody in, the page says so (`left`), and whoever does now makes one of their own.
+  Once they are erased it is gone, and the page lists it no more ([Erasing a member](../rest/erasing-a-member.md)).
 - The page lists each with who made it and when it was last used, to the hour, and ends one at a press; from the next request on nothing there is the account.
   An account has twenty at the most.
 - It is no sign-in of the account's: no list of those holds it, and signing out everywhere else ends none of them.
