@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RestSignal } from "../schemas.js";
 import type { CutFacts } from "./cut.js";
 import { drawn } from "./testing/drawn.js";
-import { createTold, type Doubt, type Refusal, type ToldKept } from "./told.js";
+import { createTold, type Doubt, MAX_UNSURE_RANGES, type Refusal, type ToldKept } from "./told.js";
 
 // The record of what the agent was told (ADR-0384), by itself: no runner, no file and no clock.
 // What the runner does with it is in `runner-told.test.ts`, over the drivers as they ship.
@@ -124,6 +124,200 @@ describe("the record of what the agent was told", () => {
     expect(numbersOf(elsewhere.waiting())).toEqual([1, 2]);
     expect(elsewhere.isBefore(1)).toBe(true);
     expect(elsewhere.mayRun(1)).toBe(true);
+  });
+
+  it("settles by a turn's own end, and by no other, the word of a cut that it began with", () => {
+    /** One cut with #1, whose word is in the first message, or in the second beside #2. */
+    const cutTold = (inFirst: boolean): ReturnType<typeof told> => {
+      const record = told("claude-cloud", [1]);
+      record.takes();
+      record.cuts(CUT, true);
+      record.ends(false);
+      record.opens();
+      for (const [nth, cuts] of [
+        [1, inFirst],
+        [2, !inFirst],
+      ] as const) {
+        record.keeps(signal(nth + 1));
+        record.begins([nth + 1]);
+        record.hands({ nth, signals: [signal(nth + 1)], ...(cuts ? { cuts } : {}) });
+      }
+      record.takes();
+      // The second meets the limit, and the turn that began with the first goes on.
+      record.refuses({ how: "limit", unread: 1 }, 2, true);
+      expect(record.owesCut()).toBe(true);
+      return record;
+    };
+    const first = cutTold(true);
+    first.over(1, false);
+    expect(first.owesCut()).toBe(true);
+    first.over(1);
+    expect(first.cut()).toBeUndefined();
+    // Its end told of in the session after is its end still, and that of no turn elsewhere, nor
+    // of the word of a cut that came meanwhile.
+    for (const [what, isOver] of [
+      [() => {}, true],
+      [(record: ReturnType<typeof told>) => record.another(), false],
+      [(record: ReturnType<typeof told>) => record.cuts({ ...CUT, times: 2 }, true), false],
+    ] as const) {
+      const past = cutTold(true);
+      what(past);
+      past.ends(false);
+      past.opens();
+      past.over(0);
+      expect(past.cut() === undefined, `${what}`).toBe(isOver);
+    }
+    // One on its way as the runner leaves it is owed by whoever is there after.
+    const left = told("claude-cloud", [1]);
+    left.takes();
+    left.cuts(CUT, true);
+    left.ends(false);
+    left.opens();
+    left.hands({ nth: 1, signals: [], cuts: true });
+    expect(left.owesCut()).toBe(false);
+    left.leaves("after");
+    expect(left.owesCut()).toBe(true);
+    // The word that was refused is in no turn, whichever ends after.
+    const second = cutTold(false);
+    second.ends(false);
+    second.opens();
+    second.over(0);
+    expect(second.owesCut()).toBe(true);
+    // What it named is that turn's too, also where a summary took its words meanwhile.
+    for (const known of [true, false]) {
+      const less = cutTold(true);
+      less.summarized();
+      expect(numbersOf(less.waiting())).toEqual([1, 2, 3]);
+      less.over(1, known);
+      expect(numbersOf(less.waiting())).toEqual(known ? [3] : [1, 2, 3]);
+    }
+  });
+
+  it("settles by a turn's own end, and by no other, the doubt that it was told of", () => {
+    /** #1 is in doubt, and the message after says so: read with one before it, or alone. */
+    const doubtTold = (...before: readonly number[]): ReturnType<typeof told> => {
+      const record = told("claude-cloud", [1]);
+      record.loses();
+      for (const number of [...before, 3]) {
+        record.keeps(signal(number));
+        record.begins([number]);
+        const doubt = number === 3 ? record.doubted() : undefined;
+        record.hands({
+          nth: number,
+          signals: [signal(number)],
+          ...(doubt === undefined ? {} : { doubt }),
+        });
+        record.takes();
+      }
+      expect(record.unsure().ranges).toEqual([[1, 1]]);
+      return record;
+    };
+    // The end of a turn before it is not its own.
+    const joined = doubtTold(2);
+    joined.over(2);
+    expect(joined.unsure().ranges).toEqual([[1, 1]]);
+    joined.over(3);
+    expect(joined.unsure().ranges).toEqual([]);
+    // It goes on past a refusal, and past its session, ended or cut: its end is told of after.
+    for (const known of [true, false]) {
+      const refused = doubtTold();
+      refused.keeps(signal(4));
+      refused.begins([4]);
+      refused.hands({ nth: 4, signals: [signal(4)] });
+      refused.refuses({ how: "limit", unread: 1 }, 4, true);
+      refused.over(3, known);
+      expect(refused.unsure().ranges).toEqual(known ? [] : [[1, 1]]);
+    }
+    for (const how of ["ended", "cut", "elsewhere"]) {
+      const past = doubtTold();
+      if (how === "cut") {
+        past.cuts(CUT, true);
+      }
+      past.ends(how !== "cut");
+      if (how === "elsewhere") {
+        past.another();
+      }
+      past.opens();
+      expect(past.unsure().ranges).toEqual([[1, 1]]);
+      past.over(0);
+      expect(past.unsure().ranges, how).toEqual(how === "elsewhere" ? [[1, 1]] : []);
+    }
+  });
+
+  it("takes back a doubt of what a lost message only named, once its own turn is known to be over", () => {
+    /** #1 is in a turn that goes on past a limit, and the message that names it again is lost. */
+    const named = (): ReturnType<typeof told> => {
+      const record = told("claude-cloud", [1], [2]);
+      record.takes();
+      record.refuses({ how: "limit", unread: 1 }, 2, true);
+      record.begins([1]);
+      record.hands({ nth: 3, signals: [signal(1)] });
+      record.loses();
+      expect(record.unsure().ranges).toEqual([[1, 1]]);
+      return record;
+    };
+    for (const known of [true, false]) {
+      const record = named();
+      record.over(1, known);
+      expect(record.unsure().ranges).toEqual(known ? [] : [[1, 1]]);
+    }
+    for (const isElsewhere of [true, false]) {
+      const record = named();
+      record.ends(false);
+      if (isElsewhere) {
+        record.another();
+      }
+      record.opens();
+      record.over(0);
+      expect(record.unsure().ranges).toEqual(isElsewhere ? [[1, 1]] : []);
+    }
+  });
+
+  it("counts off once what two messages tell of, of the doubts it names no more", () => {
+    const record = told("claude-cloud");
+    let nth = 0;
+    const hands = (number: number, tells: boolean): void => {
+      nth += 1;
+      record.keeps(signal(number));
+      record.begins([number]);
+      const doubt = tells ? record.doubted() : undefined;
+      record.hands({
+        nth,
+        signals: [signal(number)],
+        ...(doubt === undefined ? {} : { doubt }),
+      });
+    };
+    /** Loses as many, each a range of its own, as it names, and `more` than that. */
+    const loses = (from: number, more: number): void => {
+      for (let at = 0; at < MAX_UNSURE_RANGES + more; at += 1) {
+        hands(from + 2 * at, false);
+        record.loses();
+      }
+    };
+    loses(1, 3);
+    expect(record.unsure().more).toBe(3);
+    // One in a turn that goes on past a limit, and one after it: both tell of the same three.
+    hands(1000, true);
+    record.takes();
+    hands(1001, false);
+    record.refuses({ how: "limit", unread: 1 }, nth, true);
+    hands(1002, true);
+    record.takes();
+    record.over(nth);
+    expect(record.unsure()).toEqual({ ranges: [], more: 0 });
+    loses(2001, 2);
+    expect(record.unsure().more).toBe(2);
+  });
+
+  it("holds no more than a summary of what was put in fewer words as a message that named it was on its way", () => {
+    const record = told("codex", [1]);
+    record.takes();
+    record.refuses({ how: "limit", unread: 1 }, 1);
+    record.begins([1]);
+    record.hands({ nth: 2, signals: [signal(1)] });
+    record.summarized();
+    record.takes();
+    expect(record.atWork()).toEqual({ signals: [1], summed: [1] });
   });
 
   it("has the account's own reset, which the runner holds, done with nowhere it writes", () => {
