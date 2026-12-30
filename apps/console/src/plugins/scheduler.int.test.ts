@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, drizzleOf } from "../db/client.js";
 import { readJobs } from "../db/queries/plugin-board.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
-import { pluginJobs } from "../db/schema.js";
+import { pluginJobs, workspaces } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { EndedWithThread } from "./ended.js";
 import { NO_PLACE, WORK_ENDED } from "./host-room.js";
@@ -217,6 +217,65 @@ describe("the scheduler", () => {
       (candidate) => candidate.name === "sync",
     );
     expect(row?.nextAt).toEqual(new Date("2026-11-14T09:35:30.000Z"));
+  });
+
+  it("runs a job at a time of day once, on the nights its hour is skipped and said twice", async () => {
+    const zone = async (timeZone: string | null) =>
+      await drizzleOf(testDatabase.database)
+        .update(workspaces)
+        .set({ timeZone })
+        .where(eq(workspaces.id, workspace.id));
+    const day = 24 * 60 * 60_000;
+    /** When a job ran in the two days around a night, a pass every ten minutes but while the console was away. */
+    const runsAround = async (key: string, night: string, away?: readonly [string, string]) => {
+      const ran: string[] = [];
+      let at = new Date(Date.parse(night) - day);
+      const scheduler = new PluginScheduler({
+        database: testDatabase.database,
+        workspace: async () => workspace,
+        plugins: {
+          jobTargets: async () => [
+            { key, boardProjectId: undefined, jobs: { nightly: { every: "P1D", at: "02:30" } } },
+          ],
+          runJob: async () => {
+            ran.push(at.toISOString().slice(0, 16));
+            return { ok: true, value: null };
+          },
+          recordFailure: async () => {},
+          tellEnd: async () => {},
+        },
+        clock: { now: () => at },
+        logger: pino({ level: "silent" }),
+      });
+      for (let minute = 0; minute <= 2 * 24 * 60; minute += 10) {
+        at = new Date(Date.parse(night) - day + minute * 60_000);
+        const time = at.toISOString().slice(11, 16);
+        const isAway = away !== undefined && time > away[0] && time < away[1];
+        if (!isAway || at.getTime() < Date.parse(night)) {
+          await scheduler.tick();
+        }
+      }
+      return ran;
+    };
+    await zone("Europe/Berlin");
+    try {
+      // From two to three on 28 March: just past the hour, and not at each pass before it.
+      expect(await runsAround("spring", "2027-03-28T00:00:00.000Z")).toEqual([
+        "2027-03-27T01:30",
+        "2027-03-28T01:30",
+      ]);
+      // From three back to two on 31 October, which says half past two twice.
+      expect(await runsAround("autumn", "2027-10-31T00:00:00.000Z")).toEqual([
+        "2027-10-30T00:30",
+        "2027-10-31T01:30",
+      ]);
+      // Also where the console came back between the two.
+      expect(await runsAround("away", "2027-10-31T00:00:00.000Z", ["00:25", "01:05"])).toHaveLength(
+        2,
+      );
+    } finally {
+      await zone(null);
+    }
   });
 
   it("leaves a job due that had no turn, with no failure written, and runs it on the next tick (ADR-0372)", async () => {

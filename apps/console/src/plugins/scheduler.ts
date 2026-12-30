@@ -1,5 +1,7 @@
+import { momentOn, wallClockIn } from "@skillcdn/console/api";
 import { durationMs, PLUGIN_JOB_MS, TIME_OF_DAY } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
+import { zoneOf } from "../comes-again.js";
 import { type Database, drizzleOf } from "../db/client.js";
 import { type PluginJobRecord, readJobs, writeJob } from "../db/queries/plugin-board.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
@@ -69,23 +71,14 @@ export function lockKeyOf(key: string, name: string): number {
   return hash | 0;
 }
 
-/** The zone's offset from UTC at an instant, in minutes; 0 for a zone the runtime does not know. */
-function offsetMinutes(at: Date, zone: string): number {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      timeZoneName: "longOffset",
-    }).formatToParts(at);
-    const text = parts.find((part) => part.type === "timeZoneName")?.value ?? "GMT";
-    const match = /^GMT([+-])(\d{2}):?(\d{2})?$/.exec(text);
-    if (match === null) {
-      return 0;
-    }
-    const sign = match[1] === "-" ? -1 : 1;
-    return sign * (Number(match[2]) * 60 + Number(match[3] ?? "0"));
-  } catch {
-    return 0;
-  }
+/**
+ * The one moment of a day at which a job with a time of day runs, the day and the time by the
+ * zone's clock (`momentOn`): one of the two where the clock says that time twice, and just past
+ * the hour where the clock skips it.
+ */
+function momentOfDay(day: number, at: string, zone: string): Date {
+  const [hour = 0, minute = 0] = at.split(":").map(Number);
+  return momentOn(new Date(day).toISOString().slice(0, 10), hour * 60 + minute, zone);
 }
 
 /**
@@ -105,22 +98,16 @@ export function nextRunAfter(
   if (at === null) {
     return new Date(from.getTime() + everyMs);
   }
-  const match = /^(\d{2}):(\d{2})$/.exec(at);
-  if (match === null) {
+  if (!/^\d{2}:\d{2}$/.test(at)) {
     return new Date(from.getTime() + everyMs);
   }
-  const offset = offsetMinutes(from, zone) * 60_000;
-  const local = from.getTime() + offset;
-  const dayStart = Math.floor(local / DAY_MS) * DAY_MS;
-  let candidate = dayStart + Number(match[1]) * 60 * 60_000 + Number(match[2]) * 60_000;
+  const known = zoneOf(zone);
+  const today = wallClockIn(known, from);
+  const first = momentOfDay(today, at, known);
+  // By the moment and not by what the clock says then: it says an hour twice in autumn, and in
+  // spring one that is not there is still to come by the clock when the job has run for it.
   const step = Math.max(1, Math.round(everyMs / DAY_MS)) * DAY_MS;
-  while (candidate <= local) {
-    candidate += step;
-  }
-  // The zone's offset at the candidate itself, where a clock change lies between `from` and it,
-  // so that the job runs at the time of day named and not an hour off.
-  const guess = new Date(candidate - offset);
-  return new Date(candidate - offsetMinutes(guess, zone) * 60_000);
+  return first > from ? first : momentOfDay(today + step, at, known);
 }
 
 /**
@@ -144,21 +131,21 @@ export function nextRunAfterRun(
   return new Date(due.getTime() + periods * everyMs);
 }
 
-/** The time of day an instant falls at in the zone, as `HH:MM`. */
-export function timeOfDayIn(at: Date, zone: string): string {
-  const offset = offsetMinutes(at, zone) * 60_000;
-  const local = at.getTime() + offset;
-  const minutes = Math.floor((local % DAY_MS) / 60_000);
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-}
-
 /**
  * Whether a job's next time, kept when it last ran, no longer falls at its time of day in the
  * zone: the workspace's time zone was set or changed since, and the next run is computed again,
  * so that the first run after the change is not at the old zone's time.
  */
 export function nextTimeMoved(nextAt: Date, at: string | null, zone: string): boolean {
-  return at !== null && TIME_OF_DAY.test(at) && timeOfDayIn(nextAt, zone) !== at;
+  if (at === null || !TIME_OF_DAY.test(at)) {
+    return false;
+  }
+  const known = zoneOf(zone);
+  const day = wallClockIn(known, nextAt);
+  // The day before too: a time of day skipped late in the evening is one past its midnight.
+  return [day, day - DAY_MS].every(
+    (one) => momentOfDay(one, at, known).getTime() !== nextAt.getTime(),
+  );
 }
 
 /**

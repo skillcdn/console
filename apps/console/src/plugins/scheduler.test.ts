@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { nextRunAfter, nextRunAfterRun, nextTimeMoved, timeOfDayIn } from "./scheduler.js";
+import { nextRunAfter, nextRunAfterRun, nextTimeMoved } from "./scheduler.js";
 
 describe("a job's next time, when the time zone changes", () => {
-  it("reads the time of day an instant falls at in a zone", () => {
-    expect(timeOfDayIn(new Date("2026-11-02T17:00:00.000Z"), "Asia/Seoul")).toBe("02:00");
-    expect(timeOfDayIn(new Date("2026-11-02T17:00:00.000Z"), "UTC")).toBe("17:00");
-    expect(timeOfDayIn(new Date("2026-11-02T17:00:00.000Z"), "Nowhere/Land")).toBe("17:00");
-  });
-
   it("moves where the next time written no longer falls at the job's time of day in the zone", () => {
     // Written for UTC at 03:00: in Seoul that is noon, and the job is computed again.
     const written = new Date("2026-11-03T03:00:00.000Z");
     expect(nextTimeMoved(written, "03:00", "UTC")).toBe(false);
     expect(nextTimeMoved(written, "03:00", "Asia/Seoul")).toBe(true);
+    // A zone the runtime does not know is read as UTC.
+    expect(nextTimeMoved(written, "03:00", "Nowhere/Land")).toBe(false);
     // A job with no time of day follows its period and never moves.
     expect(nextTimeMoved(written, null, "Asia/Seoul")).toBe(false);
   });
@@ -22,6 +18,37 @@ describe("a job's next time, when the time zone changes", () => {
     expect(
       nextRunAfter(new Date("2026-10-31T12:00:00.000Z"), "P1D", "02:00", "America/New_York"),
     ).toEqual(new Date("2026-11-01T07:00:00.000Z"));
+  });
+
+  it.each([
+    // Berlin and New York put their clocks forward from two to three, Nuuk before midnight.
+    ["Europe/Berlin", "02:30", "2027-03-28T01:30:00.000Z", "2027-03-29T00:30:00.000Z"],
+    ["America/New_York", "02:30", "2027-03-14T07:30:00.000Z", "2027-03-15T06:30:00.000Z"],
+    ["America/Nuuk", "23:30", "2027-03-28T01:30:00.000Z", "2027-03-29T00:30:00.000Z"],
+  ])(
+    "is just past an hour the clock of %s skips, once, and the day after at its hour",
+    (zone, at, skipped, after) => {
+      const time = new Date(skipped);
+      const before = new Date(time.getTime() - 12 * 60 * 60_000);
+      expect(nextRunAfter(before, "P1D", at, zone)).toEqual(time);
+      expect(nextTimeMoved(time, at, zone)).toBe(false);
+      expect(nextRunAfter(time, "P1D", at, zone)).toEqual(new Date(after));
+    },
+  );
+
+  it.each([
+    ["Europe/Berlin", "02:30", "2027-10-31T00:30:00.000Z"],
+    ["America/New_York", "01:30", "2026-11-01T05:30:00.000Z"],
+  ])("is one of the two times the clock of %s says an hour twice", (zone, at, first) => {
+    const time = Date.parse(first);
+    const hour = 60 * 60_000;
+    // From wherever before it, and from between the two, it is the same one or the next day's.
+    const next = [-12 * hour, -60_000, 60_000, 35 * 60_000, hour, hour + 60_000].map((from) =>
+      nextRunAfter(new Date(time + from), "P1D", at, zone)?.getTime(),
+    );
+    const onTheDay = new Set(next.filter((one) => one !== undefined && one < time + 12 * hour));
+    expect(onTheDay.size).toBe(1);
+    expect(next.at(-1)).toBe(time + 25 * hour);
   });
 });
 
