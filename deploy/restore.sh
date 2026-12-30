@@ -19,6 +19,8 @@
 #   --offline                        starts the console as install.sh --offline does
 #   --again                          restores a backup once more, though the board that is live
 #                                    was restored from that same backup
+#   --no-room-check                  begins though the disk has less room than the backup's board is
+#                                    reckoned to take. It is ended all the same before the room is
 #
 # Whatever stops it, it is run again: before the names are changed the board that was live is
 # live, and after it the restored one is, which another run finds and starts; and an undo that was
@@ -26,6 +28,11 @@
 # another one says so and changes nothing. A bucket is restored by the store's own means, and the
 # settings are a file: neither is this script's.
 set -euo pipefail
+
+# Two rules hold it together, for whoever changes it. What can be asked before anything is made is
+# asked before: the room, whose database it is, who is signed in to it. And every way out says what
+# is true of the live board, in one place (`leaving`), which asks the database only once nothing of
+# this run is at work there any more.
 
 here=$(cd "$(dirname "$0")" && pwd)
 # The two as a shell reads them back, a space in the path among them, for the commands printed here.
@@ -44,14 +51,18 @@ undone=console_restored
 migrations=drizzle.__drizzle_migrations
 # The number of the lock a run holds, which means nothing but that.
 lock=1919251315
+# What is left free of the disk, whatever a restore takes: a server that cannot write its own log
+# stops, and does not start again. 128 MB, in kilobytes as df counts them.
+least=131072
 
 folder=""
 undo=false
 copy=false
 again=false
 start=true
+measured=true
 options=()
-# A workspace's copy belongs to a role that stays where it was: all of it is the console's here.
+# A workspace's copy belongs to a role that stays where it was: all of it is the live board's owner's here.
 owners=()
 
 fail() {
@@ -65,6 +76,7 @@ while [ $# -gt 0 ]; do
     --copy) copy=true ;;
     --again) again=true ;;
     --no-start) start=false ;;
+    --no-room-check) measured=false ;;
     --offline) options+=(--offline) ;;
     -h | --help) sed -n '/^#!/d; /^#/!q; p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) fail "unknown option: $1 (see --help)" ;;
@@ -85,8 +97,8 @@ else
   [ -d "$folder" ] || fail "there is no folder $folder: name the one that holds the backup's files"
   folder=$(cd "$folder" && pwd)
   dump=$folder/console-backup.dump
-  roles=$folder/console-backup-roles.sql
-  for file in "$dump" "$roles"; do
+  names=$folder/console-backup-roles.sql
+  for file in "$dump" "$names"; do
     [ -s "$file" ] || fail "$file is not there or is empty, and a backup has both (upgrading.md, \"A backup\"). Nothing was changed"
   done
 fi
@@ -98,25 +110,23 @@ cd "$here"
 bash "$here/install.sh" --whose || fail "nothing was changed"
 # MSYS, under which Git Bash runs on Windows, would rewrite what looks like a path.
 export MSYS_NO_PATHCONV=1
-box=$(docker compose ps -q --status running postgres </dev/null) || fail "docker does not answer for the installation in $here; the line above says why. The docker daemon has to run, and this user may have to be let use it"
 
-# The database the console is started with, by the compose files and the settings that are here, an
-# operator's own among them: a board that is restored beside it is one that nothing opens. It is
-# asked of the console's own services, since one an operator runs beside them may open another.
-# Its host and its name are taken out of the configuration and nothing else, which holds every
-# secret.
-opens=$(docker compose config --format json api migrate </dev/null | tr -d '\r' |
-  sed -nE 's#^.*"DATABASE_URL": *"[a-z]+://([^"]*@)?([^@/":]+)(:[0-9]+)?/([^@/"?]+)["?].*$#\4 on the host \2#p' | sort -u) ||
-  fail "docker does not say which database the console is started with; the line above says why. Nothing was changed"
-opens=${opens//$'\n'/ and }
-[ "$opens" = "$live on the host postgres" ] ||
-  fail "this script restores the database $live of the installation's own postgres, and the console here is started with ${opens:-one the compose files do not name in DATABASE_URL}: a board restored here is one it would not open. Nothing was changed"
-
-if [ -z "$box" ]; then
-  echo "starting the database, which does not run"
-  docker compose up -d --wait postgres </dev/null || fail "the database did not start, and nothing was changed; its lines are in: (cd $at && docker compose logs postgres)"
-  box=$(docker compose ps -q --status running postgres </dev/null)
-fi
+# How far a run is, for its way out: whether it made something, so that `is_done` asks the database
+# if the names are changed; whether the console was told to stop or to start; and whether the last
+# word was said already.
+run="restore.sh $$-$RANDOM"
+working=false
+stopped=false
+starting=false
+told=false
+is_done=""
+moment=""
+kept=""
+box=""
+# The containers of the console that ran and were stopped, and the services they are of.
+ran=""
+ran_of=""
+logs="its lines are in: (cd $at && docker compose logs postgres). Where they say that no space is left on the device, it comes back once the disk has room"
 
 # A command in the database's container, which has every tool of PostgreSQL. It reads this
 # script's input only where it is given a file.
@@ -124,34 +134,212 @@ inside() {
   docker exec -i "$box" "$@"
 }
 
+# The same for what makes or changes something. It goes on in the container though this script is
+# stopped, which ends the `docker` here alone: so its session has a name, and is ended by it.
+work() {
+  docker exec -i -e PGAPPNAME="$run at work" "$box" "$@"
+}
+
+# And for what takes room by the gigabyte, looked after as it goes: its sessions are ended while
+# the disk still has what the server needs, and why is said there and then. An exit code would not
+# do: a docker may lose it where a command ends before it has read what it is given.
+watched() {
+  # shellcheck disable=SC2016
+  work bash -c '
+    least=$1 tables=$2 log=$3 end=$4 said=$5
+    shift 5
+    "$@" <&0 &
+    while kill -0 $! 2>/dev/null; do
+      if df -Pk "$tables" "$log" | awk -v least="$least" "NR > 1 && \$(NF - 2) < least { short = 1 } END { exit !short }"; then
+        [ -z "$said" ] || echo "$said" >&2
+        said=""
+        PGAPPNAME= psql -X -q -At -U console -d postgres -c "$end" >/dev/null
+      fi
+      sleep 0.2
+    done
+    wait $!
+  ' watched "$least" "$tables" "$log" "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$beside'" \
+    "restore: the disk has less than $(megabytes "$least") left where the database lies, so this is ended before the server is out of room. Give the disk more, and run this again" "$@"
+}
+
 # What one statement answers at a database, a value a line.
 ask() {
   inside psql -X -q -At -U console -d "$1" -v ON_ERROR_STOP=1 -c "$2" </dev/null | tr -d '\r'
 }
 
+# Ends what a run has at work at the server, and waits until it is gone: from then on nothing of it
+# changes anything. Only for whoever holds the lock, so it is this run's or one's that was killed.
+none_at_work() {
+  local left since=$SECONDS
+  while left=$(ask postgres "select count(pg_terminate_backend(pid)) from pg_stat_activity where application_name like 'restore.sh % at work'"); do
+    [ "$left" != 0 ] || return 0
+    [ $((SECONDS - since)) -lt 60 ] || return 1
+    sleep 0.3
+  done
+  return 1
+}
+
+# Takes back what `change_names` asks for before it changes anything, the name of the session that
+# holds the lock, and then ends what is at work: so a change that has not begun does not begin, one
+# that has is over, and what the database answers next is what stays.
+over() {
+  local named since=$SECONDS
+  (printf "set application_name = '%s, which is over';\n" "$run" >&9) 2>/dev/null || true
+  while named=$(ask postgres "select count(*) from pg_stat_activity where application_name = '$run'"); do
+    if [ "$named" = 0 ]; then
+      # Said with its number: a bare `return` in a trap answers what was before the trap.
+      none_at_work || return 1
+      return 0
+    fi
+    [ $((SECONDS - since)) -lt 60 ] || return 1
+    sleep 0.3
+  done
+  return 1
+}
+
+# Starts the containers this run stopped, and no other. A stop that was cut off goes on at the
+# daemon, so it is made once more, which waits for it: else what is started now would end after.
+start_again() {
+  $stopped && [ -n "$ran" ] || return 0
+  compose stop "${services[@]}" </dev/null >/dev/null 2>&1
+  # shellcheck disable=SC2086
+  docker start $ran </dev/null >/dev/null 2>&1 ||
+    echo "restore: the console was stopped and did not start again: docker start $ran" >&2
+}
+
+runs() {
+  [ -n "$(docker compose ps -q --status running api 2>/dev/null </dev/null)" ]
+}
+
+# Run on every way out. Up to the change of names nothing that was live is touched, so what this
+# run made is taken away and what it stopped is started; whether the names were changed is asked
+# of the database, since a run may be stopped at that very moment.
+leaving() {
+  local status=$? answer=f
+  # Nothing here is cut short, by a terminal that is gone or a line that cannot be written either.
+  set +e
+  trap '' HUP INT TERM PIPE
+  trap - EXIT
+  ! $told || exit "$status"
+  if $working; then
+    answer=""
+    ! over 2>/dev/null || answer=$(ask postgres "$is_done" 2>/dev/null)
+  fi
+  case "$answer" in
+    t)
+      # Told --again, another run would restore the backup a time more.
+      ! $again || again=", without --again"
+      echo "restore: this run was stopped after the names were changed: $changed. Run it again${again#false}: it goes on from there" >&2
+      $start || echo "  The console is stopped, as asked: --no-start" >&2
+      ;;
+    f)
+      if $working && ! $undo; then
+        work dropdb -U console --if-exists --force "$beside" </dev/null >/dev/null 2>&1 ||
+          echo "restore: what this run made, the database $beside, is still there. The next run takes it away" >&2
+      fi
+      start_again
+      if $working || $stopped; then
+        echo "restore: the board that was live is live, as it was" >&2
+      else
+        echo "restore: nothing was changed: the board that was live is as it was" >&2
+      fi
+      ;;
+    *)
+      echo "restore: the database does not answer, so how it stands is not known here. Nothing was removed; $logs. Run this again once it answers" >&2
+      ! $stopped || echo "  The console is stopped, and stays so until then" >&2
+      ;;
+  esac
+  if { [ "$answer" = f ] || { [ "$answer" = t ] && $start; }; } && { $working || $stopped || $starting; } && ! runs; then
+    echo "  Its console does not run: $at/install.sh starts it" >&2
+  fi
+  exit "$status"
+}
+trap leaving EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 141' PIPE
+trap 'exit 143' TERM
+
+# Every service of the compose files here, the ones that are only started where a profile asks for
+# them too, which `docker compose` leaves out unless it is told.
+compose() {
+  docker compose --profile '*' --profile runner "$@"
+}
+
+box=$(docker compose ps -q --status running postgres </dev/null) || fail "docker does not answer for the installation in $here; the line above says why. The docker daemon has to run, and this user may have to be let use it"
+
+# What the services are started with, by the compose files and the settings that are here, an
+# operator's own among them: a board that is restored beside the database they open is one that
+# nothing opens. It is asked of those that run the console, `runner` only where it is started with
+# the rest, since a service an operator runs beside them may open another. What opens the live
+# board is stopped for the change of names, whoever wrote it. Of each address the database, its
+# host and the role are taken and nothing else: the configuration holds every secret.
+composed=$(compose config --format json </dev/null | tr -d '\r' | sed -nE '
+  s/^    "([^"]+)": \{$/service \1/p
+  s#^        "DATABASE_URL": *"[a-z]+://(([^":@/]*)(:[^"]*)?@)?([^@/":]+)(:[0-9]+)?/([^@/"?]+)["?].*$#\6 on the host \4 as \2#p') ||
+  fail "docker does not say which database the console is started with; the line above says why"
+services=()
+opens=""
+role=""
+service=""
+while IFS= read -r line; do
+  case "$line" in
+    "service "*)
+      service=${line#service }
+      case "$service" in api | migrate) services+=("$service") ;; esac
+      continue
+      ;;
+  esac
+  case "$service" in
+    api | migrate) opens+="${line% as *}"$'\n' ;;
+    runner)
+      if docker compose config --services </dev/null 2>/dev/null | tr -d '\r' | grep -x runner >/dev/null; then
+        opens+="${line% as *}"$'\n'
+      fi
+      ;;
+  esac
+  case "$service:${line% as *}" in
+    api:* | migrate:*) ;;
+    *":$live on the host postgres") services+=("$service") ;;
+  esac
+  [ "$service" != migrate ] || role=${line##* as }
+done <<<"$composed"
+opens=$(printf '%s' "$opens" | sort -u)
+opens=${opens//$'\n'/ and }
+[ "$opens" = "$live on the host postgres" ] ||
+  fail "this script restores the database $live of the installation's own postgres, and the console here is started with ${opens:-one the compose files do not name in DATABASE_URL}: a board restored here is one it would not open"
+
+if [ -z "$box" ]; then
+  echo "starting the database, which does not run"
+  docker compose up -d --wait postgres </dev/null || fail "the database did not start; $logs"
+  box=$(docker compose ps -q --status running postgres </dev/null)
+fi
+
 # One run at a time: a session of its own, open for as long as this script is, holds a lock that
 # the next run asks for. The server lets go of it as the session ends, however the script does; so
 # a run that was stopped a moment ago may hold it still, and is waited for a little.
 alone() {
-  local name="restore.sh $$-$RANDOM" since=$SECONDS holder
+  local since=$SECONDS holder
   exec 9> >(trap '' HUP INT TERM; inside psql -X -q -At -U console -d postgres >/dev/null 2>&1)
   while :; do
     # In a shell of its own, which alone ends where the session is gone.
-    (printf "set application_name = '%s'; select pg_try_advisory_lock(%s);\n" "$name" "$lock" >&9) 2>/dev/null || true
+    (printf "set application_name = '%s'; select pg_try_advisory_lock(%s);\n" "$run" "$lock" >&9) 2>/dev/null || true
     holder=$(ask postgres "select application_name || ', since ' || to_char(backend_start at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC' from pg_locks join pg_stat_activity using (pid) where locktype = 'advisory' and classid = 0 and objid = $lock and granted") ||
-      fail "the database does not answer; the line above says why"
+      fail "the database does not answer, and the line above says why; $logs"
     case "$holder" in
-      "$name,"*) return 0 ;;
-      "") [ $((SECONDS - since)) -lt 120 ] || fail "the database keeps no session open for this script; its lines are in: (cd $at && docker compose logs postgres). Nothing was changed" ;;
-      *) [ $((SECONDS - since)) -lt 20 ] || fail "another run of this script is at work here (${holder#restore.sh }), and nothing was changed. Wait until it has ended, and run this again" ;;
+      "$run,"*) break ;;
+      "") [ $((SECONDS - since)) -lt 120 ] || fail "the database keeps no session open for this script; $logs" ;;
+      *) [ $((SECONDS - since)) -lt 20 ] || fail "another run of this script is at work here (${holder#restore.sh }). Wait until it has ended, and run this again" ;;
     esac
     sleep 1
   done
+  none_at_work || fail "what a run before this one had at work at the database does not end; $logs"
 }
 
 # How the server stands, a fact a line: the moment, each database that is or was the board, with
 # the comment on it and the room it takes, and who is signed in to one, the console itself
-# (`own`) or somebody else (`guest`): a database that is held open cannot change its name.
+# (`own`) or somebody else (`guest`): a database that is held open cannot change its name. The
+# health check of its container looks in for a moment every few seconds, and is nobody.
 facts=""
 look() {
   facts=$(ask postgres "
@@ -162,8 +350,8 @@ look() {
         || coalesce(nullif(application_name, ''), 'a program that gives no name') || ', as ' || usename
         || coalesce(' from ' || host(client_addr), ' inside the database''s container')
         || ', since ' || to_char(backend_start at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC (process ' || pid || ')'
-      from pg_stat_activity where (datname = '$live' or starts_with(datname, '${live}_')) and backend_type = 'client backend' order by backend_start") ||
-    fail "the database does not answer; the line above says why"
+      from pg_stat_activity where (datname = '$live' or starts_with(datname, '${live}_')) and backend_type = 'client backend' and application_name <> 'pg_isready' order by backend_start") ||
+    fail "the database does not answer, and the line above says why; $logs"
 }
 
 fact() {
@@ -182,16 +370,39 @@ $who
   Close those programs, a psql or a backup that is being taken say, and run this again"
 }
 
-# The containers of the console that are not at rest, each with how it stands. One that fails and
-# is started again and again is among them, as is a `migrate` that an earlier run left at work.
+# The containers of the console that are not at rest: the service, whether it was made for one
+# command alone (`docker compose run`), its name and how it stands. One that fails and is started
+# again and again is among them, as is a `migrate` that an earlier run left at work.
 awake() {
   local ids
-  ids=$(docker compose ps --all --quiet api migrate </dev/null) || fail "docker does not say whether the console runs; the line above says why"
+  ids=$(compose ps --all --quiet "${services[@]}" </dev/null) || fail "docker does not say whether the console runs; the line above says why"
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2086
-  docker inspect --format '{{.Name}} is {{.State.Status}}' $ids </dev/null |
-    tr -d '\r' | sed -E '/ is (created|exited|dead|removing)$/d; s|^/|  |' ||
+  docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{index .Config.Labels "com.docker.compose.oneoff"}} {{.Name}} is {{.State.Status}}' $ids </dev/null |
+    tr -d '\r' | sed -E '/ is (created|exited|dead|removing)$/d; s| /| |' ||
     fail "docker does not say whether the console runs; the line above says why"
+}
+
+# A console that is none of this folder's: its sessions come from no container that is. It would
+# go on in the other board, so it is asked for before anything is made, and again at the change.
+elsewhere() {
+  local who="" ids address time
+  for time in 1 2 3; do
+    look
+    who=$(fact "own $live")
+    [ -n "$who" ] || return 0
+    ids=$(compose ps --all --quiet "${services[@]}" </dev/null) || fail "docker does not say whether the console runs; the line above says why"
+    # shellcheck disable=SC2086
+    for address in $(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}} {{end}}' $ids </dev/null | tr -d '\r'); do
+      who=$(printf '%s\n' "$who" | grep -vF " from $address, since " || true)
+    done
+    [ -n "$who" ] || return 0
+    # A container that was started this moment has another address than the session of before.
+    [ "$time" = 3 ] || sleep 2
+  done
+  fail "another console works in this database, a worker of its own or one on another host:
+$who
+  Stop it, and run this again"
 }
 
 # Stops the console, and says nothing of it that was not asked: of its containers, and then of the
@@ -201,11 +412,13 @@ stop_console() {
   who=$(awake)
   if [ -n "$who" ]; then
     echo "stopping the console"
+    ran=$(printf '%s\n' "$who" | awk '$2 != "True" { print $3 }' | paste -sd ' ' -)
+    ran_of=$(printf '%s\n' "$who" | awk '$2 != "True" { print $1 }' | sort -u)
     stopped=true
-    docker compose stop api migrate </dev/null >/dev/null 2>&1 || fail "the console could not be stopped"
+    compose stop "${services[@]}" </dev/null >/dev/null 2>&1 || fail "the console could not be stopped"
     who=$(awake)
     [ -z "$who" ] || fail "the console could not be stopped:
-$who"
+$(printf '%s\n' "$who" | cut -d ' ' -f 3- | sed 's/^/  /')"
   fi
   look
   [ -n "$(fact "own $live")" ] || return 0
@@ -219,74 +432,51 @@ $who
   Stop it, and run this again"
 }
 
-# Run on every way out. Up to the change of names nothing that was live is touched, so what this
-# run made is taken away and the console it stopped is started; whether the names were changed
-# is asked of the database, since a run may be stopped at that very moment.
-working=false
-stopped=false
-is_done=""
-leaving() {
-  local status=$? answer
-  trap '' HUP INT TERM
-  trap - EXIT
-  if $working; then
-    answer=$(ask postgres "$is_done" 2>/dev/null) || answer=""
-    case "$answer" in
-      t)
-        # Told --again, another run would restore the backup a time more.
-        ! $again || again=", without --again"
-        echo "restore: this run was stopped after the names were changed. Run it again${again#false}: it goes on from there" >&2
-        ;;
-      f)
-        $undo || inside dropdb -U console --if-exists --force "$beside" </dev/null >/dev/null 2>&1 || true
-        if $stopped; then
-          docker compose start api </dev/null >/dev/null 2>&1 || echo "restore: the console was stopped and did not start again: (cd $at && docker compose start api)" >&2
-        fi
-        echo "restore: the board that was live is live, as it was" >&2
-        if [ -z "$(docker compose ps -q --status running api 2>/dev/null </dev/null)" ]; then
-          echo "  Its console does not run: $at/install.sh starts it" >&2
-        fi
-        ;;
-      *)
-        echo "restore: the database does not answer, so how it stands is not known here. Nothing was removed; run this again once it does" >&2
-        ! $stopped || echo "  The console is stopped, and stays so until then" >&2
-        ;;
-    esac
-  fi
-  exit "$status"
-}
-trap leaving EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
 # Changes the names, with the console stopped and its sessions ended. All statements are one
-# transaction: a stop at any moment leaves the names of before or those of after.
+# transaction: a stop at any moment leaves the names of before or those of after. It begins only
+# while this run is there, by the name `over` takes back; and who looks into the database a backup
+# was restored into, as a program that watches every one of a server does, is sent out of it.
 change_names() {
   stop_console
   nobody_else_in "$live"
-  inside psql -X -q -U console -d postgres -v ON_ERROR_STOP=1 -c "begin; $1 commit;" </dev/null ||
+  work psql -X -q -U console -d postgres -v ON_ERROR_STOP=1 -c "begin;
+    do \$\$ begin
+      if not exists (select from pg_stat_activity where application_name = '$run') then
+        raise exception 'the run of restore.sh that asked for this is over';
+      end if;
+      perform pg_terminate_backend(pid) from pg_stat_activity where datname = '$beside';
+    end \$\$;
+    $1 commit;" </dev/null ||
     fail "the names of the databases were not changed; the line above says why"
 }
 
 # The end of every way through: the console runs on the board that is live, or is stopped.
 start_console() {
+  local service
   if ! $start; then
     stop_console
-    working=false
+    told=true
     echo "The console is stopped, as asked: --no-start."
     return 0
   fi
+  starting=true
   if ! bash "$here/install.sh" ${options[@]+"${options[@]}"} 9>&-; then
     {
-      echo "restore: the names are changed and the console did not start; the lines above say why."
+      echo "restore: $changed, and the console did not start on it; the lines above say why."
       echo "  Mend what they name and run $at/install.sh again."
-      $undo || echo "  Or put back the board that was live before: $me --undo $moment"
+      $undo || [ -z "$kept" ] || echo "  Or put back the board that was live before: $me --undo $moment"
     } >&2
-    working=false
+    told=true
     exit 1
   fi
-  working=false
+  # install.sh starts what is started with the rest, and one a profile was asked for by hand is not.
+  for service in $ran_of; do
+    if [ "$service" != migrate ] && ! compose ps --services --status running </dev/null | tr -d '\r' | grep -x -- "$service" >/dev/null; then
+      compose up -d --no-deps "$service" </dev/null >/dev/null 2>&1 9>&- ||
+        echo "restore: $service was stopped and did not start again: (cd $at && docker compose --profile '*' up -d $service)" >&2
+    fi
+  done
+  told=true
 }
 
 # What is kept of the boards that were live, but for the one named, which was spoken of already.
@@ -301,7 +491,8 @@ others_kept() {
 # before was stopped ahead of that.
 undone_already() {
   echo "$1, and nothing is changed"
-  if $start && [ -n "$(docker compose ps -q --status running api </dev/null)" ]; then
+  changed="the board that was live before that restore is live"
+  if $start && runs; then
     echo "Its console runs."
   else
     start_console
@@ -311,6 +502,7 @@ undone_already() {
     echo "  $me --undo $restored_at"
   fi
   others_kept "${before}_$restored_at"
+  told=true
   exit 0
 }
 
@@ -341,14 +533,14 @@ if $undo; then
       if [ "$brought_from" = "${before}_$asked" ] || there "${undone}_$asked"; then
         undone_already "the restore of $asked is undone already"
       fi
-      fail "the board that is live is none of a restore of $asked${restored_at:+, but of the one of $restored_at, which is undone first: $me --undo $restored_at}. Nothing was changed"
+      fail "the board that is live is none of a restore of $asked${restored_at:+, but of the one of $restored_at, which is undone first: $me --undo $restored_at}"
     fi
     back=${before}_$restored_at
-    there "$back" || fail "the board that was live before this one, $back, is not here any more: undoing would leave no board, and nothing was changed"
+    there "$back" || fail "the board that was live before this one, $back, is not here any more: undoing would leave no board"
     change="alter database $live rename to ${undone}_$restored_at; alter database $back rename to $live;"
     left="The restored board is kept, with what was written on it since: ${undone}_$restored_at."
   elif [ -n "$asked" ]; then
-    fail "no database here has the name the console opens, $live, so there is no restore to undo by its moment: $me --undo gives the board that was live last its name back. Nothing was changed"
+    fail "no database here has the name the console opens, $live, so there is no restore to undo by its moment: $me --undo gives the board that was live last its name back"
   else
     # No board has the name the console opens, as after a restore made by hand that stopped
     # half-way: the one that was live last is given it. A name without a moment is of such a
@@ -363,42 +555,47 @@ if $undo; then
     left=""
   fi
   [ "$(ask "$back" "select to_regclass('$migrations') is not null")" = t ] ||
-    fail "$back is not a console's database, so undoing would leave no board; nothing was changed"
+    fail "$back is not a console's database, so undoing would leave no board"
   nobody_else_in "$back"
-  working=true
+  nobody_else_in "$live"
+  elsewhere
+  changed="the board that was live before is live again (it was put aside as $back)"
   is_done="select not exists (select from pg_database where datname = '$back')"
+  working=true
   # In the same transaction the board says from where it was brought back, behind what it said.
   change_names "$change
     do \$\$ begin execute format('comment on database $live is %L', concat_ws(', ',
       nullif(regexp_replace((select shobj_description(oid, 'pg_database') from pg_database where datname = '$live'), '(^|, )brought back from [a-z0-9_]+\$', ''), ''),
       'brought back from $back')); end \$\$;"
-  echo "the board that was live before is live again (it was put aside as $back)"
-  start_console
+  echo "$changed"
   [ -z "$left" ] || echo "$left"
+  start_console
   exit 0
 fi
 
 if there "$live" && there "$before"; then
   made=$(ask postgres "select to_char((pg_stat_file('base/' || oid || '/PG_VERSION')).modification at time zone 'utc', 'YYYYMMDD_HH24MISS') from pg_database where datname = '$before'")
   fail "a database $before is here from a restore made by hand, the board that was live before it. Give it a name with its moment, and run this again:
-  (cd $at && docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE $before RENAME TO ${before}_$made')
-  Nothing was changed"
+  (cd $at && docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE $before RENAME TO ${before}_$made')"
 fi
 if ! there "$live" && [ -n "$(fact kept)" ]; then
   fail "no database here has the name the console opens, $live, and these were live once:
 $(fact kept)
-  Give the last of them its name back with $me --undo, and restore after that. Nothing was changed"
+  Give the last of them its name back with $me --undo, and restore after that"
 fi
 
 # Reads the backup whole, before anything is made, which a file that was cut short does not pass;
 # and what it says of each table becomes a question for the restored one, which names the table
-# where the rows are not as many.
+# where the rows are not as many. How much room the rows take is reckoned by their length: what is
+# written as pairs of digits, a file say, takes half of it and is in no index, and other text goes
+# with an index or two; beside each row stand its header and its places in the indexes.
 questions=""
 read_backup() {
   local taken
   [ -z "$questions" ] || return 0
-  taken=$(inside pg_restore --list <"$dump" | tr -d '\r' | sed -n 's/^; *Archive created at //p') ||
-    fail "$dump is not a whole backup that this database reads; the line above says why. Nothing was changed"
+  # Its list is at its front; the rest is read all the same, since a docker may break off where it is not.
+  taken=$(inside bash -c 'pg_restore --list && cat >/dev/null' <"$dump" | tr -d '\r' | sed -n 's/^; *Archive created at //p') ||
+    fail "$dump is not a whole backup that this database reads; the line above says why"
   echo "reading the backup of $taken"
   # shellcheck disable=SC2016
   questions=$(inside bash -o pipefail -c 'pg_restore --data-only -f - | awk "$0"' '
@@ -407,7 +604,14 @@ read_backup() {
       print "select \047" literal "\047 where (select count(*) from only " table ") <> " rows ";"
       tables++; all += rows; rows = -1; next
     }
-    rows >= 0 && inside { rows++; next }
+    rows >= 0 && inside {
+      rows++; room += length($0) * 1.5 + 80
+      if (index($0, "\\\\x")) {
+        fields = split($0, field, "\t")
+        for (at = 1; at <= fields; at++) if (substr(field[at], 1, 3) == "\\\\x") room -= length(field[at]) * 0.95
+      }
+      next
+    }
     substr($0, 1, 5) == "COPY " && substr($0, length($0) - 11) == " FROM stdin;" {
       # The name ends at the first space that is not between quotes.
       quotes = 0
@@ -418,12 +622,12 @@ read_backup() {
       }
       table = substr($0, 6, at - 6); rows = 0; inside = 1
     }
-    END { print "-- " all + 0 " rows in " tables + 0 " tables" }
-  ' <"$dump" | tr -d '\r') || fail "$dump is not a whole backup: it could not be read to its end. Nothing was changed"
+    END { print "-- " all + 0 " rows in " tables + 0 " tables"; printf "-- room %.0f\n", room }
+  ' <"$dump" | tr -d '\r') || fail "$dump is not a whole backup: it could not be read to its end"
   case "$questions" in
-    *"from only $migrations) <> 0;"*) fail "$dump holds no release's schema, so it is not a backup of a console that ran; nothing was changed" ;;
+    *"from only $migrations) <> 0;"*) fail "$dump holds no release's schema, so it is not a backup of a console that ran" ;;
     *"from only $migrations) <> "*) ;;
-    *) fail "$dump is not a backup of a console's database; nothing was changed" ;;
+    *) fail "$dump is not a backup of a console's database" ;;
   esac
 }
 
@@ -435,8 +639,59 @@ as_in_the_backup() {
   [ "$(ask "$live" "select count(*) from $migrations")" = "$held" ]
 }
 
+megabytes() {
+  echo "$((($1 + 1023) / 1024)) MB"
+}
+
+# Holds the room where the database lies to what a restore takes of it, before anything is made:
+# the backup's board, beside an empty one's 20 MB, and what the server writes into its own log
+# meanwhile: about twice as much again, of which some fits in the parts of it that lie there to be
+# used again, and no more than the server keeps, unless it keeps all for somebody who has not
+# fetched it yet. What an earlier run began and did not
+# end is taken away first, and gives its room back.
+tables=""
+log=""
+room() {
+  local board writes begun free free_log on on_log short=""
+  { read -r tables; read -r log; read -r writes; read -r begun; } < <(ask postgres "
+    with settings as (select current_setting('data_directory') as data, pg_size_bytes(current_setting('wal_segment_size')) as part,
+      pg_size_bytes(current_setting('max_wal_size')) + pg_size_bytes(current_setting('wal_keep_size')) as most,
+      greatest(0, 2 * $(printf '%s\n' "$questions" | sed -n 's/^-- room //p') - (select coalesce(sum(size), 0) from pg_ls_waldir() where name > pg_walfile_name(pg_current_wal_lsn()))) as written,
+      current_setting('archive_mode') <> 'off' or exists (select from pg_replication_slots) as keeps)
+    select unnest(array[
+      coalesce((select nullif(pg_tablespace_location(dattablespace), '') from pg_database where datname = '$live'), data),
+      data || '/pg_wal/.',
+      ((case when keeps then written else least(written, greatest(0, most - (select coalesce(sum(size), 0) from pg_ls_waldir()))) end + 2 * part) / 1024)::bigint::text,
+      (coalesce((select pg_database_size(oid) from pg_database where datname = '$beside'), 0) / 1024)::text])
+    from settings") && [ -n "$begun" ] || fail "the database does not say where it lies and what it writes; the line above says why"
+  { read -r free on; read -r free_log on_log; } < <(inside df -Pk "$tables" "$log" </dev/null | tr -d '\r' | awk 'NR > 1 { print $(NF - 2), $NF }') &&
+    [ -n "$on_log" ] || fail "the room where the database lies could not be asked for; the line above says why"
+  $measured || return 0
+  free=$((free + begun))
+  board=$(($(printf '%s\n' "$questions" | sed -n 's/^-- room //p') / 1024 + 20480))
+  if [ "$on" = "$on_log" ]; then
+    [ "$free" -ge $((board + writes + least)) ] || short="$(megabytes $((board + writes + least))) are needed at $on in the database's container, and $(megabytes "$free") are free"
+  else
+    [ "$free" -ge $((board + least)) ] || short="$(megabytes $((board + least))) are needed at $on in the database's container, and $(megabytes "$free") are free"
+    [ "$free_log" -ge $((writes + least)) ] || short+="${short:+; }$(megabytes $((writes + least))) are needed at $on_log there, and $(megabytes "$free_log") are free"
+  fi
+  [ -z "$short" ] || fail "the disk has too little room for a second board: $short.
+  Reckoned from the rows of the backup, its board takes about $(megabytes "$board"); the server writes up to $(megabytes "$writes") of its own log beside it; and $(megabytes "$least") stay free for the board that is live.
+  Give the disk more room, or run this with --no-room-check where you know the board to be smaller: it is ended before the room is$(
+    others=$(fact kept)
+    [ -z "$others" ] || printf '.\n  What is kept of earlier restores takes room too:\n%s' "$others"
+  )"
+}
+
+# Whether the role that `migrate` signs in as may change what is in a board, as the schema of the
+# next release wants it: nothing where that is not known.
+may_change() {
+  [[ $role =~ ^[A-Za-z0-9_-]+$ ]] || return 0
+  ask "$1" "select pg_has_role(oid, (select relowner from pg_class where oid = to_regclass('$migrations')), 'usage') and has_database_privilege(oid, current_database(), 'create') from pg_roles where rolname = '$role'"
+}
+
 digest=$(inside sha256sum <"$dump" | cut -c1-64)
-[ ${#digest} -eq 64 ] || fail "$dump could not be read; nothing was changed"
+[ ${#digest} -eq 64 ] || fail "$dump could not be read"
 restored=false
 if [ "$digest" = "$restored_from" ] && ! $again; then
   restored=true
@@ -454,41 +709,65 @@ if [ "$digest" = "$restored_from" ] && ! $again; then
     fi
   fi
 fi
+changed="the board of the backup is live"
 if $restored; then
   echo "the board that is live was restored from this backup already, at $restored_at (UTC): it is not restored a second time (--again does)"
   moment=$restored_at
+  ! there "${before}_$moment" || kept=${before}_$moment
 else
   nobody_else_in "$live"
   who=$(fact "[a-z]* $beside")
   [ -z "$who" ] || fail "another restore is at work here, in $beside:
 $who
   Wait until it has ended, and run this again"
+  elsewhere
   read_backup
+  room
   mark="restored by restore.sh at $moment from $digest"
   is_done="select exists (select from pg_database where datname = '$live' and shobj_description(oid, 'pg_database') = '$mark')"
   working=true
-  echo "restoring $(printf '%s\n' "$questions" | sed -n 's/^-- //p') beside the live board, which goes on meanwhile"
+  echo "restoring $(printf '%s\n' "$questions" | sed -n 's/^-- \(.* rows in .*\)/\1/p') beside the live board$($stopped || echo ', which goes on meanwhile')"
   # A copy an earlier run began and did not end holds nothing but a part of a backup.
-  inside dropdb -U console --if-exists "$beside" </dev/null >/dev/null || fail "what an earlier run began, $beside, could not be taken away"
-  if $copy; then
-    owners=(--no-owner --no-privileges)
-  else
+  work dropdb -U console --if-exists "$beside" </dev/null >/dev/null || fail "what an earlier run began, $beside, could not be taken away"
+  if ! $copy; then
     # The roles that are here already are refused as such (42710), and the others are made.
-    said=$(inside psql -X -q -U console -d postgres -v VERBOSITY=verbose <"$roles" 2>&1 >/dev/null) || fail "the roles of $roles were not made: $said"
+    said=$(work psql -X -q -U console -d postgres -v VERBOSITY=verbose <"$names" 2>&1 >/dev/null) || fail "the roles of $names were not made: $said"
     said=$(printf '%s\n' "$said" | grep 'ERROR: ' | grep -v ' 42710: ' || true)
-    [ -z "$said" ] || fail "a role of $roles was not made: $said"
+    [ -z "$said" ] || fail "a role of $names was not made: $said"
   fi
-  inside createdb -U console -T template0 "$beside" </dev/null || fail "no database was made to restore into"
-  inside pg_restore -U console -d "$beside" ${owners[@]+"${owners[@]}"} --exit-on-error <"$dump" || fail "the backup was not restored; the line above says why"
-  said=$(printf '%s\n' "$questions" | inside psql -X -q -At -U console -d "$beside" -v ON_ERROR_STOP=1 | tr -d '\r') || fail "the restored board could not be looked through"
+  # As the live one was made: its owner, who may be a role of the operator's that the console signs
+  # in as, its words and their order, where it lies, who may sign in. What is set on it follows
+  # with the names: a time a statement may take is not for a restore.
+  work psql -X -q -At -U console -d postgres -v ON_ERROR_STOP=1 -v live="$live" -v beside="$beside" <<'SQL' || fail "no database was made to restore into; the line above says why"
+select format('create database %I template template0', :'beside')
+    || coalesce((select format(' owner %I encoding %L locale_provider %s lc_collate %L lc_ctype %L%s tablespace %I connection limit %s',
+         pg_get_userbyid(datdba), pg_encoding_to_char(encoding), case datlocprovider when 'i' then 'icu' when 'b' then 'builtin' else 'libc' end, datcollate, datctype,
+         case datlocprovider when 'i' then format(' icu_locale %L', to_jsonb(d) ->> 'datlocale') when 'b' then format(' builtin_locale %L', to_jsonb(d) ->> 'datlocale') else '' end,
+         spcname, datconnlimit)
+       from pg_database d join pg_tablespace s on s.oid = dattablespace where datname = :'live'), '') \gexec
+select format('revoke all on database %I from public', :'beside') from pg_database where datname = :'live' and datacl is not null \gexec
+select format('grant %s on database %I to %s%s', privilege_type, :'beside', case grantee when 0 then 'public' else quote_ident(pg_get_userbyid(grantee)) end, case when is_grantable then ' with grant option' else '' end)
+  from pg_database, aclexplode(datacl) where datname = :'live' \gexec
+SQL
+  if $copy; then
+    owners=(--no-owner --no-privileges --role="$(ask postgres "select pg_get_userbyid(datdba) from pg_database where datname = '$beside'")")
+  fi
+  watched pg_restore -U console -d "$beside" ${owners[@]+"${owners[@]}"} --exit-on-error <"$dump" || fail "the backup was not restored; the lines above say why"
+  said=$(printf '%s\n' "$questions" | watched psql -X -q -At -U console -d "$beside" -v ON_ERROR_STOP=1 | tr -d '\r') || fail "the restored board could not be looked through; the lines above say why"
   [ -z "$said" ] || fail "the restored board does not hold what the backup does, in: $(printf '%s\n' "$said" | tr '\n' ' ')"
+  if there "$live" && [ "$(may_change "$live")" = t ] && [ "$(may_change "$beside")" = f ]; then
+    fail "the console signs in as $role here, which may not change the board of this backup: it belongs to the role the console signed in as where the backup was taken. To have all of it belong to the live board's owner, restore the file by itself: $me --copy $(printf '%q' "$dump")"
+  fi
 
   change="alter database $beside rename to $live; comment on database $live is '$mark';"
   if there "$live"; then
-    change="alter database $live rename to ${before}_$moment; $change"
+    kept=${before}_$moment
+    changed="the board of the backup is live, and what was live until then is kept whole, as $kept"
+    change="alter database $live rename to $kept; $change
+      insert into pg_db_role_setting select made.oid, setrole, setconfig from pg_db_role_setting join pg_database was on was.oid = setdatabase, pg_database made where was.datname = '$kept' and made.datname = '$live';"
   fi
   change_names "$change"
-  echo "the board of the backup is live"
+  echo "$changed"
 fi
 
 start_console

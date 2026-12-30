@@ -18,8 +18,9 @@ A deployment on a platform holds the same things in the platform's services and 
 | The plugins' code | The organization's own image, or the directory mounted at `PLUGINS_DIR` | Built again from the list and its lockfile ([Plugins in the image](README.md#plugins-in-the-image)); what the plugins keep is in the database and among the files. |
 
 - **`AUTH_SECRET`** keys everything the console seals.
-  A console started with another one answers as before and opens none of it: the pack tokens of the workspace and of its projects, a plugin's secret settings, every value of an agent account's secret store, the secrets offered to one that still wait, and the grant the Workspace's directory is read with.
-  An agent account that asks for its secret is answered `409 secret.unreadable`, and each value is entered again by whoever holds it.
+  A console started with another one answers as before and opens none of it: the pack tokens of the workspace and of its projects, a plugin's secret settings, every value of an agent account's secret store, the secrets offered to one that still wait,
+  the sign-in to a product that a person linked for an account the console runs itself ([Agent accounts at the console](README.md#agent-accounts-at-the-console)), and the grant the Workspace's directory is read with.
+  An agent account that asks for its secret is answered `409 secret.unreadable`, and each value is entered again by whoever holds it; a product's sign-in is linked again on the account's page.
   People stay signed in and every token goes on working: those are kept as hashes, which no secret opens.
 - **`POSTGRES_PASSWORD`** is the password the database in the volume was made with.
   A settings file made anew carries another one, which that database refuses; a backup restored into a new installation takes the new installation's.
@@ -168,20 +169,26 @@ Those files have no `restore.sh`: to have the later board back, move the files f
 
 The folder is the one that holds `console-backup.dump` and `console-backup-roles.sql`, `.` where they still lie beside `compose.yaml`.
 Say first, to whoever works on the board, from when the board will be: what was written after the backup is not in it.
-The host needs the room for a second board, since the one that is live is kept.
+
+**The room it takes** is more than a second board, on the disk the database lies on: the backup's board, beside the one that is live, which is kept, and what the server writes into its own log meanwhile, up to twice as much again and no more than its `max_wal_size`, a gigabyte unless set.
+The script reckons both before it makes anything, the board from the rows of the backup, and stops with what is needed and what is free where they do not fit with 128 MB left over.
+Rows are reckoned by their length, and a long text is kept shorter than it is, so a board may turn out smaller than that: `--no-room-check` begins all the same.
+Whatever was reckoned, the restore is ended before the disk is full, and the board that is live goes on: a server with no room left for its log stops, and does not start again until the disk has some.
 
 [`restore.sh`](restore.sh) never writes over the board that is live, which is the only copy of what was written since the backup:
 
 1. It stops where a compose file of the operator's own has the console open another database than `console` of the installation's `postgres`: that is the one it restores.
-   It reads the backup whole, and stops at one that was cut short or is none.
-   It stops too, naming who, while somebody else is signed in to the database, with a `psql` say: a database that is held open cannot change its name.
+   It stops too, naming who, while somebody else is signed in to the database, with a `psql` say, or a console that is none of this directory's: a database that is held open cannot change its name.
+   It reads the backup whole, stops at one that was cut short or is none, and asks for the room.
 2. It restores the backup into a database of its own, `console_restoring`, while the console goes on, and makes the roles this host lacks.
+   That database is made as the live one is: of the same owner, where the console signs in as a role of the operator's own, with who may sign in to it and what is set on it.
    Then it holds each table to the number of rows the backup says it has.
-3. It stops the console and changes two names in one transaction: what was live becomes `console_before_<moment>`, and the restored board `console`, which is the name the console opens.
+3. It stops the console, every service of the compose files that opens the board, the `runner` among them, and changes two names in one transaction: what was live becomes `console_before_<moment>`, and the restored board `console`, which is the name the console opens.
 4. It runs `./install.sh`: the `migrate` of that brings a backup of an earlier release to the release of the files, and the console, as it starts, gives each plugin's role its password again.
    With `--offline` it starts the console as an installation without internet does, and with `--no-start` it leaves it stopped.
 
-Whatever goes wrong before the names are changed leaves the board that was live as it was, with its console running again, and the script says so.
+Whatever goes wrong before the names are changed leaves the board that was live as it was, with what was stopped of its console running again, and the script's last words say so, after Ctrl-C too.
+Where they are changed already they say that, which board is live, and that the script is to be run again.
 It is run again after anything that stopped it, a host that went down among them: it begins anew, or finds the restored board live already and starts its console.
 One run works at a time: another one, an undo too, waits a moment for it, says so and changes nothing.
 Pointed again at a backup the live board was restored from, it restores nothing a second time unless it is told `--again`.

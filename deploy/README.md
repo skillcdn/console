@@ -1256,9 +1256,10 @@ The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrad
 ## Testing a restore
 
 [`test-restore.mjs`](test-restore.mjs) makes an installation of its own from the files of the checkout, takes its backup with the commands of [upgrading.md](upgrading.md#a-backup), read out of that page, writes to the board after it, and runs [`restore.sh`](restore.sh).
-It runs it where it must refuse: a backup cut short or spoiled, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, one that opens another database, a database put aside by hand.
-It restores a workspace's copy with the commands of [moving.md](moving.md), and a backup as the plain role an adoption asks for, both with what a plugin keeps under row security.
-It stops the script after every step that changes something, by a signal and by a kill, and runs it again; and it undoes it, stopped after each step the same way, over a board that was itself restored.
+It runs it where it must refuse: a backup cut short, spoiled, or of another database, one with a role the server refuses, one that lost a row on the way, a disk with too little room, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, one that opens another database, a database put aside by hand.
+It restores a workspace's copy with the commands of [moving.md](moving.md), in the place of a database that is a role's of the operator's own, and a backup as the plain role an adoption asks for, both with what a plugin keeps under row security.
+It stops the script after every step that changes something, by a signal, with the `runner` beside the `api`, and by a kill, and runs it again; and it undoes it, stopped after each step the same way, over a board that was itself restored.
+It strikes it as Ctrl-C does in the middle of a call, the change of names among them, and holds its last words to what the database says then and later.
 It restores a backup a second time with `--no-start`, over a board that a later release has migrated since too, and asks docker whether the console is stopped.
 It runs a second restore, and an undo, while the first waits for the console to stop.
 Each time it asks the database which board is live and whether the other is there whole.
