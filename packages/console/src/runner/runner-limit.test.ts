@@ -3,6 +3,7 @@ import {
   heldClock,
   it,
   listening,
+  MIRA,
   type Over,
   ownClock,
   STARTED,
@@ -404,6 +405,33 @@ describe.concurrent("the runner", () => {
     expect(text).not.toContain("usage limit");
     expect(console.beats.at(-1)).toMatchObject({ state: "running" });
     expect(console.beats.at(-1)).not.toHaveProperty("until");
+  });
+
+  it("keeps what the account sent itself until the limit resets, undelivered, as a wake of the board's (ADR-0397)", async ({
+    setup,
+  }) => {
+    const { console, begun } = setup({ account: MIRA.id });
+    const session = await begun();
+    const limit: DriverEvent = usageLimit(Date.now() + 3_600_000);
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "event", kind: "assistant", text: "On it." },
+      limit,
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
+    // The product would refuse each time of a duty that comes again, day after day.
+    for (const text of ["Send the lines.", "Send the lines of the day after."]) {
+      console.signal({ kind: "wake", by: MIRA, source: "person", key: "morning-lines", text });
+      await sleep(80);
+    }
+    expect(session.sent).toHaveLength(1);
+    expect(console.says.delivered).toBe(1);
+    // A supervisor's word is tried all the same, and alone.
+    console.signal({ text: "Are you there?" });
+    await until("the supervisor's word", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("Are you there?");
+    expect(session.sent[1]?.text).not.toContain("Send the lines");
   });
 
   it("brings the agent back again where the product ended before it answered the word that it is back", async ({

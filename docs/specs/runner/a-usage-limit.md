@@ -33,6 +33,7 @@ What an agent does itself as its allowance runs short is [several-tasks.md](../.
   The signals follow under their own headers, or the line says that nothing reached the agent.
   It goes on in the conversation it was stopped in, whatever `conversation` says of a new day, in the open session or in one begun for it.
   A supervisor's signals are tried at once meanwhile, as for any agent that cannot go on, and alone: what else is kept stays kept, and undelivered, so that the console sends it again to a runner started meanwhile.
+  What the account sent itself, a wake it keeps for later or one that comes again, is no supervisor's word and waits with the rest.
   The line then says that the limit may still stand and that the rest follows when the runner brings the agent back.
   Each is tried so once: one the product refused, and one the agent had been handed and had not read when the limit stopped it, waits for the reset with the rest, and what arrives afterwards hands it to nobody again.
   A product that ends before it answered the runner's word that it is back, or refused it, is owed that word still, and what the word was handed with and the product did not take is kept with it: the runner hands both over again, at the moment it waits for or after the cool-down where that is past.

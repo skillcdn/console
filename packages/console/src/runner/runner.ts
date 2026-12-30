@@ -3104,11 +3104,12 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     // An agent that could not go on is tried at once for a supervisor, and after the cool-down
-    // for the rest: for one a usage limit stopped, when the limit resets. Under a usage limit
-    // a supervisor's signal is tried so once: one the product refused waits with the rest, or
-    // everything that arrived afterwards would hand it to a product that refuses again.
+    // for the rest, what the account sent itself among it: for one a usage limit stopped, when
+    // the limit resets. Under a usage limit a supervisor's signal is tried so once: one the
+    // product refused waits with the rest, or everything that arrived afterwards would hand it
+    // to a product that refuses again.
     const ahead = (signal: RestSignal): boolean =>
-      signal.source === "person" &&
+      saidBySupervisor(signal) &&
       !signalWaits(signal) &&
       limited?.tried.has(signal.number) !== true;
     if (waits !== undefined && !due.some(ahead)) {
@@ -4010,15 +4011,19 @@ export function createRunner(options: RunnerOptions): Runner {
     });
   };
 
+  /** Whether the account sent a signal itself: a wake it keeps, or a reset of its own. */
+  const sentByItself = (signal: RestSignal): boolean =>
+    options.account !== undefined && signal.by?.id === options.account;
+  /** Whether a signal is a person's word and not the account's own, which its runner tries at once where the agent could not go on. */
+  const saidBySupervisor = (signal: RestSignal): boolean =>
+    signal.source === "person" && !sentByItself(signal);
+
   const onSignal = async (signal: RestSignal): Promise<void> => {
     handled = Math.max(handled, signal.number);
     // What a runner before this one was handed and held for the agent is taken from the stream
     // once more for its words alone, whatever its kind, since it was acted on when it first came:
     // but for the account's own reset, which that runner held for its turn to end.
-    const how = told.arrives(
-      signal,
-      signal.kind === "reset" && options.account !== undefined && signal.by?.id === options.account,
-    );
+    const how = told.arrives(signal, signal.kind === "reset" && sentByItself(signal));
     if (how === "reset") {
       ownReset = signal;
       settleCut();
@@ -4069,11 +4074,7 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       case "restart":
       case "reset": {
-        if (
-          signal.kind === "reset" &&
-          options.account !== undefined &&
-          signal.by?.id === options.account
-        ) {
+        if (signal.kind === "reset" && sentByItself(signal)) {
           // The account's own: taken by the loop once no turn is under way, the one it was
           // sent in among them. Counted as delivered at once and kept by this runner until
           // then, as what the agent never read is: owed, it would hold back the count of every
@@ -4195,7 +4196,7 @@ export function createRunner(options: RunnerOptions): Runner {
         if (signalWaits(signal)) {
           // Held, or handed into a turn under way: the delivery says which (ADR-0214).
           scheduleDeliver();
-        } else if (waits !== undefined && signal.source === "person") {
+        } else if (waits !== undefined && saidBySupervisor(signal)) {
           await deliver("next");
         } else {
           scheduleDeliver();
