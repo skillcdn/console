@@ -847,6 +847,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A proxy in front passes the client's `Host` on unchanged: `X-Forwarded-Host` is not read, whoever sends it, so that no client chooses a workspace past what the proxy holds by name ([Behind a reverse proxy](#behind-a-reverse-proxy)).
   Behind one that sends a name of its own, every address, the front door's too, answers `404` with `There is nothing at this path.`, while the probes are answered and the `api` is ready.
   A name that is no workspace's, and a workspace being made, is answered `404`; one that cannot be served, `503` with `Retry-After`, and why is in the log by the workspace's id.
+  A browser is shown a page that says so, with a way to the list at the front door; a program is told where that list is, as `workspacesUrl`.
 - **What a process keeps of a workspace** is opened when someone asks something of it and closed `WORKSPACE_IDLE_SECONDS` after the last request or open stream: `WORKSPACE_POOL_MAX` connections to its database and one that listens.
   A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once and never more, and closes the one unused the longest for another.
   Beside those it looks at workspaces it could not open, whether they can be opened now: up to four more connections, one a workspace.

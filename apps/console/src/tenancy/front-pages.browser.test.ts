@@ -164,6 +164,14 @@ describe("a browser at the front door", () => {
     await there.goto(at("nobody"));
     await heading(there, "이 주소에는 워크스페이스가 없습니다").waitFor();
     expect(await isWide(there)).toBe(false);
+    // And has a way on: to the list of their own, at the deployment's address.
+    await there.getByRole("link", { name: "내 워크스페이스" }).click();
+    await there.waitForURL(`${ORIGIN}${FRONT_PAGES.workspaces}`);
+    await heading(there, "내 워크스페이스").waitFor();
+    // The same from an address of the deployment's that is no page.
+    await there.goto(`${ORIGIN}/nothing`);
+    await there.getByRole("link", { name: "내 워크스페이스" }).click();
+    await there.waitForURL(`${ORIGIN}${FRONT_PAGES.workspaces}`);
     await korean.own.close();
   });
 

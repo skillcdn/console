@@ -165,6 +165,7 @@ function frontOf(
     readonly unread?: boolean;
     readonly unit?: ApiUnit["fetch"];
     readonly pages?: Parameters<typeof createFront>[0]["pages"];
+    readonly workspacesUrl?: string;
   } = {},
 ) {
   const entered: string[] = [];
@@ -209,6 +210,7 @@ function frontOf(
       over.ready === false ? { ready: false, status: "control_unreachable" } : { ready: true },
     frontDoor: over.frontDoor,
     pages: over.pages,
+    workspacesUrl: over.workspacesUrl,
   });
   const ask = (
     host: string,
@@ -259,6 +261,32 @@ describe("routing by host", () => {
       expect(answered.headers.get("cache-control")).toBe("no-store");
     }
     expect(entered).toEqual([]);
+  });
+
+  it("says where the front door's list of workspaces is with what it answers in a workspace's place, whatever the name", async () => {
+    const workspacesUrl = "https://console.example.com/workspaces";
+    const said = async (over: Parameters<typeof frontOf>[1], host: string, method = "GET") => {
+      const answered = await frontOf(
+        [acme, row({ id: "s", host: "still.console.example.com", state: "suspended" })],
+        { workspacesUrl, ...over },
+      ).ask(host, "/api/v1/tasks", { method });
+      return (await answered.json()) as unknown;
+    };
+    expect(await said({}, "initech.console.example.com")).toEqual({ ...NOTHING, workspacesUrl });
+    const gone = {
+      enter: async () => {
+        throw new WorkspaceUnserved("keys", 7);
+      },
+    };
+    for (const over of [gone, { unread: true }]) {
+      expect(await said(over, "acme.console.example.com")).toEqual({
+        error: { code: "workspace.unavailable", message: expect.any(String) },
+        workspacesUrl,
+      });
+    }
+    // One that is suspended answers for itself, and a name that is no host is nobody's reader.
+    expect(await said({}, "still.console.example.com", "POST")).not.toHaveProperty("workspacesUrl");
+    expect(await said({}, "127.0.0.1")).toEqual(NOTHING);
   });
 
   it("answers a workspace being made or taken away as a name that is nobody's", async () => {

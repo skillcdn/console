@@ -24,5 +24,9 @@ h1.sc-empty-title {
 }
 
 .sc-empty-action {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sc-space-2);
   margin-top: var(--sc-space-4);
 }

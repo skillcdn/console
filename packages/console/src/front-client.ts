@@ -1,5 +1,6 @@
 import { ApiError } from "./client.js";
 import {
+  answeredInPlaceSchema,
   FRONT_ROUTES,
   type FrontInvitation,
   type FrontMe,
@@ -32,6 +33,16 @@ import { restErrorSchema } from "./schemas.js";
 
 // What the front door's own pages ask of it (ADR-0367). Apart from the console's client: these
 // routes are another origin's, the deployment's, and no workspace has them.
+
+/** A refusal given in a workspace's place, at a host nobody answers at, with where one finds one's own. */
+export class AnsweredInPlaceError extends ApiError {
+  readonly workspacesUrl: string;
+
+  constructor(refusal: ApiError, workspacesUrl: string) {
+    super(refusal.status, refusal.code, refusal.message);
+    this.workspacesUrl = workspacesUrl;
+  }
+}
 
 interface Schema<T> {
   readonly safeParse: (data: unknown) => { success: true; data: T } | { success: false };
@@ -123,7 +134,7 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
     }
     if (!response.ok) {
       const said = restErrorSchema.safeParse(answer);
-      throw said.success
+      const refusal = said.success
         ? new ApiError(
             response.status,
             said.data.error.code,
@@ -131,6 +142,8 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
             said.data.error.character,
           )
         : new ApiError(response.status, "invalid_response", "The answer could not be read.");
+      const place = answeredInPlaceSchema.safeParse(answer);
+      throw place.success ? new AnsweredInPlaceError(refusal, place.data.workspacesUrl) : refusal;
     }
     if (schema === undefined) {
       return undefined as T;

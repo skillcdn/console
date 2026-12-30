@@ -356,6 +356,7 @@ async function serveUntil(
     // Handed the connection too: the front door's own log says where a request came from.
     frontDoor: (request, env) => door.fetch(request, env as never),
     pages,
+    workspacesUrl: door.workspacesPage,
   });
 
   let server: Awaited<ReturnType<typeof startServer>>;

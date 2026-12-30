@@ -88,6 +88,13 @@ export const frontMeSchema = z.object({
 });
 export type FrontMe = z.infer<typeof frontMeSchema>;
 
+/**
+ * What a refusal given in a workspace's place says beside the refusal (ADR-0368): where the front
+ * door lists the workspaces of whoever asks there. The same of every host nobody answers at.
+ */
+export const answeredInPlaceSchema = z.object({ workspacesUrl: z.url({ protocol: /^https?$/ }) });
+export type AnsweredInPlace = z.infer<typeof answeredInPlaceSchema>;
+
 /** The workspaces an account signs in to: what each is called, and where its own sign-in is. */
 export const frontWorkspacesSchema = z.object({
   workspaces: z.array(

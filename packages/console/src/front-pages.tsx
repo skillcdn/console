@@ -40,7 +40,7 @@ import { Pager, ShowMore } from "./components/paged.js";
 import { type Brand, Ground, type NavItem, Shell } from "./components/shell.js";
 import { SignInPane, SignInWays } from "./components/sign-in.js";
 import { Button, Callout, EmptyState, LinkButton, Spinner } from "./components/ui.js";
-import { createFrontClient, type FrontClient } from "./front-client.js";
+import { AnsweredInPlaceError, createFrontClient, type FrontClient } from "./front-client.js";
 import {
   FRONT_PAGES,
   type FrontInvitation,
@@ -162,6 +162,18 @@ interface OperatorPageProps {
   readonly go: (href: string) => void;
 }
 
+/** The way on from an operator's page that is about nothing any more. */
+function ToTheList() {
+  return <LinkButton href={FRONT_PAGES.operator}>{useFrontWords().one.back}</LinkButton>;
+}
+
+/** The way on from a page that is nobody's, or shows nothing to whoever came: their own workspaces. */
+function ToTheirs(props: { readonly href?: string }) {
+  return (
+    <LinkButton href={props.href ?? FRONT_PAGES.workspaces}>{useFrontWords().root.mine}</LinkButton>
+  );
+}
+
 /** A read on its way, or one that failed with the way to try again; what it answered, once it did. */
 function Answered<T>(props: {
   readonly read: ReturnType<typeof useRead<T>>;
@@ -177,7 +189,7 @@ function Answered<T>(props: {
     return <Spinner label={common.loading} />;
   }
   return saysGone(failed) ? (
-    <EmptyState title={words.nothingHere.title} />
+    <EmptyState title={words.nothingHere.title} action={<ToTheList />} />
   ) : (
     <Callout
       tone="danger"
@@ -412,7 +424,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
     }
   }, [removing, gone, go]);
   if (gone && one.value === undefined) {
-    return <OnlyThis title={front.nothingHere.title} />;
+    return <OnlyThis title={front.nothingHere.title} action={<ToTheList />} />;
   }
   return (
     <Answered read={one}>
@@ -772,6 +784,7 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
     return (
       <SignInPane brand={props.brand} title={words.unknown.title} lead={words.unknown.body(login)}>
         <Button onClick={props.onLeave}>{front.mine.another}</Button>
+        <ToTheirs />
       </SignInPane>
     );
   }
@@ -950,7 +963,12 @@ function Pages(props: Drawn) {
           title={words.away[away].title}
           body={words.away[away].body}
           action={
-            away === "shortly" ? <Button onClick={again}>{common.tryAgain}</Button> : undefined
+            <>
+              {away === "shortly" && <Button onClick={again}>{common.tryAgain}</Button>}
+              {me.failed instanceof AnsweredInPlaceError && (
+                <ToTheirs href={me.failed.workspacesUrl} />
+              )}
+            </>
           }
         />
       </Ground>
@@ -972,7 +990,17 @@ function Pages(props: Drawn) {
   } else if (route.name === "nothing") {
     content = (
       <Ground>
-        <OnlyThis title={words.nothingHere.title} body={words.nothingHere.body} />
+        <OnlyThis
+          title={words.nothingHere.title}
+          body={words.nothingHere.body}
+          action={
+            operator !== null && location.pathname.startsWith(`${FRONT_PAGES.operator}/`) ? (
+              <ToTheList />
+            ) : (
+              <ToTheirs />
+            )
+          }
+        />
       </Ground>
     );
   } else if (route.name === "root") {
@@ -987,7 +1015,11 @@ function Pages(props: Drawn) {
     content = (
       <Ground>
         {route.name === "invited" && !INVITATION_CODE.test(code) ? (
-          <OnlyThis title={words.invited.noCode.title} body={words.invited.noCode.body} />
+          <OnlyThis
+            title={words.invited.noCode.title}
+            body={words.invited.noCode.body}
+            action={<ToTheirs />}
+          />
         ) : visitor === null ? (
           <SignInFirst
             me={me.value}

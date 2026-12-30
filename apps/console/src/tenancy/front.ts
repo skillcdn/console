@@ -1,4 +1,5 @@
 import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
+import type { AnsweredInPlace } from "@skillcdn/console/front-door/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/error-body.js";
@@ -94,9 +95,13 @@ function answer(status: number, body: unknown, headers: Record<string, string> =
   });
 }
 
-/** A refusal in the API's form, with the status its code has. */
-const refused = (code: RefusalCode, message: string, headers?: Record<string, string>): Response =>
-  answer(statusOf(code), errorBody(code, message), headers);
+/** A refusal in the API's form, with the status its code has, and what is said beside it. */
+const refused = (
+  code: RefusalCode,
+  message: string,
+  headers?: Record<string, string>,
+  beside?: Partial<AnsweredInPlace>,
+): Response => answer(statusOf(code), { ...errorBody(code, message), ...beside }, headers);
 
 /** Why a request is answered in a workspace's place, as far as whoever asked is told. */
 export type InPlace =
@@ -109,13 +114,16 @@ export type InPlace =
 
 /**
  * What is answered in a workspace's place: the one place that writes it, whichever of the cases
- * it is and whoever asked.
+ * it is and whoever asked. With the front door's list of workspaces where there are pages to
+ * read it: whoever opened an address nobody answers at has a way on from there (ADR-0368). The
+ * same of every such name, so that it says of none of them that there was a workspace.
  */
-export function answerInPlace(why: InPlace): Response {
+export function answerInPlace(why: InPlace, workspacesUrl?: string): Response {
+  const away = workspacesUrl === undefined ? {} : { workspacesUrl };
   switch (why.is) {
     case "nothing":
       // In the words the API has for a path with nothing at it.
-      return refused("not_found", "There is nothing at this path.");
+      return refused("not_found", "There is nothing at this path.", {}, away);
     case "suspended":
       return refused(
         "workspace.suspended",
@@ -126,6 +134,7 @@ export function answerInPlace(why: InPlace): Response {
         "workspace.unavailable",
         "This workspace cannot be reached for now. Try again shortly.",
         { "retry-after": String(why.retryAfterSeconds) },
+        away,
       );
   }
 }
@@ -248,6 +257,8 @@ export interface FrontOptions {
   readonly stillAfterMs?: number | undefined;
   /** The front door's own pages, shown to a browser at a host no workspace answers at; left out, it is answered as a program is. */
   readonly pages?: Pick<WebRoot, "respond"> | undefined;
+  /** Where those pages list the workspaces of whoever asks there; left out, nothing says so. */
+  readonly workspacesUrl?: string | undefined;
 }
 
 export interface Front {
@@ -295,7 +306,7 @@ export function createFront(options: FrontOptions): Front {
     const admittance = await admitted(request.method, host, path);
     if ("why" in admittance) {
       const { why } = admittance;
-      const answered = answerInPlace(why);
+      const answered = answerInPlace(why, options.workspacesUrl);
       // One that is suspended has pages of its own, which say what they are refused.
       return why.is === "suspended" ? answered : shown(request, answered, pages);
     }

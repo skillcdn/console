@@ -150,6 +150,8 @@ export interface FrontDoorOptions {
 export interface FrontDoor {
   /** Answers a request that came to the front door's origin. */
   readonly fetch: Hono<AppEnv>["fetch"];
+  /** Where its pages list the workspaces of whoever asks there; nothing where it has none. */
+  readonly workspacesPage: string | undefined;
   /**
    * What the unit of one workspace signs people in with: where the front door is, the providers
    * it has, and the reading of the tickets sealed for that workspace and for no other.
@@ -551,16 +553,16 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     return c.json(errorBody("internal", "The request could not be served."), 500);
   });
 
+  const workspacesPage =
+    web === undefined || visitors === undefined ? undefined : `${origin}${FRONT_PAGES.workspaces}`;
   return {
     fetch: app.fetch,
+    workspacesPage,
     signInFor: (workspace) => ({
       origin,
       workspace,
       providers: offered,
-      workspacesPage:
-        web === undefined || visitors === undefined
-          ? undefined
-          : `${origin}${FRONT_PAGES.workspaces}`,
+      workspacesPage,
       openTicket: (sealed, now) => openSignInTicket(secrets, workspace, sealed, now),
     }),
   };

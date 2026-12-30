@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./client.js";
-import { createFrontClient } from "./front-client.js";
+import { AnsweredInPlaceError, createFrontClient } from "./front-client.js";
 
 // What the front door's pages ask with (ADR-0367): the paths, what a refusal becomes, and who is
 // told that a session ended or that something was changed.
@@ -42,6 +42,26 @@ function asking(answers: (path: string) => { status?: number; body?: unknown }) 
 }
 
 describe("the front door's client", () => {
+  it("reads where one's workspaces are from what is answered in a workspace's place, and follows no other kind of address", async () => {
+    const error = { code: "not_found", message: "There is nothing at this path." };
+    const failedWith = (body: unknown) =>
+      asking(() => ({ status: 404, body }))
+        .client.me()
+        .then(
+          () => undefined,
+          (failed: unknown) => failed,
+        );
+    const workspacesUrl = "https://console.example.com/workspaces";
+    const away = await failedWith({ error, workspacesUrl });
+    expect(away).toBeInstanceOf(AnsweredInPlaceError);
+    expect(away).toMatchObject({ status: 404, code: "not_found", workspacesUrl });
+    for (const body of [{ error }, { error, workspacesUrl: "javascript:alert(1)" }]) {
+      const refused = await failedWith(body);
+      expect(refused).toBeInstanceOf(ApiError);
+      expect(refused).not.toBeInstanceOf(AnsweredInPlaceError);
+    }
+  });
+
   it("asks for a workspace by its short name, and sends a change whole", async () => {
     const { client, asked, told } = asking(() => ({ body: { workspace, sets: [] } }));
     await client.workspace("acme");
