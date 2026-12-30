@@ -1,4 +1,5 @@
 import process from "node:process";
+import type { Route } from "playwright";
 import { describe, expect, it } from "vitest";
 import { browserOn, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
@@ -280,5 +281,64 @@ describe("what someone new meets", () => {
     await board(admin, "line-one");
     await line(admin).waitFor();
     await admin.context().close();
+  });
+
+  it("leaves whoever closes the line by the keyboard on the page, and nowhere else than they went", async () => {
+    // Someone who looks after no agent account, whatever the tests before this one gave the others.
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", {
+      key: "line-keys",
+      name: "line-keys",
+      visibility: "workspace",
+    });
+    const line = page.getByText("No agent of yours is connected yet.");
+    const close = page.getByRole("button", { name: "Close, and do not show this again" });
+    /** What the focus stands on in the page: its name or its words, and nothing where it stands on nothing. */
+    const focused = () =>
+      page.evaluate(`(() => {
+        const on = document.activeElement?.closest("main :is(a, button, input)");
+        return on?.getAttribute("aria-label") ?? on?.textContent ?? "";
+      })()`);
+    const open = async () => {
+      await sent(page, "PATCH", "/api/v1/me", { agentLineClosed: false });
+      await page.goto(`${console_.origin}/projects/line-keys`);
+      await line.waitFor();
+      await close.focus();
+    };
+    /** Answers the next close as `answer` does. */
+    const onClose = (answer: (route: Route) => Promise<void>) =>
+      page.route("**/api/v1/me", async (route) =>
+        route.request().method() === "PATCH" ? await answer(route) : await route.fallback(),
+      );
+
+    await open();
+    // A close that failed is said, and leaves them on the button.
+    await onClose((route) => route.abort("failed"));
+    await page.keyboard.press("Enter");
+    await page.locator(".sc-callout-danger").waitFor();
+    expect(await focused()).toBe("Close, and do not show this again");
+    await page.unroute("**/api/v1/me");
+    // Closed, the line goes with the button they stood on: they are on the page's first control.
+    await page.keyboard.press("Enter");
+    await line.waitFor({ state: "detached" });
+    await expect.poll(focused).toBe("Archived tasks");
+
+    // Whoever went on while the answer was on its way stays where they are.
+    await open();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await onClose(async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.keyboard.press("Enter");
+    await page.locator(".sc-page-head").getByRole("link", { name: "Write a task" }).focus();
+    answer();
+    await line.waitFor({ state: "detached" });
+    await page.waitForTimeout(200);
+    expect(await focused()).toBe("Write a task");
+    await page.context().close();
   });
 });

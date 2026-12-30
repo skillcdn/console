@@ -663,6 +663,58 @@ export function connectsNoAgent(input: {
 }
 
 /**
+ * The line over a board on connecting an agent (ADR-0348), with the button that closes it for
+ * good. The button goes with the line: the focus goes on to the page's first control where it
+ * stands on nothing then, and whoever went elsewhere on the page meanwhile stays there.
+ */
+function ConnectLine(props: {
+  readonly shown: boolean;
+  /** Closes the line; whether that was done. */
+  readonly onClose: (() => Promise<boolean>) | undefined;
+}) {
+  const words = useWords().board.connect;
+  const { shown, onClose } = props;
+  const closing = useRef(false);
+  useEffect(() => {
+    if (shown || !closing.current) {
+      return;
+    }
+    closing.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      document.querySelector<HTMLElement>("main :is(button, a[href])")?.focus();
+    }
+  }, [shown]);
+  if (!shown) {
+    return null;
+  }
+  const close = async (closed: () => Promise<boolean>) => {
+    closing.current = true;
+    if (!(await closed())) {
+      closing.current = false;
+    }
+  };
+  return (
+    <div className="sc-board-line">
+      <p className="sc-lead">
+        {words.body} <a href={agentsHref("connected")}>{words.link}</a>
+      </p>
+      {onClose !== undefined && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="sc-button-glyph"
+          aria-label={words.close}
+          title={words.close}
+          onClick={() => void close(onClose)}
+        >
+          ×
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
  * The view the agents' page opens on where its address names none (ADR-0348): the accounts for
  * whoever has any to look at, their own or, an administrator, anyone's, and the connected agents
  * for whoever has none, which is where the way to connect one is said. A console held through
@@ -1749,27 +1801,15 @@ function ProjectPage(props: {
           </div>
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
-        {toConnect && (
-          <div className="sc-board-line">
-            <p className="sc-lead">
-              {words.board.connect.body}{" "}
-              <a href={agentsHref("connected")}>{words.board.connect.link}</a>
-            </p>
-            {/* A console that does not say whether it is closed could not keep that it is. */}
-            {data.me?.agentLineClosed !== undefined && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="sc-button-glyph"
-                aria-label={words.board.connect.close}
-                title={words.board.connect.close}
-                onClick={() => void act(() => data.actions.updateMe({ agentLineClosed: true }))}
-              >
-                ×
-              </Button>
-            )}
-          </div>
-        )}
+        <ConnectLine
+          shown={toConnect}
+          onClose={
+            // A console that does not say whether it is closed could not keep that it is.
+            data.me?.agentLineClosed === undefined
+              ? undefined
+              : () => act(() => data.actions.updateMe({ agentLineClosed: true }))
+          }
+        />
         {data.tasks.length > 0 && (
           <BoardFilters
             filter={route.filter}
