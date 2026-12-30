@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { connect } from "node:net";
 import process from "node:process";
 import { REST_ROUTES } from "@skillcdn/console/api";
 import { pino } from "pino";
@@ -179,6 +180,49 @@ describe("an api that carries the worker's work for the workspaces it serves", (
         await vi.waitFor(async () => expect(await plantedAt(deployment, acme)).toBe(0), WAIT);
       } finally {
         await next.stop();
+      }
+    },
+  );
+
+  it(
+    "is at no job any more while a request it was asked before its end is still to be answered",
+    SERVING,
+    async () => {
+      const serving = await serveWorkspaces(deployment.configWith(carrying), {
+        worker: { quietPassEveryMs: 20, lookEveryMs: 20 },
+      });
+      let ended = false;
+      let stopped: Promise<void> | undefined;
+      // Half of a request: a server that ends waits for the rest of it.
+      const asking = connect({ host: "127.0.0.1", port: serving.port });
+      const answered = new Promise<string>((resolve) => {
+        let text = "";
+        asking.on("data", (part) => {
+          text += part.toString("utf8");
+        });
+        asking.on("error", () => resolve(text));
+        asking.on("close", () => resolve(text));
+      });
+      try {
+        await ready(serving);
+        await listening();
+        asking.write("GET /healthz HTTP/1.1\r\nhost: probe\r\n");
+        // Read by the server before it is told to end: what is asked after it is on a connection made later.
+        expect((await serving.ask("probe", "/healthz")).status).toBe(200);
+        stopped = serving.stop().then(() => {
+          ended = true;
+        });
+        await vi.waitFor(
+          async () =>
+            expect(await sessionsAt(deployment.controlDatabase)).not.toContain("console-awake"),
+          WAIT,
+        );
+        expect(ended).toBe(false);
+        asking.write("\r\n");
+        expect(await answered).toMatch(/^HTTP\/1\.1 200 /);
+      } finally {
+        asking.destroy();
+        await (stopped ?? serving.stop());
       }
     },
   );

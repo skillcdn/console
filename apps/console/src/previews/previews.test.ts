@@ -375,6 +375,30 @@ describe("the previews of several workspaces, drawn in one thread", () => {
     expect(await last).toEqual(busy);
     expect(shared.running).toBe(false);
   });
+
+  it("take no picture that was still being read as the workspace closed", async () => {
+    const { acme, globex, shared } = twoOver();
+    // What the thread is at stays with it: a picture handed to it would be seen to wait.
+    const first = heldPicture();
+    const others = globex.of("b1", loads(first.bytes), 512, "bob");
+    await first.held;
+    let arrives = (_bytes: Uint8Array): void => {};
+    const reading = acme.of(
+      "a1",
+      () =>
+        new Promise((resolve) => {
+          arrives = resolve;
+        }),
+      512,
+      "ann",
+    );
+    await acme.close();
+    arrives(picture(undefined, 1));
+    expect(await reading).toEqual(busy);
+    expect(shared.waiting(acme)).toEqual([]);
+    first.letGo();
+    expectPreview(await others);
+  });
 });
 
 describe("the queue", () => {

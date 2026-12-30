@@ -242,6 +242,45 @@ describe("the runner role over the workspaces of a deployment", () => {
     }
   });
 
+  it("has what an account asks of its workspace cut off when the time to end is over", async () => {
+    await query(
+      acme,
+      `insert into agent_product_sign_ins (person_id, driver, version, sealed, form, linked_by_id, linked_at)
+       select account.id, 'codex-cloud', 1, 'opened by no call here', 'page', alice.id, now()
+       from people account, people alice where account.handle = 'mira' and alice.login = 'alice'`,
+    );
+    try {
+      await registry("update workspaces set last_active_at = now() where slug = 'acme'");
+      const over = new AbortController();
+      const handed: (AbortSignal | undefined)[] = [];
+      open.push(
+        await startWorkspacesRunner(
+          deployment.config,
+          logger,
+          {
+            lookEveryMs: NEVER_MS,
+            quietPassEveryMs: NEVER_MS,
+            products: {
+              find: async () => ({ ok: true, command: "/products/codex", version: "1.0.0" }),
+              close: () => undefined,
+            },
+            units: {
+              build: (_config, _logger, shared) => {
+                handed.push(shared?.over);
+                throw new Error("nothing is served of it here");
+              },
+            },
+          },
+          over.signal,
+        ),
+      );
+      await vi.waitFor(() => expect(handed).toContain(over.signal), within);
+      expect(new Set(handed).size).toBe(1);
+    } finally {
+      await query(acme, "delete from agent_product_sign_ins");
+    }
+  });
+
   it("is what the image runs for a deployment of workspaces, until it is asked to stop", async () => {
     const signals = new EventEmitter();
     const stopped = shutdownSignal(signals);

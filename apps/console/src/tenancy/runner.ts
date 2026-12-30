@@ -31,7 +31,7 @@ import { APP_NAME, APP_VERSION } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
-import { createUnits } from "./units.js";
+import { createUnits, type UnitsOptions } from "./units.js";
 import { unservedOver } from "./unserved.js";
 import { AWAKE_FOR_MS, fits, QUIET_PASS_EVERY_MS, WORKSPACES_AT_A_TIME } from "./worker.js";
 
@@ -63,6 +63,7 @@ export interface WorkspacesRunnerOverrides extends HostedOverrides {
   readonly awakeForMs?: number | undefined;
   readonly quietPassEveryMs?: number | undefined;
   readonly tryAgainAfterMs?: number | undefined;
+  readonly units?: Pick<UnitsOptions, "build"> | undefined;
 }
 
 /** A workspace whose accounts this process looks after now. */
@@ -168,6 +169,7 @@ export async function startWorkspacesRunner(
     },
     logger,
     shared: { over },
+    ...overrides.units,
   });
 
   const holds = new Map<string, Held>();

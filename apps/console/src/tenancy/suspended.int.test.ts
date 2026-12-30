@@ -3,7 +3,11 @@ import process from "node:process";
 import { projectPath, REST_ROUTES } from "@skillcdn/console/api";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { setWorkspaceState, type WorkspaceRow } from "../db/control/workspaces.js";
+import {
+  changeWorkspaceName,
+  setWorkspaceState,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
 import { commandSessionIn, tokenIn } from "../testing/workspace-people.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { type Answered, type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
@@ -197,6 +201,39 @@ describe("a workspace that is suspended", () => {
       `mira ${REST_ROUTES.agents}/me/signals`,
     ]) {
       expect([read, answered.get(read)]).toEqual([read, 200]);
+    }
+  });
+
+  it("is called by the name it had in its own database, until it is served again", async () => {
+    await suspended();
+    const units = (): number =>
+      serving.lines.filter((line) => line.msg === "a workspace's unit is closed").length;
+    const called = async (name: { readonly from: string; readonly to: string }): Promise<void> => {
+      const before = units();
+      const act = { act: "workspace name", workspaceId: acme.id, outcome: "done" } as const;
+      expect(
+        await changeWorkspaceName(deployment.control, acme.id, name, { ...act, now: new Date() }),
+      ).toBe(true);
+      // The next request is let into a unit that is made with the new name.
+      await vi.waitFor(() => expect(units()).toBeGreaterThan(before), WAIT);
+    };
+    const named = async (): Promise<unknown> => {
+      const me = await serving.ask(HOST, REST_ROUTES.me, { headers: headersOf(ada) });
+      expect(me.status).toBe(200);
+      return (me.json() as { workspace: { name: unknown } }).workspace.name;
+    };
+    const other = { from: acme.name, to: "Called by another name" };
+    expect(await named()).toBe(acme.name);
+    await written();
+    await called(other);
+    try {
+      expect(await named()).toBe(acme.name);
+      expect(await written()).toEqual([]);
+      await setWorkspaceState(deployment.control, acme.id, "active");
+      await vi.waitFor(async () => expect(await named()).toBe(other.to), WAIT);
+      expect(await written()).toContain("UPDATE workspaces");
+    } finally {
+      await called({ from: other.to, to: other.from });
     }
   });
 

@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
@@ -85,6 +86,58 @@ describe("a connection beside the pools", () => {
     } finally {
       await holder.end();
     }
+  });
+
+  it("is not over, where its time is, before the server had a moment to be told", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, silence }) => {
+      const over = new AbortController();
+      const beside = await openClient({
+        connectionString,
+        ca: undefined,
+        applicationName: "console-beside",
+        statementMs: 0,
+        over: over.signal,
+      });
+      const { rows } = await beside.query<{ pid: number }>("select pg_backend_pid() as pid");
+      const asked = expect(beside.query("select pg_sleep(600)")).rejects.toThrow();
+      // The server cannot be told: what is waited for is the time it is given.
+      silence();
+      const from = performance.now();
+      over.abort();
+      await asked;
+      await beside.end();
+      expect(performance.now() - from).toBeGreaterThan(290);
+      await drizzleOf(testDatabase.database).execute(
+        sql`select pg_terminate_backend(${rows[0]?.pid ?? 0})`,
+      );
+    }));
+
+  it("leaves nothing with the time of its process once it is gone, a pool's neither", async () => {
+    const over = new AbortController();
+    const listening = () => getEventListeners(over.signal, "abort").length;
+    const { connectionString } = testDatabase;
+    const beside = await openClient({
+      connectionString,
+      ca: undefined,
+      applicationName: "console-beside",
+      statementMs: 0,
+      over: over.signal,
+    });
+    expect(listening()).toBeGreaterThan(0);
+    await beside.end();
+    await vi.waitFor(() => expect(listening()).toBe(0), { timeout: 30_000 });
+
+    const name = "console-come-and-gone";
+    const database = createDatabase({ connectionString, applicationName: name, over: over.signal });
+    const pool = listening();
+    await reached(database);
+    expect(listening()).toBe(pool + 1);
+    await drizzleOf(testDatabase.database).execute(
+      sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = ${name}`,
+    );
+    await vi.waitFor(() => expect(listening()).toBe(pool), { timeout: 30_000 });
+    await database.close();
+    expect(listening()).toBe(0);
   });
 });
 

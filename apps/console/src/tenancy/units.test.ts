@@ -669,6 +669,22 @@ describe("a workspace's unit", () => {
     await units.close();
   });
 
+  it("is in use by the next request, whatever became of one that stood still before it", async () => {
+    const { units, builds } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      placeWaitedMs: 100,
+    });
+    const [acme, globex] = [rowOf("acme"), rowOf("globex")];
+    const unread = await units.enter(acme);
+    unread.still();
+    unread.leave();
+    const next = await units.enter(acme);
+    expect((await unserved(units.enter(globex))).reason).toBe("crowded");
+    expect(builds.map((built) => built.did)).toEqual([[]]);
+    next.leave();
+    await units.close();
+  });
+
   it("nobody uses goes before one that streams hold, however long ago that was used", async () => {
     const { units, builds, pass } = unitsOf({
       config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
