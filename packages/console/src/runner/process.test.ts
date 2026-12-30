@@ -2,8 +2,9 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as after } from "node:timers/promises";
 import { describe, expect, it, type TestContext } from "vitest";
-import { createRun, createSpawn } from "./process.js";
+import { beganOf, createRun, createSpawn, waitFrom } from "./process.js";
 
 // A command run to its end on this machine, as a job of the runner's is (ADR-0295): processes
 // of this runtime, small ones, each ended within the second.
@@ -245,5 +246,50 @@ describe.concurrent("a child process on this machine", () => {
     }
     expect(lines).toEqual([]);
     expect((await child.exited).error).toContain("ENOENT");
+  });
+});
+
+describe.concurrent("when a process began", () => {
+  const spawn = createSpawn({});
+  const at = { cwd: process.cwd(), env: {} };
+
+  it("is said of each: that it did, or that it never will where the command is not there to start", async () => {
+    const real = spawn(process.execPath, ["-e", ""], at);
+    expect(await real.started).toBe(true);
+    expect(await real.exited).toMatchObject({ code: 0 });
+    const missing = spawn("no-such-command-anywhere", [], at);
+    expect(await missing.started).toBe(false);
+    expect((await missing.exited).error).toContain("no-such-command-anywhere");
+  });
+
+  it("is when a wait of its own begins: never over for one that did not begin, and at once where nothing says", async ({
+    expect,
+  }) => {
+    const waits = async () => "timeout" as const;
+    const begins = Promise.withResolvers<boolean>();
+    let over = 0;
+    void waitFrom({ started: begins.promise }, 1, waits).then(() => {
+      over += 1;
+    });
+    const none = waitFrom({ started: Promise.resolve(false) }, 1, waits).then(() => "over");
+    expect(await waitFrom({}, 1, waits)).toBe("timeout");
+    await after(20);
+    expect(over).toBe(0);
+    begins.resolve(true);
+    await expect.poll(() => over).toBe(1);
+    expect(await Promise.race([none, after(20, "never")])).toBe("never");
+  });
+
+  it("is known as it is asked: not yet, by now, or not at all", async ({ expect }) => {
+    const begins = Promise.withResolvers<boolean>();
+    const [began, never, always] = [
+      beganOf({ started: begins.promise }),
+      beganOf({ started: Promise.resolve(false) }),
+      beganOf({}),
+    ];
+    expect([began(), always()]).toEqual([false, true]);
+    begins.resolve(true);
+    await expect.poll(began).toBe(true);
+    expect(never()).toBe(false);
   });
 });

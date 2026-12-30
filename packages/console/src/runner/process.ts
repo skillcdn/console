@@ -37,13 +37,19 @@ export function createSpawn(base: Readonly<Record<string, string | undefined>>):
       signal: string | null;
       error?: string | undefined;
     }>((resolve) => {
-      // A command that is not there to start says so here, and never closes.
-      child.once("error", (error) => resolve({ code: null, signal: null, error: error.message }));
+      // A command that is not there to start says so here, and never closes. One that is there
+      // says here that it could not be ended, say: how it ended is still to come.
+      child.on("error", (error) => {
+        if (child.pid === undefined) {
+          resolve({ code: null, signal: null, error: error.message });
+        }
+      });
       child.once("close", (code, signal) => resolve({ code, signal }));
     });
     // A pipe that broke is how a process that is gone says so; how it ended says the rest.
     child.stdin.on("error", () => undefined);
     return {
+      started: Promise.resolve(child.pid !== undefined),
       write: (line) =>
         new Promise<void>((resolve, reject) => {
           if (!child.stdin.writable) {
@@ -78,6 +84,30 @@ export const wait = (ms: number): Promise<"timeout"> =>
   new Promise((resolve) => {
     setTimeout(() => resolve("timeout"), ms).unref?.();
   });
+
+/**
+ * So much time gone by of a child's own, from when its process began: the time it waited to be
+ * started is none of it. Never over for one that never begins, whose end says so.
+ */
+export const waitFrom = async (
+  child: Pick<Child, "started">,
+  ms: number,
+  waits: (ms: number) => Promise<"timeout"> = wait,
+): Promise<"timeout"> => {
+  if (child.started !== undefined && !(await child.started)) {
+    return new Promise<never>(() => undefined);
+  }
+  return waits(ms);
+};
+
+/** Whether a child's process ever began, for all that is known as it is asked: one ended before it did never will. */
+export const beganOf = (child: Pick<Child, "started">): (() => boolean) => {
+  let began = child.started === undefined;
+  void child.started?.then((is) => {
+    began = is;
+  });
+  return () => began;
+};
 
 /** How long a product whose input was closed is given to end by itself, then after it was asked to. */
 const PRODUCT_END_MS = 5000;

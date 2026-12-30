@@ -75,6 +75,26 @@ describe("the places of the calls", () => {
     expect(one.has).toEqual(["turn"]);
   });
 
+  it("leave one of a workspace's own to them too, whatever room there is beside", async () => {
+    const at = asking({ atOnce: 8, aWorkspace: 3 });
+    for (const name of ["turn1", "turn2", "turn3"]) {
+      void at.ask(name, "a", true);
+    }
+    void at.ask("other", "b", true);
+    await settled();
+    expect(at.has).toEqual(["turn1", "turn2", "other"]);
+    void at.ask("message", "a");
+    await settled();
+    expect(at.has).toEqual(["turn1", "turn2", "other", "message"]);
+    // The place it gave up is a message's still, and that of a turn the next turn's.
+    at.leave("message");
+    await settled();
+    expect(at.has).toEqual(["turn1", "turn2", "other"]);
+    at.leave("turn1");
+    await settled();
+    expect(at.has).toEqual(["turn2", "other", "turn3"]);
+  });
+
   it("are not kept for whoever gave the wait up, and a place given up twice is one place", async () => {
     const at = asking({ atOnce: 1, aWorkspace: 1 });
     await at.ask("a", "a");

@@ -155,7 +155,11 @@ export interface Sends {
 type End = Awaited<Child["exited"]>;
 const NOT_STARTED: End = { code: null, signal: null, error: "the call was not started" };
 
-/** A process that is still to be started, as whoever reads it sees one: what is said to it before is said once it is there. */
+/**
+ * A process that is still to be started, as whoever reads it sees one: what is said to it before
+ * is said once it is there. One that is told to end before it began never does: `begin` looks at
+ * its signal as the last thing before it starts anything.
+ */
 function childToBe(
   begin: (signal: AbortSignal) => Promise<Child>,
   over: (started: boolean) => void,
@@ -170,14 +174,20 @@ function childToBe(
     }
     return one;
   });
-  const exited: Promise<End> = started
-    .then((one) => one.exited)
-    .catch((error: unknown) => ({
+  const exited: Promise<End> = started.then(
+    // Of one that began nothing says that it was not started, whatever went wrong with it since.
+    (one) => one.exited.catch(() => ({ code: null, signal: null })),
+    (error: unknown) => ({
       ...NOT_STARTED,
       ...(error instanceof Error ? { error: error.message } : {}),
-    }));
+    }),
+  );
   void exited.then(() => over(child !== undefined));
   return {
+    started: started.then(
+      () => true,
+      () => false,
+    ),
     write: async (line) => (await started).write(line),
     end: () => {
       void started.then(

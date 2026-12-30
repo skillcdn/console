@@ -44,7 +44,7 @@ The driver reads the first line that is such an answer, of 64 KiB at the most, a
 | with `"ok": false` and words the driver knows | was not sent | goes by the words ([below](#a-message-that-was-not-sent)) |
 | with `"ok": false` and other words | may have been sent | says `outcome_unknown` for each message, with the product's words |
 | with no answer and a refusal on its standard error that the driver knows | was not sent: the command refused its own words before it called anybody | `The product refused the turn.` with its words, `failed` with `start` |
-| with no answer otherwise, ended by the driver after two minutes, by an interrupt, or stopped before it answered | may have been sent | says `outcome_unknown` for each message, with why it was ended and what it wrote |
+| with no answer otherwise, ended by the driver two minutes after its process began, by an interrupt, or stopped before it answered | may have been sent | says `outcome_unknown` for each message, with why it was ended and what it wrote |
 
 The second and fourth rows were seen with the real product.
 The first is the tests' own, and so are the words of the third and the fifth: no call was lost on the way in the run.

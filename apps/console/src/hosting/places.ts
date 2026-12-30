@@ -13,7 +13,7 @@ export interface Places {
    * Waits for a place and answers what gives it up; nothing where the wait was given up first.
    * A place goes to whoever waited longest among those that may have one: a workspace holds so
    * many at once, and the calls that last as long as a turn leave one place to those that only
-   * hand a message over, where there is more than one.
+   * hand a message over, of all there are and of a workspace's own, where there is more than one.
    */
   take(asked: {
     readonly workspace: string;
@@ -62,15 +62,26 @@ export function createPlaces(bounds: {
   readonly aWorkspace: number;
 }): Places {
   const longAtMost = Math.max(1, bounds.atOnce - 1);
+  const longAWorkspace = Math.max(1, bounds.aWorkspace - 1);
   let taken = 0;
   let long = 0;
   const of = new Map<string, number>();
+  const longOf = new Map<string, number>();
+  /** So many more or fewer of a workspace, whose name goes with the last. */
+  const add = (to: Map<string, number>, workspace: string, more: number): void => {
+    const now = (to.get(workspace) ?? 0) + more;
+    if (now === 0) {
+      to.delete(workspace);
+    } else {
+      to.set(workspace, now);
+    }
+  };
   const waiting: Asked[] = [];
 
   const may = (asked: Asked): boolean =>
     taken < bounds.atOnce &&
     (of.get(asked.workspace) ?? 0) < bounds.aWorkspace &&
-    (!asked.long || long < longAtMost);
+    (!asked.long || (long < longAtMost && (longOf.get(asked.workspace) ?? 0) < longAWorkspace));
 
   const give = (): void => {
     for (let index = 0; index < waiting.length && taken < bounds.atOnce; ) {
@@ -81,8 +92,11 @@ export function createPlaces(bounds: {
       }
       waiting.splice(index, 1);
       taken += 1;
-      long += asked.long ? 1 : 0;
-      of.set(asked.workspace, (of.get(asked.workspace) ?? 0) + 1);
+      add(of, asked.workspace, 1);
+      if (asked.long) {
+        long += 1;
+        add(longOf, asked.workspace, 1);
+      }
       let held = true;
       asked.take(() => {
         if (!held) {
@@ -90,12 +104,10 @@ export function createPlaces(bounds: {
         }
         held = false;
         taken -= 1;
-        long -= asked.long ? 1 : 0;
-        const left = (of.get(asked.workspace) ?? 1) - 1;
-        if (left === 0) {
-          of.delete(asked.workspace);
-        } else {
-          of.set(asked.workspace, left);
+        add(of, asked.workspace, -1);
+        if (asked.long) {
+          long -= 1;
+          add(longOf, asked.workspace, -1);
         }
         give();
       });

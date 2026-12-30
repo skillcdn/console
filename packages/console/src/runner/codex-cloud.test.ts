@@ -1128,6 +1128,34 @@ describe("the codex-cloud driver", () => {
       expect(count("turn_completed")).toBe(1);
     });
 
+    it("counts the ten minutes of a call from when its process began, however long it waited for that", async () => {
+      const clock = clockOf();
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const begins = Promise.withResolvers<boolean>();
+      const { session, calls, count } = started({
+        on: world,
+        host: {
+          timing: undefined,
+          clock,
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return args[0] === "exec"
+              ? { ...child, started: begins.promise, end: () => undefined }
+              : child;
+          },
+        },
+      });
+      await session.send(message("One."));
+      await settle();
+      expect(clock.asked()).toEqual([]);
+      begins.resolve(true);
+      await settle();
+      expect(clock.asked()).toEqual([OPEN]);
+      await clock.pass(OPEN);
+      expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+      expect(count("cannot_go_on")).toBe(1);
+    });
+
     it("gives a call ten minutes to name its thread, and ends it then", async () => {
       const clock = clockOf();
       const world = codexCloud({ environments: [ENVIRONMENT] });

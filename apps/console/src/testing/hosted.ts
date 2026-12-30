@@ -19,6 +19,8 @@ import { HOMES } from "../hosting/sign-in-files.js";
 // handed, its environment and every file of its home, as a product would. Every sign-in is
 // invented. Not compiled.
 
+export { createClaudeCloudDriver } from "../../../../packages/console/src/runner/claude-cloud.js";
+export { createCodexCloudDriver } from "../../../../packages/console/src/runner/codex-cloud.js";
 export { fakeChild } from "../../../../packages/console/src/runner/testing/child.js";
 export { claudeCloud, codexCloud };
 

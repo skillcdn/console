@@ -736,6 +736,70 @@ describe("the claude-cloud driver", () => {
       expect(made.events.filter((event) => event.type === "outcome_unknown")).toEqual([]);
     });
 
+    /** A call whose process begins when the test says so, as at the console, where it waits for its place. */
+    const waitsForItsPlace = () => {
+      const begins = Promise.withResolvers<boolean>();
+      const product = fakeChild({
+        signalled: () => {
+          // One that is told to end before it began never does.
+          begins.resolve(false);
+          product.exits(null, null, "the call was not started");
+        },
+      });
+      return { product, begins, spawn: () => ({ ...product.child, started: begins.promise }) };
+    };
+
+    it("is given its two minutes from when its process began, however long it waited for that", async () => {
+      const { product, begins, spawn } = waitsForItsPlace();
+      const made = shipped(spawn, UNKNOWN);
+      vi.useFakeTimers();
+      await made.session.send(message("Go."));
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(product.killed).toEqual([]);
+      begins.resolve(true);
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(product.killed).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(product.killed).toEqual(["SIGTERM"]);
+    });
+
+    it("sent nothing where its process never began: stopped, the message is the runner's still, and else it is a start that failed", async () => {
+      const stopped = waitsForItsPlace();
+      const made = started({ host: { spawn: stopped.spawn } });
+      await made.session.send(message("Go."));
+      await tick();
+      await made.session.stop();
+      await made.read;
+      expect(stopped.product.killed).toEqual(["SIGTERM"]);
+      expect(made.count("outcome_unknown")).toBe(0);
+      expect(made.count("taken")).toBe(0);
+      expect(made.lines()).not.toContain("not_started");
+
+      const failed = waitsForItsPlace();
+      const other = started({ host: { spawn: failed.spawn } });
+      await other.session.send(message("Go."));
+      failed.begins.resolve(false);
+      failed.product.exits(null, null, "no sign-in of the product stands for the account");
+      await until("the start that failed", () => other.count("cannot_go_on") === 1);
+      expect(other.count("outcome_unknown")).toBe(0);
+      expect(other.lines()).toContain("not_started");
+    });
+
+    it("keeps its place at an interrupt while it waits for its process, and is ended by one after", async () => {
+      const { product, begins, spawn } = waitsForItsPlace();
+      const made = started({ host: { spawn } });
+      await made.session.send(message("Go."));
+      await tick();
+      await made.session.interrupt();
+      await tick();
+      expect(product.killed).toEqual([]);
+      begins.resolve(true);
+      await tick();
+      await made.session.interrupt();
+      await until("its end", () => product.killed.length > 0);
+      expect(product.killed).toEqual(["SIGTERM"]);
+    });
+
     it("is not begun where the session is stopped while its folder is made", async () => {
       let folder: (made: Scratch) => void = () => undefined;
       const made = started({

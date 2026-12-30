@@ -1,5 +1,5 @@
 import { codexProbe, SIGN_IN, word } from "./codex.js";
-import { wait } from "./process.js";
+import { wait, waitFrom } from "./process.js";
 import {
   conversationAnew,
   errorLine,
@@ -670,8 +670,8 @@ function sessionOf(
     }
     child = mine;
     // A call that names no thread sent nothing, and is the driver's to end: once the time it
-    // is given for that is over, or at an interrupt. One that named its thread is left alone,
-    // whatever its turn takes.
+    // is given for that is over, counted from when its process began, or at an interrupt. One
+    // that named its thread is left alone, whatever its turn takes.
     let gaveUp: "interrupt" | "time" | undefined;
     const abandon = (why: "interrupt" | "time"): void => {
       if (gaveUp === undefined && !turn.opened && child === mine) {
@@ -680,7 +680,7 @@ function sessionOf(
       }
     };
     giveUp = abandon;
-    void Promise.race([mine.exited, host.wait(host.openMs)]).then((how) => {
+    void Promise.race([mine.exited, waitFrom(mine, host.openMs, host.wait)]).then((how) => {
       if (how === "timeout") {
         abandon("time");
       }

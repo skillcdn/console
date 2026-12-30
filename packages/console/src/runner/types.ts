@@ -495,6 +495,13 @@ export interface Driver {
 
 /** A child process as a driver needs one: lines in, lines out, and how it ended. */
 export interface Child {
+  /**
+   * When its process began: `true` then, or `false` once it never will. Left out where it begins
+   * as it is asked for. The console's own runner starts one once there is room for it, which may
+   * be long after: no wait of a driver's counts that time (`waitFrom`), and what a process that
+   * never began was handed was sent to nobody (`beganOf`).
+   */
+  readonly started?: Promise<boolean> | undefined;
   /** One line on its standard input. */
   write(line: string): Promise<void>;
   /** Closes its standard input: nothing more is coming. */

@@ -2,7 +2,7 @@ import { type AgentReport, agentReportSchema } from "../schemas.js";
 import { claudeSignInEnds, claudeVersion, SIGN_IN } from "./claude.js";
 import { claudeConversationOf } from "./claude-report.js";
 import { cloudSessionOf } from "./config.js";
-import { wait } from "./process.js";
+import { beganOf, wait, waitFrom } from "./process.js";
 import {
   errorLine,
   limitMet,
@@ -67,7 +67,7 @@ const NO_SESSION = /invalid session id|session not found|is not a cloud session 
  */
 const NOT_SENT =
   /requires a prompt|does not support --output-format|cannot be combined with|requires an interactive terminal|unknown option/i;
-/** How long one call is given to answer: the ones seen took two to four seconds. */
+/** How long one call is given to answer, from when its process began: the ones seen took two to four seconds. */
 const CALL_MS = 120_000;
 /** How long a call that was told to end is given before it is ended for good. */
 const END_MS = 2_000;
@@ -118,7 +118,7 @@ type Outcome =
   | "taken"
   /** The session cannot go on, and said why. */
   | "ended"
-  /** The session was stopped before the call was begun: nothing was sent, and the messages are the runner's still. */
+  /** The session was stopped before the call was begun, or before its process was: nothing was sent, and the messages are the runner's still. */
   | "unsent"
   /** The session is being stopped. */
   | "stopped"
@@ -358,8 +358,15 @@ function sessionOf(
     } catch (error) {
       return cannot(notStarted(error instanceof Error ? error.message : "", host.command), "start");
     }
+    const began = beganOf(mine);
     const asked = new Promise<"stopped" | "interrupted">((resolve) => {
-      ends = resolve;
+      // One that waits to be started holds nothing back that an interrupt would let go on: it
+      // keeps its place, and its message goes once it has one.
+      ends = (why) => {
+        if (why === "stopped" || began()) {
+          resolve(why);
+        }
+      };
     });
     // The words on its standard input, and nothing after them: it sends them once that closes.
     // Not waited for: a program that reads none of them would hold the call past its time.
@@ -368,7 +375,7 @@ function sessionOf(
     const heardOf: { answer?: { ok: boolean; error: string } } = {};
     const reading = answerOf(mine, heardOf);
     // It answers in seconds or not at all: waited for so long, unless it is ended before.
-    const first = await Promise.race([mine.exited, wait(host.callMs), asked]);
+    const first = await Promise.race([mine.exited, waitFrom(mine, host.callMs), asked]);
     ends = undefined;
     /** Why the call was ended from here, where it was. */
     const cutShort = typeof first !== "string" ? undefined : first === "timeout" ? "late" : first;
@@ -398,6 +405,10 @@ function sessionOf(
     if (answer?.ok === true) {
       emit(...messages.map((): DriverEvent => ({ type: "taken" })));
       return stopping ? "stopped" : "taken";
+    }
+    if (!began() || exit?.error !== undefined) {
+      // No process ever was, whatever ended the wait for it: nothing was sent, for certain.
+      return stopping ? "unsent" : cannot(notStarted(exit?.error ?? "", host.command), "start");
     }
     const written = mine.errors();
     const shown = errorsShown(written, cutEnd);
@@ -442,9 +453,6 @@ function sessionOf(
           ? `The call did not answer in ${Math.round(host.callMs / 1000)} seconds and was ended.`
           : "The call was ended by an interrupt before it answered.";
       return doubt(shown.length === 0 ? why : `${why} ${shown}`);
-    }
-    if (exit?.error !== undefined) {
-      return cannot(notStarted(exit.error, host.command), "start");
     }
     // It ended by itself with no answer: what it refused before it called anybody is certain.
     if (SIGNED_OUT.test(written) || SIGN_IN.test(written)) {

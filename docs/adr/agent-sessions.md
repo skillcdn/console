@@ -94,15 +94,15 @@ Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A desk away".
 
 ## ADR-0384: A message of which nothing says whether the product took it is never sent again by the runner
 
-A driver that hands a message over in a call of its own says `outcome_unknown` where it lost the call before the product said that a turn began with the message, and never where the product refused it, which is certain.
-The runner writes the message on the record as what the agent may have read, says so in a line, counts its signals delivered and hands them over no second time.
+A driver that hands a message over in a call of its own says `outcome_unknown` where it lost the call before the product said that a turn began with the message, and never where the product refused it or the call's process never began, which is certain: its time begins as that does.
+The runner writes the message on the record as what the agent may have read, says so in a line, counts its signals delivered and hands them over no more.
 The next message opens with one line that names them and the command that reads them, kept until the product took one that said it, under a desk away until a turn with it ended well.
 A word of the runner's own in such a message is owed again, and the runner waits out a cool-down first.
 A turn's end says how many of the session's messages it is an end for: the runner counts those taken alone.
 Under a desk away a signal whose turn did not end well, whatever was said in it, is named as standing above, and said whole again only in a conversation begun since, each time with the word that part of it may be done.
 What the agent was told is one record by number, changed by what happened alone, and a session's end is settled once its driver's last words are heard.
-Why: a signal acted on twice, a deploy say, costs more than one read late, which the agent or whoever sent it can put right.
-Rejected: sending it again, which is at-least-once where the product gives no key to tell a repeat by; letting it go in silence; asking the product, which none answers.
+Why: a signal acted on twice, a deploy say, costs more than one read late, which its sender can put right.
+Rejected: sending it again, where the product has no key to tell a repeat by; letting it go in silence; asking the product, which none answers.
 Open: nothing wakes the agent for the line alone, so a signal in doubt waits for the next message; a runner killed between the hand-over and the product's word still sends again (ADR-0131).
 Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the product may have taken".
 

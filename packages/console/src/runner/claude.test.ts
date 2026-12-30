@@ -2115,6 +2115,23 @@ describe("the claude driver", () => {
     expect(fake.killed).toEqual(["SIGKILL"]);
   });
 
+  it("waits for that answer from when the product's process began, however long that took", async () => {
+    const begins = Promise.withResolvers<boolean>();
+    const fake = fakeChild();
+    const driver = createClaudeDriver({
+      spawn: () => ({ ...fake.child, started: begins.promise }),
+      cwd: "/d",
+      timing: { probeMs: 50 },
+    });
+    const ends = driver.signIn?.ends?.({});
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(fake.killed).toEqual([]);
+    begins.resolve(true);
+    fake.says('{"loggedIn":true,"loginExpiresAt":"2026-12-27T09:28:00.000Z"}');
+    fake.exits(0);
+    expect(await ends).toEqual({ endsAt: "2026-12-27T09:28:00.000Z" });
+  });
+
   it("takes what the product says of its sign-in as data: a moment written as one, and nothing for anything else", () => {
     for (const text of [
       "",

@@ -128,7 +128,8 @@ The folder the calls' folders stand in cannot be listed, and no call is handed a
 Every call runs as the console's own user, so this keeps a product from meeting what is another's and would not keep out one that went looking: what may run at all is held to a digest for that ([above](#the-products-command)), and an agent whose product works elsewhere does no work here.
 
 - **How many at once**: `RUNNER_CALLS_AT_ONCE`, eight unless said, and `RUNNER_CALLS_A_WORKSPACE` of one workspace, four unless said.
-  The others wait in the order they came; a turn, which lasts, leaves one place to the calls that hand a message over.
+  The others wait in the order they came; turns, which last, leave one place to the calls that hand a message over, of all there are and of a workspace's own, where there is more than one.
+  A call's time to answer begins as its process does: one that waits for its place is not given up for it, and one ended before it had one sent nothing, which is certain.
 - **What a product says of itself**, its version and its models, is asked once for the process, in a home nobody is signed in in.
 
 ## What was seen run and what was not

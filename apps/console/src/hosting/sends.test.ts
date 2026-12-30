@@ -15,6 +15,8 @@ import type { Child, Spawn } from "@skillcdn/console/runner";
 import { pino } from "pino";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  createClaudeCloudDriver,
+  createCodexCloudDriver,
   fakeChild,
   type Handed,
   inventedSignIn,
@@ -346,6 +348,107 @@ describe("a call at the console", () => {
     expect(at.signIns.opened).toEqual([]);
     expect(JSON.stringify(at.calls)).not.toContain("invented");
   });
+});
+
+describe("a message whose call waits for its place", () => {
+  const SESSION = "cse_01ABCDEFGHJKLMNPQRSTUVW2";
+  const WAITS: SendAccount = { personId: "ada-3", workspace: "north", driver: "claude-cloud" };
+  const FIFTH: SendAccount = { ...WAITS, driver: "codex-cloud" };
+
+  /** The product's own driver of an account, over the calls, beside a turn that holds the workspace's one place until `frees`. */
+  async function behindATurn(of: SendAccount, timing: Readonly<Record<string, number>>) {
+    const at = sendsAt(
+      folderOf(),
+      (handed, child) => {
+        // The turn is ended by the test; the message that waits is taken as its product takes one.
+        if (whoseSignIn(handed, of.driver) !== of.personId) {
+          return;
+        }
+        if (of.driver === "claude-cloud") {
+          child.says({ ok: true, session_id: SESSION });
+        } else {
+          child.says(
+            { type: "thread.started", thread_id: "th_invented" },
+            { type: "turn.started" },
+          );
+          child.says({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } });
+        }
+        child.exits(0);
+      },
+      { aWorkspace: 1 },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    at.signIns.link(of);
+    const turn = at.sends.spawnFor(ONE, at.signIns.keeper)("/products/command", WORDS[ONE.driver], {
+      cwd: "/",
+      env: {},
+    });
+    const ended = endOf(turn);
+    await expect.poll(() => at.calls.length, { timeout: 5000 }).toBe(1);
+    const make = of.driver === "claude-cloud" ? createClaudeCloudDriver : createCodexCloudDriver;
+    const session = make({
+      spawn: at.sends.spawnFor(of, at.signIns.keeper),
+      cwd: "/",
+      scratch: at.sends.scratch,
+      cloud: {
+        session: of.driver === "claude-cloud" ? SESSION : undefined,
+        environment: "reviews",
+      },
+      timing: { reportMs: [600_000, 600_000], ...timing },
+    }).start({ cwd: "/", env: {}, model: null, effort: null, resume: undefined });
+    const events: { readonly type: string }[] = [];
+    void (async () => {
+      for await (const event of session.events) {
+        events.push(event);
+      }
+    })();
+    await session.send({ text: "Go on.", images: [], priority: "next" });
+    return {
+      ...at,
+      session,
+      said: () => events.map(({ type }) => type),
+      frees: async () => {
+        turn.kill("SIGTERM");
+        await ended;
+      },
+    };
+  }
+  /** Longer than the times the calls below are given. */
+  const longer = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 300));
+
+  it.each([
+    [WAITS, { callMs: 60 }],
+    [FIFTH, { openMs: 60 }],
+  ] as const)("is handed over once there is one, however long that was: %j", async (of, timing) => {
+    const at = await behindATurn(of, timing);
+    await longer();
+    expect(at.calls).toHaveLength(1);
+    // In no doubt, and its product refused nothing: it was not asked.
+    expect(at.said()).not.toContain("outcome_unknown");
+    expect(at.said()).not.toContain("cannot_go_on");
+    await at.frees();
+    await expect.poll(at.said, { timeout: 5000 }).toContain("taken");
+    expect(at.said()).not.toContain("outcome_unknown");
+    expect(at.calls).toHaveLength(2);
+    await at.session.stop();
+    await at.sends.close();
+  });
+
+  it.each([WAITS, FIFTH])(
+    "was sent to nobody where its session is stopped before: %j",
+    async (of) => {
+      const at = await behindATurn(of, {});
+      await longer();
+      await at.session.stop();
+      expect(at.calls).toHaveLength(1);
+      expect(at.said()).not.toContain("outcome_unknown");
+      expect(at.said()).not.toContain("taken");
+      await at.frees();
+      await at.sends.close();
+      expect(at.calls).toHaveLength(1);
+    },
+  );
 });
 
 describe("a sign-in a product writes anew", () => {

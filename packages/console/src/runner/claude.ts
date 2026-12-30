@@ -6,7 +6,7 @@ import {
 } from "../vocabulary.js";
 import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
-import { endOf, wait } from "./process.js";
+import { endOf, wait, waitFrom } from "./process.js";
 import {
   askingAgain,
   browserNotStarted,
@@ -1233,7 +1233,10 @@ export function claudeSignInEnds(
               : undefined,
         };
       })().catch(() => ({ text: undefined }));
-      const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
+      const said = await Promise.race([
+        read,
+        waitFrom(child, host.timing?.probeMs ?? PROBE_TIMEOUT_MS),
+      ]);
       if (said === "timeout") {
         child.kill("SIGKILL");
         return undefined;
