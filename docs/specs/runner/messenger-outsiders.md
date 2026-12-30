@@ -44,6 +44,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   A supervisor or a member of the console is one wherever they write; at Discord anything else is gone by in that server alone, or in direct conversations alone.
   - **At Slack**, of an account the console knows nobody for: one of another workspace than the member's own is outside; one of its own is asked of Slack (`users.info`, with the member's token and the scope `users:read`), and is outside where Slack says a guest of one channel or of several, or an account of another organization (`is_restricted`, `is_ultra_restricted`, `is_stranger`).
     A full member is one whatever another console says of them ([other-consoles.md](other-consoles.md#who-wrote-at-a-messenger)); one outside who is a member there is woken for as that.
+    An app of the workspace that posts under an account of its own (`is_bot`, and Slackbot) wakes at once as a full member does, and is said to be an app ([What a wake from Slack says](slack-wake-text.md)).
     Where Slack does not say, the store keeping no token, the token no such scope or the answer not read, the writer is taken as a full member, asked again a minute on, and the runner writes one line a reason: `the slack wake source could not ask whether a member is a guest of the workspace (missing_scope): it takes each as a full member until the account's token reads users.info`.
     An app that posts in nobody's name is a writer the console can say nothing of, and wakes as before, unless its message says another workspace than the member's own: the app of another organization in a shared channel is outside, as a person of that organization is, and is a writer by the id Slack gives the app (`B0123ABCD`).
   - **At Discord**, whoever the console knows nobody for is outside: a server has no guests, and a bot is written by anyone who shares a server with it.
@@ -62,11 +63,15 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   With `console agent hear <source>:<account> --now` such a writer has the twenty of a person, which an agent account of another console that works with this one needs.
   A hundred is about four an hour around the clock, or five conversations of twenty exchanges each; the hand-overs are bounded by the interval, forty-eight a day at thirty minutes.
   Both and the interval are settings of the account that its supervisors alone say (`gather.outsiders`, [An agent account's settings](settings.md)): they are cost.
-- **Where people outside read is said on the line** ([ADR-0373](../../adr/agent-conduct.md)).
+- **Where people outside read is said on the line, at Slack** ([ADR-0373](../../adr/agent-conduct.md)).
   Once somebody outside said something to the account in a channel or a group conversation, itself or in a thread of it, the first line of every wake from there says so, whoever wrote: `A mention in the channel C0123ABCD at Slack, read by people outside your organization, from the member U0123ABCD`.
-  It is what the source heard by itself, and costs no request: a channel in which nobody outside spoke to the account yet is said as it was, and so is one of a writer the console can say nothing of.
+  At Discord no line says it: nothing there tells a colleague whose account no plugin linked from anybody else, and an account that read it of its team's own channel took the answer to a colleague elsewhere.
+  It is what the source heard by itself: a channel in which nobody outside spoke to the account yet is said as it was, and so is one of a writer the console can say nothing of.
+  A member of another console the account is a member of is somebody outside here too, where Slack says a guest or another workspace's.
+  An app makes no channel known so, whoever's it is: a team's own bot is told from no other.
+  With each wake from such a channel the console and the messenger are asked what those are by now who made it known so, beside the asking of who wrote: one who is a member since, or a colleague, does so no more, in any channel, and the words go with the last of them.
   A conversation Slack says is shared with another organization is said so in its own words (`the externally shared channel C0123ABCD`), and in no more.
-  It is known for thirty days from the last such word, kept as the channel and a moment under `out:c:<channel>`, the latest hundred and fifty, with nobody's id.
+  It is known for thirty days from the last such word, kept under `out:c:<channel>` as the moment and the id of each of the latest five who said one, of the latest hundred and fifty channels.
 
 ## The account's word of a writer
 
@@ -113,7 +118,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   The wake's key is `<source>:outside`, and it begins a turn.
   Its first line says how many messages of how many writers, that none of them woke the account, that an answer makes a place live for an hour, and the command that takes a writer otherwise.
   How the account takes whoever wrote is said ahead of the first such wake of a conversation, by the runner and not by the source ([How the account takes people outside its organization](sign-in-machine-and-chat.md#how-the-account-takes-people-outside-its-organization)).
-  Then a line a place, writer by writer, whoever wrote in a direct conversation first: who wrote, how many messages, in which place, when the first and the latest of them came, and the command that reads there (`console agent messages <source>:<place>`).
+  Then a line a place, writer by writer, whoever wrote in a direct conversation first: who wrote, as every line of a wake says it, how many messages, in which place, when the first and the latest of them came, and the command that reads there (`console agent messages <source>:<place>`).
   Under it the beginning of the first message and of the latest two, three hundred characters each at the most, each with how long ago it came and its id; a longer one says how long it is.
   The words are taken as a wake carries a message among others: without a character the console takes in no text, and with a mark for a file, a sticker and what hangs under the message (`[a message passed on, not carried in this wake]`).
   A thousand messages of one writer in one place are one wake of under two thousand characters.

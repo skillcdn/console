@@ -331,6 +331,11 @@ export const wholeOf = (wake: RaisedWake | undefined): readonly WakePart[] =>
 /** The parts of a wake but for that line. */
 export const partsOf = (wake: RaisedWake | undefined): readonly WakePart[] =>
   butSending(wholeOf(wake));
+/** Of a wake's own lines, those that say somebody outside wrote (ADR-0373): the runner goes by them. */
+export const outsideIn = (wake: RaisedWake | undefined): string[] =>
+  wake !== undefined && "parts" in wake
+    ? wake.parts.flatMap((part) => ("outside" in part && part.outside ? [part.says] : []))
+    : [];
 /** Each part as its text: a line of the source's own, or someone's words. */
 export const textsOf = (parts: readonly WakePart[]): string[] =>
   parts.map((part) => ("says" in part ? part.says : part.words));

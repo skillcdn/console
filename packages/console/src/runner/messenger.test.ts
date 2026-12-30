@@ -24,7 +24,7 @@ import {
   roomBefore,
   stretchOf,
 } from "./messenger-words.js";
-import { MAX_WRITERS_ASKED, NO_WRITERS, standsOf, writersOf } from "./messenger-writers.js";
+import { MAX_WRITERS_ASKED, NO_WRITERS, standsOf, UNSAID, writersOf } from "./messenger-writers.js";
 import type { WakeAccount, WakePart, WakeWriter } from "./types.js";
 
 // What every messenger's wake source shares (`messenger-*.ts`), by its own branches. What a
@@ -128,10 +128,10 @@ describe("who wrote, as every messenger's source asks the console", () => {
     );
     expect(asked).toHaveLength(1);
     expect(asked[0]).toHaveLength(MAX_WRITERS_ASKED);
-    expect(who(account("A0"))).toBe(" (@kim in the console, no supervisor of yours)");
-    expect(who(undefined)).toBe("");
+    expect(who(account("A0")).says).toBe(" (@kim in the console, no supervisor of yours)");
+    expect(who(undefined)).toEqual(UNSAID);
     // Past what one asking takes, nothing is said of an account.
-    expect(who(account(`A${MAX_WRITERS_ASKED + 4}`))).toBe("");
+    expect(who(account(`A${MAX_WRITERS_ASKED + 4}`))).toEqual(UNSAID);
   });
 
   it("hears only an answer for an account asked of, told, and a login shaped as one", async () => {
@@ -152,14 +152,15 @@ describe("who wrote, as every messenger's source asks the console", () => {
       [account("A1"), account("A2"), account("A3")],
       new AbortController().signal,
     );
-    expect(who(account("A1"))).toBe(
-      " (a member of the console, an agent account, no supervisor of yours)",
-    );
-    expect(who(account("A2"))).toBe(" (no member the console knows)");
-    expect(who(account("A3"))).toBe("");
-    expect(who(account("A9"))).toBe("");
+    expect(who(account("A1"))).toEqual({
+      is: "member",
+      says: " (a member of the console, an agent account, no supervisor of yours)",
+    });
+    expect(who(account("A2"))).toEqual({ is: "nobody", says: " (no member the console knows)" });
+    expect(who(account("A3"))).toEqual(UNSAID);
+    expect(who(account("A9"))).toEqual(UNSAID);
     // The same id in another workspace is another account.
-    expect(who(account("A1", "W2"))).toBe("");
+    expect(who(account("A1", "W2"))).toEqual(UNSAID);
   });
 
   it("says nothing where the console is not asked, does not answer or fails", async () => {

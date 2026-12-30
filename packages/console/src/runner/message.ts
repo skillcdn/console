@@ -2,7 +2,6 @@ import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
-import { AS_OUTSIDE, byNoMember, OUTSIDE_CONSOLE } from "./messenger-writers.js";
 import { countIn, type NumberRange, rangesNamed, rangesOf, signalsNamed } from "./ranges.js";
 import type { WakePart } from "./types.js";
 
@@ -407,7 +406,9 @@ export const AT_A_CHAT_AT_MOST = 720;
 
 /**
  * How an account takes people outside its organization, as its runner says it (ADR-0373): said once
- * in a conversation, ahead of the first wake that carries a word of one, and to no other account.
+ * in a conversation, ahead of the first wake one of them raised or is handed over in, and to no
+ * other account. They are said to be no more than is known: at Discord a colleague whose account
+ * no plugin linked is told from no visitor.
  * Each sentence is here for what the products did without it: small talk had no end, and a manager
  * was written to at each message of one curious stranger. What they did well unasked is not said.
  */
@@ -420,24 +421,6 @@ export const WITH_OUTSIDERS =
  * that does not fit goes to the skill's page, or takes another's place.
  */
 export const WITH_OUTSIDERS_AT_MOST = 320;
-
-/** What a line of a wake says after a writer who is outside, or taken so. */
-const OUTSIDERS = [OUTSIDE_CONSOLE, AS_OUTSIDE];
-
-/**
- * Whether a wake from a messenger carries a word of somebody outside: a line of its source's own
- * says so of who wrote one. A message that says it of itself is words, and none of those lines.
- */
-export function carriesOutsider(signal: Pick<RestSignal, "source" | "text">): boolean {
-  return (
-    signal.source === "messenger" &&
-    (wakePartsOf(signal.text) ?? []).some(
-      (part) =>
-        "says" in part &&
-        (byNoMember(part.says) || OUTSIDERS.some((mark) => part.says.includes(mark))),
-    )
-  );
-}
 
 /**
  * The most a session's first words come to, in characters, a reset's line apart (ADR-0174).

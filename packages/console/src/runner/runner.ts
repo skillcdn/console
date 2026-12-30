@@ -78,7 +78,6 @@ import {
 import {
   AT_A_CHAT,
   type Attached,
-  carriesOutsider,
   composeSignals,
   deskName,
   GROUP_WINDOW_MS,
@@ -168,6 +167,8 @@ import {
 
 /** How long a wake a source raised is waited for on the stream before the source is shown nothing of it. */
 const RAISED_MS = 60_000;
+/** Of how many wakes raised here that carry a word of somebody outside the runner knows so (ADR-0373), the latest: far more than wait at once. */
+const OUTSIDE_RAISED_MOST = 1000;
 /** From how far away a moment is said with its day in a status. */
 const FAR_MS = 20 * 60 * 60_000;
 /** How long the runner's end waits for the wake sources to take back what they showed. */
@@ -3463,7 +3464,7 @@ export function createRunner(options: RunnerOptions): Runner {
     // How it takes people outside its organization (ADR-0373), ahead of the first wake that
     // carries a word of one, and once in the same way.
     const outsiders =
-      batch.some((signal) => !isAbove(signal) && carriesOutsider(signal)) &&
+      batch.some((signal) => !isAbove(signal) && ofOutsider(signal)) &&
       !(outsideSaid !== undefined && outsideSaid >= began);
     const product = keeps
       ? productWords(unsent && asks === undefined && newer === undefined && signs === undefined)
@@ -5793,6 +5794,17 @@ export function createRunner(options: RunnerOptions): Runner {
     answerMs: timing.sourcesAnswerMs,
     markMs: SOURCES_MARK_MS,
   });
+  /**
+   * The wakes raised here that carry a word of somebody outside (ADR-0373), as their source says
+   * of who wrote (`RaisedPart`), the latest so many: by the number the console gave each, and by
+   * the key alone until it said one, since the stream may bring a wake back before that. The
+   * console is told nothing of it, so of one that a runner before this one raised nothing is known.
+   */
+  const outsideRaised = new Set<{ readonly key: string; number: number | undefined }>();
+  const ofOutsider = (signal: Pick<RestSignal, "key" | "number">): boolean =>
+    [...outsideRaised].some((one) =>
+      one.number === undefined ? one.key === signal.key : one.number === signal.number,
+    );
   /** Who wrote, of the account's other consoles (ADR-0394): none is asked where the product works away. */
   const elsewhere = askingElsewhere(
     async () => (away ? [] : ((await options.wakes?.consoles?.()) ?? [])),
@@ -5872,6 +5884,25 @@ export function createRunner(options: RunnerOptions): Runner {
           number: undefined,
         };
         const others = raising.get(source.name) ?? new Set();
+        const outsider: { readonly key: string; number: number | undefined } | undefined =
+          parts.some((part) => "outside" in part && part.outside)
+            ? { key: raised.key, number: undefined }
+            : undefined;
+        if (outsider !== undefined) {
+          outsideRaised.add(outsider);
+          for (const oldest of outsideRaised) {
+            if (outsideRaised.size <= OUTSIDE_RAISED_MOST) {
+              break;
+            }
+            outsideRaised.delete(oldest);
+          }
+        }
+        const notRaised = (): void => {
+          others.delete(underWay);
+          if (outsider !== undefined) {
+            outsideRaised.delete(outsider);
+          }
+        };
         // One that waits is on its way to nobody's turn (ADR-0214): nothing is shown for it.
         if (raised.waits !== true) {
           raising.set(source.name, others.add(underWay));
@@ -5890,12 +5921,15 @@ export function createRunner(options: RunnerOptions): Runner {
           if (taken === undefined) {
             // The runner went without the answer as it ended, or without the source: another
             // runner may keep one of its name by now, which brings what is said there.
-            others.delete(underWay);
+            notRaised();
             return false;
           }
           underWay.number = taken.number;
+          if (outsider !== undefined) {
+            outsider.number = taken.number;
+          }
         } catch (error) {
-          others.delete(underWay);
+          notRaised();
           push({ t: "shown" });
           if (codeOf(error) !== "signal.too_many") {
             throw error;

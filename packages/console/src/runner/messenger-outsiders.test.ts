@@ -31,10 +31,11 @@ import {
   wakesAmong,
   writerDigest,
 } from "./messenger-outsiders.js";
+import type { Writer, WriterKind } from "./messenger-writers.js";
 import type {
+  RaisedPart,
   WakeAccount,
   WakeHost,
-  WakePart,
   WakeWriter,
   WakeWriterRemoved,
   WakeWriterWord,
@@ -46,6 +47,7 @@ import type {
 const SHAPE: OutsiderShape = {
   source: "chat",
   messenger: "Chat",
+  outside: ["guest"],
   writer: (text) => /^W[0-9]{1,6}$/.test(text),
   place: (text) => /^P[0-9]{1,6}$/.test(text),
   message: (text) => /^[0-9]{1,15}$/.test(text),
@@ -57,13 +59,16 @@ const SHAPE: OutsiderShape = {
   where: (place) => `the place ${place}`,
 };
 
+/** Who wrote, as the test's source says it. */
+const named = (says: string, is: WriterKind = "nobody"): Writer => ({ is, says });
+
 const T0 = Date.UTC(2031, 2, 4, 9, 0, 0);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 interface Raised {
   readonly key: string;
-  readonly parts: readonly WakePart[];
+  readonly parts: readonly RaisedPart[];
   readonly waits: boolean;
 }
 
@@ -192,7 +197,7 @@ function desk(
         stands,
         waits: false,
         direct: true,
-        who: `the account ${writer}, outside the console`,
+        who: named(`the account ${writer}, outside the console`),
         where: `the direct conversation ${place}`,
         words: `Message ${written} of ${writer}.`,
         ...more,
@@ -288,7 +293,7 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
 
   it("says of a writer the console knows nothing of that they are taken as outside, where the account's word takes them so (ADR-0373)", async () => {
     const t = desk();
-    const who = (writer: string) => ({ who: `the account ${writer}` });
+    const who = (writer: string) => ({ who: named(`the account ${writer}`) });
     // Unsaid, such a writer wakes at once and nothing of them is handed over; by a word of
     // their own they are gathered as whoever they are, and by that of all of those as outside.
     t.says("W1", "gathered");
@@ -342,7 +347,7 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
         stands: "outsider",
         waits: true,
         direct: false,
-        who: "the account W1",
+        who: named("the account W1"),
         where: "the thread P1",
         words: "Again.",
       }),
@@ -819,7 +824,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
         stands: "outsider",
         waits: false,
         direct: true,
-        who: "the account W1",
+        who: named("the account W1"),
         where: "the direct conversation P1",
         words: "Again.",
       }),
@@ -849,7 +854,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
         stands,
         waits: false,
         direct: true,
-        who: "the account W1",
+        who: named("the account W1"),
         where: "the direct conversation P1",
         words: "Hello.",
       });
@@ -881,7 +886,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
         stands: "outsider",
         waits: false,
         direct: true,
-        who: "the account W1",
+        who: named("the account W1"),
         where: "the direct conversation P1",
         words,
       });
@@ -928,7 +933,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
         stands: "outsider",
         waits: false,
         direct: true,
-        who: "the account W1",
+        who: named("the account W1"),
         where: "the direct conversation P1",
         words: "Hello.",
       });
@@ -1029,7 +1034,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
       let host = t.host;
       let outside: Outsiders = t.outside;
       const take = (one: Said, read: boolean): void => {
-        const who = { who: `the account ${one.writer}`, where: `the channel ${one.place}` };
+        const who = { who: named(`the account ${one.writer}`), where: `the channel ${one.place}` };
         const how = outside.take({
           ...one,
           ...who,
@@ -1723,39 +1728,49 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
 
   it("knows which channels people outside read, from when one of them wrote to the account there: for a month, and after a runner was started again (ADR-0373)", async () => {
     const t = desk();
-    // Each row: how the writer stands, the account's word of them, and whether people outside read there from then on.
-    const table: [WriterStands, WriterHow | undefined, boolean][] = [
-      ["outsider", undefined, true],
-      ["outsider", "off", true],
-      ["outsider", "now", true],
-      ["supervisor", undefined, false],
-      ["member", "gathered", false],
-      ["colleague", undefined, false],
-      ["unknown", undefined, false],
-      ["unanswered", "gathered", false],
+    const still = async () => () => "nobody" as const;
+    // Each row: how the writer stands, the account's word of them, whether they wrote through an
+    // app, and whether people outside read there from then on.
+    const table: [WriterStands, WriterHow | undefined, boolean, boolean][] = [
+      ["outsider", undefined, false, true],
+      ["outsider", "off", false, true],
+      ["outsider", "now", false, true],
+      // An app may be the team's own, which nothing tells.
+      ["outsider", "now", true, false],
+      ["outsider", undefined, true, false],
+      ["supervisor", undefined, false, false],
+      ["member", "gathered", false, false],
+      // A member of another console of the account's is a guest of its own organization.
+      ["elsewhere", undefined, false, true],
+      ["colleague", undefined, false, false],
+      ["unknown", undefined, false, false],
+      ["unanswered", "gathered", false, false],
     ];
-    for (const [nth, [stands, how, read]] of table.entries()) {
+    for (const [nth, [stands, how, app, read]] of table.entries()) {
       const [writer, channel] = [`W${nth}`, `P90${nth}`];
       if (how !== undefined) {
         t.says(writer, how);
       }
-      expect(t.outside.outsideReads(channel)).toBe(false);
-      t.take(writer, `P${nth}`, stands, { direct: false, channel });
-      expect(t.outside.outsideReads(channel), `${stands} ${how ?? "no word"}`).toBe(read);
+      expect(await t.outside.outsideReads(channel, still)).toBe(false);
+      t.take(writer, `P${nth}`, stands, { direct: false, channel, app });
+      expect(
+        await t.outside.outsideReads(channel, still),
+        `${stands} ${how ?? "no word"}${app ? " by an app" : ""}`,
+      ).toBe(read);
     }
     // Whoever the account takes as outside, though the console can say nothing of them, is not known to be.
     t.says(UNKNOWN_WRITERS, "gathered");
     expect(t.take("W50", "P50", "unknown", { direct: false, channel: "P950" })).toBe("held");
-    expect(t.outside.outsideReads("P950")).toBe(false);
+    expect(await t.outside.outsideReads("P950", still)).toBe(false);
     // A direct conversation is said to be nobody's channel.
     t.take("W51", "P51", "outsider");
-    expect(t.outside.outsideReads("P51")).toBe(false);
-    // Kept by the channel and a moment, with nobody's name: a runner started again knows it too.
-    expect(t.kept.get("out:c:P900")).toMatch(/^[0-9]{13}$/);
-    expect(desk({ kept: new Map(t.kept) }).outside.outsideReads("P900")).toBe(true);
+    expect(await t.outside.outsideReads("P51", still)).toBe(false);
+    // Kept by the channel, a moment and who it was: a runner started again knows it too.
+    expect(t.kept.get("out:c:P900")).toMatch(/^[0-9]{13} W0$/);
+    expect(await desk({ kept: new Map(t.kept) }).outside.outsideReads("P900", still)).toBe(true);
     // Nobody outside wrote there for a month: whoever did may be there no more.
     await t.pass(OUTSIDERS_READ_MS);
-    expect(t.outside.outsideReads("P900")).toBe(false);
+    expect(await t.outside.outsideReads("P900", still)).toBe(false);
     // As many are known as places of the account's own.
     for (let one = 1; one <= OUTSIDERS_PLACES_MOST + 10; one += 1) {
       t.take("W1", `P${one}`, "outsider", { direct: false, channel: `P${one}` });
@@ -1763,6 +1778,72 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
     expect([...t.kept.keys()].filter((name) => name.startsWith("out:c:"))).toHaveLength(
       OUTSIDERS_PLACES_MOST,
     );
+  });
+
+  it("knows a channel so no more once the last of those who made it known so is known: a member by now, or a colleague (ADR-0373)", async () => {
+    const t = desk();
+    const known = new Map<string, WriterKind>();
+    const asked: (readonly string[])[] = [];
+    const ask = async (writers: readonly string[]) => {
+      asked.push(writers);
+      return (writer: string): WriterKind => known.get(writer) ?? "nobody";
+    };
+    const channel = { direct: false, channel: "P900" };
+    // Nobody is asked of where nobody outside wrote.
+    expect(await t.outside.outsideReads("P900", ask)).toBe(false);
+    expect(asked).toEqual([]);
+    t.take("W1", "P1", "outsider", channel);
+    t.take("W2", "P1", "outsider", channel);
+    t.take("W1", "P2", "outsider", { direct: false, channel: "P901" });
+    expect(await t.outside.outsideReads("P900", ask)).toBe(true);
+    // Their account was linked in the meantime: the other is nobody's still.
+    known.set("W1", "member");
+    expect(await t.outside.outsideReads("P900", ask)).toBe(true);
+    expect(t.kept.get("out:c:P900")).toMatch(/^[0-9]{13} W2$/);
+    // The one answer goes for every channel they wrote in.
+    expect(t.kept.get("out:c:P901")).toBeUndefined();
+    // What is no answer takes nothing back.
+    known.set("W2", "unsaid");
+    expect(await t.outside.outsideReads("P900", ask)).toBe(true);
+    known.set("W2", "colleague");
+    expect(await t.outside.outsideReads("P900", ask)).toBe(false);
+    expect(t.kept.get("out:c:P900")).toBeUndefined();
+    expect(asked).toEqual([["W2", "W1"], ["W2", "W1"], ["W2"], ["W2"]]);
+    // Of a crowd the latest few are held, and what is kept of them fits its line.
+    for (let one = 10; one < 20; one += 1) {
+      t.take(`W${one}`, "P1", "outsider", channel);
+    }
+    expect(
+      t.kept
+        .get("out:c:P900")
+        ?.split(" ")
+        .filter((_, at) => at % 2 === 1),
+    ).toEqual(["W19", "W18", "W17", "W16", "W15"]);
+    expect(outsidersKeptFits(SHAPE, "out:c:P900", t.kept.get("out:c:P900") ?? "")).toBe(true);
+  });
+
+  it("says with a hand-over's line of a writer that they are outside, where their source says so or the account takes them so, and of no other (ADR-0373)", async () => {
+    const t = desk();
+    t.says("W2", "gathered");
+    t.says("W4", "gathered");
+    t.says(UNKNOWN_WRITERS, "gathered");
+    t.take("W1", "P1", "outsider", { who: named("the account W1 (a guest)", "guest") });
+    t.take("W2", "P2", "colleague", { who: named("the account W2 (a colleague)", "colleague") });
+    t.take("W3", "P3", "unknown", { who: named("the account W3", "unsaid") });
+    t.take("W4", "P4", "outsider", { who: named("the account W4 (an app)", "app") });
+    await t.outside.handOver(t.host);
+    expect(
+      (t.raised[0]?.parts ?? []).flatMap((part) =>
+        "says" in part && part.says.startsWith("the account ")
+          ? [[part.says.replace(/, 1 message .*$/, ""), "outside" in part && part.outside]]
+          : [],
+      ),
+    ).toEqual([
+      ["the account W1 (a guest)", true],
+      ["the account W2 (a colleague)", false],
+      ["the account W3, taken as outside the console", true],
+      ["the account W4 (an app)", false],
+    ]);
   });
 
   it("holds every name to counts, moments and ids, whatever a file of the desk says", () => {
@@ -1784,13 +1865,18 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
       ["out:p:W1/P1", "1 5 9 5 3 8 9 5 6"],
       ["out:o:P1", "1900000000000"],
       ["out:more:P1", "1900000000000"],
-      ["out:c:P1", "1900000000000"],
+      ["out:c:P1", "1900000000000 W1"],
+      ["out:c:P1", "1900000000000 W1 1890000000000 W2"],
     ] as const) {
       expect(fits(name, value), `${name} ${value}`).toBe(true);
     }
     for (const [name, value] of [
       ["out:c:P1", "yes"],
-      ["out:c:the channel", "1900000000000"],
+      ["out:c:P1", "1900000000000"],
+      ["out:c:P1", "1900000000000 someone"],
+      ["out:c:P1", "1900000000000 W1 1890000000000"],
+      ["out:c:P1", "1 W1 1 W2 1 W3 1 W4 1 W5 1 W6"],
+      ["out:c:the channel", "1900000000000 W1"],
       ["out:handed", "soon"],
       ["out:handed", "-1"],
       ["out:day", "22342 10 2 1"],
@@ -2055,7 +2141,7 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
             stands,
             waits: false,
             direct: false,
-            who: `the account ${writer}`,
+            who: named(`the account ${writer}`),
             where: "the channel P1",
             words: "Hello.",
             ...how,
@@ -2269,7 +2355,7 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
             stands,
             waits: false,
             direct: false,
-            who: `the account ${writer}`,
+            who: named(`the account ${writer}`),
             where: "the channel P1",
             words: "Hello.",
             ...how,
@@ -2418,6 +2504,19 @@ describe("what is held of a writer whose words an administrator removed (ADR-035
     expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 1, waiting: 1 });
   });
 
+  it("goes with what a channel was known by to be read by people outside (ADR-0373)", async () => {
+    const t = desk();
+    t.take("W1", "P1", "outsider", { direct: false, channel: "P900" });
+    t.take("W1", "P1", "outsider", { direct: false, channel: "P901" });
+    t.take("W2", "P2", "outsider", { direct: false, channel: "P901" });
+    t.removes(["W1", 48]);
+    t.outside.counts();
+    expect(keptText(t.kept)).not.toContain("W1");
+    const still = async () => () => "nobody" as const;
+    expect(await t.outside.outsideReads("P900", still)).toBe(false);
+    expect(await t.outside.outsideReads("P901", still)).toBe(true);
+  });
+
   it("goes before a hand-over is made of it, where nothing looked before", async () => {
     const t = desk();
     t.take("W1", "P1", "outsider");
@@ -2471,6 +2570,22 @@ describe("what is held of a writer whose words an administrator removed (ADR-035
     expect(asked).toEqual(["W1", "W2"]);
     await askedOnce(host).writers?.([removed], new AbortController().signal);
     expect(asked).toEqual(["W1", "W2", "W1"]);
+  });
+
+  it("goes with what the messenger said they are, which is gone by for a day of anyone else", async () => {
+    const t = desk();
+    t.outside.told("W1", "guest");
+    t.outside.told("W2", "app");
+    expect([t.outside.is("W1"), t.outside.is("W2"), t.outside.is("W3")]).toEqual([
+      "guest",
+      "app",
+      undefined,
+    ]);
+    t.removes(["W1", 48]);
+    t.outside.counts();
+    expect([t.outside.is("W1"), t.outside.is("W2")]).toEqual([undefined, "app"]);
+    await t.pass(24 * 60 * MINUTE);
+    expect(t.outside.is("W2")).toBeUndefined();
   });
 
   it("is told by a runner started after it, of what the one before kept", () => {

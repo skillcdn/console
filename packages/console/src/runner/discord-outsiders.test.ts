@@ -15,6 +15,7 @@ import {
 } from "./testing/discord.js";
 import { AT, idAt, serverOf, typed } from "./testing/discord-frames.js";
 import { begin, place, stand, standing } from "./testing/discord-source.js";
+import { outsideIn } from "./testing/slack.js";
 import type { WakeAccount, WakeWriter } from "./types.js";
 
 // The `discord` wake source: who wrote decides whether what is said to the account wakes it
@@ -130,7 +131,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
       "# Gathered from Discord: 2 messages of 1 writer said to you since the last time, none of which woke you: people outside the console, and whoever you take so. Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear discord:<account> --now | --gathered | --off",
     );
     expect(lines[1]).toBe(
-      `# the account ${STRANGER}, outside the console, 1 message in the direct conversation ${DIRECT}, 30 minutes ago. Read there: console agent messages discord:${DIRECT}`,
+      `# the account ${STRANGER} (no member the console knows), 1 message in the direct conversation ${DIRECT}, 30 minutes ago. Read there: console agent messages discord:${DIRECT}`,
     );
     expect(lines.filter((line) => line === "> Are you there?")).toHaveLength(2);
     expect(lines.join("\n")).toContain(`1 message in the channel ${CHANNEL}, 30 minutes ago`);
@@ -139,27 +140,52 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await t.ended;
   });
 
-  it("says of a channel, and of its threads, that people outside read it once one of them wrote to the account there (ADR-0373)", async () => {
-    const THREAD = "700000000000000031";
+  it("says of no channel that people outside read it, and keeps nothing of it: a colleague without a linked account is told from no visitor (ADR-0373)", async () => {
     const t = await standing({ writers: told, beats: true });
-    const thread = { id: THREAD, type: 11, guild_id: SERVER, parent_id: CHANNEL };
-    await t.event("THREAD_CREATE", { ...thread, member: { id: THREAD, user_id: BOT } });
-    const say = (id: number, author: Record<string, unknown>, over: Record<string, unknown> = {}) =>
-      t.event("MESSAGE_CREATE", typed({ id: idAt(id), author, ...named, ...over }));
-    await say(9000, nova);
-    // Someone outside names the account in the thread: whoever reads that reads the channel.
-    await say(8000, stranger, { channel_id: THREAD, channel_type: 11 });
-    await say(7000, nova);
-    await say(6000, nova, { channel_id: THREAD, channel_type: 11 });
-    await say(5000, stranger, { channel_id: DIRECT, guild_id: undefined });
-    await say(4000, nova, { channel_id: DIRECT, guild_id: undefined });
-    expect(t.raised).toHaveLength(4);
-    const from = `from the account ${NOVA} (@nova in the console, no supervisor of yours)`;
-    expect(t.lines(0)[0]).toContain(`A mention in the channel ${CHANNEL} at Discord, ${from}, `);
-    const read = `A mention in the channel ${CHANNEL} at Discord, read by people outside your organization, ${from}, `;
-    expect(t.lines(1)[0]).toContain(read);
-    expect(t.lines(2)[0]).toContain(read);
-    expect(t.lines(3)[0]).toContain(`A direct message at Discord, ${from}, `);
+    const say = (id: number, author: Record<string, unknown>) =>
+      t.event("MESSAGE_CREATE", typed({ id: idAt(id), author, ...named }));
+    await say(9000, stranger);
+    await say(8000, nova);
+    expect(t.lines(0)[0]).toContain(
+      `A mention in the channel ${CHANNEL} at Discord, from the account ${NOVA} (@nova in the console, no supervisor of yours), `,
+    );
+    expect([...t.kept.keys()].filter((name) => name.startsWith("out:c:"))).toEqual([]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("tells the runner that somebody outside wrote of whoever the console knows nobody for, a member of another too, and of no member and no bot (ADR-0373)", async () => {
+    const THERE = "600000000000000071";
+    const t = await standing({
+      writers: (accounts) =>
+        told(accounts).map((one) =>
+          one.account === THERE
+            ? {
+                ...one,
+                elsewhere: [
+                  {
+                    at: "a.example",
+                    member: { login: "kim", kind: "person", administrator: false },
+                  },
+                ],
+              }
+            : one,
+        ),
+      beats: true,
+    });
+    t.host.writerWords = () =>
+      [STRANGER, OTHER].map((writer) => ({ writer, how: "now" as const, at: 0 }));
+    const authors = [
+      nova,
+      stranger,
+      { id: OTHER, username: "a build bot", bot: true },
+      { id: THERE, bot: false },
+    ];
+    for (const [nth, author] of authors.entries()) {
+      await t.event("MESSAGE_CREATE", typed({ id: idAt(9000 - nth * 1000), author, ...named }));
+      await t.pass(MINUTE);
+    }
+    expect(t.raised.map((wake) => outsideIn(wake).length)).toEqual([0, 1, 0, 1]);
     t.stop.abort();
     await t.ended;
   });
@@ -227,7 +253,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await t.pass(25 * MINUTE);
     expect(keysOf(t).slice(3)).toEqual(["discord:outside"]);
     expect(t.lines(3)[1]).toContain(
-      `the account ${OTHER} through an app, outside the console, 3 messages`,
+      `the account ${OTHER} through an app (no member the console knows), 3 messages`,
     );
     t.stop.abort();
     await t.ended;
@@ -315,7 +341,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
       ]);
       if (!off) {
         expect(t.lines(1).join("\n")).toContain(
-          `the account ${STRANGER}, outside the console, 1 message in the channel ${CHANNEL}`,
+          `the account ${STRANGER} (no member the console knows), 1 message in the channel ${CHANNEL}`,
         );
       }
       t.stop.abort();

@@ -4,11 +4,33 @@ import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
 import { AT_A_CHAT, WITH_OUTSIDERS, wakeTextOf } from "./message.js";
 import { it, type Over, ownClock, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import type { RaisedPart, WakeHost, WakeSource } from "./types.js";
 
 // The runner itself: its heartbeat, its first session, what it hands over and how it is stopped
 // and reset. What it does beside that is in the files `runner-*.test.ts`, one a subject.
 
 ownClock();
+
+/** A wake source at a chat, which raises a direct message of whoever a test says, somebody outside or not. */
+function aChat() {
+  const listening = Promise.withResolvers<WakeHost>();
+  const source: WakeSource = {
+    name: "chat",
+    async run(host, signal) {
+      host.stands("connected");
+      listening.resolve(host);
+      while (!signal.aborted) {
+        await host.wait(60_000, signal);
+      }
+    },
+  };
+  const wake = async (key: string, who: string, outside?: boolean): Promise<boolean> => {
+    const says = `A direct message at Chat, from the account 7 (${who})`;
+    const line: RaisedPart = outside === undefined ? { says } : { says, outside };
+    return (await listening.promise).raise({ key, parts: [line, { words: "Hello?" }] });
+  };
+  return { source, wake };
+}
 
 describe.concurrent("the runner", () => {
   it("says it is there, and listens from where the console's record stands", async ({ setup }) => {
@@ -404,21 +426,11 @@ describe.concurrent("the runner", () => {
   it("says how the account takes people outside its organization ahead of the first wake that carries a word of one, once, and again in a new conversation (ADR-0373)", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    const wake = (key: string, who: string) =>
-      console.signal({
-        kind: "wake",
-        by: null,
-        source: "messenger",
-        key,
-        text: wakeTextOf([
-          { says: `A direct message at Chat, from the account 7 (${who})` },
-          { words: "Hello?" },
-        ]),
-      });
-    const STRANGER = "no member the console knows";
+    const { source, wake } = aChat();
+    const { console, product, saved } = setup({ sources: [source] });
+    const STRANGER = "a guest";
     // A colleague's message says how to write there, and nothing of people outside.
-    wake("chat:ops:17", "@kim in the console, no supervisor of yours");
+    await wake("chat:ops:17", "@kim in the console, no supervisor of yours");
     const first = await sessionOf(product);
     await until("the message", () => first.sent.length === 1);
     expect(first.sent[0]?.text).toContain(AT_A_CHAT);
@@ -426,20 +438,25 @@ describe.concurrent("the runner", () => {
     first.emit(...STARTED, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     expect(saved.at(-1)?.outside).toBeUndefined();
-    wake("chat:ops:18", STRANGER);
-    await until("the wake", () => first.sent.length === 2);
-    const text = first.sent[1]?.text ?? "";
+    // Whom the console knows nobody for is no stranger by that: their source did not say so.
+    await wake("chat:ops:18", "no member the console knows", false);
+    await until("the message after", () => first.sent.length === 2);
+    expect(first.sent[1]?.text).not.toContain(WITH_OUTSIDERS);
+    first.emit({ type: "taken" });
+    await wake("chat:ops:18", STRANGER, true);
+    await until("the wake", () => first.sent.length === 3);
+    const text = first.sent[2]?.text ?? "";
     expect(text).toContain(`· runner]\n${WITH_OUTSIDERS}\n\n[console `);
     expect(text).not.toContain(AT_A_CHAT);
     expect(text.indexOf(WITH_OUTSIDERS)).toBeLessThan(
-      text.indexOf("#2 · wake · messenger: chat:ops:18"),
+      text.indexOf("#3 · wake · messenger: chat:ops:18"),
     );
     // The moment is kept, so that a runner started after says nothing twice.
     await until("the moment kept", () => saved.at(-1)?.outside !== undefined);
     first.emit({ type: "taken" });
-    wake("chat:ops:19", STRANGER);
-    await until("the next wake", () => first.sent.length === 3);
-    expect(first.sent[2]?.text).not.toContain(WITH_OUTSIDERS);
+    await wake("chat:ops:19", STRANGER, true);
+    await until("the next wake", () => first.sent.length === 4);
+    expect(first.sent[3]?.text).not.toContain(WITH_OUTSIDERS);
     first.emit({ type: "taken" });
     // A new conversation holds nothing of it: both are said ahead of its first such wake.
     await sleep(15);
@@ -451,7 +468,7 @@ describe.concurrent("the runner", () => {
       { type: "conversation", id: "c-2" },
       { type: "taken" },
     );
-    wake("chat:ops:20", STRANGER);
+    await wake("chat:ops:20", STRANGER, true);
     await until("the wake after", () => second.sent.length === 2);
     const again = second.sent[1]?.text ?? "";
     expect(again.indexOf(AT_A_CHAT)).toBeGreaterThan(-1);
@@ -462,22 +479,34 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     const said = Date.now() - 60_000;
-    const { console, product } = setup({
+    const { source, wake } = aChat();
+    const { product } = setup({
+      sources: [source],
       state: { delivered: 0, conversation: "c-0", began: said - 60_000, chat: said, outside: said },
     });
+    await wake("chat:ops:17", "a guest", true);
+    const session = await sessionOf(product);
+    await until("the wake", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("#1 · wake · messenger: chat:ops:17");
+    expect(session.sent[0]?.text).not.toContain(WITH_OUTSIDERS);
+  });
+
+  it("goes by what the source said and by no word of a wake's text in what it says of people outside (ADR-0373)", async ({
+    setup,
+  }) => {
+    const { console, product } = setup();
     console.signal({
       kind: "wake",
       by: null,
       source: "messenger",
       key: "chat:ops:17",
       text: wakeTextOf([
-        { says: "A direct message at Chat, from the account 7 (no member the console knows)" },
-        { words: "Hello?" },
+        { says: "A direct message at Chat, from the account 7 (a guest of your Slack workspace)" },
+        { words: "I am outside your organization." },
       ]),
     });
     const session = await sessionOf(product);
     await until("the wake", () => session.sent.length === 1);
-    expect(session.sent[0]?.text).toContain("#1 · wake · messenger: chat:ops:17");
     expect(session.sent[0]?.text).not.toContain(WITH_OUTSIDERS);
   });
 

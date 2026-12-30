@@ -155,6 +155,32 @@ describe("the slack wake source", () => {
       });
     });
 
+    it("says of what another wrote since that they are of another workspace, as a wake says it", async () => {
+      const at = sender({
+        whoami: { ok: true, user_id: MEMBER, team_id: "T0ACME" },
+        history: () => ({
+          ok: true,
+          messages: [
+            wrote("1762800940.000100", "U0EXT", "We have it.", { team: "T0OTHER" }),
+            wrote("1762800930.000100", "U0NOVA", "Thanks.", { team: "T0ACME" }),
+            ASKED,
+          ],
+        }),
+      });
+      const answered = await at.say("G0TEAM", "I do.", SEEN);
+      expect(answered?.sent).toBe(false);
+      const lines = (
+        (answered !== undefined && "since" in answered && answered.since) ||
+        []
+      ).flatMap((part) => ("says" in part ? [part.says] : []));
+      expect(lines.slice(1)).toEqual([
+        "1 minute ago, from the member U0NOVA, the message 1762800930.000100",
+        "1 minute ago, from the member U0EXT of another workspace (T0OTHER), the message 1762800940.000100",
+      ]);
+      // Whose token it is was asked for the sending already, and is not asked again.
+      expect(at.methods()).toEqual(["POST auth.test", "GET conversations.history"]);
+    });
+
     it("sends nothing where another wrote since: what was written is answered, as information, with the moment to send after", async () => {
       const at = sender({
         history: () => ({

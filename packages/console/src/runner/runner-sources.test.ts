@@ -28,6 +28,7 @@ ownClock();
 const SLACK_LIKE: OutsiderShape = {
   source: "slack",
   messenger: "Slack",
+  outside: ["guest"],
   writer: (text) => /^U0[A-Z0-9]+$/.test(text),
   place: (text) => /^D0[A-Z0-9]+$/.test(text),
   message: (text) => /^[0-9]+$/.test(text),
@@ -664,7 +665,7 @@ describe.concurrent("the runner", () => {
             stands: "outsider",
             waits: false,
             direct: true,
-            who: writer,
+            who: { is: "guest", says: writer },
             where: "a direct conversation",
             words: `Hello from ${writer}.`,
           });

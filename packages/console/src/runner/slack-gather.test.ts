@@ -6,6 +6,7 @@ import {
   MEMBER,
   message,
   missesFirst,
+  outsideIn,
   payload,
   ran,
   run,
@@ -90,6 +91,45 @@ describe("the slack wake source", () => {
       };
     const linesOf = (wake: RaisedWake | undefined): string[] =>
       wholeOf(wake).map((part) => ("says" in part ? part.says : `> ${part.words}`));
+
+    it("says of who wrote what is gathered what Slack says they are, where the console knows nobody for them (ADR-0373)", async () => {
+      const clock = clockAt(T0 + 5 * MINUTE);
+      const ops = [
+        talk("1762800000.000100", "Lunch?", { user: "U0FULL" }),
+        talk("1762800060.000100", "Me too.", { user: "U0GUEST" }),
+        talk("1762800120.000100", "A new order.", { user: "U0APP", bot_id: "B0APP" }),
+      ];
+      const read = history({ C0OPS: ops });
+      const at = fakeHost({
+        member: TOKEN,
+        now: clock.now,
+        arrives: [...ops.map((one) => event(one)), clock.pass(60)],
+        read: (url) => {
+          const user = url.searchParams.get("user") ?? "";
+          return url.pathname === "/api/users.info"
+            ? {
+                ok: true,
+                user: { id: user, is_restricted: user === "U0GUEST", is_bot: user === "U0APP" },
+              }
+            : read(url);
+        },
+        writers: (accounts) => accounts.map((one) => ({ ...one, told: true, member: null })),
+      });
+      await run(at.host);
+      expect(at.raised).toHaveLength(1);
+      expect(
+        linesOf(at.raised[0])
+          .filter((line) => line.includes(" ago, from the member "))
+          .map((line) => line.replace(/^.* from the member |, the message .*$/g, "")),
+      ).toEqual([
+        "U0FULL (a colleague: a full member of your Slack workspace, no member the console knows)",
+        "U0GUEST (a guest of your Slack workspace, no member the console knows)",
+        "U0APP through an app (an app of your Slack workspace, no member the console knows)",
+      ]);
+      expect(outsideIn(at.raised[0])).toEqual([
+        expect.stringContaining("from the member U0GUEST (a guest of"),
+      ]);
+    });
 
     it("raises nothing for a message that names nobody, and an interval on hands over what was written, conversation by conversation, in one wake that wakes", async () => {
       const clock = clockAt(T0 + 5 * MINUTE);

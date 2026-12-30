@@ -130,6 +130,7 @@ export type {
   Own,
   Picture,
   Probe,
+  RaisedPart,
   RaisedWake,
   RunCommand,
   RunnerKept,

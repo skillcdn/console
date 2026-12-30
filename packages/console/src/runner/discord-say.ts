@@ -870,7 +870,7 @@ function shownMessage(
     { author: message.author, server: message.server ?? who.server },
     who.writers,
     who.servers,
-  );
+  ).says;
   return [
     {
       says: `${stretchOf(Math.max(0, Math.floor((now - message.at) / 1000)))} ago, from ${from}, the message ${message.id}${note}${answers}${

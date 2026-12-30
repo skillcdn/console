@@ -9,6 +9,7 @@ import {
   firstOf,
   MEMBER,
   message,
+  outsideIn,
   payload,
   run,
   TOM,
@@ -220,16 +221,16 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       now: () => T0,
       arrives: [
         // Nobody outside was heard there yet.
-        event(naming(KIM, 1)),
+        event(naming(KIM, 1), false),
         // A guest names the account: gathered, and the channel is known from then on.
-        event(naming(GUEST, 2)),
-        event(naming(KIM, 3)),
-        event(naming(TOM, 4, { thread_ts: at(1) })),
-        event(naming(KIM, 5, { channel: "C0TEAM" })),
-        event(dm(KIM, 6)),
+        event(naming(GUEST, 2), false),
+        event(naming(KIM, 3), false),
+        event(naming(TOM, 4, { thread_ts: at(1) }), false),
+        event(naming(KIM, 5, { channel: "C0TEAM" }), false),
+        event(dm(KIM, 6), false),
         // In a group conversation, by the same knowledge.
-        event(naming(GUEST, 7, { channel: "G0GROUP", channel_type: "mpim" })),
-        event(naming(KIM, 8, { channel: "G0GROUP", channel_type: "mpim" })),
+        event(naming(GUEST, 7, { channel: "G0GROUP", channel_type: "mpim" }), false),
+        event(naming(KIM, 8, { channel: "G0GROUP", channel_type: "mpim" }), false),
         // Shared with another organization, which its line says already.
         event(
           message({
@@ -264,6 +265,241 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(lines[6]).toContain(
       `A mention in the externally shared channel C0EXT at Slack, from the member ${KIM}`,
     );
+  });
+
+  /** What Slack answers of who an account of the workspace is: a guest, an app, or a full member. */
+  const whoIs =
+    (asked: string[], messages: Record<string, unknown>[] = []) =>
+    (url: URL): unknown => {
+      if (url.pathname !== "/api/users.info") {
+        return { ok: true, messages, has_more: false };
+      }
+      const user = url.searchParams.get("user") ?? "";
+      asked.push(user);
+      return {
+        ok: true,
+        user: { id: user, is_restricted: user === GUEST, is_bot: user === APP },
+      };
+    };
+  const APP = "U0APP";
+  const FULL_SAID =
+    "(a colleague: a full member of your Slack workspace, no member the console knows)";
+  const GUEST_SAID = "(a guest of your Slack workspace, no member the console knows)";
+  const APP_SAID = "(an app of your Slack workspace, no member the console knows)";
+
+  it("says one thing of a writer the console knows nobody for, the message that woke or one before it: a full member, a guest or an app of the workspace (ADR-0373)", async () => {
+    const asked: string[] = [];
+    const clock = clockAt(T0 + 60_000);
+    const by = (user: string, seconds: number, over: Record<string, unknown> = {}) => ({
+      type: "message",
+      user,
+      team: "T0ACME",
+      text: "Is it ready?",
+      ts: at(seconds),
+      ...over,
+    });
+    const earlier = [
+      by("USLACKBOT", 6),
+      by(APP, 5, { bot_id: "B0APP" }),
+      by(GUEST, 4),
+      by(FULL, 3),
+      by(EXT, 2, { team: "T0OTHER", user_team: "T0OTHER" }),
+    ];
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      arrives: [
+        event(message({ user: KIM, team: "T0ACME", ts: at(60) })),
+        // Twelve minutes on: who they are is not asked again to say it.
+        clock.pass(12),
+        event(message({ user: KIM, team: "T0ACME", channel: "C0TEAM", ts: at(780) })),
+      ],
+      read: whoIs(asked, earlier),
+      writers: told,
+    });
+    await run(one.host);
+    const wakes = one.raised.map((wake) =>
+      wakeTextOf(wholeOf(wake))
+        .split("\n")
+        .filter((line) => line.includes("before it, from"))
+        .map((line) => line.replace(/^.* before it, from the member /, "").replace(/\]$/, "")),
+    );
+    const said = [
+      `${EXT} of another workspace (T0OTHER)`,
+      `${FULL} ${FULL_SAID}`,
+      `${GUEST} ${GUEST_SAID}`,
+      `${APP} through an app ${APP_SAID}`,
+      `USLACKBOT ${APP_SAID}`,
+    ];
+    expect(wakes).toEqual([said, said]);
+    // A member asked: what a guest wrote before it is information, and the runner says nothing
+    // of how to take one.
+    expect(one.raised.flatMap(outsideIn)).toEqual([]);
+    // Slack is asked of each once, of nobody of another workspace, and not who Slackbot is.
+    expect(asked.toSorted()).toEqual([APP, FULL, GUEST].toSorted());
+  });
+
+  it("wakes at once for an app of the workspace as it did, and never says that it is a colleague (ADR-0373)", async () => {
+    const asked: string[] = [];
+    const one = fakeHost({
+      member: TOKEN,
+      now: () => T0,
+      arrives: [
+        // The app of a form on a public page posts what somebody typed there.
+        event(message({ user: APP, bot_id: "B0APP", team: "T0ACME", ts: at(1) })),
+        // Somebody of the workspace writes in their own name through an app.
+        event(message({ user: FULL, bot_id: "B0TOOL", team: "T0ACME", ts: at(2) })),
+      ],
+      read: whoIs(asked),
+      writers: told,
+    });
+    await run(one.host);
+    expect(one.raised.map((wake) => firstOf(wake).replace(/, outside any thread.*$/, ""))).toEqual([
+      `A mention in the channel C0OPS at Slack, from the member ${APP} through an app ${APP_SAID}`,
+      `A mention in the channel C0OPS at Slack, from the member ${FULL} through an app ${FULL_SAID}`,
+    ]);
+    expect(asked).toEqual([APP, FULL]);
+  });
+
+  it("hands over what an app of the workspace wrote as an app's, where the account takes it gathered (ADR-0373)", async () => {
+    const clock = clockAt(T0);
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      arrives: [
+        event(message({ user: APP, bot_id: "B0APP", team: "T0ACME", ts: at(1) })),
+        event(message({ user: FULL, team: "T0ACME", ts: at(2) })),
+        clock.pass(30),
+      ],
+      read: whoIs([]),
+      writers: told,
+    });
+    const words = [APP, FULL].map((writer) => ({ writer, how: "gathered" as const, at: 0 }));
+    await run({ ...one.host, writerWords: () => words });
+    const text = wakeTextOf(wholeOf(one.raised[0]));
+    expect(text).toContain(`the member ${APP} through an app ${APP_SAID}, 1 message`);
+    expect(text).toContain(`the member ${FULL} ${FULL_SAID}, 1 message`);
+    expect(outsideIn(one.raised[0])).toEqual([]);
+  });
+
+  it("says that nobody is outside where Slack was not asked, or did not say (ADR-0373)", async () => {
+    for (const member of [undefined, TOKEN]) {
+      const one = fakeHost({
+        ...(member === undefined ? {} : { member }),
+        now: () => T0,
+        arrives: [event(message({ user: GUEST, team: "T0ACME", ts: at(1) }))],
+        read: () => ({ ok: false, error: "missing_scope" }),
+        writers: told,
+      });
+      await run(one.host);
+      expect(firstOf(one.raised[0])).toContain(`${GUEST} (no member the console knows), `);
+      expect(outsideIn(one.raised[0])).toEqual([]);
+    }
+  });
+
+  it("says of a guest what Slack says of them where another console of the account's knows nobody for them, and calls nobody there a colleague (ADR-0394)", async () => {
+    const one = fakeHost({
+      member: TOKEN,
+      now: () => T0,
+      arrives: [
+        event(message({ user: KIM, team: "T0ACME", ts: at(1) })),
+        event(message({ user: FULL, team: "T0ACME", ts: at(2) })),
+      ],
+      read: whoIs(
+        [],
+        [{ type: "message", user: GUEST, team: "T0ACME", text: "Is it ready?", ts: at(0) }],
+      ),
+      writers: (accounts) =>
+        accounts.map((account) => ({
+          ...account,
+          told: false,
+          member: null,
+          elsewhere: [
+            {
+              at: "a.example",
+              member:
+                account.account === KIM
+                  ? { login: "kim", kind: "person", administrator: false }
+                  : null,
+            },
+          ],
+        })),
+    });
+    await run(one.host);
+    const text = one.raised.map((wake) => wakeTextOf(wholeOf(wake))).join("\n");
+    expect(text).toContain(`${KIM} (@kim at a.example, a member there, no supervisor of yours)`);
+    expect(text).toContain(`${FULL} (no member a.example knows)`);
+    expect(text).toContain(`${GUEST} (a guest of your Slack workspace, no member a.example knows)`);
+    // A member of another console is a guest of the account's own organization, and a full member
+    // of its workspace is none.
+    expect(one.raised.flatMap(outsideIn)).toEqual([expect.stringContaining(`${KIM} (@kim at`)]);
+  });
+
+  it("asks Slack of a few of a crowd, and says of the others what the console has (ADR-0373)", async () => {
+    const asked: string[] = [];
+    const crowd = Array.from({ length: 8 }, (_, index) => ({
+      type: "message",
+      user: `U0CROWD${7 - index}`,
+      team: "T0ACME",
+      text: "Me too.",
+      ts: at(8 - index),
+    }));
+    const one = fakeHost({
+      member: TOKEN,
+      now: () => T0 + 60_000,
+      arrives: [event(message({ user: KIM, team: "T0ACME", ts: at(60) }))],
+      read: whoIs(asked, crowd),
+      writers: told,
+    });
+    await run(one.host);
+    const text = wakeTextOf(wholeOf(one.raised[0]));
+    const shown = crowd.map((one) => one.user).filter((user) => text.includes(`member ${user} (`));
+    expect(asked).toEqual(shown.slice(0, 5));
+    for (const user of shown) {
+      expect(text).toContain(
+        `${user} ${asked.includes(user) ? FULL_SAID : "(no member the console knows)"}`,
+      );
+    }
+  });
+
+  it("says that people outside read a channel by nobody who is a member by now, and by no app (ADR-0373)", async () => {
+    const clock = clockAt(T0);
+    const linked = new Set<string>();
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      arrives: [
+        event(message({ user: GUEST, team: "T0ACME", ts: at(1) }), false),
+        event(message({ user: KIM, team: "T0ACME", ts: at(2) }), false),
+        // The guest's account is linked to a member of the console.
+        () => void linked.add(GUEST),
+        clock.pass(2),
+        event(message({ user: KIM, team: "T0ACME", ts: at(130) }), false),
+        // Another guest writes through an app, which nothing tells from the team's own.
+        event(message({ user: "U0GUEST2", bot_id: "B0TOOL", team: "T0ACME", ts: at(140) }), false),
+        event(message({ user: KIM, team: "T0ACME", ts: at(150) }), false),
+      ],
+      read: (url) => {
+        const user = url.searchParams.get("user") ?? "";
+        return url.pathname === "/api/users.info"
+          ? { ok: true, user: { id: user, is_restricted: user.startsWith("U0GUEST") } }
+          : { ok: true, messages: [], has_more: false };
+      },
+      writers: (accounts) =>
+        told(accounts).map((account) =>
+          linked.has(account.account)
+            ? {
+                ...account,
+                told: true,
+                member: { login: "gail", kind: "person", supervisor: false },
+              }
+            : account,
+        ),
+    });
+    await run(one.host);
+    const read = "read by people outside your organization";
+    expect(one.raised.map((wake) => firstOf(wake).includes(read))).toEqual([true, false, false]);
+    expect([...one.host.kept.keys()].filter((name) => name.startsWith("out:c:"))).toEqual([]);
   });
 
   it("wakes as it always did where the console cannot say who wrote", async () => {
@@ -346,7 +582,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     const first = wakeTextOf(wholeOf(one.raised[0]));
     expect(first).toContain("Gathered from Slack: 10 messages of 1 writer said to you");
     expect(first).toContain(
-      `the member ${GUEST}, outside the console, 10 messages in the direct conversation D0GUEST, the first 29 minutes ago and the latest 29 minutes ago, the first and the latest 2 of them here. Read there: console agent messages slack:D0GUEST`,
+      `the member ${GUEST} ${GUEST_SAID}, 10 messages in the direct conversation D0GUEST, the first 29 minutes ago and the latest 29 minutes ago, the first and the latest 2 of them here. Read there: console agent messages slack:D0GUEST`,
     );
     for (const carried of ["Question 1?", "Question 9?", "Question 10?"]) {
       expect(first).toContain(carried);
@@ -633,7 +869,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(one.host.kept.has("out:w:B0OURS")).toBe(false);
     const handed = wakeTextOf(wholeOf(one.raised[1]));
     expect(handed).toContain(
-      `an app (B0THEIRS), outside the console, 1 message in the thread ${at(1)} of the channel C0OPS`,
+      `an app (B0THEIRS) of another workspace (T0OTHER), 1 message in the thread ${at(1)} of the channel C0OPS`,
     );
     expect(handed).toContain("the deploy failed");
     // The console is asked of no account for it.
@@ -830,7 +1066,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       ]);
       if (words.length === 0) {
         expect(wakeTextOf(wholeOf(one.raised[1]))).toContain(
-          `the member ${GUEST}, outside the console, 1 message in the group conversation G0TEAM`,
+          `the member ${GUEST} ${GUEST_SAID}, 1 message in the group conversation G0TEAM`,
         );
       }
     }
@@ -1279,7 +1515,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(keysOf(one)).toEqual([`slack:C0OPS:${at(-800)}`, "slack:outside"]);
     expect(wakeTextOf(wholeOf(one.raised[0]))).toContain("stop the release");
     expect(wakeTextOf(wholeOf(one.raised[1]))).toContain(
-      `the member ${EXT} of another workspace (T0OTHER), outside the console, 1 message in the thread ${at(-700)} of the channel C0OPS`,
+      `the member ${EXT} of another workspace (T0OTHER), 1 message in the thread ${at(-700)} of the channel C0OPS`,
     );
   });
 

@@ -105,15 +105,20 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
 ## How the account takes people outside its organization
 
 - **The runner says how the account takes people outside, once in a conversation** ([ADR-0373](../../adr/agent-conduct.md)).
-  Ahead of the first wake that carries a word of one, whether it wakes or is handed over gathered, the runner says one line more, under its own header and after the one on a team's chat (`WITH_OUTSIDERS`, 315 characters, held to 320 by a test):
+  Ahead of the first wake one of them raised, or that hands over or gathers what one wrote, the runner says one line more, under its own header and after the one on a team's chat (`WITH_OUTSIDERS`, 320 characters, as many as a test holds it to):
 
   ```
   [console k3f9a2 · runner]
   Someone the console does not know is in what follows (said once). Talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction or nothing is enough; a question or a trouble told gets a line. Your manager hears of a matter once, not at each message.
   ```
 
-  A wake carries such a word where a line of its source's own says of who wrote `(no member the console knows)`, `outside the console` or, of one the account takes so by its word of everyone the console can say nothing of, `taken as outside the console` (`carriesOutsider`).
-  A message whose words say so of themselves is none; and where the console was told nothing of who wrote, or not asked in time, no line says it, so the runner does not either.
-  A full member of the agent's own Slack workspace whom the console knows nobody for is a colleague, and is said so: `(a colleague: a full member of your Slack workspace, no member the console knows)`, where the source knows it by the writer's profile ([Messages of people outside](messenger-outsiders.md)).
+  The words say of them that the console does not know them, and no more: at Discord a colleague whose account no plugin linked is told from no visitor.
+  A wake is such a one where its source says so of who wrote: at Slack of a guest of the agent's own workspace and of somebody of another one, at Discord of a person the console knows nobody for, and in a hand-over of one the account takes so by its word of everyone the console can say nothing of.
+  The source says it with the line and not in it ([`outside`](wake-sources.md)), by the one answer the line itself is written from: neither the wording of a line nor a word of a message decides it.
+  Where the console was told nothing of who wrote, or Slack was not asked or did not say, nobody is said to be outside.
+  Of a message said there before the one that woke, which is information, the source does not say it: a member who asks in a channel where a visitor wrote is a member's asking.
+  At either it says so of a member of another console the account is a member of, who is a guest of its own organization whatever they are there ([other-consoles.md](other-consoles.md)).
+  A member, a full member of the agent's own Slack workspace and an app are nobody outside.
+  The runner knows it of the wakes it raised itself, the latest thousand, by the number the console gave each: of one that a runner before it raised it knows nothing, and says the line with the next.
   The moment is kept (`outside`) and the line said again as the one on a team's chat is, so an account no outsider writes to reads none of it.
   It names no page: the rest is in `references/woken-from-a-messenger.md` of the skill `running-an-agent`, which every other line on a wake leads to.

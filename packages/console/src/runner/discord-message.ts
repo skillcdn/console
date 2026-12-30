@@ -2,7 +2,7 @@ import * as z from "zod/mini";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { isSnowflake, momentOfSnowflake, snowflakeOf } from "./discord-rest.js";
 import type { Said, Under } from "./messenger-words.js";
-import { mostSaid, NO_WRITERS, type Writers } from "./messenger-writers.js";
+import { mostSaid, NO_WRITERS, type Writer, type Writers } from "./messenger-writers.js";
 import type { WakeAccount } from "./types.js";
 
 // A message of Discord as the `discord` wake source reads one (ADR-0322), from an event of the
@@ -604,22 +604,27 @@ export function wordsAmong(message: Pick<DiscordMessage, "shown">, own?: string)
  * After the account stands what the console says of it (ADR-0164), by `writers`: what
  * `writersOf` answered whoever read the message, asked of `discordAccountsOf` with the same
  * servers: of what it says of the account as one of each server, what says most (`mostSaid`),
- * so that a supervisor is said to be one wherever they write.
+ * so that a supervisor is said to be one wherever they write. With it, what the writer is: a bot
+ * the console knows nobody for is an app (ADR-0373), the team's own or another's, which Discord
+ * does not tell apart.
  */
 export function discordWriterOf(
   message: Pick<DiscordMessage, "author" | "server">,
   writers: Writers = NO_WRITERS,
   servers: readonly string[] = [],
-): string {
+): Writer {
   const author = message.author;
   if (author === undefined) {
-    return "an account Discord does not name";
+    return { is: "unsaid", says: "an account Discord does not name" };
   }
   if (author.webhook) {
-    return `an app (webhook ${author.id})`;
+    return { is: "app", says: `an app (webhook ${author.id})` };
   }
-  const known = mostSaid(discordAccountsOf(message, servers).map((one) => writers(one)));
-  return `the account ${author.id}${author.bot ? " through an app" : ""}${known}`;
+  const { is, says } = mostSaid(discordAccountsOf(message, servers).map((one) => writers(one)));
+  return {
+    is: author.bot && is === "nobody" ? "app" : is,
+    says: `the account ${author.id}${author.bot ? " through an app" : ""}${says}`,
+  };
 }
 
 /**

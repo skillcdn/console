@@ -257,8 +257,8 @@ describe("the slack wake source", () => {
       ]);
     });
 
-    it("says of a full member of the workspace in what a command reads what a wake says of them, and of a guest or an account of another workspace nothing more", async () => {
-      const [FULL, GUEST, EXT] = ["U0FULL", "U0GUEST", "U0EXT"];
+    it("says in what a command reads what a wake says of who wrote: a full member, a guest or an app of the workspace, and somebody of another one", async () => {
+      const [FULL, GUEST, EXT, APP] = ["U0FULL", "U0GUEST", "U0EXT", "U0APP"];
       const by = (at: number, user: string, team = "T0ACME") => ({
         type: "message",
         user,
@@ -270,7 +270,13 @@ describe("the slack wake source", () => {
       const reads =
         (
           info: (user: string) => unknown,
-          messages = [by(3, EXT, "T0OTHER"), by(2, GUEST), by(1, FULL), by(0, FULL)],
+          messages = [
+            by(4, EXT, "T0OTHER"),
+            { ...by(3, APP), bot_id: "B0APP" },
+            by(2, GUEST),
+            by(1, FULL),
+            by(0, FULL),
+          ],
         ) =>
         (url: URL): unknown => {
           asked.push(`${url.pathname}${url.searchParams.get("user") ?? ""}`);
@@ -282,7 +288,7 @@ describe("the slack wake source", () => {
         };
       const guests = (user: string) => ({
         ok: true,
-        user: { id: user, is_restricted: user === GUEST },
+        user: { id: user, is_restricted: user === GUEST, is_bot: user === APP },
       });
       // The console is told the accounts of both workspaces and knows nobody for any of these.
       const nobody = console_({}, ["T0ACME", "T0OTHER"]);
@@ -299,13 +305,15 @@ describe("the slack wake source", () => {
       expect(await saysRead(reads(guests))).toEqual([
         "U0FULL (a colleague: a full member of your Slack workspace, no member the console knows)",
         "U0FULL (a colleague: a full member of your Slack workspace, no member the console knows)",
-        "U0GUEST (no member the console knows)",
-        "U0EXT (no member the console knows)",
+        "U0GUEST (a guest of your Slack workspace, no member the console knows)",
+        "U0APP through an app (an app of your Slack workspace, no member the console knows)",
+        "U0EXT of another workspace (T0OTHER) (no member the console knows)",
       ]);
       // Each writer is asked of once, and nobody of another workspace.
       expect(asked).toEqual([
         "/api/conversations.history",
         "/api/auth.test",
+        "/api/users.infoU0APP",
         "/api/users.infoU0GUEST",
         "/api/users.infoU0FULL",
       ]);

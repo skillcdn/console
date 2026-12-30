@@ -87,6 +87,7 @@ describe("what a wake source kept, as its file says it", () => {
       {
         source: "chat",
         messenger: "Chat",
+        outside: ["nobody"],
         writer: (text) => /^[0-9]{19}$/.test(text),
         place: (text) => /^[0-9]{19}$/.test(text),
         message: (text) => /^[0-9]{19}$/.test(text),
@@ -106,7 +107,7 @@ describe("what a wake source kept, as its file says it", () => {
         stands: "outsider",
         waits: false,
         direct: true,
-        who: "Someone",
+        who: { is: "nobody", says: "Someone" },
         where: "a direct conversation",
         words: "Hello.",
       });

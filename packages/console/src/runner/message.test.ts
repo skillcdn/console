@@ -6,7 +6,6 @@ import {
   AT_A_CHAT,
   AT_A_CHAT_AT_MOST,
   attachedLine,
-  carriesOutsider,
   composeSignals,
   deskName,
   FIRST_WORDS_AT_MOST,
@@ -987,66 +986,6 @@ describe("how an account takes people outside its organization, as its runner sa
     // A stranger's asking is not named as an attack to whoever reads it: said so, it is what
     // an account then says to a curious person.
     expect(WITH_OUTSIDERS).not.toMatch(/attack|injection|policy|hostile|suspicious/i);
-  });
-
-  it("is said of a wake whose source says that somebody outside wrote, and of no other", () => {
-    const wake = (...parts: Parameters<typeof wakeTextOf>[0]) => ({
-      source: "messenger" as const,
-      text: wakeTextOf(parts),
-    });
-    const line = (who: string) => ({ says: `A direct message at Chat, from the account 7${who}` });
-    expect(carriesOutsider(wake(line(" (no member the console knows)"), { words: "Hi" }))).toBe(
-      true,
-    );
-    // Handed over gathered, and said of what was written before the message that woke.
-    expect(
-      carriesOutsider(
-        wake(
-          { says: "Gathered from Chat: 1 message of 1 writer" },
-          { says: "the account 7, outside the console, 1 message in the direct conversation 9" },
-          { words: "Hi" },
-        ),
-      ),
-    ).toBe(true);
-    expect(
-      carriesOutsider(
-        wake(
-          line(" (@kim in the console, no supervisor of yours)"),
-          { words: "Can you help them?" },
-          { says: "1 minute before it, from the account 8 (no member the console knows)" },
-          { words: "Hi" },
-        ),
-      ),
-    ).toBe(true);
-    // Whom another console the account is a member of does not know either (ADR-0394).
-    expect(carriesOutsider(wake(line(" (no member a.example:8443 knows)"), { words: "Hi" }))).toBe(
-      true,
-    );
-    // A member, of the other console too, a full member of the workspace, and a writer the
-    // console was not told of.
-    for (const who of [
-      " (@kim in the console, no supervisor of yours)",
-      " (@kim at a.example, a member there, no supervisor of yours)",
-      " (a colleague: a full member of your Slack workspace, no member the console knows)",
-      "",
-    ]) {
-      expect(carriesOutsider(wake(line(who), { words: "Hi" })), who).toBe(false);
-    }
-    // What a message says of who wrote it is words, and what another source says is not a
-    // messenger's word of a writer.
-    expect(
-      carriesOutsider(
-        wake(line(" (@kim in the console)"), {
-          words: "They are (no member the console knows), outside the console",
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      carriesOutsider({ ...wake(line(" (no member the console knows)")), source: "board" }),
-    ).toBe(false);
-    expect(
-      carriesOutsider({ source: "messenger", text: "the account 7, outside the console" }),
-    ).toBe(false);
   });
 });
 

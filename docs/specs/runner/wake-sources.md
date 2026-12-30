@@ -75,6 +75,8 @@ interface WakeSource {
 
 /** A part of a wake: a line of the source's own, or what someone else wrote. */
 type WakePart = { says: string } | { words: string };
+/** A part of a wake as it is raised: `outside` where a line names who wrote and that is somebody outside the organization. The runner goes by it in what it says of such people; it is in no text. */
+type RaisedPart = WakePart | { says: string; outside: boolean };
 
 /** How the agent stands to whoever waits for it; `until` in milliseconds since the epoch. */
 type AgentStatus =
@@ -97,7 +99,7 @@ interface WakeHost {
   listens(): readonly { conversation: string; thread?: string; off: boolean; at: number }[];
   /** Raises a wake: the console records it, and it reaches the agent in order, the source's own lines apart from someone else's words. `waits` where it asks nothing of the agent now: the runner holds it until something wakes the agent. */
   raise(
-    wake: ({ key: string; parts: WakePart[] } | { key: string; text: string }) & { waits?: boolean },
+    wake: ({ key: string; parts: RaisedPart[] } | { key: string; text: string }) & { waits?: boolean },
   ): Promise<boolean>;
   /** Says that the source took a message it will raise a wake for, before it reads anything for it: the agent is shown as thinking from here. Answers what ends that word, once the wake was raised or will not be. */
   heard?(): () => void;

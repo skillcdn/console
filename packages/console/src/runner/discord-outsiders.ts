@@ -1,4 +1,4 @@
-import type { DiscordHeard, DiscordWhere } from "./discord-event.js";
+import type { DiscordHeard } from "./discord-event.js";
 import { directAs } from "./discord-kept.js";
 import { discordAccountsOf, discordWriterOf, wordsAmong } from "./discord-message.js";
 import { isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
@@ -12,18 +12,18 @@ import {
   type OutsideWakes,
   outsidersOf,
   patientOf,
-  standsSaid,
   type WriterStands,
   wakesAmong,
+  writerBy,
 } from "./messenger-outsiders.js";
 import { within } from "./messenger-reads.js";
-import { NO_WRITERS } from "./messenger-writers.js";
 import type { WakeHost } from "./types.js";
 
 // Who wrote decides whether what is said to an agent account at Discord wakes it at once
 // (ADR-0354). A server at Discord is open to whoever is let in, so a writer the console knows
 // nobody for is outside it: there is no full member of a workspace to tell from a guest, as
-// there is at Slack.
+// there is at Slack. So a colleague whose account no plugin linked is one of those, and no line
+// says of a channel here that people outside read it, as Slack's does (ADR-0373).
 
 /** Where whoever writes to the account directly does, as what is said of a writer is kept by it: in no server. */
 const DIRECTLY = "direct";
@@ -32,6 +32,7 @@ const DIRECTLY = "direct";
 export const DISCORD_OUTSIDE: OutsiderShape = {
   source: "discord",
   messenger: "Discord",
+  outside: ["nobody", "elsewhere"],
   writer: isSnowflake,
   place: isSnowflake,
   message: isSnowflake,
@@ -42,19 +43,6 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
   who: (writer) => `the account ${writer}`,
   where: (place) => `the place ${place}`,
 };
-
-/** The channel whoever writes in a place reads, for whether people outside read it (ADR-0373): a thread's is the one it is under, where that is known, and a direct conversation has none. */
-export const discordChannelRead = (where: DiscordWhere): string | undefined =>
-  where.direct ? undefined : where.thread ? (where.parent ?? where.id) : where.id;
-
-/** Whether people outside read the place a message was written in, as far as the source knows. */
-export function discordReadOutside(
-  host: Pick<WakeHost, "kept" | "now">,
-  where: DiscordWhere,
-): boolean {
-  const channel = discordChannelRead(where);
-  return channel !== undefined && outsidersOf(host, DISCORD_OUTSIDE).outsideReads(channel);
-}
 
 /**
  * How a message said to the agent is taken (ADR-0354), by who wrote it and what the account
@@ -111,9 +99,9 @@ export async function discordTaken(
     stands,
     waits: heard.waits,
     direct: where.direct,
-    channel: discordChannelRead(where),
     app: author.bot,
-    who: `${discordWriterOf(message, NO_WRITERS, servers)}${standsSaid(stands)}`,
+    // How they stand is the best answer of every server's already: said once, whatever the place is of.
+    who: discordWriterOf({ author, server: where.id }, () => writerBy(stands)),
     where: where.direct
       ? `the direct conversation ${where.id}`
       : where.thread

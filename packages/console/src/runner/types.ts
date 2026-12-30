@@ -612,6 +612,14 @@ export interface WakeSocket {
 export type { WakePart } from "../wake-text.js";
 
 /**
+ * A part of a wake as its source raises it: a line that names who wrote what the wake is for
+ * says with `outside` that they are somebody outside the agent's organization (ADR-0373), and one
+ * of what was said before it, which is information, does not. The runner goes by it in what it
+ * says of such people, and it is in no text.
+ */
+export type RaisedPart = WakePart | { readonly says: string; readonly outside: boolean };
+
+/**
  * A wake as a wake source raises one: `parts` where the source says something itself, who wrote
  * and where say, beside what was written; `text` where all of it is someone else's words.
  */
@@ -622,7 +630,7 @@ export type RaisedWake = {
    */
   readonly waits?: boolean | undefined;
 } & (
-  | { readonly key: string; readonly parts: readonly WakePart[] }
+  | { readonly key: string; readonly parts: readonly RaisedPart[] }
   | { readonly key: string; readonly text: string }
 );
 

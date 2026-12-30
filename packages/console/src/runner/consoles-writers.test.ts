@@ -90,7 +90,7 @@ function asking(
   /** What a line says of an account in a server. */
   const line = async (account: string, workspace = SERVER) => {
     const said = await writersOf({ writers }, [{ workspace, account }], live());
-    return said({ workspace, account });
+    return said({ workspace, account }).says;
   };
   /** What a line says of whoever wrote a message at Discord, in a server or to the account directly, whose bot is in both servers. */
   const wrote = async (id: string, server: string | undefined) => {
@@ -99,7 +99,7 @@ function asking(
       [SERVER, SERVER2],
     );
     const said = await writersOf({ writers }, accounts, live());
-    return mostSaid(accounts.map(said));
+    return mostSaid(accounts.map(said)).says;
   };
   return { clock, writers, line, wrote };
 }

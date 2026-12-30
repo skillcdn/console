@@ -44,31 +44,52 @@ export function standsOf(member: NonNullable<WakeWriter["member"]>): string {
 }
 
 /**
+ * What a writer is to the agent, as far as anybody told its source (ADR-0373): a supervisor or
+ * another member of the agent's own console, or a member of another it is a member of
+ * (`elsewhere`); of whoever the console knows nobody for what the messenger answers of them, a
+ * full member of the agent's own workspace (`colleague`), a guest there, an app, or somebody of
+ * another organization (`foreign`); `nobody` where nothing more is known of such a one; and
+ * `unsaid` where the console said nothing of them.
+ */
+export type WriterKind =
+  | "supervisor"
+  | "member"
+  | "elsewhere"
+  | "colleague"
+  | "guest"
+  | "app"
+  | "foreign"
+  | "nobody"
+  | "unsaid";
+
+/**
+ * Who wrote, as a line of a source's says it, and what they are. The one answer every line goes
+ * by, of the message that woke as of one before it, gathered, handed over or read, so that the
+ * same writer is said the same wherever they are named; and the one the runner goes by in what
+ * it says of people outside, which reads no line for it.
+ */
+export interface Writer {
+  readonly is: WriterKind;
+  readonly says: string;
+}
+
+/** A writer nothing is said of. */
+export const UNSAID: Writer = { is: "unsaid", says: "" };
+
+/**
  * What the console says of an account at a messenger, as a line of a source's says it after
  * the account (ADR-0164), or nothing where the console says nothing of it, or of no account.
  */
-export type Writers = (account: WakeAccount | undefined) => string;
+export type Writers = (account: WakeAccount | undefined) => Writer;
 /** What is said where the console said nothing of anyone. */
-export const NO_WRITERS: Writers = () => "";
+export const NO_WRITERS: Writers = () => UNSAID;
 
 /** What a line says of an account that is none of those the console is told of in a workspace. */
-export const NO_MEMBER = " (no member the console knows)";
+export const NO_MEMBER: Writer = { is: "nobody", says: " (no member the console knows)" };
 
-/** What a hand-over says after a writer from outside the console. */
-export const OUTSIDE_CONSOLE = ", outside the console";
-
-/** What it says of one the console can say nothing of, whom the account takes so by its word of all of those (ADR-0355). */
-export const AS_OUTSIDE = ", taken as outside the console";
-
-/** Whether what is said of an account says that it is no member's, of the agent's own console or of another it is a member of (ADR-0394). */
-export const byNoMember = (said: string): boolean =>
-  / \(no member (?:the console|\S+) knows\)/.test(said);
-
-/** Whether what is said of an account says that it is a supervisor's of the agent. */
-export const bySupervisor = (said: string): boolean => said.includes(", a supervisor of yours");
-
-/** What is said of an account by the name of a console told of its workspace that did not answer (ADR-0394). */
-const UNSAID = " did not say who)";
+/** What the first of two said of a writer, or the second where the first said nothing. */
+export const saidOr = (first: Writer, other: () => Writer): Writer =>
+  first.says === "" ? other() : first;
 
 /** A member by their login at a console, unnamed where it is none or not shaped as one. */
 const namedAt = (login: string | null, where: string, unnamed: string): string =>
@@ -107,7 +128,7 @@ export const elsewhereOf = (asked: WakeAccount, said: WakeWriter): readonly Writ
  * who they are there, or, where none of them knows them, that they are no member of those.
  * Never a supervisor of the agent's, whatever they are there: its own console alone says that.
  */
-function elsewhereSaid(said: readonly WriterElsewhere[]): string {
+function elsewhereSaid(said: readonly WriterElsewhere[]): Writer {
   const known = said.flatMap(({ at, member }) =>
     member === null || member === undefined
       ? []
@@ -122,14 +143,14 @@ function elsewhereSaid(said: readonly WriterElsewhere[]): string {
         ],
   );
   if (known.length > 0) {
-    return ` (${known.join("; ")})`;
+    return { is: "elsewhere", says: ` (${known.join("; ")})` };
   }
   const none = said.find((one) => one.member === null);
   return none !== undefined
-    ? ` (no member ${none.at} knows)`
+    ? { is: "nobody", says: ` (no member ${none.at} knows)` }
     : said[0] === undefined
-      ? ""
-      : ` (${said[0].at}${UNSAID}`;
+      ? UNSAID
+      : { is: "unsaid", says: ` (${said[0].at} did not say who)` };
 }
 
 /**
@@ -141,20 +162,10 @@ function elsewhereSaid(said: readonly WriterElsewhere[]): string {
  * wherever they write, as Discord does across servers, is one person, and a supervisor
  * wherever the console knows them as one.
  */
-export function mostSaid(said: readonly string[]): string {
-  const rank = (one: string): number =>
-    one === ""
-      ? 0
-      : one.endsWith(UNSAID)
-        ? 1
-        : byNoMember(one)
-          ? 2
-          : bySupervisor(one)
-            ? 5
-            : one.includes(" there, no supervisor of yours")
-              ? 3
-              : 4;
-  return said.reduce((most, one) => (rank(one) > rank(most) ? one : most), "");
+export function mostSaid(said: readonly Writer[]): Writer {
+  const rank = ({ is, says }: Writer): number =>
+    says === "" ? 0 : ["unsaid", "nobody", "elsewhere", "member", "supervisor"].indexOf(is) + 1;
+  return said.reduce((most, one) => (rank(one) > rank(most) ? one : most), UNSAID);
 }
 
 /**
@@ -199,26 +210,29 @@ export async function writersOf(
     if (answered === ENDED) {
       return NO_WRITERS;
     }
-    const known = new Map<string, { readonly said: WakeWriter; readonly own: string }>();
+    const known = new Map<string, { readonly said: WakeWriter; readonly own: Writer }>();
     for (const said of answered) {
       // Only what was asked of is heard, and only an answer of the shape one has.
       if (!asked.has(accountKey(said))) {
         continue;
       }
       const member = said.told === true ? said.member : null;
-      const own =
+      const own: Writer =
         member !== null
-          ? // A login that is not shaped as one is not written into a line: the member is said, unnamed.
-            ` (${namedAt(member.login, "in the console", "a member of the console")}${member.kind === "agent" ? ", an agent account" : ""}, ${standsOf(member)})`
+          ? {
+              is: member.supervisor === true ? "supervisor" : "member",
+              // A login that is not shaped as one is not written into a line: the member is said, unnamed.
+              says: ` (${namedAt(member.login, "in the console", "a member of the console")}${member.kind === "agent" ? ", an agent account" : ""}, ${standsOf(member)})`,
+            }
           : said.told === true
             ? NO_MEMBER
-            : "";
+            : UNSAID;
       known.set(accountKey(said), { said, own });
     }
     return (one) => {
       const of = one === undefined ? undefined : known.get(accountKey(one));
       return one === undefined || of === undefined
-        ? ""
+        ? UNSAID
         : mostSaid([of.own, elsewhereSaid(elsewhereOf(one, of.said))]);
     };
   } catch {

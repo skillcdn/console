@@ -10,14 +10,17 @@ import { GATHER_LEAST_MS } from "./messenger-queue.js";
 import { ENDED, unlessEnded, within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
 import {
-  AS_OUTSIDE,
   accountKey,
   eachOnce,
   elsewhereOf,
   MAX_WRITERS_ASKED,
-  OUTSIDE_CONSOLE,
+  NO_MEMBER,
+  UNSAID,
+  type Writer,
+  type WriterKind,
 } from "./messenger-writers.js";
 import type {
+  RaisedPart,
   WakeAccount,
   WakeHost,
   WakePart,
@@ -85,8 +88,11 @@ const DAY_MS = 24 * HOUR_MS;
 /** For how long a channel is known to be read by people outside, from the last word one of them said to the account there: whoever wrote it may leave it, which nothing tells. */
 export const OUTSIDERS_READ_MS = 30 * DAY_MS;
 
-/** What the first line of a wake says of a channel people outside read (ADR-0373), after the messenger's name. */
-export const READ_OUTSIDE = ", read by people outside your organization";
+/** Of how many of those who made a channel known so it is held, the latest: as many as the line of what is kept takes. */
+const MARKS_MOST = 5;
+
+/** What a hand-over says after one the console can say nothing of, whom the account takes as outside by its word of all of those (ADR-0355). */
+const AS_OUTSIDE = ", taken as outside the console";
 
 /**
  * Who a writer is to the agent, for whether their word wakes it at once: a supervisor of its
@@ -99,11 +105,20 @@ export const READ_OUTSIDE = ", read by people outside your organization";
 export type WriterStands =
   "supervisor" | "member" | "colleague" | "elsewhere" | "outsider" | "unknown" | "unanswered";
 
+/** What a writer is who is known by now: a member of the agent's own console, or a full member of its own workspace. */
+const KNOWN: readonly WriterKind[] = ["supervisor", "member", "colleague"];
+
 /** What a messenger's own is in how its source keeps and says what outsiders wrote. */
 export interface OutsiderShape {
   /** The source's name, as a wake's key begins with it, and its messenger as a line names it. */
   readonly source: string;
   readonly messenger: string;
+  /**
+   * What a writer is who is outside the agent's organization, as far as the messenger tells
+   * (ADR-0373): whoever another console alone knows among them, a member there and a guest of
+   * the agent's own organization (ADR-0394).
+   */
+  readonly outside: readonly WriterKind[];
   /** Whether a text is an account, a place and a message as the source spells them. */
   readonly writer: (text: string) => boolean;
   readonly place: (text: string) => boolean;
@@ -118,6 +133,13 @@ export interface OutsiderShape {
   readonly where: (place: string) => string;
 }
 
+/** A line of a source's own that names who wrote, with whether that is somebody outside (`OutsiderShape.outside`). */
+export const lineBy = (
+  shape: Pick<OutsiderShape, "outside">,
+  by: Writer,
+  says: string,
+): RaisedPart => (shape.outside.includes(by.is) ? { says, outside: true } : { says });
+
 /** A message said to the agent, as its source hands it to be taken. */
 export interface OutsiderWritten {
   readonly writer: string;
@@ -128,12 +150,12 @@ export interface OutsiderWritten {
   readonly waits: boolean;
   /** Whether it was said in a direct conversation, which a hand-over says first. */
   readonly direct: boolean;
-  /** The channel or the group conversation it was written in, itself or in a thread of it, which whoever wrote it reads; nothing for a direct conversation. */
+  /** The channel or the group conversation it was written in, itself or in a thread of it, where its source says who reads one (`outsideReads`); nothing for a direct conversation. */
   readonly channel?: string | undefined;
   /** Whether it was written through an app, or by a bot, as the messenger says it. */
   readonly app?: boolean | undefined;
-  /** The writer and the place as a line of the source's says them. */
-  readonly who: string;
+  /** The writer and the place as a line of the source's says them, and what the writer is. */
+  readonly who: Writer;
   readonly where: string;
   /** The message's words, of which the beginning is held in memory for the hand-over; nothing where a read holds the message without them (`saidLatest`). */
   readonly words: string | undefined;
@@ -349,6 +371,21 @@ const placeSaid = ({ count, first, last, held, through, live }: PlaceKept): stri
     return longer.length > LINE_MOST ? line : longer;
   }, `${count} ${first} ${last} ${held} ${through}`);
 
+/** Who outside said something to the account in a channel, and when, the latest first. */
+type Marks = readonly { readonly at: number; readonly writer: string }[];
+
+/** The marks a line of a channel holds, or nothing where it holds none. */
+function marksIn(value: string | undefined, shape: OutsiderShape): Marks | undefined {
+  const fields = (value ?? "").split(" ");
+  const marks = fields.flatMap((at, index) =>
+    index % 2 === 0 ? [{ at, writer: fields[index + 1] ?? "" }] : [],
+  );
+  return marks.length <= MARKS_MOST &&
+    marks.every(({ at, writer }) => NUMBER.test(at) && shape.writer(writer))
+    ? marks.map(({ at, writer }) => ({ at: Number(at), writer }))
+    : undefined;
+}
+
 /** The writer and the place a name of a place holds, or nothing where it holds none. */
 function namedOf(
   name: string,
@@ -386,10 +423,13 @@ export function outsidersKeptFits(
   if (name.startsWith(WRITER)) {
     return shape.writer(name.slice(WRITER.length)) && writerOf(value, shape) !== undefined;
   }
-  for (const kind of [OWN, MORE, CHANNEL]) {
+  for (const kind of [OWN, MORE]) {
     if (name.startsWith(kind)) {
       return shape.place(name.slice(kind.length)) && NUMBER.test(value);
     }
+  }
+  if (name.startsWith(CHANNEL)) {
+    return shape.place(name.slice(CHANNEL.length)) && marksIn(value, shape) !== undefined;
   }
   if (name.startsWith(GONE)) {
     return GONE_NAMED.test(name.slice(GONE.length)) && NUMBER.test(value);
@@ -426,14 +466,13 @@ interface Memory {
   readonly heard: Map<string, HeardThere>;
   /** In which stretch of listening this run last heard a message of a writer in a place as it was written, by the place's name (`gapsHeard`). */
   readonly listened: Map<string, string>;
-  /** A writer and a place as a line says them, and whether the place is a direct conversation. */
-  readonly who: Map<string, string>;
+  /** A writer and a place as a line says them, whether the writer is somebody outside, and whether the place is a direct conversation. */
+  readonly who: Map<string, { readonly says: string; readonly outside: boolean }>;
   readonly where: Map<string, { readonly says: string; readonly direct: boolean }>;
-  /** What the console said of a writer, by `standsAs`, whether for sure, and until when it is gone by. */
-  readonly stands: Map<
-    string,
-    { readonly stands: WriterStands; readonly sure: boolean; readonly until: number }
-  >;
+  /** What the console said of a writer, by `standsAs`, and until when it is gone by. */
+  readonly stands: Map<string, { readonly stands: WriterStands; readonly until: number }>;
+  /** What the messenger last said a writer is, and until when a line that names them goes by it. */
+  readonly is: Map<string, { readonly is: WriterKind; readonly until: number }>;
   /** How a writer's last message was taken: one held or left shows nobody that the agent has it. */
   readonly quiet: Map<string, boolean>;
   /** The wakes that wait for their writer to be done, by place. */
@@ -479,6 +518,7 @@ function memoryOf(kept: object): Memory {
     who: new Map(),
     where: new Map(),
     stands: new Map(),
+    is: new Map(),
     quiet: new Map(),
     settling: new Map(),
     marked: undefined,
@@ -564,8 +604,10 @@ export interface Outsiders {
    * account's own console is one in all of them, and anyone else is what was said of them there.
    */
   stood(writer: string, at?: string): WriterStands | undefined;
-  /** The same, where it was said for sure: a member taken for a full one since nobody could say so is none here. */
-  sure(writer: string): WriterStands | undefined;
+  /** What the messenger said a writer is within the day, for the lines that name them, or within the minute that it did not say (`unsaid`). */
+  is(writer: string): WriterKind | undefined;
+  /** Remembers it. */
+  told(writer: string, is: WriterKind): void;
   /** Remembers what was said of a writer, for a while: a short one where it was not said for sure. */
   stands(writer: string, stands: WriterStands, sure?: boolean, at?: string): void;
   /** Whether nothing shows that the agent has a writer's message: the last one was held or left. */
@@ -576,8 +618,15 @@ export interface Outsiders {
    * a connection brings the newest before a read brings what was written while nothing listened.
    */
   take(written: OutsiderWritten): OutsiderTaken;
-  /** Whether people outside read a channel, as far as is known: one of them said something to the account there within the month. */
-  outsideReads(channel: string): boolean;
+  /**
+   * Whether people outside read a channel, as far as is known: one of them said something to the
+   * account there within the month. `ask` says what those who did are by now, and is asked of
+   * nobody where nobody did: one who is known since (`KNOWN`) makes no channel known so.
+   */
+  outsideReads(
+    channel: string,
+    ask: (writers: readonly string[]) => Promise<(writer: string) => WriterKind>,
+  ): Promise<boolean>;
   /** Whether a message of a writer's in a place waits for the hand-over. */
   waits(writer: string, place: string, message: string): boolean;
   /** Forgets that the console did not answer for a writer: they are asked of again at once. */
@@ -876,9 +925,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           ? [name.slice(WRITER.length)]
           : (namedOf(name, shape)?.writer ?? []),
       ),
+      ...channels().flatMap(([, marks]) => marks.map((one) => one.writer)),
       ...[...memory.heard.keys()].map(writerIn),
       ...memory.who.keys(),
       ...memory.stands.keys(),
+      ...memory.is.keys(),
       ...memory.quiet.keys(),
       ...[...memory.answered.values()].map((one) => one.answer.account),
     ]);
@@ -911,8 +962,10 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         }
       }
       kept.delete(`${WRITER}${writer}`);
+      unmark(writer);
       memory.who.delete(writer);
       memory.stands.delete(writer);
+      memory.is.delete(writer);
       memory.quiet.delete(writer);
       for (const [key, { answer }] of [...memory.answered]) {
         if (answer.account === writer) {
@@ -962,6 +1015,40 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       memory.ids.delete(name);
     }
   };
+  /** Who made a channel known to be read by people outside, within the month. */
+  const marksOf = (channel: string): Marks =>
+    (marksIn(kept.get(`${CHANNEL}${channel}`), shape) ?? []).filter(
+      ({ at }) => now() - at < OUTSIDERS_READ_MS,
+    );
+  const keepMarks = (channel: string, marks: Marks): void => {
+    if (marks.length === 0) {
+      kept.delete(`${CHANNEL}${channel}`);
+      return;
+    }
+    set(
+      `${CHANNEL}${channel}`,
+      marks
+        .slice(0, MARKS_MOST)
+        .map(({ at, writer }) => `${at} ${writer}`)
+        .join(" "),
+    );
+    hold(CHANNEL, OUTSIDERS_PLACES_MOST);
+  };
+  /** The channels, each with who made it known so. */
+  const channels = (): (readonly [channel: string, marks: Marks])[] =>
+    [...kept.keys()]
+      .filter((name) => name.startsWith(CHANNEL))
+      .map((name) => name.slice(CHANNEL.length))
+      .map((channel) => [channel, marksOf(channel)] as const);
+  /** Takes a writer out of what every channel is known by: one who is known since, or whose words were removed. */
+  const unmark = (writer: string): void => {
+    for (const [channel, marks] of channels()) {
+      const rest = marks.filter((one) => one.writer !== writer);
+      if (rest.length < marks.length) {
+        keepMarks(channel, rest);
+      }
+    }
+  };
   /** Every place something is kept of, with the writer it is of. */
   const places = (): {
     readonly name: string;
@@ -1002,14 +1089,18 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       }
       return undefined;
     },
-    sure: (writer) => {
-      const was = memory.stands.get(writer);
-      return was?.sure === true && now() < was.until ? was.stands : undefined;
+    is: (writer) => {
+      const was = memory.is.get(writer);
+      return was !== undefined && now() < was.until ? was.is : undefined;
     },
+    told: (writer, is) =>
+      remember(memory.is, writer, {
+        is,
+        until: now() + (is === "unsaid" ? UNKNOWN_FOR_MS : DAY_MS),
+      }),
     stands: (writer, stands, sure = true, at = undefined) =>
       remember(memory.stands, standsAs(writer, KNOWN_BY_ITS_OWN.has(stands) ? undefined : at), {
         stands,
-        sure,
         until:
           now() +
           (stands === "unknown" || stands === "unanswered" || !sure
@@ -1033,9 +1124,17 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       if (stands === "supervisor") {
         return taken("wake");
       }
-      if (stands === "outsider" && written.channel !== undefined && shape.place(written.channel)) {
-        set(`${CHANNEL}${written.channel}`, String(Math.floor(now())));
-        hold(CHANNEL, OUTSIDERS_PLACES_MOST);
+      // An app of anybody's makes no channel known so: the team's own is told from no other's.
+      if (
+        (stands === "outsider" || stands === "elsewhere") &&
+        written.app !== true &&
+        written.channel !== undefined &&
+        shape.place(written.channel)
+      ) {
+        keepMarks(written.channel, [
+          { at: Math.floor(now()), writer },
+          ...marksOf(written.channel).filter((one) => one.writer !== writer),
+        ]);
       }
       const how = word(writer);
       // Whoever the console can say nothing of is taken as someone outside it where the account
@@ -1130,11 +1229,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         // did not go up is owed still.
         return again ? "held" : "wake";
       }
-      remember(
-        memory.who,
-        writer,
-        `${written.who}${stands === "unknown" && outsider ? AS_OUTSIDE : ""}`,
-      );
+      const asOutside = stands === "unknown" && outsider;
+      remember(memory.who, writer, {
+        says: `${written.who.says}${asOutside ? AS_OUTSIDE : ""}`,
+        outside: asOutside || shape.outside.includes(written.who.is),
+      });
       remember(memory.where, place, { says: written.where, direct: written.direct });
       if (outsider) {
         const day = dayOf();
@@ -1206,9 +1305,18 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       keepBegun(name, begun, is, ids);
       return taken(wakes ? "settle" : "held");
     },
-    outsideReads: (channel) => {
-      const at = numberAt(`${CHANNEL}${channel}`);
-      return at > 0 && now() - at < OUTSIDERS_READ_MS;
+    async outsideReads(channel, ask) {
+      const marks = marksOf(channel);
+      if (marks.length === 0) {
+        return false;
+      }
+      const is = await ask(marks.map((one) => one.writer));
+      for (const { writer } of marks) {
+        if (KNOWN.includes(is(writer))) {
+          unmark(writer);
+        }
+      }
+      return marksOf(channel).length > 0;
     },
     waits(writer, place, message) {
       const name = placeAs(writer, place);
@@ -1409,7 +1517,9 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       const first: WakePart = {
         says: `Gathered from ${shape.messenger}: ${counted(messages, "message")}${writers === 0 ? "" : ` of ${of}`} said to you since the last time, none of which woke you: people outside the console, and whoever you take so.${wordless} Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: ${lineToRun(`console agent hear ${shape.source}:<account> --now | --gathered | --off`)}`,
       };
-      const whoOf = (writer: string): string => memory.who.get(writer) ?? shape.who(writer);
+      const whoOf = (writer: string): string => memory.who.get(writer)?.says ?? shape.who(writer);
+      const bySaid = (writer: string, says: string): RaisedPart =>
+        memory.who.get(writer)?.outside === true ? { says, outside: true } : { says };
       const whereOf = (place: string): string =>
         memory.where.get(place)?.says ?? shape.where(place);
       // Of a place and of no writer there: a flood puts whoever wrote first out of what is kept
@@ -1436,13 +1546,14 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       ): WakePart => {
         // Of what waits, whatever was heard there after it and handed over since.
         const latest = ids?.at(-1) ?? one.held;
-        return {
-          says: `${whoOf(writer)}, ${counted(one.count, "message")} in ${whereOf(place)}, ${
+        return bySaid(
+          writer,
+          `${whoOf(writer)}, ${counted(one.count, "message")} in ${whereOf(place)}, ${
             one.count === 1 || one.first === latest
               ? ago(shape.writtenAt(one.first))
               : `the first ${ago(shape.writtenAt(one.first))} and the latest ${ago(shape.writtenAt(latest))}`
           }${here}. Read there: ${lineToRun(`console agent messages ${shape.source}:${place}`)}`,
-        };
+        );
       };
       const said = order.map((entry) => {
         const begun = memory.begun.get(entry.name);
@@ -1499,9 +1610,14 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           ? []
           : [
               ...parts.flat(),
-              ...past.slice(0, 1).map(({ entry }) => ({
-                says: `${whoOf(entry.writer)}, ${counted(messages, "message")} in ${counted(past.length, "place")} more, not named here: read them at the messenger`,
-              })),
+              ...past
+                .slice(0, 1)
+                .map(({ entry }) =>
+                  bySaid(
+                    entry.writer,
+                    `${whoOf(entry.writer)}, ${counted(messages, "message")} in ${counted(past.length, "place")} more, not named here: read them at the messenger`,
+                  ),
+                ),
             ];
       };
       /** Says a writer's places so, where there is room for it. */
@@ -2057,16 +2173,18 @@ export function askedOnce(
   };
 }
 
-/** What a line says after a writer of how they stand to the console, where the source's own words say nothing of it. */
-export const standsSaid = (stands: WriterStands): string =>
-  stands === "outsider"
-    ? OUTSIDE_CONSOLE
-    : stands === "unanswered"
-      ? ", of whom the console said nothing in time"
-      : stands === "colleague"
-        ? ", a member of your workspace the console knows nobody for"
-        : stands === "member"
-          ? ", a member of the console"
-          : stands === "elsewhere"
-            ? ", a member of another console of yours"
-            : "";
+/**
+ * What a hand-over says of a writer after the account, by how they stand (`WriterStands`): of
+ * whoever the console knows nobody for what a wake's own line says of them, to which a messenger
+ * that says more adds it.
+ */
+export const writerBy = (stands: WriterStands): Writer =>
+  stands === "outsider" || stands === "colleague"
+    ? NO_MEMBER
+    : stands === "member"
+      ? { is: "member", says: ", a member of the console" }
+      : stands === "elsewhere"
+        ? { is: "elsewhere", says: ", a member of another console of yours" }
+        : stands === "unanswered"
+          ? { is: "unsaid", says: ", of whom the console said nothing in time" }
+          : UNSAID;

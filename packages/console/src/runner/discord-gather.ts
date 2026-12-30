@@ -28,7 +28,7 @@ import {
   discordWriterOf,
   wordsAmong,
 } from "./discord-message.js";
-import { discordWakesAmong } from "./discord-outsiders.js";
+import { DISCORD_OUTSIDE, discordWakesAmong } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
   type DiscordClient,
@@ -57,6 +57,7 @@ import {
   type NotedMeanwhile,
   noteMeanwhile,
 } from "./messenger-gather.js";
+import { lineBy } from "./messenger-outsiders.js";
 import { within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
 import { type Writers, writersOf } from "./messenger-writers.js";
@@ -101,10 +102,13 @@ function gatheredMessage(
   const { cut, part } = gatheredWords(wordsAmong(message));
   // A thread begun from a message has the message's id at Discord: the line names no second one.
   const thread = message.thread === undefined ? "" : ", with a thread under it";
+  const by = discordWriterOf(message, who, servers);
   return [
-    {
-      says: `${stretchOf(Math.max(0, (now - message.at) / 1000))} ago, from ${discordWriterOf(message, who, servers)}, the message ${message.id}${thread}${cut}`,
-    },
+    lineBy(
+      DISCORD_OUTSIDE,
+      by,
+      `${stretchOf(Math.max(0, (now - message.at) / 1000))} ago, from ${by.says}, the message ${message.id}${thread}${cut}`,
+    ),
     part,
   ];
 }

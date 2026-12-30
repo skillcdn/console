@@ -50,6 +50,7 @@ import { keep as keepLatest, type ToldSpan, toldBy } from "./messenger-kept.js";
 import {
   askedOnce,
   consoleStands,
+  lineBy,
   type OutsideGap,
   type OutsideQuiet,
   type OutsiderRead,
@@ -63,10 +64,9 @@ import {
   outsidersOf,
   patientOf,
   quietSaid,
-  READ_OUTSIDE,
-  standsSaid,
   type WriterStands,
   wakesAmong,
+  writerBy,
 } from "./messenger-outsiders.js";
 import {
   GATHER_EVERY_MS,
@@ -95,7 +95,15 @@ import {
   stretchOf,
   type Under,
 } from "./messenger-words.js";
-import { bySupervisor, NO_MEMBER, writersOf } from "./messenger-writers.js";
+import {
+  NO_MEMBER,
+  saidOr,
+  UNSAID,
+  type Writer,
+  type WriterKind,
+  type Writers,
+  writersOf,
+} from "./messenger-writers.js";
 import {
   KEPT_STATUS,
   keptStatusFits,
@@ -696,25 +704,33 @@ function namedIn(text: string): { readonly members: string[]; readonly group: bo
  * for, and the organization that workspace is one of several of, either of which an
  * installation may leave out. Where the message names no workspace for its writer, or nothing
  * is known of the agent's own, nothing is said of it: a line that names no workspace is no
- * proof of a colleague.
+ * proof of a colleague. With it, what the writer is: of another organization where that is
+ * said and the console knows nobody for them, and otherwise what `who` says.
  */
 function writerOf(
   message: Written,
   own: readonly (string | undefined)[],
   who: Who = NOBODY,
-): string {
-  if (message.user === undefined) {
-    const app = workspaceOf(message.bot_id);
-    return `an app${app === undefined ? "" : ` (${app})`}`;
-  }
-  const theirs = workspaceOf(message.user_team) ?? workspaceOf(message.team);
+): Writer {
+  const theirs = teamOf(message);
   const elsewhere =
     theirs === undefined || own.includes(theirs) || own.every((one) => one === undefined)
       ? undefined
       : theirs;
-  const said = who(message);
-  const app = bySupervisor(said) ? " through an app, their word all the same" : " through an app";
-  return `the member ${message.user}${elsewhere === undefined ? "" : ` of another workspace (${elsewhere})`}${message.bot_id === undefined ? "" : app}${said}`;
+  const of = elsewhere === undefined ? "" : ` of another workspace (${elsewhere})`;
+  if (message.user === undefined) {
+    const app = workspaceOf(message.bot_id);
+    return {
+      is: elsewhere === undefined ? "app" : "foreign",
+      says: `an app${app === undefined ? "" : ` (${app})`}${of}`,
+    };
+  }
+  const { is, says } = who(message);
+  const app = is === "supervisor" ? " through an app, their word all the same" : " through an app";
+  return {
+    is: elsewhere !== undefined && (is === "nobody" || is === "unsaid") ? "foreign" : is,
+    says: `the member ${message.user}${of}${message.bot_id === undefined ? "" : app}${says}`,
+  };
 }
 
 /** What a message says of whoever wrote it. */
@@ -729,8 +745,12 @@ interface Written {
  * What the console says of the account that wrote a message, as a line of the source's says it
  * after the account (ADR-0164), or nothing where the console says nothing of it.
  */
-type Who = (message: Written) => string;
-const NOBODY: Who = () => "";
+type Who = (message: Written) => Writer;
+const NOBODY: Who = () => UNSAID;
+
+/** The workspace a message says its writer is of, where it says one. */
+const teamOf = (message: Written): string | undefined =>
+  workspaceOf(message.user_team) ?? workspaceOf(message.team);
 
 /**
  * The account a message names as its writer, as the console is asked of it: with the workspace
@@ -742,52 +762,140 @@ const NOBODY: Who = () => "";
  * another account, and an account whose workspace nothing says is nobody the console knows.
  */
 function accountOf(message: Written, home?: string): WakeAccount | undefined {
-  const workspace = workspaceOf(message.user_team) ?? workspaceOf(message.team) ?? home;
+  const workspace = teamOf(message) ?? home;
   return message.user === undefined || workspace === undefined
     ? undefined
     : { workspace, account: message.user };
 }
 
-/** What a line says of a full member of the agent's own workspace the console knows nobody for (ADR-0373). */
-const OF_YOUR_WORKSPACE =
-  " (a colleague: a full member of your Slack workspace, no member the console knows)";
+/** What a line says besides of an account of the agent's own workspace the console knows nobody for, by what the messenger answers of it (ADR-0373). */
+const SLACK_SAYS: Readonly<Partial<Record<WriterKind, string>>> = {
+  colleague: "a colleague: a full member of your Slack workspace",
+  guest: "a guest of your Slack workspace",
+  app: "an app of your Slack workspace",
+};
+
+/**
+ * What is said of a writer nobody is known for, with what the messenger answers they are. A
+ * full member is a colleague where the agent's own console is told of that workspace, and not
+ * where another alone is (ADR-0394): that workspace is of whoever keeps that console.
+ */
+function withSlack(said: Writer, is: WriterKind | undefined): Writer {
+  const more = said.is !== "nobody" || is === undefined ? undefined : SLACK_SAYS[is];
+  return is === undefined ||
+    more === undefined ||
+    (is === "colleague" && said.says !== NO_MEMBER.says)
+    ? said
+    : { is, says: said.says.replace("(", `(${more}, `) };
+}
+
+/** Of how many writers the console knows nobody for the messenger is asked who they are, for one wake or one reading: the latest to write. */
+const MAX_WHO_ASKS = 5;
+
+/** Where messages were written, as far as who wrote them goes by it: the agent's own workspace and organization, and the workspace of a writer whose message names none (`accountOf`). */
+interface Beside {
+  readonly own: readonly (string | undefined)[];
+  readonly home?: string | undefined;
+}
+
+/**
+ * What a line says of each writer after the account, of so many messages at once: what the
+ * console says of them (`writers`), and of an account of the agent's own workspace it knows
+ * nobody for, what the messenger answers besides (ADR-0373): a full member, who is a colleague
+ * and was taken for a stranger, a guest, or an app, whose words may be anybody's. `known` is
+ * what it answered before, and `ask` asks it, of the latest few alone (`messages`, the oldest
+ * first). Where it was not asked or did not say (`unsaid`), the line is as the console has it.
+ */
+async function whoSaid(
+  writers: Writers,
+  messages: readonly Written[],
+  { own, home }: Beside,
+  until: AbortSignal,
+  known: (writer: string) => WriterKind | undefined,
+  ask: (writer: string) => Promise<WriterKind>,
+): Promise<Who> {
+  /** The account that wrote, where it is one of the agent's own workspace that the console knows nobody for. */
+  const nobody = (message: Written): string | undefined => {
+    const account = accountOf(message, home);
+    return account !== undefined &&
+      own.includes(account.workspace) &&
+      writers(account).is === "nobody"
+      ? account.account
+      : undefined;
+  };
+  const is = new Map<string, WriterKind | undefined>();
+  for (const writer of messages.toReversed().map(nobody)) {
+    if (writer !== undefined) {
+      is.set(writer, known(writer));
+    }
+  }
+  const unknown = [...is].flatMap(([writer, one]) => (one === undefined ? [writer] : []));
+  await Promise.all(
+    (until.aborted ? [] : unknown.slice(0, MAX_WHO_ASKS)).map(async (writer) => {
+      is.set(writer, await ask(writer));
+    }),
+  );
+  return (message) => {
+    const writer = nobody(message);
+    return withSlack(
+      writers(accountOf(message, home)),
+      writer === undefined ? undefined : is.get(writer),
+    );
+  };
+}
 
 /**
  * Asks the console who wrote (ADR-0164), of so many messages at once, and answers what a line
  * says of each writer after the account, as every messenger's source says it (`writersOf`):
  * the member it is and whether they supervise the agent, that it is no member the console
  * knows, or nothing. The account asked of is the one a message names as its writer
- * (`accountOf`), with `home` where the message names no workspace. Where the console knows nobody
- * for it, `outside` says whether the messenger answered that it is a full member of the workspace.
+ * (`accountOf`). Of whom the console knows nobody for, the messenger says the rest (`whoSaid`):
+ * what it answered of a writer is gone by for a day, so that a wake after a wake asks nothing.
+ * `asks` is the console as it is asked, where it answered of the same writer a moment ago
+ * (`askedOnce`).
  */
 async function whoOf(
-  host: Pick<WakeHost, "writers">,
+  host: Pick<WakeHost, "writers" | "secret" | "fetch" | "kept" | "now" | "log">,
   messages: readonly Written[],
+  beside: Beside,
   until: AbortSignal,
-  home?: string,
-  outside?: Pick<Outsiders, "sure">,
+  asks: Pick<WakeHost, "writers"> = host,
 ): Promise<Who> {
-  const known = await writersOf(
-    host,
-    messages.map((message) => accountOf(message, home)),
+  return whoSaid(
+    await writersOf(
+      asks,
+      messages.map((message) => accountOf(message, beside.home)),
+      until,
+    ),
+    messages,
+    beside,
     until,
+    (writer) => outsidersOf(host, OUTSIDE).is(writer),
+    (writer) => isOf(host, writer, until),
   );
-  return (message) => {
-    const said = known(accountOf(message, home));
-    // Nobody the console knows, and no stranger: Slack says so of a full member of the workspace.
-    return said === NO_MEMBER &&
-      message.user !== undefined &&
-      outside?.sure(message.user) === "colleague"
-      ? OF_YOUR_WORKSPACE
-      : said;
-  };
 }
 
-/** Whether people outside read the conversation a message was said in, as far as the source knows by itself: one of them wrote to the account there (ADR-0373). */
-const readOutside = (
-  host: Pick<WakeHost, "kept" | "now">,
-  heard: Pick<Heard, "channel">,
-): boolean => outsidersOf(host, OUTSIDE).outsideReads(heard.channel);
+/** Who wrote, as a wake says it, and whether people outside read the conversation it was said in. */
+interface Leading {
+  readonly who: Who;
+  readonly outside: boolean;
+}
+
+/** What a wake's first line says after the messenger's name of a channel that people outside read. */
+const READ_OUTSIDE = ", read by people outside your organization";
+
+/** Whether people outside read the conversation a message was said in, as far as the source knows by itself: one of them wrote to the account there (ADR-0373), and is known to nobody still. */
+const readOutside = (host: WakeHost, heard: Heard, until: AbortSignal): Promise<boolean> =>
+  outsidersOf(host, OUTSIDE).outsideReads(heard.channel, async (writers) => {
+    const who = await whoOf(
+      host,
+      writers.map((user) => ({ user })),
+      heard,
+      until,
+      askedOnce(host),
+    );
+    return (user) => who({ user }).is;
+  });
 
 /** What an event of the messenger means to the agent: the wake's key, its parts with nothing read of the conversation, and where it was said. */
 interface Heard {
@@ -964,7 +1072,8 @@ function heardOf(payload: unknown, hears: Hears, read = false): Heard | undefine
       : `, naming ${others.slice(0, MAX_NAMED).join(", ")}${others.length > MAX_NAMED ? ` and ${others.length - MAX_NAMED} more` : ""} and not you`;
   const whole = saidOf(event);
   const saying = (who: Who, outside = false): readonly WakePart[] => {
-    const from = `from ${writerOf(event, own, who)}${naming}`;
+    const by = writerOf(event, own, who);
+    const from = `from ${by.says}${naming}`;
     const read = outside && shared === "" && !direct ? READ_OUTSIDE : "";
     // A message of a channel that is in no thread is said to be in none (ADR-0166), with the
     // thread a reply to it goes in, which is its own: named as a thread alone, it read as a
@@ -983,7 +1092,7 @@ function heardOf(payload: unknown, hears: Hears, read = false): Heard | undefine
         said.length > most
           ? ` (cut in this wake after ${most} of its ${said.length} characters: read the message ${event.ts} whole with the messenger's own tool)`
           : "";
-      return [{ says: `${first}${cut}` }, ...partsOf(said)];
+      return [lineBy(OUTSIDE, by, `${first}${cut}`), ...partsOf(said)];
     };
     // So much of the message as a wake carries, and less where its lines are so many that, begun
     // as a signal's text begins them, they would leave no room for anything else.
@@ -1439,13 +1548,13 @@ function earlierOf(
   const words = wordsAmong(saidOf(message));
   const cut = words.length > most ? `, cut after ${most} of its ${words.length} characters` : "";
   // The agent's own message, carried where its conversation holds it no more, is said as its own.
-  const from =
+  const by =
     message.user !== undefined && message.user === heard.member
       ? "you"
-      : writerOf(message, heard.own, who);
+      : writerOf(message, heard.own, who).says;
   return [
     {
-      says: `${stretchOf(secondsOf(heard.ts) - secondsOf(message.ts))} before it, from ${from}${cut}${too}`,
+      says: `${stretchOf(secondsOf(heard.ts) - secondsOf(message.ts))} before it, from ${by}${cut}${too}`,
     },
     { words: cut === "" ? words : `${firstOf(words, most)}…` },
   ];
@@ -1842,17 +1951,20 @@ const JOINED_ONCE_S = 300;
  */
 async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal): Promise<boolean> {
   const place = `slack:${joined.channel}`;
-  const by: Written = { user: joined.inviter };
-  const who = await within(host, reading, (until) => whoOf(host, [by], until, joined.home));
+  const inviter: Written = { user: joined.inviter };
+  const who = await within(host, reading, (until) => whoOf(host, [inviter], joined, until));
+  const by = writerOf(inviter, joined.own, who);
   // Without the member's token nothing there is read, gathered or not (ADR-0216).
   const reads = (await host.secret(SLACK_USER_TOKEN)) !== undefined;
   const taken = await host
     .raise({
       key: place,
       parts: [
-        {
-          says: `You were added to the ${joined.shared ? "externally shared " : ""}channel ${joined.channel} at Slack by ${writerOf(by, joined.own, who)}`,
-        },
+        lineBy(
+          OUTSIDE,
+          by,
+          `You were added to the ${joined.shared ? "externally shared " : ""}channel ${joined.channel} at Slack by ${by.says}`,
+        ),
         {
           says: reads
             ? `There a mention of you, a call of everyone and a reply in a thread you follow wake you; what else is written there you are handed gathered, with every other conversation you are in, about ${everyWords(gatherEveryOf(host))}. Leave it out of that: ${lineToRun(`console agent listen ${place} --off`)}. What is said there: ${lineToRun(`console agent messages ${place}`)}`
@@ -2000,9 +2112,12 @@ function apartAt(moments: readonly string[], ends: readonly string[] = []): stri
  * conversation outside its threads.
  */
 async function beforeOf(
-  host: Pick<WakeHost, "secret" | "fetch" | "kept" | "writers" | "began" | "listens" | "now">,
+  host: Pick<
+    WakeHost,
+    "secret" | "fetch" | "kept" | "writers" | "began" | "listens" | "now" | "log"
+  >,
   heard: Heard,
-  writer: Promise<Who>,
+  leading: Promise<Leading>,
   until: AbortSignal,
   told?: Told,
 ): Promise<Prior> {
@@ -2305,11 +2420,11 @@ async function beforeOf(
       theirs.set(one, written);
     }
   }
-  const first = await writer;
+  const { who: first, outside } = await leading;
   const known = accountOf(heard.from, heard.home);
   const rest = await whoOf(
     host,
-    [...latest, ...theirs.values()].filter((message) => {
+    [...theirs.values(), ...latest.toReversed()].filter((message) => {
       const one = accountOf(message, heard.home);
       // The agent's own account is said as its own, and asked of nobody.
       return (
@@ -2317,15 +2432,16 @@ async function beforeOf(
         (one?.account !== known?.account || one?.workspace !== known?.workspace)
       );
     }),
+    heard,
     until,
-    heard.home,
-    outsidersOf(host, OUTSIDE),
   );
-  const who: Who = (message) => first(message) || rest(message);
+  const who: Who = (message) => saidOr(first(message), () => rest(message));
   const named = shown
     .map((one) => {
       const written = theirs.get(one);
-      return one === heard.member ? "you" : `${one}${written === undefined ? "" : who(written)}`;
+      return one === heard.member
+        ? "you"
+        : `${one}${written === undefined ? "" : who(written).says}`;
     })
     .join(", ");
   // What to judge by is said once for a place in a conversation of the agent's (ADR-0166):
@@ -2384,7 +2500,7 @@ async function beforeOf(
   // itself and the lines after them leave less of a signal's text. The heading is counted at
   // its longest.
   const together = roomBefore([
-    ...heard.saying(first, readOutside(host, heard)),
+    ...heard.saying(first, outside),
     { says: toAgent.size + beyond === 0 ? leads(1, true) : leads(1, true, 1, 99) },
     ...also,
     ...answering,
@@ -2476,10 +2592,12 @@ async function raiseOf(
   const { parts, prior } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the conversation
     // and not after it: a messenger that does not answer costs the wake's first line nothing.
-    const outside = outsidersOf(host, OUTSIDE);
-    const writer = whoOf(askedOnce(host), [heard.from], until, heard.home, outside);
+    const leading = Promise.all([
+      whoOf(host, [heard.from], heard, until, askedOnce(host)),
+      readOutside(host, heard, until),
+    ]).then(([who, outside]): Leading => ({ who, outside }));
     // A read that fails in a way of its own costs the wake nothing: it goes as it stands.
-    const prior = await beforeOf(host, heard, writer, until, told).catch((): Prior => {
+    const prior = await beforeOf(host, heard, leading, until, told).catch((): Prior => {
       if (told?.patient === true) {
         return { parts: [], read: false, carried: [], unread: true };
       }
@@ -2495,7 +2613,8 @@ async function raiseOf(
         counted: apartAt([...said], told?.ends),
       };
     });
-    return { parts: heard.saying(await writer, readOutside(host, heard)), prior };
+    const { who, outside } = await leading;
+    return { parts: heard.saying(who, outside), prior };
   });
   if (prior.unread === true) {
     return "unread";
@@ -2600,7 +2719,7 @@ function appElsewhere(heard: Pick<Heard, "user" | "from" | "own">): string | und
   if (heard.user !== undefined || app === undefined || !isWriter(app)) {
     return undefined;
   }
-  const theirs = workspaceOf(heard.from.user_team) ?? workspaceOf(heard.from.team);
+  const theirs = teamOf(heard.from);
   const own = heard.own.filter((one) => one !== undefined);
   return theirs !== undefined && own.length > 0 && !own.includes(theirs) ? app : undefined;
 }
@@ -2613,6 +2732,7 @@ const outsideWriter = (heard: Pick<Heard, "user" | "from" | "own">): string | un
 const OUTSIDE: OutsiderShape = {
   source: "slack",
   messenger: "Slack",
+  outside: ["guest", "foreign", "elsewhere"],
   writer: isWriter,
   place: (text) => NAMED.test(text),
   message: (text) => KEPT_MOMENT.test(text),
@@ -2642,10 +2762,10 @@ const outsidePlace = (
       ? heard.channel
       : `${heard.channel}:${heard.ts}`;
 
-/** The method that says who a member is at the messenger, read for whether they are a guest. */
+/** The method that says who a member is at the messenger, read for whether they are a guest or an app. */
 const USER_URL = "https://slack.com/api/users.info";
 
-/** What the messenger answers of a member: read for what makes one a guest, and for nothing else. */
+/** What the messenger answers of a member: read for what makes one a guest or an app, and for nothing else. */
 const userSchema = z.object({
   ok: z.boolean(),
   error: z.optional(z.string().check(z.maxLength(200))),
@@ -2654,6 +2774,7 @@ const userSchema = z.object({
       is_restricted: z.optional(z.unknown()),
       is_ultra_restricted: z.optional(z.unknown()),
       is_stranger: z.optional(z.unknown()),
+      is_bot: z.optional(z.unknown()),
     }),
   ),
 });
@@ -2662,17 +2783,21 @@ const userSchema = z.object({
 const GUEST_UNSAID = new WeakMap<object, string>();
 
 /**
- * Whether a member of the agent's own workspace is a guest there, as the messenger says it
- * (`users.info`, with the scope `users:read` of the member's token): a guest of one channel or
- * of several, or an account of another organization the workspace shares nothing with; or why
- * the messenger does not say.
+ * What a member of the agent's own workspace is there, as the messenger says it (`users.info`,
+ * with the scope `users:read` of the member's token): a guest of one channel or of several, or
+ * an account of another organization the workspace shares nothing with; an app that posts under
+ * an account of its own, the messenger's own among them, which it does not say to be one; or a
+ * full member. Or why the messenger does not say.
  */
-async function guestAsked(
+async function isAsked(
   host: Pick<WakeHost, "fetch">,
   token: string,
   member: string,
   until: AbortSignal,
-): Promise<{ readonly guest: boolean } | { readonly why: string }> {
+): Promise<{ readonly is: WriterKind } | { readonly why: string }> {
+  if (member === SLACKBOT) {
+    return { is: "app" };
+  }
   const answered = await askedOf(host, token, USER_URL, { user: member }, until);
   if (!answered.ok) {
     return { why: answered.why };
@@ -2682,34 +2807,33 @@ async function guestAsked(
     return { why: "unreadable" };
   }
   const { ok, user, error } = parsed.data;
-  return !ok || user === undefined
-    ? { why: whyOf(error) }
-    : {
-        guest:
-          user.is_restricted === true ||
-          user.is_ultra_restricted === true ||
-          user.is_stranger === true,
-      };
+  if (!ok || user === undefined) {
+    return { why: whyOf(error) };
+  }
+  const guest = [user.is_restricted, user.is_ultra_restricted, user.is_stranger].includes(true);
+  return { is: guest ? "guest" : user.is_bot === true ? "app" : "colleague" };
 }
 
 /**
- * Whether a member of the agent's own workspace is a guest there (`guestAsked`). Where the
- * messenger does not say, the account keeping no token, the token no such scope or the
- * answer not read, the member is taken as a full member, and a line of the runner's says why,
- * once a reason: an account set up before the scope was in the app's manifest wakes for a
- * guest as it did.
+ * What a member of the agent's own workspace is there (`isAsked`), remembered for the lines that
+ * name them. Where the messenger does not say, the account keeping no token, the token no such
+ * scope or the answer not read, that is remembered too, for a minute (`unsaid`): the member is
+ * taken as a full member, and a line of the runner's says why, once a reason: an account set up
+ * before the scope was in the app's manifest wakes for a guest as it did.
  */
-async function guestOf(
-  host: Pick<WakeHost, "secret" | "fetch" | "kept" | "log">,
+async function isOf(
+  host: Pick<WakeHost, "secret" | "fetch" | "kept" | "now" | "log">,
   member: string,
   until: AbortSignal,
-): Promise<boolean | undefined> {
+): Promise<WriterKind> {
   const token = await host.secret(SLACK_USER_TOKEN).catch(() => undefined);
   const asked =
-    token === undefined ? { why: "no_token" } : await guestAsked(host, token, member, until);
-  if ("guest" in asked) {
+    token === undefined ? { why: "no_token" } : await isAsked(host, token, member, until);
+  const is = "is" in asked ? asked.is : "unsaid";
+  outsidersOf(host, OUTSIDE).told(member, is);
+  if ("is" in asked) {
     GUEST_UNSAID.delete(host.kept);
-    return asked.guest;
+    return is;
   }
   const { why } = asked;
   if (GUEST_UNSAID.get(host.kept) !== why) {
@@ -2718,7 +2842,7 @@ async function guestOf(
       `the slack wake source could not ask whether a member is a guest of the workspace (${why}): it takes each as a full member until the account's token reads users.info`,
     );
   }
-  return undefined;
+  return is;
 }
 
 /** The accounts of the agent's own workspaces, asked for whether the console is told the accounts of those at all. */
@@ -2738,8 +2862,8 @@ function askedOfWriter(heard: Heard): WakeAccount[] {
  * console says first (`consoleStands`): a supervisor, a member, or nothing, where it is told the
  * accounts of neither the writer's workspace nor the agent's own, which wakes as it always did.
  * Of an account the console knows nobody for, the messenger says the rest: one of another
- * workspace than the agent's own, and a guest of its own (`guestOf`), is outside; anyone else
- * is a full member of the workspace. An app that posts in nobody's name is nobody the console
+ * workspace than the agent's own, and a guest of its own (`isOf`), is outside; anyone else is
+ * of the workspace, an app of it among them, and wakes at once. An app that posts in nobody's name is nobody the console
  * can say anything of, and wakes as it did, but for one of another organization in a channel
  * shared with it (`appElsewhere`), which is outside as a person of that organization is.
  * Where the console did not answer, that is said apart (`unanswered`): it wakes as well, and
@@ -2779,16 +2903,16 @@ async function standsOf(
     outside.stands(writer, said);
     return said;
   }
-  const theirs = workspaceOf(heard.from.user_team) ?? workspaceOf(heard.from.team);
+  const theirs = teamOf(heard.from);
   const elsewhere = theirs !== undefined && own.length > 0 && !own.includes(theirs);
   // What the messenger did not say is asked again soon: a guest is not a full member for long.
-  const guest = elsewhere ? true : await guestOf(host, writer, until);
+  const is = elsewhere ? "guest" : await isOf(host, writer, until);
   // A full member of the workspace is one whatever another console says of them (ADR-0394): of a
   // guest or an account of another workspace, that they are a member there says more. One that
   // did not say is asked again soon.
   const stands: WriterStands =
-    guest !== true ? "colleague" : said === "elsewhere" ? "elsewhere" : "outsider";
-  outside.stands(writer, stands, guest !== undefined && !(stands === "outsider" && other));
+    is !== "guest" ? "colleague" : said === "elsewhere" ? "elsewhere" : "outsider";
+  outside.stands(writer, stands, is !== "unsaid" && !(stands === "outsider" && other));
   return stands;
 }
 
@@ -2819,6 +2943,7 @@ async function takenOf(
     : heard.group
       ? `the group conversation ${heard.channel}`
       : `the thread ${heard.thread ?? heard.ts} of the channel ${heard.channel}`;
+  const from = writerOf(heard.from, heard.own);
   return outside.take({
     writer,
     place: outsidePlace(heard),
@@ -2826,9 +2951,13 @@ async function takenOf(
     stands,
     waits: heard.waits,
     direct: heard.direct,
-    channel: heard.direct ? undefined : heard.channel,
+    // Of a channel the messenger says is shared with another organization its line says so itself.
+    channel: heard.direct || heard.home === undefined ? undefined : heard.channel,
     app: heard.from.bot_id !== undefined,
-    who: `${writerOf(heard.from, heard.own)}${standsSaid(stands)}`,
+    who:
+      stands === "outsider" && from.is === "foreign"
+        ? from
+        : writerOf(heard.from, heard.own, () => withSlack(writerBy(stands), outside.is(writer))),
     where,
     words: heard.words,
     ...found,
@@ -2948,7 +3077,7 @@ async function readOf(
       : read.messages.filter((message) => before(after, message.ts));
   const latest = said.slice(-limit);
   const now = Math.floor(options.now / 1000);
-  const who = await whoReads(host, token, latest, options.signal);
+  const { own, who } = await whoReads(host, token, latest, options.signal);
   // The newest first, for as long as there is room: the oldest are what is left out.
   const shown: WakePart[][] = [];
   let length = 0;
@@ -2956,7 +3085,7 @@ async function readOf(
     const carried = carriedOf(saidOf(message), MAX_WAKE_TEXT);
     const parts: WakePart[] = [
       {
-        says: `${stretchOf(Math.max(0, now - secondsOf(message.ts)))} ago, from ${writerOf(message, [], who)}, the message ${message.ts}${
+        says: `${stretchOf(Math.max(0, now - secondsOf(message.ts)))} ago, from ${writerOf(message, own, who).says}, the message ${message.ts}${
           carried.length > MAX_WAKE_TEXT
             ? ` (cut after ${MAX_WAKE_TEXT} of its ${carried.length} characters)`
             : ""
@@ -3298,52 +3427,65 @@ async function sinceOf(
   };
 }
 
-/** Of how many writers the console knows nobody for one reading asks the messenger whether they are full members, the latest to write first. */
-const MAX_READ_ASKS = 5;
-
 /**
- * Who wrote (`whoOf`), for what the account's own command shows. That command runs apart from the
- * runner and reaches nothing the runner remembers of a writer, so the messenger is asked here
- * whether one the console knows nobody for is a full member of the agent's own workspace
- * (ADR-0373): a wake that said so is not told otherwise by the conversation it came from. Where
- * the messenger does not say, the line is as the console has it.
+ * Who wrote (`whoSaid`), for what the account's own command shows, and the agent's own workspace
+ * and organization, by which a line says that somebody is of another one: a wake that said who
+ * wrote is not told otherwise by the conversation it came from (ADR-0373). That command runs
+ * apart from the runner and reaches nothing the runner remembers, so the messenger is asked
+ * here, and whose the token is besides (`own`), where the caller has not asked it and a message
+ * says of which workspace its writer is.
  */
 async function whoReads(
   host: Pick<WakeHost, "fetch" | "writers">,
   token: string,
   messages: readonly Written[],
   until: AbortSignal,
-): Promise<Who> {
-  const who = await whoOf(host, messages, until);
-  const nobody = messages.filter((message) => who(message) === NO_MEMBER);
-  if (nobody.length === 0) {
-    return who;
+  own?: Beside["own"],
+): Promise<{ readonly own: Beside["own"]; readonly who: Who }> {
+  if (messages.length === 0) {
+    return { own: [], who: NOBODY };
   }
+  const [writers, beside] = await Promise.all([
+    writersOf(
+      host,
+      messages.map((message) => accountOf(message)),
+      until,
+    ),
+    own ??
+      (messages.some((message) => teamOf(message) !== undefined)
+        ? ownAsked(host, token, until)
+        : []),
+  ]);
+  const who = await whoSaid(
+    writers,
+    messages,
+    { own: beside },
+    until,
+    () => undefined,
+    async (writer) => {
+      const asked = await isAsked(host, token, writer, until);
+      return "is" in asked ? asked.is : "unsaid";
+    },
+  );
+  return { own: beside, who };
+}
+
+/** The workspace and the organization the member of a token is of, as the messenger answers it, or neither. */
+async function ownAsked(
+  host: Pick<WakeHost, "fetch">,
+  token: string,
+  until: AbortSignal,
+): Promise<Beside["own"]> {
   const asked = await callOf(host, token, WHOAMI_URL, {}, until);
   const me = asked.ok ? whoamiSchema.safeParse(asked.answer) : undefined;
-  const own = me?.success === true && me.data.ok ? [me.data.team_id, me.data.enterprise_id] : [];
-  const homes = new Set(own.map(workspaceOf).filter((one) => one !== undefined));
-  /** The account that wrote, where it is one of the agent's own workspace. */
-  const beside = (message: Written): string | undefined => {
-    const account = accountOf(message);
-    return account !== undefined && homes.has(account.workspace) ? account.account : undefined;
-  };
-  const full = new Set<string>();
-  const writers = [...new Set(nobody.toReversed().map(beside))].filter((one) => one !== undefined);
-  await Promise.all(
-    writers.slice(0, MAX_READ_ASKS).map(async (writer) => {
-      const said = await guestAsked(host, token, writer, until);
-      if ("guest" in said && !said.guest) {
-        full.add(writer);
-      }
-    }),
-  );
-  return (message) => {
-    const said = who(message);
-    const writer = said === NO_MEMBER ? beside(message) : undefined;
-    return writer !== undefined && full.has(writer) ? OF_YOUR_WORKSPACE : said;
-  };
+  return me?.success === true && me.data.ok ? workspacesOf(me.data) : [];
 }
+
+/** The workspace and the organization of an answer to whose a token is. */
+const workspacesOf = (me: z.infer<typeof whoamiSchema>): readonly (string | undefined)[] => [
+  workspaceOf(me.team_id),
+  workspaceOf(me.enterprise_id),
+];
 
 /** Where a place is, as a line of the source's says it. */
 const placeSaid = (place: { readonly channel: string; readonly thread: string | undefined }) =>
@@ -3363,9 +3505,10 @@ async function shownOf(
   leads: (shown: number) => string,
   now: number,
   until: AbortSignal,
+  own: Beside["own"],
 ): Promise<WakePart[]> {
   const latest = messages.slice(-MAX_SINCE);
-  const who = await whoReads(host, token, latest, until);
+  const { who } = await whoReads(host, token, latest, until, own);
   const seconds = Math.floor(now / 1000);
   return [
     { says: leads(latest.length) },
@@ -3373,7 +3516,7 @@ async function shownOf(
       const carried = carriedOf(saidOf(message), MAX_BEFORE_MOST);
       return [
         {
-          says: `${stretchOf(Math.max(0, seconds - secondsOf(message.ts)))} ago, from ${writerOf(message, [], who)}, the message ${message.ts}${
+          says: `${stretchOf(Math.max(0, seconds - secondsOf(message.ts)))} ago, from ${writerOf(message, own, who).says}, the message ${message.ts}${
             message.thread_ts !== undefined && message.thread_ts !== message.ts
               ? ` in the thread ${message.thread_ts}`
               : ""
@@ -3437,6 +3580,7 @@ async function sayOf(
   }
   const until = options.signal;
   let own: string | undefined;
+  let beside: Beside["own"] = [];
   if (seen !== undefined) {
     // Whose token it is, so that the account's own messages are not taken for another's.
     const asked = await callOf(host, token, WHOAMI_URL, {}, until);
@@ -3448,6 +3592,7 @@ async function sayOf(
       return { sent: false, why: me.success ? whyOf(me.data.error) : "unreadable" };
     }
     own = me.data.user_id;
+    beside = workspacesOf(me.data);
     const since = await sinceOf(host, token, place, seen, own, until);
     if (!since.ok) {
       return { sent: false, why: since.why };
@@ -3465,6 +3610,7 @@ async function sayOf(
             `Not sent: since the message ${seen}, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)} at Slack${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with ${(options.line ?? asItIs)(readWith(channel, place.thread, seen))}` : ""}. A line that begins with > is what someone wrote`,
           options.now,
           until,
+          beside,
         ),
       };
     }
@@ -3517,6 +3663,7 @@ async function sayOf(
         `While it was sent, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}: yours crossed ${count === 1 ? "it" : "them"}. A line that begins with > is what someone wrote`,
       options.now,
       until,
+      beside,
     ),
   };
 }
@@ -3570,10 +3717,13 @@ function gatheredMessage(
   const replies = countOf(message.reply_count, 9999);
   const answered =
     replies === 0 ? "" : `, with ${replies} ${replies === 1 ? "reply" : "replies"} under it`;
+  const by = writerOf(message, place.own, who);
   return [
-    {
-      says: `${stretchOf(Math.max(0, place.now - secondsOf(message.ts)))} ago, from ${writerOf(message, place.own, who)}, the message ${message.ts}${answered}${cut}`,
-    },
+    lineBy(
+      OUTSIDE,
+      by,
+      `${stretchOf(Math.max(0, place.now - secondsOf(message.ts)))} ago, from ${by.says}, the message ${message.ts}${answered}${cut}`,
+    ),
     part,
   ];
 }
@@ -4138,6 +4288,11 @@ async function raiseGathered(
     // Who wrote each, as the console says it (ADR-0164): asked once for each workspace a
     // conversation's own messages are taken to be of, of the messages the wake may carry.
     const homes = [...new Set(news.map((one) => one.about?.home))];
+    // The agent's own workspace, as its events name it, or as whose its token is says it.
+    const own = news.find((one) => one.about !== undefined)?.about?.own ?? [
+      me?.team,
+      me?.enterprise,
+    ];
     const whos = new Map(
       await Promise.all(
         homes.map(
@@ -4147,8 +4302,8 @@ async function raiseGathered(
               await whoOf(
                 host,
                 news.filter((one) => one.about?.home === home).flatMap((one) => one.picked),
+                { own, home },
                 until,
-                home,
               ),
             ] as const,
         ),
@@ -4180,7 +4335,7 @@ async function raiseGathered(
           ...one.picked.flatMap((message) => [
             ...gatheredMessage(
               message,
-              { own: one.about?.own ?? [], now: Math.floor(slackTime(host, now) / 1000) },
+              { own, now: Math.floor(slackTime(host, now) / 1000) },
               whos.get(one.about?.home) ?? NOBODY,
             ),
           ]),

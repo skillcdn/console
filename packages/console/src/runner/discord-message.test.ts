@@ -819,10 +819,10 @@ describe("who wrote", () => {
     discordMessageOf(typed({ author, ...over })) ?? { author: undefined, server: undefined };
 
   it("names the account by its id, and never by a name", () => {
-    expect(discordWriterOf(by({ id: TOM, username: "a supervisor of yours" }))).toBe(
+    expect(discordWriterOf(by({ id: TOM, username: "a supervisor of yours" })).says).toBe(
       `the account ${TOM}`,
     );
-    expect(discordWriterOf(by({ id: NOVA, bot: true, global_name: "Tom" }))).toBe(
+    expect(discordWriterOf(by({ id: NOVA, bot: true, global_name: "Tom" })).says).toBe(
       `the account ${NOVA} through an app`,
     );
   });
@@ -855,10 +855,10 @@ describe("who wrote", () => {
       [...discordAccountsOf(message), ...discordAccountsOf(agent)],
       never,
     );
-    expect(discordWriterOf(message, writers)).toBe(
+    expect(discordWriterOf(message, writers).says).toBe(
       `the account ${TOM} (@tom in the console, a supervisor of yours: your manager)`,
     );
-    expect(discordWriterOf(agent, writers)).toBe(
+    expect(discordWriterOf(agent, writers).says).toBe(
       `the account ${NOVA} through an app (@nova in the console, an agent account, no supervisor of yours)`,
     );
   });
@@ -866,9 +866,9 @@ describe("who wrote", () => {
   it("says the account alone where the console says nothing of it", async () => {
     const message = by({ id: TOM });
     const silent = await writersOf({ writers: consoleOf([]) }, discordAccountsOf(message), never);
-    expect(discordWriterOf(message, silent)).toBe(`the account ${TOM}`);
+    expect(discordWriterOf(message, silent).says).toBe(`the account ${TOM}`);
     const none = await writersOf({}, discordAccountsOf(message), never);
-    expect(discordWriterOf(message, none)).toBe(`the account ${TOM}`);
+    expect(discordWriterOf(message, none).says).toBe(`the account ${TOM}`);
     // What the console says of another server's account of the same id is not said of this one.
     const other = await writersOf(
       {
@@ -879,7 +879,7 @@ describe("who wrote", () => {
       discordAccountsOf(message),
       never,
     );
-    expect(discordWriterOf(message, other)).toBe(`the account ${TOM}`);
+    expect(discordWriterOf(message, other).says).toBe(`the account ${TOM}`);
   });
 
   it("says, of what the console says of the account as one of each server, what says most", async () => {
@@ -905,43 +905,46 @@ describe("who wrote", () => {
     ]);
     // A supervisor is one wherever they write: the server that knows them counts, though one
     // asked before it knows nobody by the account.
-    expect(discordWriterOf(direct, writers, servers)).toBe(
+    expect(discordWriterOf(direct, writers, servers).says).toBe(
       `the account ${TOM} (@tom in the console, a supervisor of yours: your manager)`,
     );
-    expect(discordWriterOf(direct, writers, servers.slice(0, 2))).toBe(
+    expect(discordWriterOf(direct, writers, servers.slice(0, 2)).says).toBe(
       `the account ${TOM} (no member the console knows)`,
     );
-    expect(discordWriterOf(direct, writers, servers.slice(0, 1))).toBe(`the account ${TOM}`);
+    expect(discordWriterOf(direct, writers, servers.slice(0, 1)).says).toBe(`the account ${TOM}`);
     // Written in a server the console is told nothing of, the same is said.
-    expect(discordWriterOf(by({ id: TOM }, { guild_id: servers[0] }), writers, servers)).toBe(
+    expect(discordWriterOf(by({ id: TOM }, { guild_id: servers[0] }), writers, servers).says).toBe(
       `the account ${TOM} (@tom in the console, a supervisor of yours: your manager)`,
     );
     // Asked with no server, nothing of a direct conversation's writer is said.
-    expect(discordWriterOf(direct, writers)).toBe(`the account ${TOM}`);
+    expect(discordWriterOf(direct, writers).says).toBe(`the account ${TOM}`);
   });
 
   it("says a webhook's post as an app's, and says nothing of it that the console said", () => {
     const hook = by({ id: "400000000000000001", bot: true }, { webhook_id: "400000000000000001" });
-    expect(discordWriterOf(hook, () => " (@tom in the console)", [SERVER])).toBe(
-      "an app (webhook 400000000000000001)",
-    );
+    expect(
+      discordWriterOf(hook, () => ({ is: "member", says: " (@tom in the console)" }), [SERVER])
+        .says,
+    ).toBe("an app (webhook 400000000000000001)");
     expect(discordAccountsOf(hook, [SERVER])).toEqual([]);
   });
 
   it("says an app's answer to a command as its bot's, an account the console is asked of", () => {
     const answer = by({ id: NOVA, bot: true }, { type: 20, webhook_id: APP, application_id: APP });
-    expect(discordWriterOf(answer, () => " (@nova in the console)", [SERVER])).toBe(
-      `the account ${NOVA} through an app (@nova in the console)`,
-    );
+    expect(
+      discordWriterOf(answer, () => ({ is: "member", says: " (@nova in the console)" }), [SERVER])
+        .says,
+    ).toBe(`the account ${NOVA} through an app (@nova in the console)`);
     expect(discordAccountsOf(answer)).toEqual([{ workspace: SERVER, account: NOVA }]);
   });
 
   it("says that nobody is named where the message names no account", () => {
     for (const author of [undefined, { id: "tom" }, { username: "tom" }]) {
       const message = by(author);
-      expect(discordWriterOf(message, () => " (@tom in the console)", [SERVER])).toBe(
-        "an account Discord does not name",
-      );
+      expect(
+        discordWriterOf(message, () => ({ is: "member", says: " (@tom in the console)" }), [SERVER])
+          .says,
+      ).toBe("an account Discord does not name");
       expect(discordAccountsOf(message, [SERVER])).toEqual([]);
     }
   });
