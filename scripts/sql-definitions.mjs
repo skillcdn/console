@@ -112,16 +112,39 @@ const TYPES = [
   "text|uuid|boolean|bool|smallint|integer|int|int2|int4|int8|bigint|real|float4|float8",
   "smallserial|serial|bigserial|date|timestamptz|timetz|interval|bytea|jsonb|json|inet|cidr|tsvector",
 ].join("|");
-/** Those whose values are of a size, and a small one. */
-const SMALL =
-  /^(?:uuid|bool(?:ean)?|smallint|integer|int[248]?|bigint|real|float[48]|double precision|(?:small|big)?serial|date|time.*|interval|inet|cidr|(?:character varying|varchar|character|char) ?\( ?[1-5]?\d\d? ?\))$/;
+/** Those whose values are all of a size, and a small one. */
+const FIXED =
+  /^(?:uuid|bool(?:ean)?|smallint|integer|int[248]?|bigint|real|float[48]|double precision|(?:small|big)?serial|date|time.*|interval|inet|cidr)$/;
+/** The bytes one of them takes in an index at most, beside the next one. */
+const FIXED_WIDTH = 24;
+/** What an index holds of one row, all its columns together, in bytes: a third of a page, less its header. */
+const ROW_AT_MOST = 2688;
 
 /** One of them between quotes, by the name PostgreSQL itself has for it, which no type of somebody's own stands before. */
 const NAMED_TYPE =
   /^"q_(bool|bytea|cidr|date|float[48]|inet|int[248]|interval|jsonb?|numeric|text|time(?:stamp)?(?:tz)?|tsvector|uuid|varchar)"/;
 
-/** Whether a value of the type fits any index beside a few others like it. */
-export const isSmall = (type) => type !== undefined && SMALL.test(type);
+/** How many bytes a value of the type takes in an index at most: a letter takes four. */
+function widthOf(type = "") {
+  if (FIXED.test(type)) {
+    return FIXED_WIDTH;
+  }
+  const letters = /^(?:character varying|varchar|character|char) ?\( ?(\d+) ?\)$/.exec(type)?.[1];
+  return letters === undefined ? Number.POSITIVE_INFINITY : Number(letters) * 4 + 8;
+}
+
+/**
+ * Whether an index holds a row whatever a release before writes into the columns of these types,
+ * beside those of `others`, which it does not write: where none of its own can grow, what the
+ * others hold is what the later release got in.
+ */
+export function fitTogether(types, others = []) {
+  const own = types.map(widthOf);
+  return (
+    own.every((width) => width === FIXED_WIDTH) ||
+    [...own, ...others.map(widthOf)].reduce((all, width) => all + width, 0) <= ROW_AT_MOST
+  );
+}
 
 /** What a default may call: each answers every time, with something. */
 const DEFAULTS = Object.fromEntries(
@@ -137,7 +160,7 @@ const DEFAULTS = Object.fromEntries(
 );
 const NOW = /^current_(?:date|time|timestamp)$/i;
 
-/** What a column that numbers its rows may say of its numbers, which then go on as far as anybody counts: where they end, no row is written any more. */
+/** What a column that numbers its rows may say of its numbers, which then go on as far as anybody counts, but for those of a smallint: where they end, no row is written any more. */
 const NUMBERED = new RegExp(
   String.raw`^(?:(?:SEQUENCE\s+NAME\s+${NAME}|INCREMENT\s+(?:BY\s+)?1|MINVALUE\s+1|MAXVALUE\s+(?:2147483647|9223372036854775807)|START\s+(?:WITH\s+)?\d{1,9}|CACHE\s+\d{1,3}|NO\s+CYCLE)(?![\w$])\s*)*$`,
   "i",
@@ -218,8 +241,8 @@ export function keyOf(text) {
 /**
  * A column behind its name: its `type`, one of those above or of `own`, the types this release
  * made; what a row written without it holds (`holds`); whether it must be filled (`must`), is
- * unlike in every row (`unique`), and by a value it is given each time (`drawn`); its default as
- * it is written (`given`); the conditions
+ * unlike in every row (`unique`), and by a value it is given each time (`drawn`), which ends
+ * after 32,767 rows (`ends`); its default as it is written (`given`); the conditions
  * laid on it (`checks`), what it is worked out of (`worked`), and its foreign key (`key`).
  * `strange` is a type that is not known, and `odd` whatever else is not.
  */
@@ -239,7 +262,7 @@ export function columnOf(definition, own = new Set()) {
     column.strange = shown(type[0]);
   }
   if (/serial$/.test(said)) {
-    Object.assign(column, { holds: SOME, must: true, drawn: true });
+    Object.assign(column, { holds: SOME, must: true, drawn: true, ends: said === "smallserial" });
   }
   while (!words.over) {
     if (words.takes(String.raw`CONSTRAINT\s+${PART}`) !== null) {
@@ -274,7 +297,8 @@ export function columnOf(definition, own = new Set()) {
     } else if (
       words.takes(String.raw`GENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY`) !== null
     ) {
-      Object.assign(column, { holds: SOME, must: true, drawn: true });
+      const ends = /^(?:smallint|int2)$/.test(said);
+      Object.assign(column, { holds: SOME, must: true, drawn: true, ends });
       const bounds = words.group() ?? "";
       column.odd ??= NUMBERED.test(bounds) ? undefined : `IDENTITY (${bounds})`;
     } else if (/^GENERATED\s+ALWAYS\s+AS\s*\(/i.test(words.text)) {

@@ -53,6 +53,21 @@ const FINE = Symbol("true or empty");
 const JSON_OF = new Map(
   ["object", "array", "string", "number", "boolean", "null"].map((kind) => [kind, Symbol(kind)]),
 );
+/** The two that hold nothing, which are written one way alone. */
+const EMPTY_JSON = new Map([
+  ["{}", Symbol("object")],
+  ["[]", Symbol("array")],
+]);
+/** Lists by how many values each holds, where that is known. */
+const LISTS = new Map();
+/** A list of so many values, and no more known of them. */
+function listOf(count) {
+  const list = LISTS.get(count) ?? Symbol(`a list of ${count}`);
+  LISTS.set(count, list);
+  return list;
+}
+/** How many values a list holds, or nothing where that is not known. */
+const sizeOf = (list) => [...LISTS].find(([, one]) => one === list)?.[0];
 // The rest are what they are: `null` for nothing, true and false, a number, a string.
 
 const known = (value) => typeof value !== "symbol";
@@ -183,6 +198,10 @@ function jsonOf(value) {
   if (typeof value !== "string") {
     return value;
   }
+  const empty = EMPTY_JSON.get(value);
+  if (empty !== undefined) {
+    return empty;
+  }
   let said;
   try {
     said = JSON.parse(value);
@@ -198,7 +217,7 @@ function jsonOf(value) {
  */
 const OF_NOTHING = Object.fromEntries(
   [
-    "abs btrim cardinality ceil ceiling date_part date_trunc floor initcap isfinite",
+    "abs btrim ceil ceiling date_part date_trunc floor initcap isfinite",
     "json_array_length json_typeof jsonb_array_length left lpad ltrim md5 regexp_replace repeat",
     "replace reverse right round rpad rtrim sign split_part starts_with strpos substr substring",
     "to_char translate trunc",
@@ -227,9 +246,19 @@ const CALLS = {
   ),
   lower: cased((text) => text.toLowerCase()),
   upper: cased((text) => text.toUpperCase()),
+  cardinality: ([value]) => {
+    const count = value === null ? null : sizeOf(value);
+    if (count === undefined) {
+      throw new Unreadable("cardinality");
+    }
+    return count;
+  },
   jsonb_typeof: ([value]) => {
-    const kind = [...JSON_OF].find(([, of]) => of === jsonOf(value))?.[0];
-    return kind ?? (value === null ? null : there(value) ? SOME : ANY);
+    const said = jsonOf(value);
+    const kind = [...JSON_OF].find(([, of]) => of === said)?.[0];
+    return [...EMPTY_JSON.values()].includes(said)
+      ? said.description
+      : (kind ?? (value === null ? null : there(value) ? SOME : ANY));
   },
   coalesce: (values) => {
     for (const value of values) {
@@ -249,13 +278,27 @@ const TEXTS = /^(?:text|varchar|character|char|bpchar|citext)$/;
 const BUILT_IN =
   /^(?:jsonb?|bytea|date|time|timetz|timestamp|timestamptz|interval|uuid|inet|cidr|macaddr|bit|money|xml|double|name|tsvector|tsquery)$/;
 
+/** How many values a list holds that is written as a text, where none of them is between quotes or a list itself. */
+function countedIn(text) {
+  const inside = /^\s*\{([^{}"\\]*)\}\s*$/.exec(text)?.[1];
+  return inside === undefined ? SOME : listOf(inside.trim() === "" ? 0 : inside.split(",").length);
+}
+
 /** What a value is as another type: a text stays itself as a text or as a type of the console's own, whose values are its words. */
 export function cast(value, type, isList) {
   if (value === null || !known(value)) {
-    return value === FINE ? ANY : value;
+    const written = [...EMPTY_JSON].find(([, empty]) => empty === value)?.[0];
+    return written !== undefined && TEXTS.test(type) && !isList
+      ? written
+      : value === FINE
+        ? ANY
+        : value;
   }
   if (/^jsonb?$/.test(type) && !isList && typeof value === "string") {
     return jsonOf(value);
+  }
+  if (isList && typeof value === "string") {
+    return countedIn(value);
   }
   if (isList || BUILT_IN.test(type)) {
     return SOME;
@@ -413,8 +456,13 @@ class Reader {
         const list = values ?? this.either();
         this.must(")");
         if (values === undefined) {
-          // An empty list answers yes or no even for nothing.
-          value = value === null && there(list) ? null : ANY;
+          // An empty list answers yes or no even for nothing, and what may be one either.
+          const count = list === null ? null : sizeOf(list);
+          if (count === 0) {
+            value = all;
+          } else {
+            value = count === null || (value === null && count > 0) ? null : ANY;
+          }
         } else {
           const answers = values.map((one) => compared(operator, value, one));
           value = all ? answers.reduce(and, true) : answers.reduce(or, false);

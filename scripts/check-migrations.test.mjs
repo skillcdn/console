@@ -876,6 +876,7 @@ test("refuses a check over new columns that a row of the release before fails, i
   const day = ['"made_on" date', '"made_by" uuid'];
   const number = (rest) => [`"weight" integer${rest}`];
   const word = (rest) => [`"kind" text${rest}`];
+  const tags = (given) => [`"tags" text[] DEFAULT ${given} NOT NULL`];
   const cases = [
     // It must be filled, however that is said.
     [day, '"made_on" is not null', [FAILS]],
@@ -900,8 +901,17 @@ test("refuses a check over new columns that a row of the release before fails, i
     [number(""), '"weight" between 1 and 9', []],
     [number(""), '"weight" not between 1 and 9', []],
     [number(""), '"weight" in (1, 2, 3) and "weight" % 2 = 0', []],
+    // A half is cut off, and the two bounds may stand in either order: neither is worked out.
+    [number(" DEFAULT 5"), '"weight" / 2 = 2.5', [UNSURE]],
+    [number(" DEFAULT 5"), '"weight" not between symmetric 9 and 1', [UNSURE]],
     [word(""), "\"kind\" = any (array['a', 'b']::text[])", []],
     [word(""), '"kind" like \'a%\' or length("kind") > 3', []],
+    [word(" DEFAULT 'none' NOT NULL"), "\"kind\" like 'task-%'", [UNSURE]],
+    [word(" DEFAULT 'none' NOT NULL"), "\"kind\" ilike 'task-%'", [UNSURE]],
+    [word(" DEFAULT 'none' NOT NULL"), "\"kind\" similar to 'task-%'", [UNSURE]],
+    // A letter may take more than one byte.
+    [word(" DEFAULT 'éé' NOT NULL"), 'octet_length("kind") <= 3', [FAILS]],
+    [word(" DEFAULT 'éé' NOT NULL"), 'length("kind") <= 3', []],
     // A default is held to the check as nothing is.
     [number(" DEFAULT 5"), '"weight" between 1 and 9', []],
     [number(" DEFAULT 0 NOT NULL"), '"weight" between 1 and 9', [FAILS]],
@@ -920,9 +930,30 @@ test("refuses a check over new columns that a row of the release before fails, i
     [word(""), 'btrim("kind") is not null', [FAILS]],
     [word(" DEFAULT 'a'"), "btrim(\"kind\") <> ''", [UNSURE]],
     [['"tags" text[]'], 'cardinality("tags") > 0', []],
+    // How many values a list holds is known of one that is written plainly, and of no other.
+    [tags("'{}'"), 'cardinality("tags") <= 20', []],
+    [tags("'{}'"), 'cardinality("tags") > 0', [FAILS]],
+    [tags("'{a,b}'"), 'cardinality("tags") = 2', []],
+    [tags("'{\"a,b\"}'"), 'cardinality("tags") = 1', [UNSURE]],
+    // Nothing is in an empty list, and that is an answer: no even for nothing.
+    [[...tags("'{}'"), '"chosen" text'], '"chosen" = any ("tags")', [FAILS]],
+    [[...tags("'{}'"), '"chosen" text'], 'not ("chosen" <> all ("tags"))', [FAILS]],
+    [[...tags("'{}'"), '"chosen" text'], '"chosen" <> all ("tags")', []],
+    [[...tags("array[]::text[]"), '"chosen" text'], '"chosen" = any ("tags")', [UNSURE]],
+    [[...tags("'{a}'"), '"chosen" text'], '"chosen" = any ("tags")', []],
+    [['"tags" text[]', '"chosen" text'], '"chosen" = any ("tags")', []],
+    // Two lists are put together though one is not there.
+    [['"tags" text[]'], "'a' = any (\"tags\" || array['b'])", [UNSURE]],
     // JSON is known by its kind, and by no more: another spelling may say the same.
     [["\"more\" jsonb DEFAULT '[]'::jsonb NOT NULL"], "jsonb_typeof(\"more\") = 'array'", []],
     [["\"more\" jsonb DEFAULT '{}' NOT NULL"], "jsonb_typeof(\"more\") = 'array'", [FAILS]],
+    [
+      ["\"more\" jsonb DEFAULT '{}' NOT NULL"],
+      'jsonb_typeof("more") = \'object\' and octet_length("more"::text) <= 16384',
+      [],
+    ],
+    [["\"more\" jsonb DEFAULT '[]' NOT NULL"], 'octet_length("more"::text) > 2', [FAILS]],
+    [['"more" jsonb DEFAULT \'{"a":1}\''], 'octet_length("more"::text) < 8', [UNSURE]],
     [
       ["\"more\" jsonb DEFAULT 'null'::jsonb"],
       '"more" is null or jsonb_typeof("more") = \'null\'',
@@ -1078,6 +1109,25 @@ test("refuses what changes how the release before writes or reads a column it ha
   const own = "ALTER TABLE tasks ADD COLUMN pin int NOT NULL DEFAULT 1;";
   assert.deepEqual(whats(`${own} ALTER TABLE tasks ALTER pin DROP NOT NULL;`), []);
   assert.deepEqual(whats(`${own} ALTER TABLE tasks ALTER pin SET DEFAULT 2;`), []);
+  // Filled by its default whichever statement says that it must be; and where that is not known, a
+  // mark says so inside a line too, as it does not of a column with no default.
+  const filled = (given, mark = "") =>
+    whats(
+      `ALTER TABLE tasks ADD pin int${given};\n${mark}ALTER TABLE tasks ALTER pin SET NOT NULL;`,
+      {
+        release: "0.9.2",
+        before: "0.9.1",
+      },
+    );
+  assert.deepEqual(filled(" DEFAULT 0"), []);
+  assert.deepEqual(filled(""), ["makes a column one that must be filled"]);
+  const since = "; ALTER TABLE tasks ALTER pin SET DEFAULT 0";
+  assert.deepEqual(filled(since), [
+    "makes a column one that must be filled, and cannot tell that its default does",
+  ]);
+  const why = "-- harmless: no row is written between the two statements, and the table is empty\n";
+  assert.deepEqual(filled(since, why), []);
+  assert.equal(filled("", why).length, 1);
   // Nobody tries a default before a row is written with it.
   const given = (type, value) =>
     whats(
@@ -1149,6 +1199,23 @@ test("refuses what changes how the release before writes or reads a column it ha
   );
 });
 
+test("refuses a column that numbers the rows of the release before in a smallint, where its numbers end", () => {
+  const ends = [
+    "adds a column that numbers the rows in a smallint, whose numbers end at 32767: from then on a release before writes no row",
+  ];
+  for (const [type, found] of [
+    ["smallserial NOT NULL", ends],
+    ["smallint GENERATED ALWAYS AS IDENTITY NOT NULL", ends],
+    ["int2 GENERATED BY DEFAULT AS IDENTITY", ends],
+    ["serial NOT NULL", []],
+    ["bigint GENERATED ALWAYS AS IDENTITY NOT NULL", []],
+  ]) {
+    assert.deepEqual(whats(`ALTER TABLE tasks ADD COLUMN "row" ${type};`), found, type);
+  }
+  // The release before writes no row of a table the release makes.
+  assert.deepEqual(whats('CREATE TABLE pins ("row" smallserial PRIMARY KEY);'), []);
+});
+
 test("passes a list as a default, whose commas part no action from the next", () => {
   assert.deepEqual(
     whats(
@@ -1192,6 +1259,23 @@ test("refuses an index over what a release before writes at any length, by the t
   assert.deepEqual(whats("CREATE INDEX i ON tasks USING gin (pins);"), []);
   assert.deepEqual(whats("CREATE INDEX i ON tasks USING gin (kinds);"), [LONG]);
   assert.deepEqual(whats("CREATE INDEX i ON tasks USING gist (id);"), [LONG]);
+  // Two that fit an index each by itself and not together, however the second is held in it.
+  const wide = schemaOf([
+    "CREATE TABLE tasks (id uuid, one varchar(500), other varchar(500), short varchar(99));",
+  ]);
+  const over = (definition, added = "") =>
+    whats(`${added}CREATE INDEX i ON tasks (${definition});`, { schema: wide });
+  for (const definition of ["one, other", "one) INCLUDE (other"]) {
+    assert.deepEqual(over(definition), [LONG], definition);
+  }
+  for (const definition of ["one", "id, one, short", "other, md5(one)"]) {
+    assert.deepEqual(over(definition), [], definition);
+  }
+  // A text of the later release beside one the release before may make longer, or may not.
+  const note = "ALTER TABLE tasks ADD note text; ";
+  assert.deepEqual(over("note, one", note), [LONG]);
+  assert.deepEqual(over("note, id", note), []);
+  assert.deepEqual(over("mark, one", "ALTER TABLE tasks ADD mark varchar(99); "), []);
   // What the release adds the release before does not write.
   assert.deepEqual(whats("ALTER TABLE tasks ADD note text; CREATE INDEX i ON tasks (note);"), []);
   assert.deepEqual(

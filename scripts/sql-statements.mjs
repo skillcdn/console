@@ -18,10 +18,10 @@ import {
 } from "./sql-conditions.mjs";
 import {
   columnOf,
+  fitTogether,
   groupAt,
   indexOf,
   isLittle,
-  isSmall,
   keyOf,
   mentions,
   namesOf,
@@ -535,6 +535,13 @@ function takenByColumn(name, definition, on, table, made) {
   if (column.must && column.holds === null && column.worked === undefined) {
     found.push(takes("adds a column that must be filled and has no default"));
   }
+  if (column.ends) {
+    found.push(
+      unread(
+        "adds a column that numbers the rows in a smallint, whose numbers end at 32767: from then on a release before writes no row",
+      ),
+    );
+  }
   if (column.worked !== undefined) {
     found.push(
       unread(
@@ -740,7 +747,14 @@ function takenByChange(name, change, table) {
     return [];
   }
   if (/^SET\s+NOT\s+NULL\b/i.test(change)) {
-    return [takes("makes a column one that must be filled")];
+    // Added in this release, with a default: the row of a release before is filled by it.
+    if (known?.holds === null || known === undefined) {
+      return [takes("makes a column one that must be filled")];
+    }
+    known.must = true;
+    return known.holds === ANY
+      ? [unread("makes a column one that must be filled, and cannot tell that its default does")]
+      : [];
   }
   if (/^DROP\s+DEFAULT\b/i.test(change)) {
     return [takes("takes the default from a column")];
@@ -926,18 +940,28 @@ function fits({ method, keys, beside }, table, types) {
         (added(name) ||
           type === "jsonb" ||
           by === "gin_trgm_ops" ||
-          (type.endsWith("[]") && isSmall(type.slice(0, -2))))
+          (type.endsWith("[]") && fitTogether([type.slice(0, -2)])))
       );
     });
   }
+  const names = [...keys.map(({ name }) => name).filter((name) => name !== undefined), ...beside];
+  const worked = keys.filter(({ name, worked }) => name === undefined && !isLittle(worked));
   return (
     method === "hash" ||
     (method === "btree" &&
-      beside.every((name) => added(name) || isSmall(types.get(name))) &&
-      keys.every(({ name, worked }) =>
-        name === undefined
-          ? isLittle(worked) || overAdded(worked, table)
-          : added(name) || isSmall(types.get(name)),
+      worked.every((key) => overAdded(key.worked, table)) &&
+      // What is worked out in little is as a number is; what else, as a text of any length.
+      fitTogether(
+        [
+          ...names.filter((name) => !added(name)).map((name) => types.get(name)),
+          ...keys
+            .filter(({ name }) => name === undefined)
+            .flatMap(({ worked: one }) => (isLittle(one) ? ["uuid", "uuid"] : [])),
+        ],
+        [
+          ...names.filter(added).map((name) => table.columns.get(name).type),
+          ...worked.map(() => "text"),
+        ],
       ))
   );
 }
