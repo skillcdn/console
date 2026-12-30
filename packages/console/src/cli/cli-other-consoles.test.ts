@@ -123,7 +123,8 @@ describe("the runner of an account that is signed in at another console (ADR-039
                 kind: "review",
                 followed: false,
                 readAt: null,
-                createdAt: "2030-12-31T08:00:00.000Z",
+                // After the runner first asked there: what waits from before is a number alone.
+                createdAt: new Date(STARTED + 20 * 60_000).toISOString(),
                 event: {
                   id: 7,
                   kind: "review.asked",

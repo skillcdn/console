@@ -12307,11 +12307,12 @@ async function otherConsolesOf(
   if (others.length > 0 && logins.length - others.length !== 1) {
     return undefined;
   }
-  return others.map(({ url, account, since, token }) => ({
+  return others.map(({ url, account, since, self, token }) => ({
     url,
     account,
     since,
-    client: clientOf({ ...io, fetch: answeredWithin(io.fetchApart?.() ?? io.fetch) }, url, token),
+    self,
+    client: clientOf({ ...io, fetch: io.fetchApart?.() ?? answeredWithin(io.fetch) }, url, token),
   }));
 }
 

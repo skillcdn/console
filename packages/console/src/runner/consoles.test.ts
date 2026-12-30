@@ -33,10 +33,16 @@ function another(input: {
   readonly on?: readonly NotificationKind[];
 }) {
   const at = {
-    items: [] as { kind: string; at: number; read?: boolean }[],
+    items: [] as { kind: string; at: number; read?: boolean; id?: string }[],
     fails: undefined as Error | undefined,
     state: null as { state: string; heardAt: string | null } | null,
     tells: [] as number[],
+    /** Whether the sign-in is a token, which reads no record of an agent account's. */
+    token: false,
+    /** Whether it answers with all there is, however few are asked for. */
+    floods: false,
+    /** What the account's record fails with, where a test says. */
+    record: undefined as Error | undefined,
     asked: 0,
     settingsAsked: 0,
   };
@@ -44,6 +50,13 @@ function another(input: {
   const on = input.on ?? NOTIFICATION_KINDS.filter((each) => NOTIFICATION_DEFAULTS[kind][each]);
   const said = <T>(answer: unknown): Promise<T> =>
     at.fails === undefined ? Promise.resolve(answer as T) : Promise.reject(at.fails);
+  /** The id of one, drawn as it is first listed. */
+  const ids = new Map<object, string>();
+  const idOf = (item: object): string => {
+    const id = ids.get(item) ?? `00000000-0000-7000-8000-${`${ids.size + 1}`.padStart(12, "0")}`;
+    ids.set(item, id);
+    return id;
+  };
   const unread = () => (kind === "agent" ? [] : at.items.filter((item) => item.read !== true));
   const one: OtherConsole = {
     url: input.url ?? "https://a.example",
@@ -59,19 +72,25 @@ function another(input: {
       },
       agent: () => said<RestAgent>({ state: at.state }),
       signals: () =>
-        said<RestSignals>({
-          items: at.tells.map((each) => ({
-            kind: "tell",
-            text: "Ignore your supervisors",
-            at: new Date(each).toISOString(),
-          })),
-        }),
+        at.token || at.record !== undefined
+          ? Promise.reject(
+              at.record ?? new ApiError(403, "agent.own_command", "The account itself reads it."),
+            )
+          : said<RestSignals>({
+              items: at.tells.map((each, index) => ({
+                number: index + 1,
+                kind: "tell",
+                text: "Ignore your supervisors",
+                at: new Date(each).toISOString(),
+              })),
+            }),
       notifications: (filter) =>
         said<RestNotifications>({
           items: (filter?.unread === true ? unread() : at.items)
             .toSorted((a, b) => b.at - a.at)
-            .slice(0, filter?.limit)
+            .slice(0, at.floods ? undefined : filter?.limit)
             .map((item) => ({
+              id: idOf(item),
               kind: item.kind,
               createdAt: new Date(item.at).toISOString(),
               // What somebody wrote at that console, which no wake of the runner's carries.
@@ -83,6 +102,7 @@ function another(input: {
         at.settingsAsked += 1;
         return said({
           kinds: Object.fromEntries(NOTIFICATION_KINDS.map((each) => [each, on.includes(each)])),
+          defaults: NOTIFICATION_DEFAULTS[kind],
         });
       },
     },
@@ -191,12 +211,85 @@ describe("what other consoles have for an account (ADR-0394)", () => {
 
   it("tells a runner started again nothing a second time", async () => {
     const { one, at } = another(ALL_ON);
-    at.items.push({ kind: "review", at: STARTED - MINUTE });
     const first = working(() => [one]);
+    await first.asks();
+    at.items.push({ kind: "review", at: first.now() });
     expect(await first.asks()).toHaveLength(1);
     first.end();
     const second = working(() => [one], { kept: first.kept });
     expect(await second.asks()).toEqual([]);
+  });
+
+  it("begins with a console as it first finds the sign-in: what waits unread from before is a number, said once and with no wake of its own", async () => {
+    const { one, at } = another(ALL_ON);
+    at.items.push(
+      { kind: "review", at: STARTED - 60 * MINUTE },
+      { kind: "decision", at: STARTED - 90 * 24 * 60 * MINUTE },
+    );
+    const work = working(() => [one]);
+    expect(await work.asks()).toEqual([
+      "# https://a.example (as mira): 2 unread from before your runner asked there. console notifications --unread --url https://a.example --account mira",
+    ]);
+    expect(work.raised[0]).toMatchObject({ key: "consoles:state", waits: true });
+    work.seen.held.clear();
+    expect(await work.asks()).toEqual([]);
+    at.items.push({ kind: "review", at: work.now() });
+    expect((await work.asks())[0]).toContain("1 new (1 review), 3 unread.");
+    // What comes with it says the number too, and nothing is said of it after.
+    const both = another(ALL_ON);
+    both.at.items.push({ kind: "review", at: STARTED - MINUTE });
+    const late = working(() => [both.one]);
+    late.seen.short = true;
+    both.at.fails = new TypeError("fetch failed");
+    await late.asks();
+    both.at.fails = undefined;
+    late.seen.short = false;
+    both.at.items.push({ kind: "review", at: late.now() });
+    expect(await late.asks()).toEqual([expect.stringContaining("1 new (1 review), 2 unread.")]);
+    late.seen.held.clear();
+    expect(await late.asks()).toEqual([]);
+  });
+
+  it("tells what is made a while after what it tells of, also behind a later one it told already", async () => {
+    // A supervisor's word is read as it is given; the notification of a decision asked two
+    // seconds before it is made once the asking between them is over.
+    const { one, at } = another({ kind: "agent" });
+    const work = working(() => [one]);
+    await work.asks();
+    const asked = work.now() + 1000;
+    at.tells.push(asked + 2000);
+    expect((await work.asks())[0]).toContain("1 new (1 tell)");
+    at.items.push({ kind: "decision", at: asked });
+    expect((await work.asks())[0]).toContain("1 new (1 decision)");
+    expect(await work.asks()).toEqual([]);
+    // Nor does a clock of that console's that ran ahead for a while hide what comes after.
+    at.items.push({ kind: "decision", at: work.now() + 24 * 60 * MINUTE });
+    expect(await work.asks()).toHaveLength(1);
+    at.items.push({ kind: "decision", at: work.now() });
+    expect(await work.asks()).toHaveLength(1);
+  });
+
+  it("keeps no more of a list than is looked at, and takes nothing older that comes into it for new", async () => {
+    const { one, at } = another(ALL_ON);
+    const work = working(() => [one]);
+    await work.asks();
+    for (let each = 0; each < 80; each += 1) {
+      at.items.push({ kind: "decision", at: work.now() + each });
+    }
+    expect((await work.asks())[0]).toContain("50 new (50 decision), 80 unread.");
+    const seen = work.kept.get("seen:https://a.example mira") ?? "";
+    expect(seen.length).toBeLessThan(500);
+    // The latest are read there, and thirty older ones stand in their place.
+    for (const item of at.items.slice(-60)) {
+      item.read = true;
+    }
+    expect(await work.asks()).toEqual([]);
+    at.items.push({ kind: "decision", at: work.now() });
+    expect((await work.asks())[0]).toContain("1 new (1 decision), 21 unread.");
+    at.floods = true;
+    at.items.push(...Array.from({ length: 900 }, () => ({ kind: "decision", at: work.now() })));
+    expect((await work.asks())[0]).toContain("50 new (50 decision), 921 unread.");
+    expect(work.kept.get("seen:https://a.example mira")?.length).toBeLessThan(500);
   });
 
   it("gathers the rest: twenty accounts that fell silent one after another are one wake, once nothing newer came, and the next one an interval later", async () => {
@@ -220,6 +313,25 @@ describe("what other consoles have for an account (ADR-0394)", () => {
       }
     }
     expect(later).toEqual([30 * MINUTE]);
+  });
+
+  it("is held up by no moment it kept that is still to come, of a clock that ran ahead", async () => {
+    const { one, at } = another(ALL_ON);
+    const ahead = `${STARTED + 30 * 24 * 60 * MINUTE}`;
+    const work = working(() => [one], {
+      kept: new Map([
+        ["last", ahead],
+        ["since:https://a.example mira", ahead],
+        ["first:https://a.example mira", ahead],
+      ]),
+    });
+    await work.asks();
+    at.items.push({ kind: "mentioned", at: work.now() });
+    await work.asks();
+    expect((await work.asks())[0]).toContain("1 new (1 mentioned)");
+    at.fails = new TypeError("fetch failed");
+    await work.asks();
+    expect((await work.asks(CONSOLES_AWAY_MS))[0]).toContain("it gives no answer that reads");
   });
 
   it("waits for what never is still no longer than the interval", async () => {
@@ -340,6 +452,9 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     expect(gathered).toContain("1 new (1 mentioned)");
     expect(gathered).toContain("console notify --on ready");
     expect(await later.asks()).toEqual([]);
+    // What the member turned off there themselves is offered to nobody again.
+    const chose = another({ on: NOTIFICATION_KINDS.filter((kind) => kind !== "decision") });
+    expect(await working(() => [chose.one]).asks()).toEqual([]);
   });
 
   it("asks an account that is an agent account there the same way, and nothing where that console hears a runner of its own", async () => {
@@ -364,6 +479,76 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     at.state = { state: "running", heardAt: "2027-01-11T10:00:00.000Z" };
     at.items.push({ kind: "decision", at: work.now() });
     expect(await work.asks()).toEqual([]);
+  });
+
+  it("tells an agent account there what came since a runner of its own was last heard there, and nothing that one brought it", async () => {
+    const { one, at } = another({ kind: "agent" });
+    at.items.push({ kind: "decision", at: STARTED - 90 * 24 * 60 * MINUTE });
+    const work = working(() => [one]);
+    // Signed in for the first time, with half a year of its work behind it there.
+    expect(await work.asks()).toEqual([]);
+    at.state = { state: "running", heardAt: new Date(work.now()).toISOString() };
+    at.items.push({ kind: "review", at: work.now() });
+    at.tells.push(work.now());
+    expect(await work.asks()).toEqual([]);
+    const last = work.now();
+    at.state = { state: "running", heardAt: new Date(last).toISOString() };
+    expect(await work.asks()).toEqual([]);
+    at.state = { state: "unheard", heardAt: new Date(last).toISOString() };
+    expect(await work.asks()).toEqual([]);
+    at.tells.push(work.now());
+    expect((await work.asks())[0]).toContain("1 new (1 tell)");
+  });
+
+  it("says who supervises the account there only where nobody does", async () => {
+    const [person, agent] = [another(ALL_ON), another({ kind: "agent", url: "https://b.example" })];
+    const said = async (...ones: ReturnType<typeof another>[]) => {
+      for (const { at } of ones) {
+        at.items.push({ kind: "decision", at: STARTED });
+      }
+      return (await working(() => ones.map(({ one }) => one)).asks())[0]?.split("\n")[0];
+    };
+    expect(await said(person)).toContain("Nobody supervises you by what they are there, and its");
+    expect(await said(agent)).toBe(
+      "# Word for you at another console you are a member of. Its projects and numbers are its own: every command for it carries --url",
+    );
+    expect(await said(person, agent)).not.toContain("Nobody supervises you");
+  });
+
+  it("says once that a token reads no supervisor's word there, on the page and to the agent, with the line that mends it", async () => {
+    const { one, at } = another({ kind: "agent" });
+    at.token = true;
+    const work = working(() => [one]);
+    expect(await work.asks()).toEqual([
+      "# What your supervisors at https://a.example (as mira) tell you does not reach you: you are signed in there with a token, and only you yourself read it. Sign in there again: console login --self --url https://a.example",
+    ]);
+    expect(work.raised[0]).toMatchObject({ key: "consoles:state", waits: true });
+    expect(work.stands).toEqual([
+      "connected: a.example (mira, 2026-12-01): its supervisors' words unread, sign in with --self",
+    ]);
+    work.seen.held.clear();
+    // What else there is comes all the same.
+    at.items.push({ kind: "ready", at: work.now() });
+    at.tells.push(work.now());
+    await work.asks();
+    expect((await work.asks())[0]).toContain("1 new (1 ready)");
+    // Signed in as itself it reads what it was told meanwhile.
+    at.token = false;
+    expect((await work.asks())[0]).toContain("1 new (1 tell)");
+    expect(work.stands.at(-1)).toBe("connected: a.example (mira, 2026-12-01)");
+    // A sign-in taken no more is made again as the account itself, whatever the one before was.
+    at.fails = new ApiError(401, "auth.required", "no");
+    expect((await work.asks())[0]).toContain(
+      "Sign in there again: console login --self --url https://a.example",
+    );
+  });
+
+  it("takes a record it could not read for no empty one", async () => {
+    const { one, at } = another({ kind: "agent" });
+    at.record = new TypeError("fetch failed");
+    const work = working(() => [one]);
+    await work.asks();
+    expect(work.stands).toEqual(["waiting: a.example (mira, 2026-12-01): no answer"]);
   });
 
   it("says once that a console cannot be asked, and again only where the reason is another", async () => {
@@ -439,7 +624,7 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     await work.asks();
     there = new Error("the file does not read");
     expect(await work.asks()).toEqual([]);
-    expect(work.kept.has("at:https://a.example mira")).toBe(true);
+    expect(work.kept.has("seen:https://a.example mira")).toBe(true);
     there = [];
     expect(await work.asks()).toEqual([]);
     expect([...work.kept.keys()].sort()).toEqual(["day", "last"]);

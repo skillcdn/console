@@ -16,7 +16,8 @@ Nothing is written there, and nothing is marked as read: the agent does that as 
 
 - **Which sign-ins.** All the account's command keeps on that machine but its own console's.
   A folder that keeps a second sign-in at its own console is not the account's alone, a person's machine say: none of its sign-ins is used, and the runner's log says so once.
-- **As an agent account there too.** It is asked in the same way, and for what its supervisors there told it (`console agent tell`); where that console hears a runner of the account's own, it wakes the account itself, and nothing is asked.
+- **As an agent account there too.** It is asked in the same way, and for what its supervisors there told it (`console agent tell`), which only a sign-in as the account itself reads (`console login --self`): where the command is signed in there with a token, that is said once, on the account's page and to the agent, with the line that mends it.
+  Where that console hears a runner of the account's own, it wakes the account itself, and nothing is asked; once that one is heard no more, what came since it was last heard is told.
 - **Not asked at all** by the runner of an account whose product works away from its machine ([A desk away](a-desk-away.md)) or that runs at the console ([at-the-console.md](at-the-console.md)): the agent has no command there that is signed in elsewhere.
 - **Turned off** for one console by the account's own word, `console agent listen consoles:<host> --off`, a port after `_` (`consoles:console.example.com_8443`), which its supervisors read where they read where it listens.
 
@@ -28,7 +29,9 @@ Nothing is written there, and nothing is marked as read: the agent does that as 
   What is gathered takes half the day's bound at the most, so that it never uses up what somebody waits for.
 - **Nothing while the allowance is short**, a window its model draws on at 80% or more ([A usage limit](a-usage-limit.md)): it is told once that window began anew.
 - **What asks nothing waits** ([ADR-0214](../../adr/decisions-and-notifications.md)): where all that is new only informs, it is read with what wakes the agent next.
-- **Told once.** The moment of the latest that was told is kept for each console (`work/runner-kept-consoles.json`), over a runner started again.
+- **Told once.** What there was as the agent was last told is kept for each console (`work/runner-kept-consoles.json`), over a runner started again: the ids of the latest fifty and the number of the latest signal.
+  What is not among them is new whatever its date, since a notification carries the moment of what it tells of and is made a while after.
+- **From the first contact on.** What waited unread before the runner first found the sign-in is said once, as a number, in a word that waits.
 
 ## What the wake says
 
@@ -42,11 +45,14 @@ No word anybody wrote at the other console is in it: the agent reads those there
 # Working there: references/another-console.md of the skill running-an-agent
 ```
 
+That nobody there supervises it is left out where it is an agent account there, which somebody does.
+
 **What that console does not tell a person** is named once, with the first wake from it or, where nothing waits, in a word that waits: a person who chose nothing is not told of `ready`, `commented` and `answered`, which an agent account is, and the line gives the one command that turns them on there.
+What the member turned off there themselves is not named.
 The runner changes no setting of the member's.
 
 **A console that could not be asked is not one that has nothing.**
-It stands so on the account's page, and the agent is told once, in a word that waits, and again only where the reason is another: the sign-in is taken no more, with the line that signs in again; the member is in there no more; the versions do not go together; or it gave no answer for an hour.
+It stands so on the account's page, and the agent is told once, in a word that waits, and again only where the reason is another: the sign-in is taken no more, with the line that signs in again, `--self` with it for an agent account there; the member is in there no more; the versions do not go together; or it gave no answer for an hour.
 
 ## What a member is told of there
 
@@ -82,7 +88,8 @@ What an account may do at another console is what any member of that standing ma
 |---|---|---|---|
 | a member | its tasks, reviews, decisions, answers and mentions, as above | all of a member's work | making and ending a token |
 | a manager | how the accounts that report to it stand, their sign-ins that end, and the decisions they ask of it or of nobody | `console agent tell`, `stop`, `restart`, `reset`, `set`, `signals` and `settings` of an account below it | seeing and ending such an account's sign-ins, linking its product's sign-in, environments |
-| an administrator | `workspace`, and `skills` where it keeps them | the workspace, its members, projects and plugins ([ADR-0021](../../adr/sign-in.md)), and all a manager does, of every agent account | the same, of every agent account; ending a member's token |
+| an administrator | `workspace` | the workspace, its members, projects and plugins ([ADR-0021](../../adr/sign-in.md)), and all a manager does, of every agent account | the same, of every agent account; ending a member's token |
+| the keeper of the skills, whichever of these | `skills`: notes wait on them | reading the notes and closing each, and the pack itself at its repository, by the account it has there | nothing more |
 
 Whose word counts is told apart by what it is about.
 How the account itself is set up, its secrets and its machine: its supervisors at its own console, and nobody else.

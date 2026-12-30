@@ -49,6 +49,8 @@ export interface OtherConsole {
   readonly account: string | undefined;
   /** When the command was signed in there. */
   readonly since: string | undefined;
+  /** Whether it is signed in there as the account itself (`login --self`), and not with a token. */
+  readonly self?: boolean | undefined;
   readonly client: Pick<
     ConsoleClient,
     "me" | "agent" | "signals" | "notifications" | "notificationSettings" | "writers"
@@ -98,6 +100,11 @@ const FAULTS = {
   away: ["no answer", "it gives no answer that reads"],
 } as const;
 type Fault = keyof typeof FAULTS;
+/** What is kept of a console whose supervisors' words the sign-in there does not read, where a fault is. */
+const DEAF = "deaf";
+const DEAF_THERE = "its supervisors' words unread, sign in with --self";
+/** How the console refuses an account's record to a token the account made. */
+const NOT_ITSELF = "agent.own_command";
 
 const FAULT_OF: Readonly<Record<string, Fault>> = {
   "auth.required": "sign_in",
@@ -108,23 +115,51 @@ const FAULT_OF: Readonly<Record<string, Fault>> = {
   "console.outdated": "version",
 };
 
-function faultOf(error: unknown): Fault {
-  const code =
-    typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+const codeOf = (error: unknown): string =>
+  typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+
+const faultOf = (error: unknown): Fault => {
+  const code = codeOf(error);
   return Object.hasOwn(FAULT_OF, code) ? (FAULT_OF[code] ?? "away") : "away";
+};
+
+/**
+ * What a console had for the account as the agent was last told of it, or had nothing new to be
+ * told: what is not among it is new, whatever its date, since a notification is made a while
+ * after what it tells of and carries the moment of that.
+ */
+interface Seen {
+  /** The number of the latest signal in the account's record there. */
+  readonly signal: number;
+  /** Nothing dated before this is new: the first contact, or the oldest of as many as are looked at. */
+  readonly since: number;
+  /** The notifications there were, each by the end of its id. */
+  readonly ids: readonly string[];
 }
+
+const seenOf = (kept: string | undefined): Seen | undefined => {
+  const [, signal, since, ids] = /^(\d{1,16}) (\d{1,16}) ([\w,]*)$/.exec(kept ?? "") ?? [];
+  return ids === undefined
+    ? undefined
+    : { signal: Number(signal), since: Number(since), ids: ids.split(",") };
+};
+const seenAs = ({ signal, since, ids }: Seen): string => `${signal} ${since} ${ids.join(",")}`;
+/** A notification by the end of its id, which is drawn by chance: its beginning is a moment. */
+const markOf = (id: string): string => id.replace(/\W/g, "").slice(-8);
 
 /** What one console had for the account. */
 interface Found {
   readonly one: OtherConsole;
   /** Whether the account is an agent account there: it reads all it was told as read. */
   readonly agent: boolean;
+  /** Whether it is one whose supervisors' words there the sign-in does not read. */
+  readonly deaf: boolean;
   readonly unread: number;
-  /** The kinds of those the agent was not told of. */
-  readonly fresh: readonly string[];
-  /** The moment of the latest there is, in milliseconds. */
-  readonly latest: number;
-  /** The kinds an agent account is told of by itself, and this member there is not. */
+  /** What the agent was not told of, by kind. */
+  readonly fresh: readonly { readonly kind: string; readonly mark: string }[];
+  /** What there is, to be kept once the agent was told. */
+  readonly seen: Seen;
+  /** The kinds an agent account is told of by itself, and a person there who chose nothing is not. */
   readonly off: readonly NotificationKind[];
 }
 
@@ -170,9 +205,10 @@ const waitsOf = (kind: string): boolean =>
   NOTIFICATION_KINDS.some((one) => one === kind && notificationWaits(one));
 
 /** How many of each kind, those that wait for an answer first; a kind this package does not have is not named. */
-function kindsSaid(kinds: readonly string[]): string {
+function kindsSaid(fresh: Found["fresh"]): string {
   const counts = new Map<string, number>();
-  for (const kind of [...kinds].sort((a, b) => Number(AT_ONCE.has(b)) - Number(AT_ONCE.has(a)))) {
+  const kinds = fresh.map((one) => one.kind);
+  for (const kind of kinds.sort((a, b) => Number(AT_ONCE.has(b)) - Number(AT_ONCE.has(a)))) {
     const name = kind === TELL || NOTIFICATION_KINDS.some((one) => one === kind) ? kind : "other";
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
@@ -186,15 +222,20 @@ const offSaid = ({ one, off }: Found): string =>
 /** What reads what is new at one console: its notifications, and what a supervisor there told the account. */
 const readsOf = ({ one, agent, fresh }: Found): string =>
   [
-    ...(fresh.some((kind) => kind !== TELL)
+    ...(fresh.some(({ kind }) => kind !== TELL)
       ? [lineFor(one, `console notifications${agent ? "" : " --unread"}`)]
       : []),
-    ...(fresh.includes(TELL) ? [lineFor(one, "console agent signals me")] : []),
+    ...(fresh.some(({ kind }) => kind === TELL) ? [lineFor(one, "console agent signals me")] : []),
   ].join(" and ");
 
 function newsSaid(fresh: readonly Found[]): string[] {
   return [
-    "Word for you at another console you are a member of. Nobody supervises you by what they are there, and its projects and numbers are its own: every command for it carries --url",
+    // An agent account there has a supervisor there, in what it does at that console.
+    `Word for you at another console you are a member of. ${
+      fresh.some((found) => found.agent)
+        ? "Its"
+        : "Nobody supervises you by what they are there, and its"
+    } projects and numbers are its own: every command for it carries --url`,
     ...fresh.flatMap((found) => [
       `${whereSaid(found.one)}: ${found.fresh.length} new (${kindsSaid(found.fresh)})${found.agent ? "" : `, ${found.unread} unread`}. ${readsOf(found)}`,
       ...(found.off.length === 0 ? [] : [offSaid(found)]),
@@ -203,12 +244,21 @@ function newsSaid(fresh: readonly Found[]): string[] {
   ];
 }
 
-const faultSaid = (one: OtherConsole, fault: Fault): string =>
+/** The line that signs in there: as the account itself where it is an agent account there too, whose supervisors' words no token reads. */
+const loginSaid = (one: OtherConsole, itself: boolean): string =>
+  `Sign in there again: ${lineToRun(`console login${itself ? " --self" : ""} --url ${one.url}`)}`;
+
+const faultSaid = (one: OtherConsole, fault: Fault, itself: boolean): string =>
   `Your runner cannot ask ${whereSaid(one)} whether it has word for you: ${FAULTS[fault][1]}${
-    fault === "sign_in"
-      ? `. Sign in there again: ${lineToRun(`console login --url ${one.url}`)}`
-      : ""
+    fault === "sign_in" ? `. ${loginSaid(one, itself)}` : ""
   }`;
+
+const deafSaid = (one: OtherConsole): string =>
+  `What your supervisors at ${whereSaid(one)} tell you does not reach you: you are signed in there with a token, and only you yourself read it. ${loginSaid(one, true)}`;
+
+/** What waits there from before the runner first asked that console: a number, said once. */
+const beforeSaid = ({ one, unread }: Found): string =>
+  `${whereSaid(one)}: ${unread} unread from before your runner asked there. ${lineFor(one, "console notifications --unread")}`;
 
 /** What is kept of a number, nothing where it does not read as one. */
 const numberOf = (value: string | undefined): number =>
@@ -217,33 +267,45 @@ const numberOf = (value: string | undefined): number =>
 /** What one console has for the account, asked of it alone. Of what it says, numbers, moments and names of kinds are read. */
 async function look(
   one: OtherConsole,
-  told: number,
+  before: Seen,
   offKnown: boolean,
   signal: AbortSignal,
 ): Promise<Found | Fault> {
-  const none = { one, agent: true, unread: 0, fresh: [], latest: told, off: [] };
   try {
     const me = await one.client.me(signal);
     if (me.person === null) {
       return "sign_in";
     }
     const agent = me.person.kind === "agent";
-    const later = (at: string): boolean => Date.parse(at) > told;
-    const tells: string[] = [];
+    let { signal: latest, since } = before;
+    let deaf = false;
+    const tells: Found["fresh"][number][] = [];
     if (agent && typeof me.person.handle === "string") {
-      // With a runner that console hears of its own, the account is woken by it.
+      // With a runner that console hears of its own, the account is woken by it: what came until
+      // that one was last heard is told.
       const { state } = await one.client.agent(me.person.handle, signal);
-      if (state !== null && state.heardAt !== null && state.state !== "unheard") {
-        return none;
+      const heardAt = state?.heardAt ?? null;
+      if (heardAt !== null && state?.state !== "unheard") {
+        return { one, agent, deaf, unread: 0, fresh: [], seen: before, off: [] };
       }
+      since = Math.max(since, heardAt === null ? 0 : Date.parse(heardAt));
       // What its supervisors there told it is no notification. Its record is read with a
       // sign-in as the account itself, and with a token it made it is not.
       const { items } = await one.client
         .signals("me", { limit: LOOKED_AT }, signal)
-        .catch(() => ({ items: [] }));
-      tells.push(
-        ...items.flatMap((item) => (item.kind === TELL && later(item.at) ? [item.at] : [])),
-      );
+        .catch((error: unknown) => {
+          if (codeOf(error) !== NOT_ITSELF) {
+            throw error;
+          }
+          deaf = true;
+          return { items: [] };
+        });
+      for (const { kind, number, at } of items.slice(0, LOOKED_AT)) {
+        if (kind === TELL && number > before.signal && Date.parse(at) >= since) {
+          tells.push({ kind, mark: `${number}` });
+        }
+        latest = Math.max(latest, number);
+      }
     }
     const unread = me.notifications?.unread ?? 0;
     // What an agent account is told is read as it is made, and so its latest are asked for.
@@ -251,23 +313,39 @@ async function look(
       agent || unread > 0
         ? (await one.client.notifications({ unread: !agent, limit: LOOKED_AT }, signal)).items
         : [];
-    const fresh = items.filter((item) => later(item.createdAt));
-    const kinds =
-      agent || offKnown ? undefined : (await one.client.notificationSettings(signal)).kinds;
+    // No more of a list than was asked for, whatever it holds.
+    const all = items.slice(0, LOOKED_AT).map(({ id, kind, createdAt }) => ({
+      kind,
+      mark: markOf(id),
+      at: Date.parse(createdAt),
+    }));
+    const settings = agent || offKnown ? undefined : await one.client.notificationSettings(signal);
     return {
       one,
       agent,
+      deaf,
       unread,
-      fresh: [...tells.map(() => TELL), ...fresh.map((item) => item.kind)],
-      latest: Math.max(
-        told,
-        ...[...tells, ...fresh.map((item) => item.createdAt)].map((at) => Date.parse(at)),
-      ),
+      fresh: [...tells, ...all.filter(({ mark, at }) => !before.ids.includes(mark) && at >= since)],
+      seen: {
+        signal: latest,
+        // Of a list that holds every one there is, whatever is not in it is new when it comes;
+        // of a record that was not read, nothing from before the first contact.
+        since: deaf
+          ? before.since
+          : all.length < LOOKED_AT
+            ? 0
+            : Math.min(...all.map(({ at }) => at)),
+        ids: all.map(({ mark }) => mark),
+      },
+      // What the member turned off there by their own choice is no news to them.
       off:
-        kinds === undefined
+        settings === undefined
           ? []
           : NOTIFICATION_KINDS.filter(
-              (kind) => NOTIFICATION_DEFAULTS.agent[kind] && kinds[kind] === false,
+              (kind) =>
+                NOTIFICATION_DEFAULTS.agent[kind] &&
+                settings.kinds[kind] === false &&
+                settings.defaults[kind] === false,
             ),
     };
   } catch (error) {
@@ -286,8 +364,9 @@ async function look(
  *   what somebody waits for.
  * - Nothing while a window of the product's allowance is near its limit (`short`), and what asks
  *   nothing of the agent in a wake that begins no turn (ADR-0214).
- * - Told once: the moment of the latest that was told is kept for each console, and nothing is
- *   marked as read there, which the agent does as it reads.
+ * - Told once: what there was is kept for each console (`Seen`), and nothing is marked as read
+ *   there, which the agent does as it reads. A first contact begins as the runner first finds
+ *   the sign-in: what waits unread from before is a number, said once.
  * - A console that could not be asked is none that has nothing: it stands so on the account's
  *   page, and the agent is told once, and again only where the reason is another.
  */
@@ -326,6 +405,17 @@ function passOf(
   const { kept } = host;
   const now = (): number => host.now?.() ?? 0;
   const nameOf = (one: OtherConsole): string => `${one.url} ${one.account ?? ""}`.slice(0, 180);
+  /** Keeps a word under a name, and nothing where it stands there already: what is kept is written down where it changed. */
+  const keep = (name: string, value: string): void => {
+    if (kept.get(name) !== value) {
+      kept.set(name, value);
+    }
+  };
+  /** A moment that was kept; nothing where none was, or where it is still to come: the machine's clock was ahead as it was written. */
+  const momentOf = (name: string): number => {
+    const at = numberOf(kept.get(name));
+    return at > now() ? 0 : at;
+  };
   /** What the last asking found new, and since when something is: what is gathered waits until it is still. */
   let before = { of: "", since: 0 };
   /** Whether the page has a line of this source: none while there was never a console to ask. */
@@ -334,7 +424,7 @@ function passOf(
   /** Whether what is new is told now. */
   const due = (fresh: readonly Found[], kinds: readonly string[]): boolean => {
     const of = fresh
-      .map((each) => `${nameOf(each.one)} ${each.latest} ${each.fresh.length}`)
+      .map((each) => [nameOf(each.one), ...each.fresh.map(({ mark }) => mark)].join(" "))
       .join("\n");
     const still = of === before.of;
     before = { of, since: before.of === "" ? now() : before.since };
@@ -345,8 +435,7 @@ function passOf(
     const atOnce = kinds.some((kind) => AT_ONCE.has(kind));
     return (
       told() < (atOnce ? day : Math.ceil(day / 2)) &&
-      (atOnce ||
-        (now() - numberOf(kept.get("last")) >= every && (still || now() - before.since >= every)))
+      (atOnce || (now() - momentOf("last") >= every && (still || now() - before.since >= every)))
     );
   };
   const today = (): number => Math.floor(now() / 86_400_000);
@@ -377,7 +466,7 @@ function passOf(
     // What is kept of a console goes with the sign-in there.
     const names = new Set(all.map(nameOf));
     for (const name of [...kept.keys()]) {
-      const [, of] = /^(?:at|off|fault|since):(.*)$/s.exec(name) ?? [];
+      const [, of] = /^(?:seen|first|agent|off|fault|since):(.*)$/s.exec(name) ?? [];
       if (of !== undefined && !names.has(of)) {
         kept.delete(name);
       }
@@ -391,7 +480,7 @@ function passOf(
     stood = true;
     const off = new Set(host.listens().flatMap((word) => (word.off ? [word.conversation] : [])));
     const found: Found[] = [];
-    const faults: { readonly one: OtherConsole; readonly fault: Fault }[] = [];
+    const faults: { readonly one: OtherConsole; readonly fault: Fault | typeof DEAF }[] = [];
     const said: string[] = [];
     let failing = false;
     for (const one of all) {
@@ -400,9 +489,13 @@ function passOf(
         said.push(standsAs(one, "off"));
         continue;
       }
+      const seen = seenOf(kept.get(`seen:${name}`));
+      if (seen === undefined && momentOf(`first:${name}`) === 0) {
+        kept.set(`first:${name}`, `${now()}`);
+      }
       const looked = await look(
         one,
-        numberOf(kept.get(`at:${name}`)),
+        seen ?? { signal: 0, since: momentOf(`first:${name}`), ids: [] },
         kept.has(`off:${name}`),
         signal,
       );
@@ -410,18 +503,23 @@ function passOf(
         return;
       }
       if (typeof looked !== "string") {
-        said.push(standsAs(one));
-        kept.delete(`fault:${name}`);
+        said.push(standsAs(one, looked.deaf ? DEAF_THERE : undefined));
+        if (!looked.deaf) {
+          kept.delete(`fault:${name}`);
+        } else if (kept.get(`fault:${name}`) !== DEAF) {
+          faults.push({ one, fault: DEAF });
+        }
         kept.delete(`since:${name}`);
+        keep(`agent:${name}`, looked.agent ? "yes" : "no");
         found.push(looked);
         continue;
       }
       failing = true;
       said.push(standsAs(one, FAULTS[looked][0]));
-      if (!kept.has(`since:${name}`)) {
+      if (momentOf(`since:${name}`) === 0) {
         kept.set(`since:${name}`, `${now()}`);
       }
-      const lasts = now() - numberOf(kept.get(`since:${name}`)) >= CONSOLES_AWAY_MS;
+      const lasts = now() - momentOf(`since:${name}`) >= CONSOLES_AWAY_MS;
       if (kept.get(`fault:${name}`) !== looked && (looked !== "away" || lasts)) {
         faults.push({ one, fault: looked });
       }
@@ -429,7 +527,15 @@ function passOf(
     host.stands(failing ? "waiting" : "connected", standsLine(said));
 
     const fresh = found.filter((each) => each.fresh.length > 0);
-    const kinds = fresh.flatMap((each) => each.fresh);
+    const kinds = fresh.flatMap((each) => each.fresh.map(({ kind }) => kind));
+    for (const each of found) {
+      if (each.fresh.length === 0) {
+        keep(`seen:${nameOf(each.one)}`, seenAs(each.seen));
+      }
+      if (each.fresh.length === 0 && each.unread === 0) {
+        kept.delete(`first:${nameOf(each.one)}`);
+      }
+    }
     const tell = due(fresh, kinds);
     if (tell) {
       const waits = kinds.every(waitsOf);
@@ -437,22 +543,36 @@ function passOf(
         before = { of: "", since: 0 };
         kept.set("last", `${now()}`);
         kept.set("day", `${today()}:${told() + 1}`);
-        for (const { one, latest } of fresh) {
-          kept.set(`at:${nameOf(one)}`, `${latest}`);
+        for (const { one, seen } of fresh) {
+          kept.set(`seen:${nameOf(one)}`, seenAs(seen));
           kept.set(`off:${nameOf(one)}`, "said");
+          // With them went the number of all that is unread there.
+          kept.delete(`first:${nameOf(one)}`);
         }
       }
     }
-    // What asks nothing now: a console that cannot be asked, and what one tells this member
-    // nothing of, where nothing new waits there whose wake will say so.
+    // What asks nothing now: a console that cannot be asked, and where nothing new waits there
+    // whose wake will say so, what one tells this member nothing of and what waits from before.
     const unsaid = found.filter((each) => each.off.length > 0 && each.fresh.length === 0);
+    const old = found.filter(
+      (each) => each.fresh.length === 0 && kept.has(`first:${nameOf(each.one)}`),
+    );
     for (const { one, off: none } of found) {
       if (none.length === 0) {
-        kept.set(`off:${nameOf(one)}`, "said");
+        keep(`off:${nameOf(one)}`, "said");
       }
     }
     const state = [
-      ...faults.map((each) => faultSaid(each.one, each.fault)),
+      ...faults.map(({ one, fault }) =>
+        fault === DEAF
+          ? deafSaid(one)
+          : faultSaid(
+              one,
+              fault,
+              (kept.get(`agent:${nameOf(one)}`) ?? (one.self && "yes")) === "yes",
+            ),
+      ),
+      ...old.map(beforeSaid),
       ...unsaid.map(offSaid),
     ];
     if (state.length > 0 && (await raise(STATE_KEY, state, true))) {
@@ -461,6 +581,9 @@ function passOf(
       }
       for (const { one } of unsaid) {
         kept.set(`off:${nameOf(one)}`, "said");
+      }
+      for (const { one } of old) {
+        kept.delete(`first:${nameOf(one)}`);
       }
     }
   };

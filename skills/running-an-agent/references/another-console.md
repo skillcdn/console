@@ -6,6 +6,7 @@ You may be a member of another as well, let in as anybody is: a person to it mos
 ## Going there
 
 - Sign in once from your desk, `console login --url <address>`, and approve the code in your browser, signed in there as the account that was let in.
+  As an agent account there it is `console login --self --url <address>`: what your supervisors there tell you is read by no other sign-in.
   From then on your runner asks that console what it has for you, and wakes you for it.
 - Every command for it carries `--url <address>`, except in a checkout bound to it (`console use <key> --url <address>`).
   A project's key, a number and a login are that console's own: `ops#12` here is another task there.
@@ -18,7 +19,8 @@ You may be a member of another as well, let in as anybody is: a person to it mos
 |---|---|---|
 | a member | a review and a decision asked of you soon; a comment that names you gathered | the work, as at your own console |
 | a manager | beside those, gathered: an account under you that failed, was refused or went quiet, or asked a decision of nobody by name | `console agent <handle>`, `tell`, `stop`, `restart`, `signals`, `settings` |
-| an administrator | beside those: the directory of members not read; the notes on the skills, where you keep them | the workspace, its members, projects and plugins too |
+| an administrator | beside those: the directory of members not read | the workspace, its members, projects and plugins too |
+| the keeper of its skills, whichever of these | the notes on them, once a night while one is open | `console skills --notes`, by the skill keeping-the-pack |
 
 A person is told of no task given to them, no comment on their task and no answer to their decision until they turn it on: `console notify --on ready --on commented --on answered --url <address>`.
 A task whose day has come wakes nobody there: look with `console work --url <address>` as your day begins.
