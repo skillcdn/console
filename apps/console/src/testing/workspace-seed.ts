@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   agentPath,
   REST_ROUTES,
@@ -127,6 +127,8 @@ export interface Seeded {
   readonly mark: string;
   /** The digest of the picture its project is known by, which is another at each. */
   readonly icon: string;
+  /** The digests of the bytes of every picture that was handed in here: its own, and one both have. */
+  readonly pictures: readonly string[];
   /** The workspace's administrator, who may do everything a person may. */
   readonly ada: SignedIn;
   /** The agent account, with its runner's session as `command`. */
@@ -136,6 +138,10 @@ export interface Seeded {
   /** What another workspace is asked for: this one's own, and never a name both have. */
   readonly only: Refs;
 }
+
+/** The digest a file is kept under, of its bytes. */
+export const sha256Of = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
 
 /** The value of the secret an account keeps, carrying the workspace's mark: invented, and nobody's. */
 export const secretOf = (mark: string): string => `${mark}-not-a-real-password`;
@@ -565,5 +571,16 @@ export async function seedWorkspace(
       throw new Error(`${row.slug} was seeded with no ${kind}`);
     }
   }
-  return { row, host, origin, mark, icon, ada, mira, refs, only: { ...refs, ...own } };
+  return {
+    row,
+    host,
+    origin,
+    mark,
+    icon,
+    pictures: [drawn.bytes, picture.bytes].map(sha256Of),
+    ada,
+    mira,
+    refs,
+    only: { ...refs, ...own },
+  };
 }

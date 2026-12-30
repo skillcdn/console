@@ -14,6 +14,8 @@ export interface Answered {
   readonly status: number;
   readonly headers: IncomingHttpHeaders;
   readonly text: string;
+  /** The body as it came: what a picture is compared by. */
+  readonly bytes: Buffer;
   /** The body read as JSON. */
   json(): unknown;
 }
@@ -99,11 +101,13 @@ export async function serveWorkspaces(
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
           response.on("error", reject);
           response.on("end", () => {
-            const text = Buffer.concat(chunks).toString("utf8");
+            const bytes = Buffer.concat(chunks);
+            const text = bytes.toString("utf8");
             resolve({
               status: response.statusCode ?? 0,
               headers: response.headers,
               text,
+              bytes,
               json: () => JSON.parse(text) as unknown,
             });
           });

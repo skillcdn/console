@@ -18,7 +18,7 @@ import { unitConfigOf } from "./tenancy/units.js";
 import { unservedOver } from "./tenancy/unserved.js";
 import { startWorkspacesWorker } from "./tenancy/worker.js";
 import { bearer, formOf } from "./testing/api.js";
-import { pngOf, quarters } from "./testing/picture-pixels.js";
+import { pngOf, quarters, type Rgba } from "./testing/picture-pixels.js";
 import { listenToBodies } from "./testing/workspace-bodies.js";
 import { atWorkspace, plantFor } from "./testing/workspace-jobs.js";
 import { signedInTo } from "./testing/workspace-people.js";
@@ -45,6 +45,7 @@ import {
   type Refs,
   type Seeded,
   seedWorkspace,
+  sha256Of,
 } from "./testing/workspace-seed.js";
 import { workspacesOf } from "./testing/workspaces.js";
 import { type Answered, type Serving, serveWorkspaces } from "./testing/workspaces-api.js";
@@ -282,6 +283,7 @@ async function answerOnce(
       status: stream.status,
       headers: stream.headers,
       text: said,
+      bytes: Buffer.from(said),
       json: () => JSON.parse(said),
     };
   }
@@ -532,6 +534,7 @@ describe("two workspaces of one deployment, seeded alike", () => {
     const failed: string[] = [];
     const told: string[] = [];
     const mute = new Set<string>();
+    const shown = new Set<string>();
     const logged = serving.lines.length;
     const answer = async (of: Seeded, route: Route): Promise<void> => {
       const { asking } = await askingFor(route, of.refs, of);
@@ -545,6 +548,15 @@ describe("two workspaces of one deployment, seeded alike", () => {
       told.push(
         ...foreignIn(answered, of === acme ? globex : acme).map((word) => `${route.key}: ${word}`),
       );
+      // A picture says nothing of whose it is but by its bytes: the tag and the name beside them
+      // are read from the workspace's rows, and the bytes come another way.
+      if (/^image\//.test(answered.headers["content-type"] ?? "")) {
+        const picture = sha256Of(answered.bytes);
+        shown.add(picture);
+        if (!of.pictures.includes(picture)) {
+          told.push(`${route.key}: a picture that nobody handed in at ${of.row.slug}`);
+        }
+      }
       // By the same words its own is known: an answer that has none would hide the other's.
       const says = foreignIn(answered, of).length > 0;
       if (says && anyones !== undefined) {
@@ -563,6 +575,9 @@ describe("two workspaces of one deployment, seeded alike", () => {
       },
     );
     expect(told).toEqual([]);
+    expect(shown, "every picture of both is answered as one").toEqual(
+      new Set([...acme.pictures, ...globex.pictures]),
+    );
     expect(
       [...mute].sort(),
       "says nothing of whose it is: give the seed something of it that is another at each, or say in GIVEN why it is `anyones`",
@@ -784,11 +799,12 @@ describe("what is no route", () => {
         const id = (kept.json() as { files: { id: string }[] }).files.at(-1)?.id ?? "";
         return `${inProject(of.refs.project, "docs", of.refs.doc, "files", id)}?preview=512`;
       };
+      /** Its preview, as the bytes that were answered. */
       const drawn = async (of: Seeded, bytes: Uint8Array): Promise<string> => {
         const path = await fileAt(of, bytes);
         const answered = await serving.ask(of.host, path, { headers: { cookie: of.ada.cookie } });
         expect([answered.status, answered.headers["x-preview"]]).toEqual([200, "512"]);
-        return answered.text;
+        return answered.bytes.toString("base64");
       };
       const pictureOf = (width: number, height: number): Uint8Array =>
         pngOf(width, height, quarters(width, height));
@@ -816,11 +832,20 @@ describe("what is no route", () => {
       expect(shown.headers["content-disposition"]).toContain(globex.mark);
       expect(foreignIn(shown, acme)).toEqual([]);
       // Two pictures drawn at one moment are each shown to whom they are of: as they are when the
-      // other workspace has the same one drawn by itself.
-      const wide = pictureOf(1300, 800);
-      const high = pictureOf(800, 1300);
-      const together = await Promise.all([drawn(acme, wide), drawn(globex, high)]);
-      const alone = [await drawn(globex, wide), await drawn(acme, high)];
+      // other workspace has the same one drawn by itself. They are of one size and differ in their
+      // colours alone, as the ones drawn between them do: nothing about one says that it is the
+      // wrong one but what is on it.
+      const inOne = (...colour: Rgba): Uint8Array => pngOf(1300, 800, () => colour);
+      const [red, blue] = [inOne(200, 30, 30, 255), inOne(30, 30, 200, 255)];
+      const together = await Promise.all([drawn(acme, red), drawn(globex, blue)]);
+      const alone: string[] = [];
+      for (const [of, bytes, between] of [
+        [globex, red, inOne(30, 200, 30, 255)],
+        [acme, blue, inOne(200, 200, 30, 255)],
+      ] as const) {
+        await drawn(of, between);
+        alone.push(await drawn(of, bytes));
+      }
       expect(together[0] === together[1], "the two are told apart by what is answered").toBe(false);
       expect(together.map((one, at) => one === alone[at])).toEqual([true, true]);
     },
