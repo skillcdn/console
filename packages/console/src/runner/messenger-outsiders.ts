@@ -82,6 +82,11 @@ const ANSWERED_MOST = 5000;
 export const OUTSIDERS_MOST_NAMED = 3;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+/** For how long a channel is known to be read by people outside, from the last word one of them said to the account there: whoever wrote it may leave it, which nothing tells. */
+export const OUTSIDERS_READ_MS = 30 * DAY_MS;
+
+/** What the first line of a wake says of a channel people outside read (ADR-0373), after the messenger's name. */
+export const READ_OUTSIDE = ", read by people outside your organization";
 
 /**
  * Who a writer is to the agent, for whether their word wakes it at once: a supervisor of its
@@ -123,6 +128,8 @@ export interface OutsiderWritten {
   readonly waits: boolean;
   /** Whether it was said in a direct conversation, which a hand-over says first. */
   readonly direct: boolean;
+  /** The channel or the group conversation it was written in, itself or in a thread of it, which whoever wrote it reads; nothing for a direct conversation. */
+  readonly channel?: string | undefined;
   /** Whether it was written through an app, or by a bot, as the messenger says it. */
   readonly app?: boolean | undefined;
   /** The writer and the place as a line of the source's says them. */
@@ -171,6 +178,8 @@ const WAITED = "out:waited";
 const WRITER = "out:w:";
 const PLACE = "out:p:";
 const OWN = "out:o:";
+/** Under which a channel stands that people outside read, with the moment one of them last said something to the account there. */
+const CHANNEL = "out:c:";
 /** Under which a place stands in which more was written than a read reached, with the moment of the first message the read held there. */
 const MORE = "out:more:";
 /** Under which a removal the account's runner went by stands, by the first of its digest, with the moment it stands until. */
@@ -377,7 +386,7 @@ export function outsidersKeptFits(
   if (name.startsWith(WRITER)) {
     return shape.writer(name.slice(WRITER.length)) && writerOf(value, shape) !== undefined;
   }
-  for (const kind of [OWN, MORE]) {
+  for (const kind of [OWN, MORE, CHANNEL]) {
     if (name.startsWith(kind)) {
       return shape.place(name.slice(kind.length)) && NUMBER.test(value);
     }
@@ -567,6 +576,8 @@ export interface Outsiders {
    * a connection brings the newest before a read brings what was written while nothing listened.
    */
   take(written: OutsiderWritten): OutsiderTaken;
+  /** Whether people outside read a channel, as far as is known: one of them said something to the account there within the month. */
+  outsideReads(channel: string): boolean;
   /** Whether a message of a writer's in a place waits for the hand-over. */
   waits(writer: string, place: string, message: string): boolean;
   /** Forgets that the console did not answer for a writer: they are asked of again at once. */
@@ -1022,6 +1033,10 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       if (stands === "supervisor") {
         return taken("wake");
       }
+      if (stands === "outsider" && written.channel !== undefined && shape.place(written.channel)) {
+        set(`${CHANNEL}${written.channel}`, String(Math.floor(now())));
+        hold(CHANNEL, OUTSIDERS_PLACES_MOST);
+      }
       const how = word(writer);
       // Whoever the console can say nothing of is taken as someone outside it where the account
       // said so of its messenger (ADR-0355), and of them by no word of their own.
@@ -1190,6 +1205,10 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       }
       keepBegun(name, begun, is, ids);
       return taken(wakes ? "settle" : "held");
+    },
+    outsideReads: (channel) => {
+      const at = numberAt(`${CHANNEL}${channel}`);
+      return at > 0 && now() - at < OUTSIDERS_READ_MS;
     },
     waits(writer, place, message) {
       const name = placeAs(writer, place);

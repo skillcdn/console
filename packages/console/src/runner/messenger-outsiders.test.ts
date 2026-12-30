@@ -16,6 +16,7 @@ import {
   OUTSIDERS_LEAST_MS,
   OUTSIDERS_LIVE_MS,
   OUTSIDERS_PLACES_MOST,
+  OUTSIDERS_READ_MS,
   OUTSIDERS_SETTLE_MOST_MS,
   OUTSIDERS_SETTLE_MS,
   type OutsiderShape,
@@ -1720,6 +1721,50 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
     expect(t.outside.stood("W2001")).toBe("member");
   });
 
+  it("knows which channels people outside read, from when one of them wrote to the account there: for a month, and after a runner was started again (ADR-0373)", async () => {
+    const t = desk();
+    // Each row: how the writer stands, the account's word of them, and whether people outside read there from then on.
+    const table: [WriterStands, WriterHow | undefined, boolean][] = [
+      ["outsider", undefined, true],
+      ["outsider", "off", true],
+      ["outsider", "now", true],
+      ["supervisor", undefined, false],
+      ["member", "gathered", false],
+      ["colleague", undefined, false],
+      ["unknown", undefined, false],
+      ["unanswered", "gathered", false],
+    ];
+    for (const [nth, [stands, how, read]] of table.entries()) {
+      const [writer, channel] = [`W${nth}`, `P90${nth}`];
+      if (how !== undefined) {
+        t.says(writer, how);
+      }
+      expect(t.outside.outsideReads(channel)).toBe(false);
+      t.take(writer, `P${nth}`, stands, { direct: false, channel });
+      expect(t.outside.outsideReads(channel), `${stands} ${how ?? "no word"}`).toBe(read);
+    }
+    // Whoever the account takes as outside, though the console can say nothing of them, is not known to be.
+    t.says(UNKNOWN_WRITERS, "gathered");
+    expect(t.take("W50", "P50", "unknown", { direct: false, channel: "P950" })).toBe("held");
+    expect(t.outside.outsideReads("P950")).toBe(false);
+    // A direct conversation is said to be nobody's channel.
+    t.take("W51", "P51", "outsider");
+    expect(t.outside.outsideReads("P51")).toBe(false);
+    // Kept by the channel and a moment, with nobody's name: a runner started again knows it too.
+    expect(t.kept.get("out:c:P900")).toMatch(/^[0-9]{13}$/);
+    expect(desk({ kept: new Map(t.kept) }).outside.outsideReads("P900")).toBe(true);
+    // Nobody outside wrote there for a month: whoever did may be there no more.
+    await t.pass(OUTSIDERS_READ_MS);
+    expect(t.outside.outsideReads("P900")).toBe(false);
+    // As many are known as places of the account's own.
+    for (let one = 1; one <= OUTSIDERS_PLACES_MOST + 10; one += 1) {
+      t.take("W1", `P${one}`, "outsider", { direct: false, channel: `P${one}` });
+    }
+    expect([...t.kept.keys()].filter((name) => name.startsWith("out:c:"))).toHaveLength(
+      OUTSIDERS_PLACES_MOST,
+    );
+  });
+
   it("holds every name to counts, moments and ids, whatever a file of the desk says", () => {
     const fits = (name: string, value: string) => outsidersKeptFits(SHAPE, name, value);
     // No name of these: said by whoever else keeps names.
@@ -1739,10 +1784,13 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
       ["out:p:W1/P1", "1 5 9 5 3 8 9 5 6"],
       ["out:o:P1", "1900000000000"],
       ["out:more:P1", "1900000000000"],
+      ["out:c:P1", "1900000000000"],
     ] as const) {
       expect(fits(name, value), `${name} ${value}`).toBe(true);
     }
     for (const [name, value] of [
+      ["out:c:P1", "yes"],
+      ["out:c:the channel", "1900000000000"],
       ["out:handed", "soon"],
       ["out:handed", "-1"],
       ["out:day", "22342 10 2 1"],

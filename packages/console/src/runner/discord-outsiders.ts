@@ -1,4 +1,4 @@
-import type { DiscordHeard } from "./discord-event.js";
+import type { DiscordHeard, DiscordWhere } from "./discord-event.js";
 import { directAs } from "./discord-kept.js";
 import { discordAccountsOf, discordWriterOf, wordsAmong } from "./discord-message.js";
 import { isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
@@ -42,6 +42,19 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
   who: (writer) => `the account ${writer}`,
   where: (place) => `the place ${place}`,
 };
+
+/** The channel whoever writes in a place reads, for whether people outside read it (ADR-0373): a thread's is the one it is under, where that is known, and a direct conversation has none. */
+export const discordChannelRead = (where: DiscordWhere): string | undefined =>
+  where.direct ? undefined : where.thread ? (where.parent ?? where.id) : where.id;
+
+/** Whether people outside read the place a message was written in, as far as the source knows. */
+export function discordReadOutside(
+  host: Pick<WakeHost, "kept" | "now">,
+  where: DiscordWhere,
+): boolean {
+  const channel = discordChannelRead(where);
+  return channel !== undefined && outsidersOf(host, DISCORD_OUTSIDE).outsideReads(channel);
+}
 
 /**
  * How a message said to the agent is taken (ADR-0354), by who wrote it and what the account
@@ -98,6 +111,7 @@ export async function discordTaken(
     stands,
     waits: heard.waits,
     direct: where.direct,
+    channel: discordChannelRead(where),
     app: author.bot,
     who: `${discordWriterOf(message, NO_WRITERS, servers)}${standsSaid(stands)}`,
     where: where.direct

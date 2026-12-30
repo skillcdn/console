@@ -43,7 +43,7 @@ import {
   discordWriterOf,
   wordsAmong,
 } from "./discord-message.js";
-import { DISCORD_OUTSIDE } from "./discord-outsiders.js";
+import { DISCORD_OUTSIDE, discordReadOutside } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
   type DiscordClient,
@@ -54,7 +54,7 @@ import {
   snowflakeBefore,
 } from "./discord-rest.js";
 import { gapMark, lateLine, saidTooAlone, saidTooOf, saidTooUnfit } from "./messenger-gap.js";
-import { askedOnce, outsidersOf } from "./messenger-outsiders.js";
+import { askedOnce, outsidersOf, READ_OUTSIDE } from "./messenger-outsiders.js";
 import { within } from "./messenger-reads.js";
 import {
   carriedOf,
@@ -84,7 +84,7 @@ const MAX_NAMED = 5;
 const MAX_OTHERS = 5;
 
 /** The line a wake begins with: the kind of message, where, and who wrote, with what the account follows from here where the message begins that. */
-function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
+function firstLine(heard: DiscordHeard, from: string, joined: boolean, outside: boolean): string {
   const { kind, where } = heard;
   if (where.direct) {
     return `A direct message at Discord, ${from}, in the conversation ${where.id}`;
@@ -102,6 +102,7 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
               ? "A message in a thread you follow"
               : "A message after one of yours or one that names you";
   const channel = where.thread ? where.parent : where.id;
+  const at = `at Discord${outside ? READ_OUTSIDE : ""}`;
   const place = discordPlaceNamed(where);
   // Woken by its following the thread and by nothing else, or following it from here on: the
   // line says how the thread is let go, which is what the agent has no other way to know.
@@ -114,12 +115,12 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
   if (where.unknown === true) {
     // Nothing says whether it is a channel or a thread, and Discord did not answer which: the
     // line says the place by its id, and claims neither.
-    return `${what} at Discord, ${from}, in ${where.id}, a channel or a thread`;
+    return `${what} ${at}, ${from}, in ${where.id}, a channel or a thread`;
   }
   const tail = where.thread
     ? `in the thread ${where.id}${joined && begun ? ", which you follow from here on: what is written there wakes you" : ""}${letGo}`
     : `outside any thread${heard.begins === "channel" ? `; from here on what else is written in the channel is gathered for you (leave it out: ${lineToRun(`console agent listen ${place} --off`)})` : ""}`;
-  return `${what}${channel === undefined ? "" : ` in the channel ${channel}`} at Discord, ${from}, ${tail}`;
+  return `${what}${channel === undefined ? "" : ` in the channel ${channel}`} ${at}, ${from}, ${tail}`;
 }
 
 /**
@@ -130,7 +131,8 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
  * account follow, or was a member of it already, or that the account's own word has it follow
  * the thread. `late` is how many seconds ago the message
  * was written, where it reaches the agent late (ADR-0325): the line after the first says so,
- * and names why only where `unheard` says that nothing listened as it was written.
+ * and names why only where `unheard` says that nothing listened as it was written. `outside`
+ * says that people outside read the place (`discordReadOutside`).
  */
 export function discordWakeOf(
   heard: DiscordHeard,
@@ -139,6 +141,7 @@ export function discordWakeOf(
   joined = true,
   late?: number,
   unheard = false,
+  outside = false,
 ): WakePart[] {
   const { message, others } = heard;
   // Whom a message names where it does not name the agent: among several, that is whom it was said to.
@@ -146,7 +149,12 @@ export function discordWakeOf(
     others.length === 0
       ? ""
       : `, naming ${others.slice(0, MAX_NAMED).join(", ")}${others.length > MAX_NAMED ? ` and ${others.length - MAX_NAMED} more` : ""} and not you`;
-  const first = firstLine(heard, `from ${discordWriterOf(message, who, servers)}${naming}`, joined);
+  const first = firstLine(
+    heard,
+    `from ${discordWriterOf(message, who, servers)}${naming}`,
+    joined,
+    outside,
+  );
   const whole = discordSaidOf(message.shown, heard.me);
   // A cut is said in the source's own line, with the message to read whole by its id: said
   // after the words, it would read as theirs.
@@ -605,7 +613,15 @@ async function beforeOf(
   // every messenger's source divides that room (`earlierWithin`). The heading is counted at
   // its longest.
   const together = roomBefore([
-    ...discordWakeOf(heard, first, servers, joined, late, gap.unheard === true),
+    ...discordWakeOf(
+      heard,
+      first,
+      servers,
+      joined,
+      late,
+      gap.unheard === true,
+      discordReadOutside(host, heard.where),
+    ),
     ...answered,
     { says: toAgent.size + beyond === 0 ? leads(1, true) : leads(1, true, 1, 99) },
     ...answering,
@@ -872,7 +888,15 @@ export async function raiseDiscordWake(
         state?.begun.has(where.id) === true &&
         discordHearsOf(host.listens(), host.kept, state).threadWord(where.id)?.off === false);
     return {
-      parts: discordWakeOf(heard, who, servers, follows, late, gap.unheard === true),
+      parts: discordWakeOf(
+        heard,
+        who,
+        servers,
+        follows,
+        late,
+        gap.unheard === true,
+        discordReadOutside(host, where),
+      ),
       prior,
       heard,
     };

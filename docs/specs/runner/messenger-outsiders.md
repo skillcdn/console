@@ -62,6 +62,11 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   With `console agent hear <source>:<account> --now` such a writer has the twenty of a person, which an agent account of another console that works with this one needs.
   A hundred is about four an hour around the clock, or five conversations of twenty exchanges each; the hand-overs are bounded by the interval, forty-eight a day at thirty minutes.
   Both and the interval are settings of the account that its supervisors alone say (`gather.outsiders`, [An agent account's settings](settings.md)): they are cost.
+- **Where people outside read is said on the line** ([ADR-0373](../../adr/agent-conduct.md)).
+  Once somebody outside said something to the account in a channel or a group conversation, itself or in a thread of it, the first line of every wake from there says so, whoever wrote: `A mention in the channel C0123ABCD at Slack, read by people outside your organization, from the member U0123ABCD`.
+  It is what the source heard by itself, and costs no request: a channel in which nobody outside spoke to the account yet is said as it was, and so is one of a writer the console can say nothing of.
+  A conversation Slack says is shared with another organization is said so in its own words (`the externally shared channel C0123ABCD`), and in no more.
+  It is known for thirty days from the last such word, kept as the channel and a moment under `out:c:<channel>`, the latest hundred and fifty, with nobody's id.
 
 ## The account's word of a writer
 

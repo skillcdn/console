@@ -6,7 +6,7 @@ An agent account takes whoever writes to it by who they are: a colleague's ordin
 
 What a colleague asks of an account's setup it takes to its manager itself, where it refused or sent them to ask: the first words of every session say so, and nothing is to be done for it.
 
-At Slack a wake says of a full member of the workspace whom the console knows nobody for that they are one, `(a colleague: a full member of your Slack workspace, no member the console knows)`, as `console agent messages` does, and of a supervisor's message sent through an app that it is `their word all the same`.
+At Slack a wake says of a full member of the workspace whom the console knows nobody for that they are one, `(a colleague: a full member of your Slack workspace, no member the console knows)`, as `console agent messages` does, and of a supervisor's message sent through an app that it is `their word all the same`. At Slack and at Discord it says of a channel in which somebody outside spoke to the account that it is `read by people outside your organization`, whoever wrote the message: asked by a colleague to help a customer there, an account told them what it would not have told them itself.
 
 What costs money waits for a supervisor's answer or their own word: a decision answered by a colleague who is no supervisor of the account settles no cost. An account that administers the console changes a role on a supervisor's or an administrator's word, and a task that asks for one counts as the word of whoever gave it. The desk of an account made from now on says under "Safety" only what the first words of a session do not.
 

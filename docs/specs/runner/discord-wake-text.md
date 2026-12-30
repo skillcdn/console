@@ -12,6 +12,7 @@ Which wakes were seen at a real server, and which not, is [one list](../../../sk
 - **The first line** is the source's own, and names the kind of message, where it was written and which account wrote it, by ids alone:
   `A direct message at Discord, from the account 600000000000000001, in the conversation 700000000000000003`;
   `A mention in the channel 700000000000000001 at Discord, from the account 600000000000000001, outside any thread`, and `in the thread 700000000000000002` for one in a thread.
+  Where somebody outside spoke to the account in the channel or in a thread of it, it says after `at Discord` that the channel is `read by people outside your organization` ([What people outside the console write](messenger-outsiders.md#who-wrote-decides-when)).
   The kind is the first that holds of `A direct message`, `A reply to a message of yours`, `A mention`, `A call of everyone`, `A call of a role you hold` and `A message in a thread you follow`: a reply that carries the call Discord adds to one is said as a reply.
   In a thread the account follows from a message on and the bot did not join, Discord having refused it or not taken it yet, the last is `A message after one of yours or one that names you`, with no line that lets the thread go.
   Where the account's own word has it follow the thread it is `A message in a thread you follow` all the same, with the line that lets it go, unless Discord refused that join for good.

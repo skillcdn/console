@@ -212,6 +212,60 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(await wokenBy(GUEST)).toBe(OUTSIDERS_AN_HOUR);
   });
 
+  it("says of a channel that people outside read it once one of them wrote to the account there, whoever wakes it, and of no other place (ADR-0373)", async () => {
+    const naming = (user: string, seconds: number, over: Record<string, unknown> = {}) =>
+      message({ user, team: "T0ACME", ts: at(seconds), ...over });
+    const one = fakeHost({
+      member: TOKEN,
+      now: () => T0,
+      arrives: [
+        // Nobody outside was heard there yet.
+        event(naming(KIM, 1)),
+        // A guest names the account: gathered, and the channel is known from then on.
+        event(naming(GUEST, 2)),
+        event(naming(KIM, 3)),
+        event(naming(TOM, 4, { thread_ts: at(1) })),
+        event(naming(KIM, 5, { channel: "C0TEAM" })),
+        event(dm(KIM, 6)),
+        // In a group conversation, by the same knowledge.
+        event(naming(GUEST, 7, { channel: "G0GROUP", channel_type: "mpim" })),
+        event(naming(KIM, 8, { channel: "G0GROUP", channel_type: "mpim" })),
+        // Shared with another organization, which its line says already.
+        event(
+          message({
+            user: EXT,
+            team: "T0OTHER",
+            user_team: "T0OTHER",
+            channel: "C0EXT",
+            ts: at(9),
+          }),
+          true,
+        ),
+        event(naming(KIM, 10, { channel: "C0EXT", user_team: "T0ACME" }), true),
+      ],
+      read: members(),
+      writers: told,
+    });
+    await run(one.host);
+    const lines = one.raised.map((wake) => wakeTextOf(wholeOf(wake)).split("\n")[0] ?? "");
+    expect(lines).toHaveLength(7);
+    expect(lines[0]).toContain(`A mention in the channel C0OPS at Slack, from the member ${KIM}`);
+    expect(lines[1]).toContain(
+      `A mention in the channel C0OPS at Slack, read by people outside your organization, from the member ${KIM}`,
+    );
+    expect(lines[2]).toContain(
+      `A mention in the channel C0OPS at Slack, read by people outside your organization, from the member ${TOM}`,
+    );
+    expect(lines[3]).toContain(`A mention in the channel C0TEAM at Slack, from the member ${KIM}`);
+    expect(lines[4]).toContain(`A direct message at Slack, from the member ${KIM}`);
+    expect(lines[5]).toContain(
+      `A message in a group conversation at Slack, read by people outside your organization, from the member ${KIM}`,
+    );
+    expect(lines[6]).toContain(
+      `A mention in the externally shared channel C0EXT at Slack, from the member ${KIM}`,
+    );
+  });
+
   it("wakes as it always did where the console cannot say who wrote", async () => {
     // It does not answer; it is told the accounts of no workspace; it knows no such question.
     for (const console of [

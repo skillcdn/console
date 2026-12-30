@@ -139,6 +139,31 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await t.ended;
   });
 
+  it("says of a channel, and of its threads, that people outside read it once one of them wrote to the account there (ADR-0373)", async () => {
+    const THREAD = "700000000000000031";
+    const t = await standing({ writers: told, beats: true });
+    const thread = { id: THREAD, type: 11, guild_id: SERVER, parent_id: CHANNEL };
+    await t.event("THREAD_CREATE", { ...thread, member: { id: THREAD, user_id: BOT } });
+    const say = (id: number, author: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+      t.event("MESSAGE_CREATE", typed({ id: idAt(id), author, ...named, ...over }));
+    await say(9000, nova);
+    // Someone outside names the account in the thread: whoever reads that reads the channel.
+    await say(8000, stranger, { channel_id: THREAD, channel_type: 11 });
+    await say(7000, nova);
+    await say(6000, nova, { channel_id: THREAD, channel_type: 11 });
+    await say(5000, stranger, { channel_id: DIRECT, guild_id: undefined });
+    await say(4000, nova, { channel_id: DIRECT, guild_id: undefined });
+    expect(t.raised).toHaveLength(4);
+    const from = `from the account ${NOVA} (@nova in the console, no supervisor of yours)`;
+    expect(t.lines(0)[0]).toContain(`A mention in the channel ${CHANNEL} at Discord, ${from}, `);
+    const read = `A mention in the channel ${CHANNEL} at Discord, read by people outside your organization, ${from}, `;
+    expect(t.lines(1)[0]).toContain(read);
+    expect(t.lines(2)[0]).toContain(read);
+    expect(t.lines(3)[0]).toContain(`A direct message at Discord, ${from}, `);
+    t.stop.abort();
+    await t.ended;
+  });
+
   it("wakes as it always did where the console says nothing of who wrote", async () => {
     // It is told the accounts of no server; it knows no such question.
     for (const over of [{ writers: () => [] }, {}]) {

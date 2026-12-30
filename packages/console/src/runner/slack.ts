@@ -63,6 +63,7 @@ import {
   outsidersOf,
   patientOf,
   quietSaid,
+  READ_OUTSIDE,
   standsSaid,
   type WriterStands,
   wakesAmong,
@@ -782,11 +783,21 @@ async function whoOf(
   };
 }
 
+/** Whether people outside read the conversation a message was said in, as far as the source knows by itself: one of them wrote to the account there (ADR-0373). */
+const readOutside = (
+  host: Pick<WakeHost, "kept" | "now">,
+  heard: Pick<Heard, "channel">,
+): boolean => outsidersOf(host, OUTSIDE).outsideReads(heard.channel);
+
 /** What an event of the messenger means to the agent: the wake's key, its parts with nothing read of the conversation, and where it was said. */
 interface Heard {
   readonly key: string;
-  /** The line of the source's own, with what the console says of who wrote, then the message and what hangs under it. */
-  readonly saying: (who: Who) => readonly WakePart[];
+  /**
+   * The line of the source's own, with what the console says of who wrote, then the message and
+   * what hangs under it. `outside` says that people outside read the conversation, as far as the
+   * source knows by itself (`readOutside`): the line says it where the messenger does not.
+   */
+  readonly saying: (who: Who, outside?: boolean) => readonly WakePart[];
   readonly channel: string;
   /** The message's own moment, and the thread it was written in where it was written in one. */
   readonly ts: string;
@@ -952,17 +963,18 @@ function heardOf(payload: unknown, hears: Hears, read = false): Heard | undefine
       ? ""
       : `, naming ${others.slice(0, MAX_NAMED).join(", ")}${others.length > MAX_NAMED ? ` and ${others.length - MAX_NAMED} more` : ""} and not you`;
   const whole = saidOf(event);
-  const saying = (who: Who): readonly WakePart[] => {
+  const saying = (who: Who, outside = false): readonly WakePart[] => {
     const from = `from ${writerOf(event, own, who)}${naming}`;
+    const read = outside && shared === "" && !direct ? READ_OUTSIDE : "";
     // A message of a channel that is in no thread is said to be in none (ADR-0166), with the
     // thread a reply to it goes in, which is its own: named as a thread alone, it read as a
     // reply in one.
     const first =
       where === undefined
-        ? `${mentioned ? "A mention" : called !== undefined ? `A call of everyone (@${called})` : calledGroup ? "A call of a group of members that may include you" : mayName ? "A message that may name you" : following ? "A reply in a thread you follow" : "A message"} in the ${shared}channel ${event.channel} at Slack, ${from}, ${event.thread_ts === undefined ? `outside any thread: a reply begins the thread ${thread}` : `in the thread ${thread}${letGo}`}`
+        ? `${mentioned ? "A mention" : called !== undefined ? `A call of everyone (@${called})` : calledGroup ? "A call of a group of members that may include you" : mayName ? "A message that may name you" : following ? "A reply in a thread you follow" : "A message"} in the ${shared}channel ${event.channel} at Slack${read}, ${from}, ${event.thread_ts === undefined ? `outside any thread: a reply begins the thread ${thread}` : `in the thread ${thread}${letGo}`}`
         : event.thread_ts === undefined
-          ? `${where}, ${from}, in the ${shared}conversation ${event.channel}`
-          : `${where}, ${from}, in the thread ${thread} of the ${shared}conversation ${event.channel}${letGo}`;
+          ? `${where}${read}, ${from}, in the ${shared}conversation ${event.channel}`
+          : `${where}${read}, ${from}, in the thread ${thread} of the ${shared}conversation ${event.channel}${letGo}`;
     // A cut is said in the source's own line, with the message to read whole by its moment: said
     // after the words, it would read as theirs.
     const carried = (most: number): WakePart[] => {
@@ -2372,7 +2384,7 @@ async function beforeOf(
   // itself and the lines after them leave less of a signal's text. The heading is counted at
   // its longest.
   const together = roomBefore([
-    ...heard.saying(first),
+    ...heard.saying(first, readOutside(host, heard)),
     { says: toAgent.size + beyond === 0 ? leads(1, true) : leads(1, true, 1, 99) },
     ...also,
     ...answering,
@@ -2483,7 +2495,7 @@ async function raiseOf(
         counted: apartAt([...said], told?.ends),
       };
     });
-    return { parts: heard.saying(await writer), prior };
+    return { parts: heard.saying(await writer, readOutside(host, heard)), prior };
   });
   if (prior.unread === true) {
     return "unread";
@@ -2814,6 +2826,7 @@ async function takenOf(
     stands,
     waits: heard.waits,
     direct: heard.direct,
+    channel: heard.direct ? undefined : heard.channel,
     app: heard.from.bot_id !== undefined,
     who: `${writerOf(heard.from, heard.own)}${standsSaid(stands)}`,
     where,
@@ -4522,8 +4535,8 @@ const TOKENLESS = new WeakMap<object, string>();
  */
 const lateOf = (host: Pick<WakeHost, "now" | "kept">, heard: Heard, unheard: boolean): Heard => ({
   ...heard,
-  saying: (who) => {
-    const [first, ...rest] = heard.saying(who);
+  saying: (who, outside) => {
+    const [first, ...rest] = heard.saying(who, outside);
     const ago = Math.floor(slackTime(host, host.now?.() ?? 0) / 1000) - secondsOf(heard.ts);
     return first === undefined
       ? rest
