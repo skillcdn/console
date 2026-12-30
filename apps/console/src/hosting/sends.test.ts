@@ -321,6 +321,46 @@ describe("a call at the console", () => {
     expect(said).not.toContain(Buffer.from(word(1)).toString("base64").slice(4, 16));
   });
 
+  it("says nothing of a sign-in written anew in the very line after, nor of one it is to keep no more", async () => {
+    const word = (writing: number): string => `invented-${ONE.personId}-${writing}`;
+    const at = sendsAt(
+      folderOf(),
+      (handed, child) => {
+        const writes = (writing: number): void =>
+          writeFileSync(
+            join(handed.home, "auth.json"),
+            inventedSignIn(ONE, writing)["auth.json"] ?? "",
+          );
+        writes(2);
+        child.says(`refused: ${word(2)}`);
+        void expect
+          .poll(() => at.signIns.kept.length, { timeout: 5000 })
+          .toBe(1)
+          .then(async () => {
+            // Another is linked meanwhile: what this call's product writes is kept no more.
+            at.signIns.link(ONE, 9);
+            writes(3);
+            child.says(`refused: ${word(3)}`);
+            await expect
+              .poll(() => at.lines.join(""), { timeout: 5000 })
+              .toContain("another stands since");
+            writes(4);
+            child.says(`refused: ${word(4)}`);
+            child.exits(1);
+          });
+      },
+      // No look but those a line asks for.
+      { lookEveryMs: 600_000 },
+    );
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const { lines } = await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
+    expect(lines).toEqual(Array.from({ length: 3 }, () => "refused: [withheld]"));
+    expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 9));
+    // Said once, however often the product writes from then on.
+    expect(at.lines.filter((line) => line.includes("another stands since"))).toHaveLength(1);
+  });
+
   it("asks a product of itself once, with nobody signed in", async () => {
     const at = sendsAt(folderOf(), (_handed, child) => {
       child.says("codex-cli 0.180.0");

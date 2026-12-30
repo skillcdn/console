@@ -12,6 +12,7 @@ import {
 } from "@skillcdn/console/runner";
 import type { SignInFiles } from "../db/queries/product-sign-ins.js";
 import type { Logger } from "../logger.js";
+import { markOf } from "./file-mark.js";
 import type { Places } from "./places.js";
 import { HOMES, signInAt, tokensOf } from "./sign-in-files.js";
 
@@ -366,30 +367,30 @@ export function createSends(options: SendsOptions): Sends {
   /**
    * Keeps what the product wrote anew over what it was handed: one look after another, each
    * against the writing before it. Answers what could not be kept, for want of the place it is
-   * kept in: nothing where all is well.
+   * kept in: nothing where all is well. Where another writing stands since, nothing is kept any
+   * more, and what the product writes is a secret still.
    */
   const keeperOf = (
     folder: string,
     account: SendAccount,
     keeper: SignInKeeper,
     from: OpenedSignIn,
-    /** Called with a writing before it is kept: what it holds is a secret from then on. */
+    /** Called with every writing as it is found, before it is kept: what it holds is a secret from then on. */
     seen: (files: SignInFiles) => void,
   ) => {
     let last: OpenedSignIn | undefined = from;
     let looking: Promise<Whose | undefined> = Promise.resolve(undefined);
     return (): Promise<Whose | undefined> => {
       looking = looking.then(async () => {
-        if (last === undefined) {
-          return undefined;
-        }
         const read = await signInAt(homeIn(folder, account.driver), account.driver);
-        if (read === undefined || same(read, last.files, account.driver)) {
+        if (read !== undefined) {
+          seen(read);
+        }
+        if (last === undefined || read === undefined || same(read, last.files, account.driver)) {
           return undefined;
         }
         // One beside it that could not be read now stands as it was handed.
         const files = { ...last.files, ...read };
-        seen(files);
         try {
           const version = await keeper.renewed(account, { version: last.version, files });
           if (version === undefined) {
@@ -515,11 +516,24 @@ export function createSends(options: SendsOptions): Sends {
         const tokens = new Set(tokensOf(account.driver, opened.files));
         let redact: Redactor = redactorOf(tokens);
         const look = keeperOf(at, account, keeper, opened, (files) => {
-          for (const token of tokensOf(account.driver, files)) {
-            tokens.add(token);
+          const held = tokensOf(account.driver, files);
+          if (held.some((token) => !tokens.has(token))) {
+            for (const token of held) {
+              tokens.add(token);
+            }
+            redact = redactorOf(tokens);
           }
-          redact = redactorOf(tokens);
         });
+        const signInFile = join(homeIn(at, account.driver), HOMES[account.driver].files[0]);
+        let mark: string | undefined;
+        /** Looks where the sign-in was written since it was looked at last: a product may print at once what it wrote. */
+        const lookWhereWritten = async (): Promise<void> => {
+          const now = await markOf(signInFile);
+          if (now !== mark) {
+            mark = now;
+            await look();
+          }
+        };
         const one = started(command, args, at, account.driver);
         const looking = setInterval(() => void look(), options.lookEveryMs ?? LOOK_EVERY_MS);
         looking.unref();
@@ -528,6 +542,7 @@ export function createSends(options: SendsOptions): Sends {
           end: () => one.end(),
           lines: (async function* () {
             for await (const line of one.lines) {
+              await lookWhereWritten();
               yield redact(line);
             }
           })(),
