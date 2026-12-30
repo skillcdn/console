@@ -19,28 +19,44 @@ export const slugSchema = z
 
 /**
  * The labels nobody who was invited is given, beside the front door's own: a name somebody would
- * take for the deployment itself, or for where it writes from. An operator may still use one.
+ * take for the deployment itself, or for where it writes from, and one that programs under the
+ * deployment's name ask by themselves, for a proxy, a mail server or a mail's policy. An
+ * operator may still use one.
  */
 const RESERVED_LABELS: ReadonlySet<string> = new Set([
   "account",
   "accounts",
   "admin",
+  "administrator",
   "api",
   "app",
   "auth",
+  "autoconfig",
+  "autodiscover",
   "billing",
   "console",
   "docs",
   "front",
   "help",
+  "imap",
+  "localhost",
   "login",
   "mail",
+  "mta-sts",
   "operator",
+  "operators",
+  "pop",
   "root",
   "security",
+  "signin",
+  "signup",
+  "smtp",
+  "sso",
   "status",
   "support",
   "system",
+  "workspaces",
+  "wpad",
   "www",
 ]);
 
