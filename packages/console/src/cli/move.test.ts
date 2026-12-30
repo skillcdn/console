@@ -9,7 +9,8 @@ import { createSetupMachine, type SetupMachine } from "./setup-machine.js";
 // What stays behind as an account moves (ADR-0392), asked of a git that is there: what one says
 // of a checkout is not what somebody writes down that it says, of a worktree least of all.
 
-describe("the look at a desk, by git itself", () => {
+// Some thirty calls of git a test, each of which is a second on a machine that is busy.
+describe("the look at a desk, by git itself", { timeout: 120_000 }, () => {
   let dir: string;
   let desk: string;
   let machine: SetupMachine;
@@ -39,7 +40,7 @@ describe("the look at a desk, by git itself", () => {
       "app.ts": "",
       ".gitignore": ".env\nnode_modules/\n/.claude/worktrees/\n",
     });
-  });
+  }, 120_000);
   afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 
   const git = async (folder: string, ...args: readonly string[]): Promise<string> => {

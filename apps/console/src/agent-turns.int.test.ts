@@ -505,8 +505,8 @@ describe("an agent account's turns (ADR-0233)", () => {
       ]),
     ).toEqual([
       [reported, "completed", 1, 0, null, undefined],
-      // The session that began after it took its place.
-      [unsaid, "ended", 0, 0, null, ["tools", "subagentTools"]],
+      // The session that began after it took its place, and the turn may go on at its product.
+      [unsaid, "ended", 0, 0, null, ["tools", "subagentTools", "end"]],
       [unsaid, "ended", 0, 0, null, ["tools", "subagentTools", "end"]],
       [unsaid, "completed", 0, 0, null, ["tools", "subagentTools"]],
     ]);

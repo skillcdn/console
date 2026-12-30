@@ -765,6 +765,8 @@ describe("a workspace held to what it may take of the process (ADR-0366)", () =>
     // refused while the test runs.
     const five = { pointsPerMinute: 1, burst: 5, atOnce: 50, busyMsPerMinute: 300_000 };
     const whole = { pointsPerMinute: 2, burst: 10, atOnce: 100, busyMsPerMinute: 600_000 };
+    // Named before anybody asks: a process that serves already hears of it at its next look alone.
+    await setWorkspaceLimits(deployment.control, acme.id, { limitSet: "small" });
     const held = await serveWorkspaces(
       deployment.configWith({
         ...here,
@@ -783,7 +785,6 @@ describe("a workspace held to what it may take of the process (ADR-0366)", () =>
       return statuses;
     };
     try {
-      await setWorkspaceLimits(deployment.control, acme.id, { limitSet: "small" });
       await vi.waitFor(
         async () => expect((await held.ask("probe", "/readyz")).status).toBe(200),
         WAIT,
