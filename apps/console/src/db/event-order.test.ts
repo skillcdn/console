@@ -27,9 +27,12 @@ function insertsIn(text: string): string[] {
   return [...text.matchAll(INSERTS)].map((match) => match[0].replaceAll(/\s+/g, " ").trim());
 }
 
-/** Each call of `recordEvent` in a source, whole: its kinds, as they are written in it, and its text. */
+/** A kind as a call writes it: one, or one of two by what is asked before them. */
+const KINDS = /^(?:[^?"]*(?:"[^"]*"[^?"]*)*\?)?\s*"([\w.]+)"(?:\s*:\s*"([\w.]+)")?\s*$/;
+
+/** Each call of `recordEvent` in a source, whole: its kinds, as they are written in it, none where they are not, and its text. */
 function recordedIn(text: string): { readonly kinds: readonly string[]; readonly call: string }[] {
-  return [...text.matchAll(/\brecordEvent\(/g)].map((match) => {
+  return [...text.matchAll(/(?<!\bfunction )\brecordEvent\(/g)].map((match) => {
     const from = match.index + match[0].length - 1;
     let depth = 0;
     let to = from;
@@ -38,8 +41,8 @@ function recordedIn(text: string): { readonly kinds: readonly string[]; readonly
       to += 1;
     } while (depth > 0 && to < text.length);
     const call = text.slice(from, to);
-    const kind = /\bkind:([^,]*),/.exec(call)?.[1] ?? "";
-    return { kinds: [...kind.matchAll(/"([\w.]+)"/g)].map((said) => said[1] ?? ""), call };
+    const said = KINDS.exec(/\bkind:([^,}]*)[,}]/.exec(call)?.[1] ?? "");
+    return { kinds: (said ?? []).slice(1).filter((kind) => kind !== undefined), call };
   });
 }
 
@@ -47,6 +50,37 @@ function recordedIn(text: string): { readonly kinds: readonly string[]; readonly
 const OF_NOBODY = new Set(["person.listed", "person.unlisted", "person.joined"]);
 
 describe("the writers of the feeds", () => {
+  it("write the kind of an event in the call that records it, where the rule below reads it", () => {
+    const unread = sourcesUnder(SOURCES).flatMap((path) =>
+      recordedIn(readFileSync(path, "utf8"))
+        .filter(({ kinds }) => kinds.length === 0)
+        .map(
+          ({ call }) => `${relative(SOURCES, path).split(sep).join("/")}: ${call.slice(0, 200)}`,
+        ),
+    );
+    expect(
+      unread,
+      "Write the kind as a text, or as one of two: `kind: asked ? this : that`",
+    ).toEqual([]);
+    for (const [call, kinds] of [
+      ['recordEvent(tx, { workspaceId, kind: "person.updated" })', ["person.updated"]],
+      ['recordEvent(tx, { kind: on ? "person.a" : "person.b", actor })', ["person.a", "person.b"]],
+      [
+        'recordEvent(tx, { kind: on === "yes" ? "person.a" : "person.b", actor })',
+        ["person.a", "person.b"],
+      ],
+      ["recordEvent(tx, { workspaceId, kind, data: { login } })", []],
+      ["recordEvent(tx, { workspaceId, kind: EVENT, actor })", []],
+      ['recordEvent(tx, { kind: on ? "person.a" : other, actor })', []],
+      ["recordEvent(tx, event)", []],
+    ] as const) {
+      expect(
+        recordedIn(call).map((one) => one.kinds),
+        call,
+      ).toEqual([kinds]);
+    }
+  });
+
   it("say which member an event is about, by which the page of an agent account hears of it", () => {
     const about = sourcesUnder(SOURCES).flatMap((path) =>
       recordedIn(readFileSync(path, "utf8"))
