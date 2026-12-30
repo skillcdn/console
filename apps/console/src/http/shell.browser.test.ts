@@ -400,6 +400,66 @@ describe("a page that breaks as it is drawn", () => {
     }
   });
 
+  it.each([1280, 390])(
+    "keeps every word of a text in its card, however deep somebody nested it, %d wide",
+    async (width) => {
+      const page = await signedIn(BROWSER_ADMIN, { viewport: { width, height: 900 } });
+      try {
+        const key = `nested-${width}`;
+        await sent(page, "POST", "/api/v1/projects", { key, name: "Nested" });
+        const { number } = (await sent(page, "POST", `/api/v1/projects/${key}/tasks`, {
+          title: "Read what is nested",
+          body: "The body stands.",
+        })) as { readonly number: number };
+        const words = "the words within\n";
+        const within = (mark: string, times: number): string => mark.repeat(times);
+        const texts = [
+          ...[1, 6, 7, 20, 98].map((deep) => `${within(">", deep)} ${words}`),
+          ...[6, 7, 49].map((deep) => `${within("- ", deep)}${words}`),
+          `${within("1. ", 40)}${words}`,
+          `${within("> - ", 30)}${words}`,
+          `${within("> ", 60)}# ${words}${within("> ", 60)}\n${within("> ", 60)}\`\`\`\n${within("> ", 60)}${words}`,
+          `${within("> ", 60)}| one | two |\n${within("> ", 60)}|-|-|\n${within("> ", 60)}| the words | within |\n`,
+          `${within(">", 98)} ${"unbroken".repeat(40)}\n`,
+        ];
+        for (const body of texts) {
+          await sent(page, "POST", `/api/v1/projects/${key}/tasks/${number}/comments`, { body });
+        }
+        await page.goto(`${console_.origin}/projects/${key}/tasks/${number}`);
+        const written = page.locator(".sc-comment .sc-prose");
+        await written.nth(texts.length - 1).waitFor();
+        expect(await written.count()).toBe(texts.length);
+        // Where the words of each comment stand, and how much room a line of them has.
+        const stand =
+          (await page.evaluate(`[...document.querySelectorAll(".sc-comment")].map((card) => {
+        const { left, right } = card.getBoundingClientRect();
+        const walk = document.createTreeWalker(card.querySelector(".sc-prose"), NodeFilter.SHOW_TEXT);
+        const out = [];
+        let room = Infinity;
+        for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+          if (node.nodeValue.trim() === "") continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const box of range.getClientRects()) {
+            if (box.left < left || box.right > right) out.push(node.nodeValue);
+          }
+          room = Math.min(room, node.parentElement.closest("p, li, h1, pre, table").clientWidth);
+        }
+        return { out, room, within: left >= 0 && right <= innerWidth };
+      })`)) as readonly { out: readonly string[]; room: number; within: boolean }[];
+        for (const [nth, { out, room, within: inWindow }] of stand.entries()) {
+          const said = texts[nth]?.slice(0, 20);
+          expect(out, said).toEqual([]);
+          expect(inWindow, said).toBe(true);
+          // Room for a word a line and not for a letter: a word of ten letters has eighty pixels.
+          expect(room, said).toBeGreaterThan(100);
+        }
+      } finally {
+        await page.context().close();
+      }
+    },
+  );
+
   it("is not a page somebody wrote a text on that nests thousands deep, nor one of notes that each lead on", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     try {

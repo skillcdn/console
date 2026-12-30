@@ -64,6 +64,22 @@
   color: var(--sc-color-text-muted);
 }
 
+/* Quotes and lists within each other are set further in six times, and past that no more: at a
+   phone's width the words keep room for a word a line, whatever somebody nested, and stand in
+   their card. What is deeper keeps its order and a bullet, and loses its bar. */
+.sc-prose
+  :is(blockquote, ul, ol)
+  :is(blockquote, ul, ol)
+  :is(blockquote, ul, ol)
+  :is(blockquote, ul, ol)
+  :is(blockquote, ul, ol)
+  :is(blockquote, ul, ol)
+  :is(blockquote, ul, ol) {
+  padding-left: 0;
+  border-left: 0;
+  list-style-position: inside;
+}
+
 .sc-prose code {
   padding: 0.1em 0.35em;
   border-radius: var(--sc-radius-sm);
