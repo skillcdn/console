@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { connectHref, setupHref } from "../router.js";
+import { setupCommandOf } from "../setup-guide.js";
 import { cutShown, cutShownEnd, formsOf, MAX_CUT_WINDOW, redactorOf, WITHHELD } from "./redact.js";
 
 // Invented values, shaped like nothing real: a token, a password with characters that encode.
@@ -40,6 +42,49 @@ describe("a sign-in of the console, whatever the values are", () => {
       expect(shown, String(part)).not.toContain("cns_a_");
       const end = cutShownEnd(redact, `more and ${secret}${"b".repeat(100 - part)}`, 100);
       expect(end, String(part)).not.toContain(secret.slice(-6));
+    }
+  });
+});
+
+describe("a code of the console's own that is shown once", () => {
+  const CODE_SHOWN = "QK7M-2XW9";
+  const redact = redactorOf([]);
+
+  it("is taken out where it is written as one: in the line of an invitation, in the address of its guide or its approval, in an answer", () => {
+    const line = setupCommandOf("https://console.acme.example", CODE_SHOWN);
+    expect(redact(`Run ${line}.`)).toBe(`Run ${line.replace(CODE_SHOWN, WITHHELD)}.`);
+    for (const at of [setupHref, connectHref]) {
+      const read = `Read https://console.acme.example${at(CODE_SHOWN)}, then go on.`;
+      expect(redact(read)).toBe(read.replace(CODE_SHOWN, WITHHELD));
+    }
+    const answer = JSON.stringify({ code: CODE_SHOWN, command: line });
+    for (const said of [
+      answer,
+      JSON.stringify({ out: answer }),
+      JSON.stringify({ code: CODE_SHOWN }, null, 2),
+    ]) {
+      expect(redact(said), said).not.toContain(CODE_SHOWN);
+    }
+  });
+
+  it("is a task's key and any other word where nothing says that it is a code", () => {
+    for (const said of [
+      "Take ACME-2345, then TEST-CASE.",
+      "https://console.acme.example/p/ACME/tasks/ACME-2345",
+      JSON.stringify({ key: "ACME-2345", code: "task.not_found" }),
+      `Enter QK7M-2XW9P at the product's page, "code": "QK7M-2XW9P".`,
+    ]) {
+      expect(redact(said)).toBe(said);
+    }
+  });
+
+  it("leaves no half of it at a cut", () => {
+    const at = "https://console.acme.example";
+    for (const line of [setupCommandOf(at, CODE_SHOWN), `Open ${at}${connectHref(CODE_SHOWN)}`]) {
+      for (const less of [1, 4]) {
+        const cut = `${line.slice(0, -less)}…`;
+        expect(redact(cut), String(less)).toBe(line.replace(CODE_SHOWN, `${WITHHELD}…`));
+      }
     }
   });
 });

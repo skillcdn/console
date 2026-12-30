@@ -4,7 +4,8 @@
 // the console takes out of a plugin's answers (ADR-0079): spelled as JSON, a URL's part or a
 // form spell it, and in base64, whole or inside a longer run of it. With them goes whatever has
 // the shape of a sign-in of the console: the one the machine's command signs in with is in no
-// store, and stands in a file or a variable that an agent may print.
+// store, and stands in a file or a variable that an agent may print. So does a code of the
+// console's own that is shown once, where it is written as one.
 
 /** What stands in an event where a secret was. */
 export const WITHHELD = "[withheld]";
@@ -69,6 +70,17 @@ const SIGN_IN = /cns_[a-z]_[A-Za-z0-9_-]{43}/g;
 /** What one of them ends as where a text was cut inside it. */
 const SIGN_IN_BEGUN = /cns_[a-z]_[A-Za-z0-9_-]{1,42}$/;
 const SIGN_IN_LENGTH = "cns_a_".length + 43;
+
+/**
+ * The code of an agent account's invitation (ADR-0088), or of a sign-in that waits to be
+ * approved, where it is written as one: in the address of its guide (`setupHref`) or of its
+ * approval (`connectHref`), behind a command's `--code`, and as an answer's `code`. Never by
+ * its letters alone, which a task's key has the shape of.
+ */
+const CODE =
+  /((?:\/setup\/|\/connect\/|--code[ =]["']?|\\?"code\\?":\s*\\?"))[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}(?![A-Za-z0-9])/g;
+const CODE_BEGUN =
+  /(\/setup\/|\/connect\/|--code[ =]["']?|\\?"code\\?":\s*\\?")[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{0,3}$/;
 
 /** For each place in a form, how long the longest beginning of the form is that also ends there. */
 function bordersOf(form: string): Int32Array {
@@ -150,7 +162,7 @@ export function redactorOf(values: Iterable<string>): Redactor {
   const borders = ordered.map(bordersOf);
   const redact = (text: string): string => {
     // First, so that a short value never tears one and leaves the rest of it standing.
-    let out = text.replace(SIGN_IN, WITHHELD);
+    let out = text.replace(SIGN_IN, WITHHELD).replace(CODE, `$1${WITHHELD}`);
     for (const form of ordered) {
       if (out.includes(form)) {
         out = out.replaceAll(form, WITHHELD);
@@ -158,7 +170,11 @@ export function redactorOf(values: Iterable<string>): Redactor {
     }
     if (out.endsWith(CUT_MARK)) {
       const body = out.slice(0, -CUT_MARK.length);
+      const code = CODE_BEGUN.exec(body);
       let most = SIGN_IN_BEGUN.exec(body)?.[0].length ?? 0;
+      if (code !== null) {
+        most = code[0].length - (code[1]?.length ?? 0);
+      }
       ordered.forEach((form, index) => {
         const held = borders[index];
         if (held !== undefined) {
