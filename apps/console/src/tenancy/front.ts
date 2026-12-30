@@ -1,3 +1,5 @@
+import type { ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
 import type { AnsweredInPlace } from "@skillcdn/console/front-door/api";
 import type { WebRoot } from "@skillcdn/console/web";
@@ -182,52 +184,54 @@ async function shown(
  * reader of a large file is none of these.
  */
 const STILL_AFTER_MS = 60_000;
+/** How often it is looked at in that time; it is said a look early, so that it is never said late. */
+const LOOKS = 12;
+
+/** What the server hands over of a request's answer, as far as it is asked here. */
+type Outgoing = Pick<ServerResponse, "once" | "closed" | "socket">;
+
+/** The answer of a request, or nothing where it came over no connection. */
+function outgoingOf(env: unknown): Outgoing | undefined {
+  const { outgoing } = (env ?? {}) as { readonly outgoing?: Outgoing | null };
+  return typeof outgoing?.once === "function" ? outgoing : undefined;
+}
 
 /**
- * Has the connection a request came on say when its answer has ended, and when it has stood still
- * for `stillAfterMs`; nothing where there is none to ask. The second is Node's own clock of a
- * connection, begun again by every byte: with someone to tell, it cuts nothing, and the server
- * sets it anew behind each answer.
- *
- * Node tells it to the answer it is sending and to no other. What was asked behind that one, on
- * the same connection, is taken up as soon as it came and has nothing go over until its turn,
- * whatever goes for those before it: it is timed here while it waits, or one connection that asks
- * something of every workspace at once would keep every place for as long as it stands.
+ * What went over a connection by now, either way: the bytes that came, and those the system took
+ * of what was written. Of one long write Node says no more than that it is not through, and only
+ * its handle how much still waits.
  */
-function followed(
-  env: unknown,
-  stillAfterMs: number,
-  { leave, still }: Pick<Entered, "leave" | "still">,
-): boolean {
-  if (typeof env !== "object" || env === null || !("outgoing" in env)) {
-    return false;
-  }
-  const { outgoing } = env;
-  if (
-    typeof outgoing !== "object" ||
-    outgoing === null ||
-    !("once" in outgoing) ||
-    typeof outgoing.once !== "function"
-  ) {
-    return false;
-  }
-  if ("closed" in outgoing && outgoing.closed === true) {
-    return false;
-  }
-  outgoing.once("close", leave);
-  if ("setTimeout" in outgoing && typeof outgoing.setTimeout === "function") {
-    outgoing.setTimeout(stillAfterMs, still);
-  }
-  if ("socket" in outgoing && outgoing.socket === null) {
-    const waits = setTimeout(() => {
-      // One whose turn has come has Node's clock from there on.
-      if (outgoing.socket === null) {
-        still();
-      }
-    }, stillAfterMs);
-    outgoing.once("close", () => clearTimeout(waits));
-  }
-  return true;
+function wentOver(socket: Socket): number {
+  const { _handle: handle } = socket as Socket & {
+    readonly _handle?: { readonly bytesWritten: number; readonly writeQueueSize: number } | null;
+  };
+  return socket.bytesRead + (handle == null ? 0 : handle.bytesWritten - handle.writeQueueSize);
+}
+
+/**
+ * Says once that nothing went over the connection of an answer for `stillAfterMs`, and hands back
+ * what ends the looking. The clock is its own: Node's of a connection does not count the first
+ * time it runs out over a write that the system took any part of, which is always, and so says
+ * it after twice the time. An answer asked for behind another on the same connection has nothing
+ * go over until its turn, whatever goes for those before it, or one connection that asks something
+ * of every workspace at once would keep every place for as long as it stands.
+ */
+function whenStill(outgoing: Outgoing, stillAfterMs: number, still: () => void): () => void {
+  const over = (): number | undefined =>
+    outgoing.socket == null ? undefined : wentOver(outgoing.socket);
+  let seen = over();
+  let quiet = 0;
+  const looking = setInterval(() => {
+    const now = over();
+    quiet = now === seen ? quiet + 1 : 0;
+    seen = now;
+    if (quiet === LOOKS - 1) {
+      clearInterval(looking);
+      still();
+    }
+  }, stillAfterMs / LOOKS);
+  outgoing.once("close", () => clearInterval(looking));
+  return () => clearInterval(looking);
 }
 
 export interface FrontOptions {
@@ -313,10 +317,17 @@ export function createFront(options: FrontOptions): Front {
     const { entered } = admittance;
     // The request is the unit's until its answer has been sent whole or its connection is gone,
     // a stream as long as it stays open; with no connection to ask, until the answer is made.
-    const waits = followed(env, stillAfterMs, entered);
+    const outgoing = outgoingOf(env);
+    const followed = outgoing !== undefined && !outgoing.closed;
+    let unwatch: (() => void) | undefined;
+    if (followed) {
+      outgoing.once("close", entered.leave);
+      unwatch = whenStill(outgoing, stillAfterMs, entered.still);
+    }
     try {
       const answered = await entered.unit.fetch(request, env as never);
       if (answered.headers.get("content-type")?.startsWith("text/event-stream") === true) {
+        unwatch?.();
         entered.streams();
       }
       return answered;
@@ -324,7 +335,7 @@ export function createFront(options: FrontOptions): Front {
       entered.leave();
       throw error;
     } finally {
-      if (!waits) {
+      if (!followed) {
         entered.leave();
       }
     }
