@@ -390,10 +390,11 @@ export async function runsAtConsole(
 /**
  * Takes what the runner of a machine leaves to the console's own (ADR-0392), and that it let
  * the account go, where the settings say the console. Of the machine that had the account last
- * it is all there is to go on from, and replaces what stands. Of one the console's own began
- * without, since it was not heard of any more, it is put beside what stands, once: of it the
- * console's own takes what nobody else knows of. False where it is otherwise: another machine's
- * file, or one of before, is older than what stands.
+ * it is all there is to go on from, and replaces what stands, once: not heard of since, it has
+ * nothing newer to leave. Of one the console's own began without, since it was not heard of any
+ * more, it is put beside what stands, once: of it the console's own takes what nobody else knows
+ * of. False where it is otherwise: another machine's file, or one of before, is older than what
+ * stands.
  */
 export async function takeRunnerLeft(
   database: Database,
@@ -425,6 +426,11 @@ export async function takeRunnerLeft(
     if (had.by === "machine" && !(await underWay(tx, personId, now))) {
       if (!sameMachine(had.machine, machine)) {
         return false;
+      }
+      // Left already, by the same one, started again before the console's own began: its file is
+      // without what was taken of it by then, and what stands holds that still.
+      if (had.left) {
+        return true;
       }
       left = { state: input.state, kept: input.kept, behind: null, leftAt, updatedAt: now };
     } else if (

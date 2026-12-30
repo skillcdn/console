@@ -113,7 +113,7 @@ An account moves by one change of its settings, `runs`, `driver` and `cloud` tog
   A wake it still raised is taken, by its key, so that a message only it was brought is not lost, and one that both were brought is told twice at the worst.
   A turn it was at as it fell asleep is not cut, and is handed nothing more.
 - **Where the console's own is gone**, a runner on a machine begins with what stands: the session of the one before ends by itself within fifteen minutes, and is waited for only while the role is there.
-- **What was left is of one move**: once a runner that began from it is heard, it is never handed out again, and what the machine last heard of leaves replaces all that stood.
+- **What was left is of one move**: once a runner that began from it is heard, it is never handed out again, and what the machine last heard of leaves replaces all that stood, once: started again before the console's own began, it takes nothing of that away.
 
 ## Signed in as itself, by the deployment
 

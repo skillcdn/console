@@ -977,6 +977,33 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
     expect(await left()).toEqual({ held: false, state: null, kept: {}, behind: null });
   });
 
+  it("keeps what its machine left where that one leaves again before the console's own began", async () => {
+    await beat(await latest());
+    const from = await latest();
+    await tell("remy", "Put by at the machine, and left.");
+    await tell("remy", "Answered before it was left.");
+    await beat(from + 2);
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const file = { delivered: from + 2, driver: "codex", conversation: "local-3" };
+    expect(await leave({ ...file, kept: [from + 1] })).toBe(true);
+    // Its command is started again: its file is without what the console took of it by now.
+    expect(await leave(file)).toBe(true);
+    expect(await leave(null)).toBe(true);
+    expect(await left()).toEqual({
+      held: false,
+      state: { ...file, kept: [from + 1] },
+      kept: { slack: [["carried:C0OPS:1", "said"]] },
+      behind: null,
+    });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(() => times("Put by at the machine, and left."), within).toBe(1);
+    await expect.poll(delivered, within).toBe(from + 2);
+    expect(times("Answered before it was left.")).toBe(0);
+    await set("remy", { runs: "machine", driver: "codex" });
+    await expect.poll(async () => (await left()).held, within).toBe(false);
+  });
+
   it("is left and taken by the account's own command alone, by what reads as one", async () => {
     const body = { machine: MACHINE, state: { delivered: 9 }, kept: {} };
     const browser = await send(await h.signIn("dana"), "PUT", LEFT, body);
