@@ -662,13 +662,24 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     }
   });
 
-  test("--update shows git's own words where git refuses the checkout, or the remote does not answer", async () => {
+  test("--update shows git's own words where git refuses the checkout", async (t) => {
+    // A git from before 2.35.2 acts on whoever's checkout, so there is no refusal to show.
+    const said = execFileSync("git", ["--version"], { env: SCRATCH, encoding: "utf8" });
+    const [major, minor, patch] = said.match(/\d+/g).map(Number);
+    if (major * 1e6 + minor * 1e3 + patch < 2_035_002) {
+      t.skip(`${said.trim()} refuses nobody's checkout`);
+      return;
+    }
     const folder = installed("another", "0.9.0");
     const refused = await run(folder, ["--update"], { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" });
     assert.equal(refused.status, 1, refused.said);
     assert.match(refused.said, /^ {2}git: .*dubious ownership/m);
     assert.match(refused.said, /as the user who cloned them/);
     assert.deepEqual(state(folder), at("0.9.0"));
+  });
+
+  test("--update shows git's own words where the remote does not answer", async () => {
+    const folder = installed("unanswered", "0.9.0");
     git(folder, "remote", "set-url", "origin", pathToFileURL(`${root}/nowhere`).href);
     const unanswered = await run(folder, ["--update"]);
     assert.equal(unanswered.status, 1, unanswered.said);

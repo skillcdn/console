@@ -40,11 +40,16 @@ test("a scratch folder's git is given nothing of git's from its caller, and no p
   });
   assert.deepEqual(given, {
     PATH: "/bin",
-    HOME: "/home/someone",
+    HOME: SCRIPTS,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     XDG_CONFIG_HOME: "/dev/null",
   });
+  // The folder that stands for a home has nothing in it that git would read of one.
+  assert.deepEqual(
+    readdirSync(given.HOME).filter((name) => name.startsWith(".")),
+    [],
+  );
 });
 
 test("a checkout's git is given its caller's environment without what names another repository", () => {

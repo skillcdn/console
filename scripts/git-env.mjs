@@ -5,6 +5,7 @@
 // script here never hands its own environment to a git it starts: it says which repository it
 // means, by one of the two functions below.
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 /** What tells git where its repository, its working tree and its index are, in place of the folder. */
 const PLACES = [
@@ -17,6 +18,9 @@ const PLACES = [
   "GIT_NAMESPACE",
   "GIT_PREFIX",
 ];
+
+/** A folder with no configuration of git's in it, in the place of a home: this one. */
+const NO_HOME = fileURLToPath(new URL(".", import.meta.url));
 
 /**
  * The environment of a git that acts on the repository of the folder it is started in: the
@@ -34,8 +38,10 @@ export function ofItsFolder(environment = process.env) {
  * caller at all, and neither the user's configuration nor the system's, so that a line-end
  * setting, an ignore list or a hook of the machine's changes nothing of what a test sees. git
  * finds a person's ignore list and attributes by their place in the home as well, with no
- * configuration that names them, so that place is shut too. The path that stands for no file
- * is the same word on every system: git reads it itself.
+ * configuration that names them, so that place is shut too. And a git from before 2.32 does not
+ * know the name that shuts the user's configuration: it reads the home's, so the home is one that
+ * has none. The path that stands for no file is the same word on every system: git reads it
+ * itself.
  */
 export function ofAScratchFolder(environment = process.env) {
   const own = {};
@@ -44,6 +50,7 @@ export function ofAScratchFolder(environment = process.env) {
   }
   return {
     ...own,
+    HOME: NO_HOME,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
     XDG_CONFIG_HOME: "/dev/null",
