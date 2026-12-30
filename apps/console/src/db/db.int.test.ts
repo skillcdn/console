@@ -358,7 +358,12 @@ describe("sessions", () => {
     // An agent account: a command is signed in as nobody else (ADR-0084).
     await drizzleOf(database)
       .update(people)
-      .set({ kind: "agent", handle: "carol-past" })
+      .set({
+        kind: "agent",
+        handle: "carol-past",
+        avatarParts: { set: 1, palette: 3, ground: 0, form: 1, material: 0, accent: 0, vein: 7 },
+        managerId: alice.id,
+      })
       .where(eq(people.id, carol.id));
     const begin = (tokenHash: string, expiresAt: Date, more: object = {}) =>
       createSession(database, {

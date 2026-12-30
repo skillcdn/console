@@ -1321,9 +1321,13 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (!(error instanceof DecisionError) || error.decision === undefined) {
       return failure(c, error);
     }
-    const said = errorBody(error.code, error.message);
     const decision = await decisionTo(person, error.decision);
-    return c.json({ error: { ...said.error, decision } } satisfies RestError, statusOf(error.code));
+    return c.json(
+      {
+        error: { ...errorBody(error.code, error.message).error, decision },
+      } satisfies RestError,
+      statusOf(error.code),
+    );
   };
 
   // The workspace: its people, its projects, its own events, and the tokens.

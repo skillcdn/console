@@ -776,7 +776,10 @@ out.write(encodeFrame({ t: "ready" }));
     const evilFlood = flood("evil", 1_010);
     const victimFlood = flood("victim", 10);
     await expect.poll(() => holding.now, { timeout: 10_000 }).toBe(6);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // A plugin's words come in the order they were said: what it answers now, all its calls came before.
+    for (const plugin of ["evil", "victim"]) {
+      expect((await host.call(plugin, callOf("command", "ok"))).ok).toBe(true);
+    }
     // Whichever plugin's calls came first, each holds four at most, and the two six together.
     expect(holding.now).toBe(6);
     expect(holding.of.get("evil")).toBeLessThanOrEqual(4);
