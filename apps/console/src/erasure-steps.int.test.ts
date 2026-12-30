@@ -10,7 +10,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import pino from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
-import { drizzleOf } from "./db/client.js";
+import { drizzleOf, type Transaction } from "./db/client.js";
 import { calledInWords, sendSignal } from "./db/queries/agent-runners.js";
 import {
   ERASURE_SETTLES_MS,
@@ -160,12 +160,13 @@ const goOn = (
 const rowOf = async (personId: string) =>
   (await db().select().from(erasures).where(eq(erasures.personId, personId)))[0];
 
-/** Resolves when a statement of the board's waits for a lock. */
-const somebodyWaits = async (): Promise<"waits"> => {
+/** Resolves when a statement waits for a lock that `holder` has, and not where one waits for another's. */
+const somebodyWaits = async (holder: Transaction): Promise<"waits"> => {
+  const { rows } = await holder.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
   for (;;) {
     const held = await db().execute<{ waiting: number }>(sql`
-      select count(*)::int as waiting from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`);
+      select count(*)::int as waiting from pg_locks
+      where not granted and ${rows[0]?.pid}::int = any(pg_blocking_pids(pid))`);
     if ((held.rows[0]?.waiting ?? 0) > 0) {
       return "waits";
     }
@@ -182,7 +183,9 @@ async function whileHeld<T>(
   await db().transaction(async (tx) => {
     await tx.execute(lock);
     working = work();
-    expect(await Promise.race([working.then(() => "went through"), somebodyWaits()])).toBe("waits");
+    expect(await Promise.race([working.then(() => "went through"), somebodyWaits(tx)])).toBe(
+      "waits",
+    );
     await meanwhile();
   });
   return await (working as Promise<T>);
@@ -542,7 +545,7 @@ describe("whoever else is at work while a member is erased", () => {
               sql`select id from ${packNotes} where author_id = ${id}::uuid for update`,
             );
             working = goOn(id);
-            expect(await somebodyWaits()).toBe("waits");
+            expect(await somebodyWaits(tx)).toBe("waits");
             await tx.execute(
               sql`select step from ${erasures} where person_id = ${id}::uuid for update`,
             );
@@ -553,6 +556,9 @@ describe("whoever else is at work while a member is erased", () => {
         }
         expect((await working)?.refusal).toBeUndefined();
       }
+      // Nobody but another who erases holds that row outside of this test, so the one more try stops
+      // where it still finds it held, and what is left is for whoever goes on.
+      expect((await goOn(met)).refusal).toBeUndefined();
       const said = await db()
         .select({ agent: packNotes.agent })
         .from(packNotes)
