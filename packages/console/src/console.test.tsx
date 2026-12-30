@@ -322,11 +322,20 @@ describe("what someone new meets on the front page and a board (ADR-0348)", () =
 
   it("shows a person with no agent the way to connect one over a board, and nobody who has one", () => {
     const line = `<p class="sc-lead">${words.board.connect.body} <a href="/agents?view=connected">${words.board.connect.link}</a></p>`;
+    const close = `aria-label="${words.board.connect.close}"`;
     const board = (over: Partial<ConsoleData>, of: RestProject = inUse): string =>
       drawPages({ route: routeAt(projectHref("web")), project: of, data: { ...data, ...over } });
     // The first board of someone new, empty or not.
     expect(board({ me: meOf(CAROL) })).toContain(line);
     expect(board({ me: meOf(CAROL), tasks: [] })).toContain(line);
+    // Closed by whoever wants none, and closed it stays; a console that keeps no such word is asked to keep none.
+    const open = board({ me: { ...meOf(CAROL), agentLineClosed: false } });
+    expect(open).toContain(line);
+    expect(open).toContain(close);
+    expect(board({ me: meOf(CAROL) })).not.toContain(close);
+    expect(board({ me: { ...meOf(CAROL), agentLineClosed: true } })).not.toContain(
+      words.board.connect.body,
+    );
     // Whoever connected an agent knows the way; nobody is told where nothing is worked on.
     expect(board({ me: meOf(CAROL), tokens: [{ id: ID } as RestToken] })).not.toContain(
       words.board.connect.body,
@@ -334,12 +343,13 @@ describe("what someone new meets on the front page and a board (ADR-0348)", () =
     expect(board({ me: meOf(CAROL) }, archived)).not.toContain(words.board.connect.body);
     expect(board({ me: undefined })).not.toContain(words.board.connect.body);
     // Nor an agent account, a console held through a token, or whoever looks after an account.
-    const asked = { me: CAROL, viaToken: false, tokens: 0, managed: 0 };
+    const asked = { me: CAROL, viaToken: false, tokens: 0, managed: 0, closed: false };
     expect(connectsNoAgent(asked)).toBe(true);
     expect(connectsNoAgent({ ...asked, me: { ...CAROL, kind: "agent" } })).toBe(false);
     expect(connectsNoAgent({ ...asked, viaToken: true })).toBe(false);
     expect(connectsNoAgent({ ...asked, tokens: 1 })).toBe(false);
     expect(connectsNoAgent({ ...asked, managed: 1 })).toBe(false);
+    expect(connectsNoAgent({ ...asked, closed: true })).toBe(false);
     expect(connectsNoAgent({ ...asked, me: undefined })).toBe(false);
   });
 

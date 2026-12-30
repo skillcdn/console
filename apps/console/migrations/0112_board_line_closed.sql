@@ -1,0 +1,2 @@
+ALTER TABLE "people" ADD COLUMN "agent_line_closed" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "people" ADD CONSTRAINT "people_erased_line_check" CHECK ("people"."erased_at" is null or not "people"."agent_line_closed");

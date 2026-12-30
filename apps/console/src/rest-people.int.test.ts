@@ -250,6 +250,30 @@ describe("roles", () => {
   });
 });
 
+describe("what a person keeps of the pages", () => {
+  it("holds that they closed the line on connecting an agent, theirs alone, until they say otherwise (ADR-0348)", async () => {
+    const mine = async (as: string) =>
+      (await readAs(restMeSchema, as, REST_ROUTES.me)).agentLineClosed;
+    expect([await mine(alice), await mine(bob)]).toEqual([false, false]);
+    const told = await sendAs(restMeSchema, bob, "PATCH", REST_ROUTES.me, {
+      agentLineClosed: true,
+    });
+    expect(told.agentLineClosed).toBe(true);
+    // Another choice of theirs leaves it, and so does whatever anybody else keeps.
+    await sendAs(restMeSchema, bob, "PATCH", REST_ROUTES.me, { language: null });
+    expect([await mine(alice), await mine(bob)]).toEqual([false, true]);
+    await sendAs(restMeSchema, bob, "PATCH", REST_ROUTES.me, { agentLineClosed: false });
+    expect(await mine(bob)).toBe(false);
+    for (const body of [{}, { agentLineClosed: null }, { agentLineClosed: "yes" }]) {
+      const refused = await send(bob, "PATCH", REST_ROUTES.me, body);
+      expect([refused.status, await errorOf(refused)]).toEqual([400, "request.invalid"]);
+    }
+    // Nobody signed in is told of nobody's.
+    const nobody = restMeSchema.parse(await (await get({}, REST_ROUTES.me)).json());
+    expect(nobody.agentLineClosed).toBeUndefined();
+  });
+});
+
 describe("who is in", () => {
   const admins = () =>
     createHarness(h.testDatabase, { providers: [createFixtureProvider()], admins: ["carol"] });

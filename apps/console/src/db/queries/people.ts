@@ -1446,14 +1446,20 @@ export async function listAdministrators(
   return rows.map(toPerson);
 }
 
-/** The person's own front page (ADR-0061), or nothing while they have arranged nothing. */
-export async function homeOf(database: Database, personId: string): Promise<RestHome | undefined> {
+/**
+ * What a person keeps of the pages: their own front page (ADR-0061), or nothing while they have
+ * arranged nothing, and whether they closed the board's line on connecting an agent (ADR-0348).
+ */
+export async function ownPagesOf(
+  database: Database,
+  personId: string,
+): Promise<{ readonly home: RestHome | undefined; readonly agentLineClosed: boolean }> {
   const [row] = await drizzleOf(database)
-    .select({ home: people.home })
+    .select({ home: people.home, agentLineClosed: people.agentLineClosed })
     .from(people)
     .where(eq(people.id, personId))
     .limit(1);
-  return row?.home ?? undefined;
+  return { home: row?.home ?? undefined, agentLineClosed: row?.agentLineClosed === true };
 }
 
 /** Keeps what the person arranged of the front page, or nothing; theirs to say while they are in. */
@@ -1468,6 +1474,23 @@ export async function setHome(
     await tx
       .update(people)
       .set({ home: home ?? null, updatedAt: now })
+      .where(eq(people.id, personId));
+    await tellPeople(tx, [personId]);
+  });
+}
+
+/** Keeps whether the person closed the board's line on connecting an agent (ADR-0348). */
+export async function setAgentLineClosed(
+  database: Database,
+  personId: string,
+  closed: boolean,
+  now: Date,
+): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, personId);
+    await tx
+      .update(people)
+      .set({ agentLineClosed: closed, updatedAt: now })
       .where(eq(people.id, personId));
     await tellPeople(tx, [personId]);
   });

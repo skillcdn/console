@@ -993,6 +993,7 @@ export async function erasePerson(
         managerId: null,
         email: null,
         home: null,
+        agentLineClosed: false,
         notifications: null,
         lastLoginAt: null,
         outOfDirectoryAt: null,

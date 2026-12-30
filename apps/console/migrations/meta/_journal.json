@@ -785,6 +785,13 @@
       "when": 1798630388917,
       "tag": "0111_persons_command_sign_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798632865146,
+      "tag": "0112_board_line_closed",
+      "breakpoints": true
     }
   ]
 }

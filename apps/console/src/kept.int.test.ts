@@ -214,7 +214,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "deactivated_at",
       "out_of_directory_at",
     ],
-    [SETTINGS]: ["language", "home", "notifications"],
+    [SETTINGS]: ["language", "home", "agent_line_closed", "notifications"],
     [SIGN_INS]: ["last_login_at"],
     [ACCOUNT]: ["kind", "handle", "avatar_seed", "avatar_parts"],
     [ERASED]: [

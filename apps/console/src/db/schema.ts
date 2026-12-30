@@ -265,6 +265,8 @@ export const people = pgTable(
     email: text(),
     /** The person's own front page (ADR-0061), what they took off it and what they arranged at each width; null while they have arranged nothing. */
     home: jsonb().$type<RestHome>(),
+    /** Whether the person closed the line on connecting an agent that stands over a board while they have none (ADR-0348). */
+    agentLineClosed: boolean().notNull().default(false),
     /** What the member chose to be told of (ADR-0157): the kinds, the projects turned off, whether their own agents count; null while they chose nothing, and what they did not choose follows the defaults. */
     notifications: jsonb().$type<ChosenNotifications>(),
     /** When the member last signed in; null for an agent account nobody has signed in with yet. */
@@ -345,6 +347,11 @@ export const people = pgTable(
     check(
       "people_erased_check",
       sql`${table.erasedAt} is null or (${table.status} = 'deactivated' and ${table.role} = 'member' and ${table.hostAccountId} is null and ${table.name} is null and ${table.avatarUrl} is null and ${table.email} is null and ${table.handle} is null and ${table.title} is null and ${table.avatarSeed} is null and ${table.avatarParts} is null and ${table.managerId} is null and ${table.language} is null and ${table.home} is null and ${table.notifications} is null and ${table.lastLoginAt} is null)`,
+    ),
+    // What was closed says something of who closed it, and goes with them as the rest does.
+    check(
+      "people_erased_line_check",
+      sql`${table.erasedAt} is null or not ${table.agentLineClosed}`,
     ),
     check(
       "people_erased_handle_check",

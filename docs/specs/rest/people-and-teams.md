@@ -15,7 +15,8 @@ an IANA name, in which the command prints moments, or `null` for none; `language
 the workspace's language, the tag of one the console speaks, for whoever has none of their own, the pages after the browser's languages and the plugins' calls ([ADR-0081](../../adr/pages.md)), or `null` for none, English then), who the session cookie or the token says is asking (`id`, `login`, `name` or `null`, `avatar` or `null`, `role`), with what (`agent`:
 the name of the token when a token asks, as its person called it, so that a console of a person's own knows it holds one and offers nothing a token cannot do; `null` on a session), the language the person reads in (`language`, a tag:
 the one they chose, else the one the pages first saw them in, [ADR-0065](../../adr/pages.md); `null` until then), their own front page (`home`, [ADR-0061](../../adr/pages.md):
-`{ hidden, layouts }` as [`PATCH /api/v1/me`](#patch-apiv1me) takes it, or `null` while they have arranged nothing), and the identity providers people sign in through (`gh`, `google`, each with the label of its button and, in `admits`, who gets in through it:
+`{ hidden, layouts }` as [`PATCH /api/v1/me`](#patch-apiv1me) takes it, or `null` while they have arranged nothing),
+whether they closed the line on connecting an agent that stands over a board (`agentLineClosed`, [ADR-0348](../../adr/pages.md); left out for nobody), and the identity providers people sign in through (`gh`, `google`, each with the label of its button and, in `admits`, who gets in through it:
 the organization at the git host whose members are in, or `null`, and the Workspace domains whose accounts are, which a sign-in page says under the button), none where nobody can;
 and the console's own version with the range of command versions it takes (`console`, [ADR-0025](../../adr/cli.md)), for a console built on the package to compare itself with;
 and how many decisions wait for the person's answer across the projects they may see (`decisions.waiting`, [ADR-0042](../../adr/decisions-and-notifications.md); `null` for nobody), which the pages say beside My decisions and keep current with the list on that page, as they keep everything they show ([architecture/package.md](../../architecture/package.md), [ADR-0304](../../adr/live-pages.md)).
@@ -31,7 +32,8 @@ A token the console knows whose person is out is refused here as on every route,
 Keeps the language the person reads in ([ADR-0012](../../adr/pages.md), [ADR-0065](../../adr/pages.md)):
 `{ "language": "ko" }`, a language tag as a browser sends one, sent by the menu of the pages and by the pages themselves the first time they see a person who has none, where the browser asks for a language they speak; `null` leaves none, which the pages fill again; and their front page ([ADR-0061](../../adr/pages.md)):
 `{ "home": { "hidden": [<tile>, ...], "layouts": { "8": [{ "tile", "x", "y", "size" }, ...], ... } } }`, the tiles taken off and what they arranged at each width of 12, 8, 6 or 4 columns, up to `MAX_HOME_TILES` in each, a tile being `project:<id>` or `widget:<plugin>:<widget>`, `x` from 0 to 11, `size` one of `icon`, `small`, `medium`, `large`, `wide`, `full`, or `null` for nothing kept;
-either or both, `request.invalid` with neither.
+and whether they closed the line that tells whoever has no agent, over every board, how to connect one ([ADR-0348](../../adr/pages.md)): `{ "agentLineClosed": true }`, sent by the button that closes it, and `false` has it stand again;
+one of these or several, `request.invalid` with none.
 Answers what `GET` answers.
 From the console's own pages, or with a token: a console of a person's own keeps the choice on the person too.
 The server reads no `accept-language`: the pages alone first say a person's language.

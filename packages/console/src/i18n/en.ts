@@ -917,6 +917,8 @@ export const en = {
     connect: {
       body: "No agent of yours is connected yet.",
       link: "Connect an agent",
+      /** The name of the button that closes the line, for good and on every board. */
+      close: "Close, and do not show this again",
     },
     archive: "Archived tasks",
     menu: "Task menu",
@@ -1227,7 +1229,7 @@ export const en = {
         },
         {
           name: "Your settings",
-          says: "The language you read in, how you arranged your front page, what you chose to be told of, what you were told, and when you read it.",
+          says: "The language you read in, how you arranged your front page, whether you closed the board's line on connecting an agent, what you chose to be told of, what you were told, and when you read it.",
         },
         {
           name: "Your sign-ins",

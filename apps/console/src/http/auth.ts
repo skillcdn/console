@@ -36,9 +36,10 @@ import { countUnreadNotifications } from "../db/queries/notifications.js";
 import { readPackKeeper } from "../db/queries/pack-notes.js";
 import {
   findPerson,
-  homeOf,
   languageOf,
+  ownPagesOf,
   type PersonRecord,
+  setAgentLineClosed,
   setHome,
   setLanguage,
 } from "../db/queries/people.js";
@@ -357,6 +358,7 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
   const meOf = async (caller: AccessCaller | undefined): Promise<RestMe> => {
     const found = await workspace();
     const person = caller?.person;
+    const pages = person === undefined ? undefined : await ownPagesOf(database, person.id);
     const settings = await readWorkspaceSettings(database, found.id);
     const whole = workspaceOf(found, settings);
     // Whoever keeps the skills is named, by id too, to whoever may see them (ADR-0178).
@@ -385,7 +387,9 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
             : { kind: "command", name: caller.command.name },
       language: person === undefined ? null : ((await languageOf(database, person.id)) ?? null),
       // The person's own arrangement of the front page's widgets (ADR-0059), or the manifests'.
-      home: person === undefined ? null : ((await homeOf(database, person.id)) ?? null),
+      home: pages?.home ?? null,
+      // Whether the board's line on connecting an agent stands for them no longer (ADR-0348).
+      ...(pages === undefined ? {} : { agentLineClosed: pages.agentLineClosed }),
       // The decisions waiting for the person across the projects they may see (ADR-0042),
       // counted for the pages to say beside My decisions; nobody has none to answer.
       decisions:
@@ -441,7 +445,7 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
       return c.json(
         errorBody(
           "request.invalid",
-          "The patch names no language tag and no arrangement of the front page that reads.",
+          "The patch names no language tag, no arrangement of the front page and no agentLineClosed that reads.",
         ),
         400,
       );
@@ -451,6 +455,9 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
     }
     if (parsed.data.home !== undefined) {
       await setHome(database, person.id, parsed.data.home ?? undefined, clock.now());
+    }
+    if (parsed.data.agentLineClosed !== undefined) {
+      await setAgentLineClosed(database, person.id, parsed.data.agentLineClosed, clock.now());
     }
     // Asked again: the person as they are now, and the token that asked, as `GET` answers.
     return c.json(await meOf(await access.caller(c)));

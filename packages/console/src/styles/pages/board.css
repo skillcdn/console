@@ -1,4 +1,18 @@
-/* Sources: components/board.tsx */
+/* Sources: components/board.tsx, console.tsx */
+
+/* The line over the board for whoever has no agent, with the button that closes it: beside its
+   words, no taller than they are, and narrow enough to leave them their line on a phone. */
+.sc-board-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sc-space-1);
+}
+
+.sc-board-line > .sc-button {
+  width: 1.75rem;
+  min-height: 1.75rem;
+  margin-block: -0.2rem;
+}
 
 .sc-card > *,
 .sc-column-body > * {

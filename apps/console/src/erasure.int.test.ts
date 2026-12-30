@@ -562,6 +562,7 @@ describe("a person erased", () => {
         .set({
           language: "ko",
           home: { hidden: [], layouts: {} } as never,
+          agentLineClosed: true,
           notifications: { kinds: {} } as never,
         })
         .where(eq(people.id, zephId));

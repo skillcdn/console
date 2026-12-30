@@ -642,15 +642,18 @@ export function homeShows(
 /**
  * Whether a person is shown the way to connect an agent where they look at a board (ADR-0348):
  * someone signed in on the pages themselves, a person, with no agent connected, which holds a
- * token of theirs, and no agent account to look after. Whoever has either knows the way.
+ * token of theirs, and no agent account to look after. Whoever has either knows the way, and
+ * whoever closed the line wants none.
  */
 export function connectsNoAgent(input: {
   readonly me: RestPerson | undefined;
   readonly viaToken: boolean;
   readonly tokens: number;
   readonly managed: number;
+  readonly closed: boolean;
 }): boolean {
   return (
+    !input.closed &&
     input.me !== undefined &&
     input.me.kind !== "agent" &&
     !input.viaToken &&
@@ -1723,6 +1726,7 @@ function ProjectPage(props: {
         viaToken: holdsToken(data),
         tokens: data.tokens.length,
         managed: agentAccountGroups(data.agents, me, data.people).managed.length,
+        closed: data.me?.agentLineClosed === true,
       });
     return (
       <>
@@ -1746,10 +1750,25 @@ function ProjectPage(props: {
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         {toConnect && (
-          <p className="sc-lead">
-            {words.board.connect.body}{" "}
-            <a href={agentsHref("connected")}>{words.board.connect.link}</a>
-          </p>
+          <div className="sc-board-line">
+            <p className="sc-lead">
+              {words.board.connect.body}{" "}
+              <a href={agentsHref("connected")}>{words.board.connect.link}</a>
+            </p>
+            {/* A console that does not say whether it is closed could not keep that it is. */}
+            {data.me?.agentLineClosed !== undefined && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="sc-button-glyph"
+                aria-label={words.board.connect.close}
+                title={words.board.connect.close}
+                onClick={() => void act(() => data.actions.updateMe({ agentLineClosed: true }))}
+              >
+                ×
+              </Button>
+            )}
+          </div>
         )}
         {data.tasks.length > 0 && (
           <BoardFilters

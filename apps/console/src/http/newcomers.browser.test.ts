@@ -244,4 +244,42 @@ describe("what someone new meets", () => {
     expect(before.signInLink).not.toBe("https://chat.example/ask");
     await admin.context().close();
   });
+
+  it("closes the line on connecting an agent once, for every board and every browser of whoever closed it", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    for (const key of ["line-one", "line-two"]) {
+      await sent(admin, "POST", "/api/v1/projects", { key, name: key, visibility: "workspace" });
+    }
+    await admin.context().close();
+    const line = (page: Page) => page.getByText("No agent of yours is connected yet.");
+    /** A board, once it stands: what is asked for is there by then, or is not. */
+    const board = async (page: Page, key: string) => {
+      await page.goto(`${console_.origin}/projects/${key}`);
+      await page.getByRole("heading", { level: 1, name: key }).waitFor();
+      await page.locator(".sc-board").waitFor();
+    };
+
+    const member = await signedIn("bob");
+    await board(member, "line-one");
+    await line(member).waitFor();
+    await member.getByRole("button", { name: "Close, and do not show this again" }).click();
+    await line(member).waitFor({ state: "detached" });
+    await board(member, "line-two");
+    expect(await line(member).count()).toBe(0);
+    await member.context().close();
+
+    // Kept with them and not with the browser; and the way to connect an agent stands where it does.
+    const elsewhere = await signedIn("bob");
+    await board(elsewhere, "line-one");
+    expect(await line(elsewhere).count()).toBe(0);
+    await elsewhere.goto(`${console_.origin}/agents?view=connected`);
+    await elsewhere.getByText("console login").first().waitFor();
+    await elsewhere.context().close();
+
+    // Whoever closed nothing reads it still.
+    const other = await signedIn("carol");
+    await board(other, "line-one");
+    await line(other).waitFor();
+    await other.context().close();
+  });
 });

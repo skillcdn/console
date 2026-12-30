@@ -158,6 +158,8 @@ describe("signing in", () => {
       },
       language: null,
       home: null,
+      // Alice closed no line of the pages (ADR-0348); nobody is told of any below.
+      agentLineClosed: false,
       agent: null,
       session: { kind: "browser", name: null },
       console: { version: "0.1.18", clientRange: ">=0.1.0 <0.2.0" },

@@ -284,7 +284,7 @@ export interface ConsoleActions {
   removeTeam(key: string): Promise<void>;
   addTeamMember(key: string, personId: string): Promise<RestTeam>;
   removeTeamMember(key: string, personId: string): Promise<RestTeam>;
-  /** Keeps the person's language (ADR-0065) or their front page. */
+  /** Keeps the person's language (ADR-0065), their front page, or that they closed the board's line on connecting an agent (ADR-0348). */
   updateMe(patch: RestMePatch): Promise<RestMe>;
   /** Changes the workspace's settings (ADR-0035); for an administrator. `me` says them from then on. */
   updateWorkspace(patch: RestWorkspacePatch): Promise<RestWorkspace>;

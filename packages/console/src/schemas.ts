@@ -520,16 +520,23 @@ export const restHomeSchema = z.object({
 });
 export type RestHome = z.infer<typeof restHomeSchema>;
 
-/** What `PATCH /api/v1/me` is sent: the language, the front page, either or both; `null` lets the console choose. */
+/**
+ * What `PATCH /api/v1/me` is sent: the language, the front page, whether the board's line on
+ * connecting an agent is closed, one of them or several; `null` lets the console choose.
+ */
 export const restMePatchSchema = z
   .object({
     language: z.optional(z.nullable(languageTag)),
     home: z.optional(z.nullable(restHomeSchema)),
+    agentLineClosed: z.optional(z.boolean()),
   })
   .check(
     z.refine(
-      (patch) => patch.language !== undefined || patch.home !== undefined,
-      "must name a language or the front page",
+      (patch) =>
+        patch.language !== undefined ||
+        patch.home !== undefined ||
+        patch.agentLineClosed !== undefined,
+      "must name a language, the front page or the line on connecting an agent",
     ),
   );
 export type RestMePatch = z.infer<typeof restMePatchSchema>;
@@ -1125,6 +1132,11 @@ export const restMeSchema = z.object({
   language: z.nullable(languageTag),
   /** The person's own front page (ADR-0061), or `null` while they have arranged nothing. */
   home: z.nullable(restHomeSchema),
+  /**
+   * Whether the person closed the line on connecting an agent that stands over a board while they
+   * have none (ADR-0348). Left out for nobody, and by a console that does not keep it.
+   */
+  agentLineClosed: z.optional(z.boolean()),
   signIn: z.array(restProviderSchema),
   /**
    * The console's version and the range of command versions it takes, as npm spells one
