@@ -80,6 +80,7 @@ The `worker` builds the worker's unit for each workspace in use and keeps it whi
 and a quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection.
 A quiet one's plugins have their hooks and jobs in a pass after that one and apart from it, so that a job of minutes keeps no workspace's board waiting.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once and evicts none that is in use: one that wakes past that is passed over with the quiet ones until there is room.
+In a suspended workspace the pass is of two things alone, the erasures that are under way and the report of who is in it (`passErasures` in `src/roles/worker.ts`): a member who was erased is erased, however the workspace stands.
 Before every start and every pass it reads over the workspace's own session what the `api` reads before it serves one (`src/tenancy/unserved.ts`), and runs no job where that does not hold.
 An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes by, with units of the worker's own beside those that serve.
 The `api` role serves them from one HTTP server, routed by host (`src/tenancy/front.ts`, [ADR-0361](../adr/workspaces.md)): the host is read from `Host` and from nothing else of the request, whoever sends it, and every address the process writes, a link, a cookie or the way back from the front door, is made of the workspace's row and of no header.

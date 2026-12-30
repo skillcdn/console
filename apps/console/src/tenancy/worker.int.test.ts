@@ -13,13 +13,14 @@ import {
 import { latestMigration } from "../db/migrate.js";
 import { buildWorkerUnit } from "../roles/worker.js";
 import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
+import { erasingIn } from "../testing/workspace-people.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspacesRole } from "./roles.js";
 import { NO_JOB, startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
 
 // The `worker` role over the workspaces of a deployment (ADR-0369), against real databases: the
 // jobs of a workspace that is awake run and stay, a quiet one gets its pass and keeps no pool, a
-// suspended one gets nothing, a notification wakes one at once, one that fails keeps no other
+// suspended one's erasures go on and nothing else, a notification wakes one at once, one that fails keeps no other
 // waiting, and nothing is left at any database once it is closed. What a job did is read from
 // the workspace's own database: a request to connect that ended, which the sweep takes away.
 
@@ -165,7 +166,7 @@ async function working(
 }
 
 describe("the worker, over the workspaces of a deployment", () => {
-  it("runs the jobs of a workspace that is awake, passes over a quiet one, and gives a suspended one nothing", {
+  it("runs the jobs of a workspace that is awake, passes over a quiet one, and runs no job in a suspended one", {
     timeout: WORKING_MS,
   }, async () => {
     const [awake, quiet, held] = await Promise.all(["awake", "quiet", "held"].map(rowOf));
@@ -193,7 +194,7 @@ describe("the worker, over the workspaces of a deployment", () => {
     expect(lines.filter((line) => line.msg === "worker running").map((line) => line.slug)).toEqual(
       expect.arrayContaining(["awake", "quiet"]),
     );
-    // The suspended one got nothing, though it was used a moment ago.
+    // The suspended one got none, though it was used a moment ago.
     expect(await planted(held)).toBe(1);
     expect(lines.some((line) => line.slug === "held")).toBe(false);
 
@@ -231,6 +232,67 @@ describe("the worker, over the workspaces of a deployment", () => {
     }, within);
 
     // Closed, it leaves no session at any database of the deployment.
+    await worker.close();
+    await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
+  });
+
+  it("goes on with an erasure in a suspended workspace, says who is in it, and does nothing else there", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const held = await rowOf("held");
+    const gus = await erasingIn(deployment, held, "gus", (id) =>
+      at(held, (session) =>
+        session.query(
+          "update people set status = 'deactivated', deactivated_at = now() where id = $1",
+          [id],
+        ),
+      ),
+    );
+    await plant(held);
+    const others = await planted(held);
+    // The front door's list, as the workspace said it while they were in.
+    await registry.query(
+      "insert into workspace_identities (workspace_id, provider, account_id) values ($1, 'gh', 'account-of-gus')",
+      [held.id],
+    );
+    await registry.query("update workspaces set name = 'Called anew' where id = $1", [held.id]);
+    const nameAt = () =>
+      at(held, async (session) => (await session.query("select name from workspaces")).rows);
+    const name = await nameAt();
+    await setWorkspaceState(deployment.control, held.id, "suspended");
+    const erasure = () =>
+      at(
+        held,
+        async (session) =>
+          (
+            await session.query("select step, login from erasures where person_id = $1::uuid", [
+              gus,
+            ])
+          ).rows,
+      );
+    expect(await erasure()).toEqual([{ step: "feed", login: "gus" }]);
+
+    const { worker, lines, built } = await working({ quietPassEveryMs: 200 });
+    // Every step but the one that waits its hour: nothing says any more what they were called.
+    await vi.waitFor(async () => {
+      expect(await erasure()).toEqual([{ step: "settling", login: null }]);
+      const { rows } = await registry.query<{ account: string }>(
+        "select account_id as account from workspace_identities where workspace_id = $1",
+        [held.id],
+      );
+      expect(rows).toEqual([{ account: "account-of-ada" }]);
+    }, within);
+    // The hour over, it is through.
+    await at(held, (session) =>
+      session.query("update erasures set settles_at = now() - interval '1 second'"),
+    );
+    await vi.waitFor(async () => expect(await erasure()).toEqual([]), within);
+    // No other job ran, no unit was built, and the workspace is called what it was.
+    expect(await planted(held)).toBe(others);
+    expect(built).not.toContain(held.databaseName);
+    expect(worker.awake()).toEqual([]);
+    expect(await nameAt()).toEqual(name);
+    expect(lines.filter((line) => line.slug === "held")).toEqual([]);
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
   });
@@ -350,6 +412,43 @@ describe("the worker, over the workspaces of a deployment", () => {
     // And the worker stops without the erasures of the third, which the next pass goes on with.
     await worker.close();
     expect(closed.slice(2).sort()).toEqual([awake.databaseName, quiet.databaseName].sort());
+  });
+
+  it("waits for the erasures of a suspended workspace no longer once it is served or the worker stops", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, held] = await Promise.all(["awake", "held"].map(rowOf));
+    if (awake === undefined || held === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    for (const { id } of [awake, held]) {
+      await setWorkspaceState(deployment.control, id, "suspended");
+    }
+    // Passes that go on until they are told to end, as over a feed of many years.
+    const going = new Set<string>();
+    const ended: string[] = [];
+    const { worker } = await working({
+      passSuspended: (config, _logger, { ending }) => {
+        const name = new URL(config.database.url).pathname.slice(1);
+        going.add(name);
+        return new Promise((resolve) => {
+          ending.addEventListener("abort", () => {
+            ended.push(name);
+            resolve();
+          });
+        });
+      },
+      lookEveryMs: 50,
+      quietPassEveryMs: 2 * WORKING_MS,
+    });
+    await vi.waitFor(() => expect(going.size).toBe(2), within);
+    expect(ended).toEqual([]);
+    await used("held", "now");
+    await setWorkspaceState(deployment.control, held.id, "active");
+    await vi.waitFor(() => expect(worker.awake()).toEqual([held.id]), within);
+    expect(ended).toEqual([held.databaseName]);
+    await worker.close();
+    expect(ended).toEqual([held.databaseName, awake.databaseName]);
   });
 
   it("runs no job for a workspace that is not held apart from the others, until it is, and goes on for the others", {

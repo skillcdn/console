@@ -159,7 +159,7 @@ describe("a workspace that leaves with everything", () => {
     expect(said).toEqual({
       refused: false,
       said: [
-        "leaves is suspended: once that is a minute old, nothing changes after its copy. To copy it:",
+        "leaves is suspended: once that is a minute old, nobody writes anything after its copy. To copy it:",
         `  its rows: the database ${row.databaseName}: pg_dump --format=custom --no-owner --no-privileges --username=leaves_copy --dbname=${row.databaseName} > console-backup-leaves.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
         `  its files: 1 object of the bucket ${at.bucket}, whose keys are written to ${file}.keys, one to a line: those and no other, since what lies beside them may be another workspace's; by the store's own means, each under the rest of its key after ${files}${row.blobPrefix}`,
         `  its secret: written to ${file}, which its owner alone reads: one line, for the settings of the console on the copy until migrate reseal has run there`,

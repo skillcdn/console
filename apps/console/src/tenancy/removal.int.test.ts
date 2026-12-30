@@ -152,7 +152,7 @@ describe("keeping a workspace unchanged", () => {
   it("suspends one and serves it again, says one that stands so already, and refuses one half made or going", async () => {
     await deployment.make("paused");
     expect(await say("suspend", "paused")).toEqual({
-      said: "paused is suspended: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute. admin workspace resume paused serves it again",
+      said: "paused is suspended: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs but the erasure of a member that was begun, once every process has read the registry again, within a minute. admin workspace resume paused serves it again",
       refused: false,
     });
     expect((await rowOf("paused")).state).toBe("suspended");

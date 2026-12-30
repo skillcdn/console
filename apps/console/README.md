@@ -396,8 +396,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open, that one kept for as long after every turn;
   one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
-  `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, the suspended one nothing;
-  a quiet one's pass waits for its erasures, and no longer once it wakes or the worker stops;
+  `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, and in the suspended one an erasure goes on, who is in it is told, and nothing else runs;
+  a quiet one's pass waits for its erasures, and no longer once it wakes or the worker stops, and a suspended one's likewise;
   a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one whose database is behind the build's schema gets no job, whatever its row says, and neither does one that is not held apart from the others; and no session is left once it is closed.
   `src/tenancy/worker-starts.int.test.ts` holds how it starts and ends the jobs of many at once, over rows of the registry that name one real database and a stand-in for the jobs:
   four starts at a time and four quiet ones a pass, a workspace read again when its turn comes, as many kept at once as a process may and the others passed over, but not one that woke before its pass;

@@ -12,6 +12,7 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 
 1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`, and wait a minute, within which every process has heard of it.
    Whoever is in it reads on; its agent accounts wait.
+   An erasure of a member that was begun goes on there all the same, and in the copy too, from where the copy has it: nothing waits for it.
 2. **Ask what of it is where**, with a file for its secret:
 
    ```sh

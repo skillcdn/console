@@ -12,7 +12,13 @@ import { NOTICES_AFTER_START_MS } from "../plugins/notices.js";
 import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
-import { buildWorkerUnit, passPlugins, type WorkerUnit } from "../roles/worker.js";
+import {
+  buildWorkerUnit,
+  passErasures,
+  passPlugins,
+  type WorkerUnit,
+  type WorkerUnitShared,
+} from "../roles/worker.js";
 import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { openWorkspacesPlugins, type WorkspacesPlugins } from "./plugins.js";
@@ -29,9 +35,10 @@ import { neighboursOf, unservedAt } from "./unserved.js";
 // workspace gets one pass of every job, a few at a time, and its pool is closed after it. So a
 // deployment of many workspaces, most of them idle, holds the connections of the few in use, and
 // of no more than a process keeps at once (`WORKSPACES_AWAKE_AT_MOST`): one that wakes past that
-// gets the quiet ones' pass until another falls quiet. A workspace that is suspended, half made
-// or being taken away gets no job. Each workspace is settled in a lane of its own: one whose
-// database is away or whose jobs fail keeps no other waiting.
+// gets the quiet ones' pass until another falls quiet. A workspace that is half made or being
+// taken away gets no job, and one that is suspended a pass of two things alone: the erasure of a
+// member goes on in it, and who belongs to it is told (`passErasures`). Each workspace is settled
+// in a lane of its own: one whose database is away or whose jobs fail keeps no other waiting.
 //
 // A plugin's hooks and jobs run with a workspace's own while it is awake. A quiet one's have a pass
 // apart from the pass of its other jobs (ADR-0372), a few workspaces at a time: a plugin's job may
@@ -94,6 +101,8 @@ export interface WorkspacesWorkerOptions {
   readonly plugins?: WorkspacesPlugins | undefined;
   /** Builds a workspace's jobs and runs the first pass of each: the worker's unit, unless a test says otherwise. */
   readonly build?: typeof buildWorkerUnit | undefined;
+  /** Goes on with the erasures of a suspended workspace: `passErasures`, unless a test says otherwise. */
+  readonly passSuspended?: typeof passErasures | undefined;
   readonly awakeForMs?: number | undefined;
   readonly quietPassEveryMs?: number | undefined;
   readonly lookEveryMs?: number | undefined;
@@ -149,6 +158,7 @@ export async function startWorkspacesWorker(
   const { config, logger, over } = options;
   const clock = options.clock ?? systemClock;
   const build = options.build ?? buildWorkerUnit;
+  const goOnErasing = options.passSuspended ?? passErasures;
   const awakeForMs = options.awakeForMs ?? AWAKE_FOR_MS;
   const tryAgainAfterMs = options.tryAgainAfterMs ?? TRY_AGAIN_AFTER_MS;
 
@@ -268,29 +278,38 @@ export async function startWorkspacesWorker(
       over,
     });
 
-  /** Whether a set of jobs may be built from this reading of a workspace's row: nothing was closed, and the workspace is served and the row as it was read. */
+  /** Whether jobs may be built from this reading of a workspace's row: nothing was closed, and the workspace stands as it did and the row as it was read. */
   const holds = (row: WorkspaceRow): boolean => {
     const now = registry.byId(row.id);
-    return !closed && now !== undefined && now.state === "active" && fits(row, now);
+    return !closed && now !== undefined && now.state === row.state && fits(row, now);
   };
 
   /**
-   * A workspace's jobs, built and passed once, its plugins' among them but for a quiet one's;
-   * nothing, and why said, where it gets none; and `passed` where what they were to be built from
-   * changed while its database was asked, which may take many seconds: whatever changed it
-   * settles the workspace again. Rejects where they cannot be built.
+   * Which accounts are in a workspace, for the list the front door shows somebody of their own
+   * workspaces (ADR-0368): the workspace says it, and only here is it known where it goes.
    */
-  const open = async (
-    row: WorkspaceRow,
-    quiet: boolean,
-  ): Promise<WorkerUnit | "passed" | undefined> => {
+  const accountsOf = (id: string): Pick<WorkerUnitShared, "tellAccounts"> =>
+    kept === undefined
+      ? {}
+      : {
+          tellAccounts: async (accounts) => {
+            await settleIdentities(kept, id, accounts);
+          },
+        };
+
+  /**
+   * What a workspace's jobs are built from, once its database was asked whether they may run;
+   * nothing, and why said, where it gets none; and `passed` where it changed while its database
+   * was asked, which may take many seconds: whatever changed it settles the workspace again. What
+   * is built from it is built in the same tick: nothing may change between the two.
+   */
+  const fitFor = async (row: WorkspaceRow): Promise<Config | "passed" | undefined> => {
     const unit = workspaceConfigOf(config, row);
     if (unit === undefined) {
       sayOnce(row, "keys");
       return undefined;
     }
     const stopped = await stoppedBy(row, unit);
-    // Looked at in the tick the jobs are built in: nothing may change between the two.
     if (!holds(row)) {
       return "passed";
     }
@@ -299,22 +318,48 @@ export async function startWorkspacesWorker(
       return undefined;
     }
     said.delete(row.id);
+    return unit;
+  };
+
+  /**
+   * A workspace's jobs, built and passed once, its plugins' among them but for a quiet one's, or
+   * what `fitFor` answers in their place. Rejects where they cannot be built.
+   */
+  const open = async (
+    row: WorkspaceRow,
+    quiet: boolean,
+  ): Promise<WorkerUnit | "passed" | undefined> => {
+    const unit = await fitFor(row);
+    if (unit === undefined || unit === "passed") {
+      return unit;
+    }
     return build(unit, logger.child({ slug: row.slug }), {
       previewThread,
       asked: ending.signal,
       over,
       plugins: quiet ? undefined : plugins?.of(row),
       withoutPlugins: quiet || plugins === undefined,
-      // Which accounts are in it, for the list the front door shows somebody of their own
-      // workspaces (ADR-0368): the workspace says it, and only here is it known where it goes.
-      ...(kept === undefined
-        ? {}
-        : {
-            tellAccounts: async (accounts) => {
-              await settleIdentities(kept, row.id, accounts);
-            },
-          }),
+      ...accountsOf(row.id),
     });
+  };
+
+  /** The pass a suspended workspace gets: its erasures, and which accounts are in it. Rejects where its database fails it. */
+  const passSuspended = async (row: WorkspaceRow): Promise<void> => {
+    const unit = await fitFor(row);
+    if (unit === undefined || unit === "passed") {
+      return;
+    }
+    const cut = new AbortController();
+    hurry.set(row.id, () => cut.abort());
+    try {
+      await goOnErasing(unit, logger.child({ slug: row.slug }), {
+        over,
+        ending: cut.signal,
+        ...accountsOf(row.id),
+      });
+    } finally {
+      hurry.delete(row.id);
+    }
   };
 
   /**
@@ -484,15 +529,17 @@ export async function startWorkspacesWorker(
 
   /**
    * One pass of every job for each workspace whose jobs do not run, a few at a time, each pool
-   * closed after its pass. An erasure under way is gone on with for as long as its job's pass may
-   * take, which is bounded, and by the next pass after it.
+   * closed after its pass; for one that is suspended, of its erasures alone. An erasure under way
+   * is gone on with for as long as its job's pass may take, which is bounded, and by the next pass
+   * after it.
    */
   let passing: Promise<void> | undefined;
   const passQuiet = (): void => {
     if (closed || passing !== undefined) {
       return;
     }
-    const quiet = registry.all().filter(passedOver);
+    const suspended = (row: WorkspaceRow): boolean => row.state === "suspended";
+    const quiet = registry.all().filter((row) => passedOver(row) || suspended(row));
     const now = clock.now().getTime();
     const inUse = quiet.filter((row) => isAwake(row, now)).length;
     if (inUse > 0) {
@@ -503,10 +550,14 @@ export async function startWorkspacesWorker(
       inLane(id, async () => {
         // Read again in its lane: one that woke meanwhile has its jobs running, or soon will.
         const row = registry.byId(id);
-        if (closed || row === undefined || !passedOver(row)) {
+        if (closed || row === undefined || !(passedOver(row) || suspended(row))) {
           return;
         }
         try {
+          if (suspended(row)) {
+            await passSuspended(row);
+            return;
+          }
           const unit = await open(row, true);
           if (unit !== undefined && unit !== "passed") {
             const hurried = new Promise<void>((resolve) => {

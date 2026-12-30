@@ -4,8 +4,9 @@ import { pino } from "pino";
 import { systemClock } from "../adapters/system-clock.js";
 import { Sessions } from "../auth/sessions.js";
 import { Tokens } from "../auth/tokens.js";
-import { createDatabase } from "../db/client.js";
+import { createDatabase, type Database } from "../db/client.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
+import { erasePerson } from "../db/queries/erasure.js";
 import { type PersonRecord, savePerson } from "../db/queries/people.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { openWorkspaceKeys } from "../tenancy/keys.js";
@@ -31,6 +32,7 @@ async function within<T>(
   deployment: Deployment,
   row: WorkspaceRow,
   work: (at: {
+    readonly database: Database;
     readonly person: (login: string) => Promise<PersonRecord>;
     readonly sessions: Sessions;
     readonly tokens: Tokens;
@@ -49,6 +51,7 @@ async function within<T>(
   try {
     const logger = pino({ level: "silent" });
     return await work({
+      database,
       // Lets a login in as a sign-in would; the workspace's first administrator, `ada` as a
       // test's deployment makes them, becomes one by it.
       person: async (login) => {
@@ -97,6 +100,29 @@ export function tokenIn(deployment: Deployment, row: WorkspaceRow, login = "ada"
     return secret;
   });
 }
+
+/**
+ * Lets `login` into the workspace, takes them out as `takeOut` does, and has `ada` erase them: the
+ * first step of it alone, as where the request ended there. Answers their id.
+ */
+export const erasingIn = (
+  deployment: Deployment,
+  row: WorkspaceRow,
+  login: string,
+  takeOut: (id: string) => Promise<unknown>,
+): Promise<string> =>
+  within(deployment, row, async ({ database, person }) => {
+    const ada = await person("ada");
+    const { id } = await person(login);
+    await takeOut(id);
+    await erasePerson(database, {
+      workspaceId: ada.workspaceId,
+      actor: { id: ada.id },
+      personId: id,
+      now: new Date(),
+    });
+    return id;
+  });
 
 /** What a command signed in as the account itself presents: an agent account reads its secrets with it, and with no token. */
 export const commandSessionIn = (

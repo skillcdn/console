@@ -392,6 +392,55 @@ async function endPlugins(
 }
 
 /**
+ * One pass of what goes on in a workspace that is suspended, and of nothing else (ADR-0369): the
+ * erasures that are under way (ADR-0352), since a member who is erased is erased, however the
+ * workspace stands, and which accounts are in it, where the front door is told (ADR-0368), since
+ * one it was told of may be a member erased just before. Over a pool that is closed after it.
+ * `ending` ends the wait for an erasure, with the step in hand.
+ */
+export async function passErasures(
+  config: Config,
+  logger: Logger,
+  shared: Pick<WorkerUnitShared, "tellAccounts" | "over"> & { readonly ending: AbortSignal },
+): Promise<void> {
+  const database = createDatabase({
+    connectionString: config.database.url,
+    ca: config.database.ca,
+    maxConnections: WORKER_POOL_MAX,
+    connectTimeoutMs: SERVING_CONNECT_MS,
+    applicationName: `${APP_NAME}-worker`,
+    over: shared.over,
+  });
+  const eraser = new Eraser({
+    database,
+    clock: systemClock,
+    logger,
+    blobs: () => blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`),
+  });
+  const end = (): void => void eraser.close();
+  try {
+    if (shared.tellAccounts !== undefined) {
+      // Read as it stands: a suspended workspace is given no other name either.
+      const workspace = workspaceResolver(database, systemClock, config.workspace.name, false);
+      await new IdentityReport({
+        database,
+        workspaceId: async () => (await workspace()).id,
+        tell: shared.tellAccounts,
+        logger,
+      }).sweep();
+    }
+    shared.ending.addEventListener("abort", end, { once: true });
+    if (!shared.ending.aborted) {
+      await eraser.sweep();
+    }
+  } finally {
+    shared.ending.removeEventListener("abort", end);
+    await eraser.close();
+    await database.close();
+  }
+}
+
+/**
  * One pass of the plugins of a workspace that is quiet (ADR-0372): the hooks its feed holds for
  * them, the jobs that are due, their records' retention and, where `tellsNotices`, their
  * notices, over a pool that is closed after it. A workspace with no plugin enabled costs one

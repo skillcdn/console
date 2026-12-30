@@ -824,7 +824,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A quiet one holds no connection: every five minutes each quiet workspace gets one pass of every job, four at a time, and its pool is closed after it.
   The hooks and jobs of its plugins get a pass after that one, four workspaces at a time too, so that a plugin at work for minutes keeps no other job waiting.
   A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once: one that wakes past that takes no other's place, and gets the quiet ones' pass until there is room, which is said with every such pass as a warning (`passedOver` says how many).
-  A workspace that is suspended, half made or being taken away gets no job.
+  A workspace that is half made or being taken away gets no job.
+  One that is suspended gets a pass of two things alone, as often as a quiet one: the erasure of a member that was begun goes on, and the front door is told who belongs to it.
   Before every start and every pass it asks the workspace's own database what the `api` asks before it serves one, whatever the registry says of it:
   one that does not answer, one behind this build's schema, and one that is not held apart from the others get no job until that is mended, and neither does one whose sealed values do not open.
   Each is said once, `no job runs for a workspace` with `why`: the first two as a warning, the others as an error.
@@ -886,6 +887,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A workspace whose row names a set the setting holds no more is held to `default` and never refused: `admin workspace check` says it under `to know:`, and `admin workspace list` names the set of a workspace that is in one.
   Each change is written to the operator's record with what the workspace was held to before, and what after.
 - **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
+  One thing goes on in it: a member whose erasure was begun is erased ([ADR-0352](../docs/adr/workspace.md)), and is taken off the front door's list of who belongs to it.
   **`admin workspace resume <slug>`** serves it again.
   Said of one that stands so already, either changes nothing and ends with `0`.
 - **`admin workspace export <slug> --to <file>`** says how a workspace is copied out, so that whoever leaves runs it as a console of their own with everything in it, and writes its secret, which no copy carries and nothing else says, to a file only its owner reads.

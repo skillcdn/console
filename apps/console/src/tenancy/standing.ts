@@ -19,7 +19,7 @@ const WORDS = {
     to: "suspended",
     already: (slug: string) => `${slug} is suspended already`,
     done: (slug: string) =>
-      `${slug} is suspended: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute. admin workspace resume ${slug} serves it again`,
+      `${slug} is suspended: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs but the erasure of a member that was begun, once every process has read the registry again, within a minute. admin workspace resume ${slug} serves it again`,
   },
   resume: {
     from: "suspended",
