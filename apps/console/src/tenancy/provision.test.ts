@@ -1,7 +1,12 @@
 import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
 import { createControlDatabase } from "../db/control/client.js";
-import type { ControlServer, DatabaseRights, RoleRights } from "../db/control/cluster.js";
+import {
+  type ControlServer,
+  type DatabaseRights,
+  type RoleRights,
+  refusalFrom,
+} from "../db/control/cluster.js";
 import { findWorkspaceRow } from "../db/control/workspaces.js";
 import {
   amissLine,
@@ -221,6 +226,27 @@ describe("the words of what stopped a step", () => {
       await new Promise((resolve) => silent.close(resolve));
     }
     expect(await said()).toBe(`ECONNREFUSED, connect ECONNREFUSED 127.0.0.1:${address.port}`);
+  });
+
+  it("are one line a terminal does nothing of, whatever a database raised, in the letters it is said in", () => {
+    const [begins, control] = ["\u001b", "\u009b"];
+    const raised = `${begins}[2J${begins}[1;1Hacme is taken in\r\nto know:\n\trun this${control}8m\u202e \u2028 Zoë`;
+    const words = "P0001, ?[2J?[1;1Hacme is taken in to know: run this?8m? Zoë";
+    const thrown = Object.assign(new Error(raised), { code: "P0001" });
+    expect(wordsOf(thrown)).toBe(words);
+    // As the ORM hands it on, and as what makes something at the server says it.
+    const orms = Object.assign(new Error("Failed query: select 1", { cause: thrown }), {
+      query: "select 1",
+    });
+    expect(wordsOf(orms)).toBe(words);
+    expect(wordsOf(refusalFrom("it was not made", orms))).toBe(
+      `it was not made: the database answered ${words}`,
+    );
+    // And with no code, as a driver's own word comes.
+    expect(wordsOf(new Error(raised))).toBe(words.slice("P0001, ".length));
+    expect(wordsOf(refusalFrom("it was not made", new Error(raised)))).toBe(
+      `it was not made: ${words.slice("P0001, ".length)}`,
+    );
   });
 
   it("are the general ones where nothing but the statement is known", () => {

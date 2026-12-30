@@ -9,6 +9,7 @@ import type { ControlDatabase } from "../db/control/client.js";
 import {
   type ControlServer,
   makeWorkspaceRole,
+  plainly,
   readControlServer,
   readDatabases,
   readRoles,
@@ -769,7 +770,7 @@ async function takeOver(
   const stop = (amiss: readonly (Amiss | string)[]): void => {
     if (amiss.length > 0) {
       throw new Stopped(
-        amiss.map((one) => (typeof one === "string" ? one : amissLine(one))).join("; "),
+        amiss.map((one) => (typeof one === "string" ? plainly(one) : amissLine(one))).join("; "),
       );
     }
   };

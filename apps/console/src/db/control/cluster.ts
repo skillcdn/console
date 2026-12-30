@@ -90,6 +90,15 @@ export class ClusterRefusal extends Error {
 }
 
 /**
+ * Words somebody else chose, as a line of an operator's terminal and of their record says them: on
+ * one line, with nothing in them that a terminal acts on. What a server answers with may be what a
+ * routine in one of its databases raised, and a name of its catalogue is whatever whoever made the
+ * thing wrote; a server that speaks another language than English is read as it speaks.
+ */
+export const plainly = (words: string): string =>
+  words.trim().replace(/\s+/g, " ").replace(/\p{C}/gu, "?");
+
+/**
  * The refusal to say of whatever a statement of this file threw: the code and the words of the
  * driver's error beneath the ORM's, cut short, with `hidden` (what the server keeps of a
  * password, where the statement carried it) taken out of them should the server quote it.
@@ -117,7 +126,9 @@ export function refusalFrom(doing: string, error: unknown, hidden?: string): Clu
     if (typeof value !== "string" || value.length === 0) {
       return undefined;
     }
-    return (hidden === undefined ? value : value.replaceAll(hidden, "[password]")).slice(0, 300);
+    return plainly(
+      (hidden === undefined ? value : value.replaceAll(hidden, "[password]")).slice(0, 300),
+    );
   };
   return new ClusterRefusal(doing, field("code"), field("message"));
 }

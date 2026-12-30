@@ -570,14 +570,22 @@ describe("an adoption that stops at a step", () => {
     const stopped = await adopt(inRows, single, { slug: "held-up" }, async (step) => {
       if (step === "people") {
         await within(
-          "create function public.held_up() returns trigger language plpgsql as 'begin raise exception ''nothing is written here''; end'",
+          // Whatever it raises is said on one line that a terminal does nothing of.
+          "create function public.held_up() returns trigger language plpgsql as $f$ begin raise exception '%', chr(27) || '[2Jheld-up is taken in' || chr(10) || 'to know: nothing is written here' || chr(155) || '8m'; end $f$",
           "create trigger held_up before update on agent_secrets for each row execute function public.held_up()",
         );
       }
     });
     expect(stopped).toMatchObject({
       refused: true,
-      said: expect.stringContaining("it stopped at its seal: P0001, nothing is written here"),
+      said: expect.stringContaining(
+        "it stopped at its seal: P0001, ?[2Jheld-up is taken in to know: nothing is written here?8m. Run the same words again",
+      ),
+    });
+    const [act] = await listOperatorActs(inRows.control, 1);
+    expect(act).toMatchObject({
+      outcome: "failed",
+      detail: { said: expect.stringContaining("P0001, ?[2Jheld-up is taken in to know: nothing") },
     });
     const [kept] = await within("select sealed from agent_secrets");
     expect(stopped.said).not.toContain(String(kept?.sealed));

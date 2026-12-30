@@ -19,6 +19,7 @@ import {
   MIN_SERVER_VERSION,
   makeWorkspaceDatabase,
   makeWorkspaceRole,
+  plainly,
   type RoleRights,
   readControlServer,
   readDatabases,
@@ -614,7 +615,8 @@ export async function controlClosed(
  * The words of whatever stopped a step: the database's own, the bucket's, or the error's; never
  * a statement, a credential or a row's content. They may name a host and a port, as a connection
  * that was refused says them, or a database or a role. So they are for the operator alone: the answer to
- * their word, their record, and the log of the role they run.
+ * their word, their record, and the log of the role they run. Whatever a database raised is among
+ * them, and is said on one line a terminal does nothing of (`plainly`).
  */
 export function wordsOf(error: unknown): string {
   if (error instanceof Stopped || error instanceof ClusterRefusal) {
@@ -626,9 +628,9 @@ export function wordsOf(error: unknown): string {
   for (let at: unknown = error, depth = 0; depth < 4 && at instanceof Error; depth += 1) {
     if (!("query" in at)) {
       if ("code" in at && typeof at.code === "string") {
-        return `${at.code}, ${at.message.slice(0, 300)}`;
+        return plainly(`${at.code}, ${at.message.slice(0, 300)}`);
       }
-      words ??= at.message.slice(0, 300);
+      words ??= plainly(at.message.slice(0, 300));
     }
     at = at.cause;
   }
