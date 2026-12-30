@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -141,6 +142,34 @@ describe("a product's command", () => {
     expect(await at.products.find("codex-cloud")).toEqual({ ok: false, why: "changed" });
     at.later(60_000);
     expect(await at.products.find("codex-cloud")).toMatchObject({ ok: true });
+  });
+
+  it("is looked at again where it is gone or changed while the process runs, and fetched or refused", async () => {
+    const dir = folderOf();
+    const at = productsAt(dir);
+    const first = await at.products.find("codex-cloud");
+    expect(await at.products.still("codex-cloud")).toBe(true);
+    expect(await at.products.still("claude-cloud")).toBe(false);
+    // Nothing is read or asked anew for as long as it is as it was.
+    expect(await at.products.find("codex-cloud")).toEqual(first);
+    expect(at.asked).toHaveLength(1);
+    rmSync(join(dir, "products"), { recursive: true });
+    expect(await at.products.still("codex-cloud")).toBe(false);
+    const again = await Promise.all([
+      at.products.find("codex-cloud"),
+      at.products.find("codex-cloud"),
+    ]);
+    expect(again).toEqual([first, first]);
+    expect(at.asked).toHaveLength(2);
+    expect(await at.products.still("codex-cloud")).toBe(true);
+    const command = join(dir, "products", "invented-codex-1.2.3", "bin", "run");
+    expect(existsSync(command)).toBe(true);
+    // As long as the one it stands for, so that its time alone tells it.
+    writeFileSync(command, "x".repeat(statSync(command).size));
+    expect(await at.products.still("codex-cloud")).toBe(false);
+    expect(await at.products.find("codex-cloud")).toEqual({ ok: false, why: "changed" });
+    expect(await at.products.still("codex-cloud")).toBe(false);
+    expect(at.asked).toHaveLength(2);
   });
 
   it("is refused where the archive holds another command than its digest says", async () => {

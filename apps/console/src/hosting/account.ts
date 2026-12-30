@@ -276,11 +276,20 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       const config = runnerConfigOf(DEFAULT_RUNNER_CONFIG, read.settings);
       const of: SendAccount = { personId, workspace: place.key, driver };
       const line = (text: string): void => logger.info({ account: personId }, text);
+      let again = false;
+      /** Before every call: a command taken off the volume or changed there is run no more, and the run begins anew by finding it. */
+      const ready = async (): Promise<void> => {
+        if (!(await host.products.still(driver))) {
+          again = true;
+          runner.stop();
+          throw new Error("the product's command is not there as it was found");
+        }
+      };
       const runner = createRunner({
         client,
         driver: watched(
           make({
-            spawn: host.sends.spawnFor(of, place.signIns.keeper),
+            spawn: host.sends.spawnFor(of, place.signIns.keeper, ready),
             // No call works in a folder but its own, which the calls themselves see to.
             cwd: "/",
             command: product.command,
@@ -359,7 +368,7 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       running = runner;
       const how = await runner.run();
       running = undefined;
-      if (how === "stopped") {
+      if (how === "stopped" && !again) {
         break;
       }
     }

@@ -130,6 +130,7 @@ async function process_(over: Partial<HostedHost> & { found?: ProductFound } = {
     products: {
       find: async () =>
         over.found ?? { ok: true, command: "/products/codex", version: "0.180.0-alpha.5.1" },
+      still: async () => true,
       close: () => undefined,
     },
     sends,
@@ -417,6 +418,7 @@ describe("an account whose settings say that it runs at the console", () => {
                   arrives = resolve;
                 });
           },
+          still: async () => true,
           close: () => undefined,
         },
       });
@@ -437,6 +439,57 @@ describe("an account whose settings say that it runs at the console", () => {
       expect(rows.some((row) => row.heldBy === one.host.instance)).toBe(fetchedAt === 2);
       expect(rows.every((row) => row.waits === null)).toBe(true);
     }
+  });
+
+  it("runs no command that is not as it was found: it is found again first, and the message goes once it is good", async () => {
+    signIns.link(accountOf("noor"));
+    await set("noor", { runs: "hosted", driver: "codex-cloud" });
+    let still = true;
+    let found: ProductFound = { ok: true, command: "/products/codex", version: "0.180.0" };
+    let finds = 0;
+    const one = await process_({
+      products: {
+        find: async () => {
+          finds += 1;
+          still = found.ok;
+          return found;
+        },
+        still: async () => still,
+        close: () => undefined,
+      },
+    });
+    const its = () =>
+      handed.calls.filter(
+        (call) => call.args[0] === "exec" && whoseSignIn(call, "codex-cloud") === idOf("noor"),
+      ).length;
+    await one.accounts.look(ALL);
+    await tell("noor", "Before it was changed.");
+    await expect
+      .poll(() => threadsOf("noor").flat().join("\n"), within)
+      .toContain("Before it was changed.");
+    // Fetched again, or found good: the same run goes on, and the message is handed over once.
+    const [asked, calls] = [finds, its()];
+    still = false;
+    await tell("noor", "After it was fetched again.");
+    await expect
+      .poll(() => threadsOf("noor").flat().join("\n"), within)
+      .toContain("After it was fetched again.");
+    expect(finds).toBeGreaterThan(asked);
+    expect(its()).toBe(calls + 1);
+    // Another than was published: nothing is run, and its page says why.
+    still = false;
+    found = { ok: false, why: "changed" };
+    await tell("noor", "Once it is mended.");
+    await expect.poll(async () => (await hostingOf("noor")).waits, within).toBe("changed");
+    expect(its()).toBe(calls + 1);
+    found = { ok: true, command: "/products/codex", version: "0.180.0" };
+    await expect
+      .poll(async () => {
+        await one.accounts.look(ALL);
+        return threadsOf("noor").flat().join("\n");
+      }, within)
+      .toContain("Once it is mended.");
+    expect(threadsOf("noor").flat().join("\n").split("Once it is mended.")).toHaveLength(2);
   });
 
   it("is signed in as itself for the run alone: no list of its sessions holds that one", async () => {

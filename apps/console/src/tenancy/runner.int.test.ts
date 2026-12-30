@@ -186,6 +186,7 @@ describe("the runner role over the workspaces of a deployment", () => {
         lookEveryMs: 50,
         products: {
           find: async () => ({ ok: true, command: "/products/codex", version: "0.180.0" }),
+          still: async () => true,
           close: () => undefined,
         },
       });
@@ -262,6 +263,7 @@ describe("the runner role over the workspaces of a deployment", () => {
             quietPassEveryMs: NEVER_MS,
             products: {
               find: async () => ({ ok: true, command: "/products/codex", version: "1.0.0" }),
+              still: async () => true,
               close: () => undefined,
             },
             units: {

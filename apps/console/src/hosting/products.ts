@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import type { HostedDriver, HostedWait } from "@skillcdn/console/api";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { markOf } from "./file-mark.js";
 
 // The commands of the products an account at the console works with (ADR-0388). The image ships
 // neither: each is its maker's, under its maker's terms, and several times the image's size. The
@@ -15,7 +16,9 @@ import type { Clock } from "../ports/clock.js";
 // was tried with and no other, by the digest of what was published under it, which is written
 // here and not asked of whoever answers. Nothing of a package runs as it is put there: it is
 // unpacked, its command's own digest is held to the one written here, and only then does the
-// folder have its name. A command that is not what was fetched is not run.
+// folder have its name. A command that is not what was fetched is not run: its digest is read
+// once for the process, and before every call of it after that its size and when it was written
+// are held to what they were then.
 
 /** What a product's command is for one system: the package's file, its digest, and the command in it with its own. */
 export interface ProductBuild {
@@ -101,6 +104,11 @@ export type ProductFound =
 export interface Products {
   /** The command a driver runs, fetched where it is not there yet; one fetch however many ask. */
   find(driver: HostedDriver): Promise<ProductFound>;
+  /**
+   * Whether the command that was found is there as it was then, by its size and when it was
+   * written: asked before each call. Where it is not, `find` looks at it whole again.
+   */
+  still(driver: HostedDriver): Promise<boolean>;
   /** Stops what is under way. */
   close(): void;
 }
@@ -148,6 +156,12 @@ export interface ProductsOptions {
   readonly failedForMs?: number | undefined;
 }
 
+/** A command looked at whole and found good, with what tells the file from another. */
+interface Held {
+  readonly here: Extract<ProductFound, { readonly ok: true }>;
+  readonly mark: string | undefined;
+}
+
 class Unfound extends Error {
   readonly why: Extract<ProductFound, { ok: false }>["why"];
   constructor(why: Unfound["why"], message: string, cause?: unknown) {
@@ -192,8 +206,8 @@ export function createProducts(options: ProductsOptions): Products {
   const system = options.system ?? `${process.platform}-${process.arch}`;
   const failedForMs = options.failedForMs ?? FAILED_FOR_MS;
   const stopping = new AbortController();
-  /** The commands found good by this process, each looked at whole once. */
-  const found = new Map<HostedDriver, ProductFound>();
+  /** The commands found good by this process, each with what told it from another as it was looked at whole. */
+  const found = new Map<HostedDriver, Held>();
   const failed = new Map<HostedDriver, { readonly found: ProductFound; readonly at: number }>();
   const under = new Map<HostedDriver, Promise<ProductFound>>();
 
@@ -247,7 +261,7 @@ export function createProducts(options: ProductsOptions): Products {
     }
   };
 
-  const look = async (driver: HostedDriver): Promise<ProductFound> => {
+  const look = async (driver: HostedDriver): Promise<Held> => {
     const pin = pins[driver];
     const build = pin.builds[system];
     if (build === undefined) {
@@ -302,31 +316,45 @@ export function createProducts(options: ProductsOptions): Products {
         await rm(beside, { recursive: true, force: true }).catch(() => undefined);
       }
       logger.info({ product: pin.name, version: pin.version }, "a product's command is there");
-    } else {
-      await held(command);
+      return { here: { ok: true, command, version: pin.version }, mark: await markOf(command) };
     }
-    return { ok: true, command, version: pin.version };
+    // Before it is read: one that is written while it is read is another by its mark.
+    const mark = await markOf(command);
+    await held(command);
+    return { here: { ok: true, command, version: pin.version }, mark };
+  };
+
+  const still = async (driver: HostedDriver): Promise<boolean> => {
+    const known = found.get(driver);
+    return known?.mark !== undefined && (await markOf(known.here.command)) === known.mark;
   };
 
   return {
-    find(driver) {
+    still,
+    async find(driver) {
       const known = found.get(driver);
       if (known !== undefined) {
-        return Promise.resolve(known);
+        if (await still(driver)) {
+          return known.here;
+        }
+        if (found.get(driver) === known) {
+          found.delete(driver);
+          logger.warn({ driver }, "a product's command is not there as it was found");
+        }
       }
       const last = failed.get(driver);
       if (last !== undefined && clock.now().getTime() - last.at < failedForMs) {
-        return Promise.resolve(last.found);
+        return last.found;
       }
       const already = under.get(driver);
       if (already !== undefined) {
         return already;
       }
       const looking = look(driver)
-        .then((here) => {
-          found.set(driver, here);
+        .then((one): ProductFound => {
+          found.set(driver, one);
           failed.delete(driver);
-          return here;
+          return one.here;
         })
         .catch((error: unknown): ProductFound => {
           const why = error instanceof Unfound ? error.why : "volume";

@@ -126,8 +126,11 @@ export interface SigningIn {
 }
 
 export interface Sends {
-  /** What starts the product's command for one account, in the place of a machine's own. */
-  spawnFor(account: SendAccount, keeper: SignInKeeper): Spawn;
+  /**
+   * What starts the product's command for one account, in the place of a machine's own. `ready`
+   * is asked of every call as the last thing before it is started: one it rejects is not.
+   */
+  spawnFor(account: SendAccount, keeper: SignInKeeper, ready?: () => Promise<void>): Spawn;
   /**
    * Starts a product's own command of signing in, in a folder of its own and a home nobody is
    * signed in in. It takes no place among the calls: it waits for a person, for minutes.
@@ -433,6 +436,7 @@ export function createSends(options: SendsOptions): Sends {
     account: SendAccount,
     keeper: SignInKeeper,
     long: boolean,
+    ready: (() => Promise<void>) | undefined,
   ): Child => {
     const id = Symbol(account.personId);
     const its = keyOf(account);
@@ -510,6 +514,7 @@ export function createSends(options: SendsOptions): Sends {
           await makeHome(folder, account.driver, opened.files);
           return folder;
         });
+        await ready?.();
         go();
         // What the product prints goes into the account's transcript and the log: never with a
         // word of the sign-in it was handed, nor of one it wrote anew.
@@ -566,11 +571,11 @@ export function createSends(options: SendsOptions): Sends {
   };
 
   return {
-    spawnFor: (account, keeper) => (command, args) => {
+    spawnFor: (account, keeper, ready) => (command, args) => {
       const kind = callOf(account.driver, args);
       return kind === "asks"
         ? asks(command, args, account.driver)
-        : signedIn(command, args, account, keeper, kind === "long");
+        : signedIn(command, args, account, keeper, kind === "long", ready);
     },
 
     async signIn(command, args, driver) {

@@ -142,6 +142,7 @@ async function role(
       clock: { now: over.now ?? (() => new Date()) },
       products: {
         find: async () => over.found ?? { ok: true, command: "/products/one", version: "1" },
+        still: async () => true,
         close: () => undefined,
       },
       sends,
