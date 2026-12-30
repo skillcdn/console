@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAKING_STEPS, type OperatorFigures, type OperatorWorkspace } from "../front-door.js";
 import { frontEn } from "../i18n/front-en.js";
 import { frontKo } from "../i18n/front-ko.js";
-import { KOREAN } from "../i18n/index.js";
+import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   isShortName,
@@ -107,6 +107,22 @@ describe("a workspace's numbers", () => {
     );
     expect(unread).toContain(usage.unread);
     expect(unread).toContain(served.unreachable);
+  });
+
+  it("say of what is full where the reader gives it more room, and send nobody to whoever runs the console", () => {
+    const { settings } = ENGLISH.messages;
+    const workspace = workspaceOf({
+      limits: { set: "default", known: true, held: { people: 3, storedBytes: 5 }, own: null },
+    });
+    const usage = (figures: OperatorFigures) =>
+      drawn(<OperatorUsage workspace={workspace} figures={figures} />);
+    const full = usage(figuresOf({ held: { ...held, storedBytes: 5 } }));
+    expect(full.split(frontEn.one.usage.full)).toHaveLength(2);
+    expect(full).not.toContain(settings.usage.fullNote);
+    expect(full).not.toContain(settings.usage.fullKeptNote);
+    expect(usage(figuresOf({ held: { ...held, people: 1 } }))).not.toContain(
+      frontEn.one.usage.full,
+    );
   });
 
   it("name a kind of trouble and a runner's version by their words, and one of a later server by its own name", () => {

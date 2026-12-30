@@ -165,6 +165,7 @@ export const frontKo: FrontWords = {
       title: "사용량",
       unread: "사용량을 읽지 못했습니다.",
       readAt: "읽은 때",
+      full: "가득 찬 항목은 더 추가할 수 없습니다. 아래 ‘한도’에서 늘릴 수 있습니다.",
     },
 
     limits: {
@@ -224,10 +225,10 @@ export const frontKo: FrontWords = {
 
     administrator: {
       title: "관리자 지정",
-      body: "들어갈 수 있는 관리자가 없을 때 씁니다. 지정된 사람은 다음에 로그인하면 관리자입니다.",
+      body: "들어갈 수 있는 관리자가 없을 때 씁니다. 지정된 사람은 다음에 로그인하면 관리자가 됩니다.",
       login: "깃 호스트의 로그인 또는 Google 주소",
       submit: "지정하기",
-      done: (login) => `이제 ${asSubject(login)} 이 워크스페이스의 관리자입니다.`,
+      done: (login) => `${asSubject(login)} 다음에 로그인하면 관리자가 됩니다.`,
     },
 
     name: {

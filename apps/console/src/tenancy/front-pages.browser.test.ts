@@ -228,7 +228,9 @@ describe("a browser at the front door", () => {
     await heading(operator, "Harbor & Lab").waitFor();
     // What a form did is said until something it is asked after that is refused.
     const naming = operator.getByRole("form", { name: "Name an administrator" });
-    const named = operator.getByText("carol is an administrator of it now.");
+    const named = operator.getByText(
+      "carol becomes an administrator when they next sign in there.",
+    );
     await naming.getByRole("textbox").fill("carol");
     await naming.getByRole("button").click();
     await named.waitFor();

@@ -288,9 +288,13 @@ function usageFigure(bound: string, value: number, tag: string): string {
  * counted, with its bound and how near it stands where the deployment set one, and what there
  * is alone where it set none. Where one is full it says
  * what makes room again, by what an administrator can do here. What a bound costs is between the
- * workspace and whoever runs the console.
+ * workspace and whoever runs the console, who reads the same of it with a sentence of their own.
  */
-export function WorkspaceUsageView(props: { readonly usage: RestWorkspaceUsage }) {
+export function WorkspaceUsageView(props: {
+  readonly usage: RestWorkspaceUsage;
+  /** What is said where one is full, in place of what an administrator of the workspace can do. */
+  readonly fullNote?: string | undefined;
+}) {
   const words = useWords().settings.usage;
   const { tag } = useLanguage();
   const names: Readonly<Record<string, string>> = words.bounds;
@@ -318,8 +322,14 @@ export function WorkspaceUsageView(props: { readonly usage: RestWorkspaceUsage }
           />
         );
       })}
-      {full.length > kept.length && <p className="sc-settings-hint">{words.fullNote}</p>}
-      {kept.length > 0 && <p className="sc-settings-hint">{words.fullKeptNote}</p>}
+      {props.fullNote !== undefined ? (
+        full.length > 0 && <p className="sc-settings-hint">{props.fullNote}</p>
+      ) : (
+        <>
+          {full.length > kept.length && <p className="sc-settings-hint">{words.fullNote}</p>}
+          {kept.length > 0 && <p className="sc-settings-hint">{words.fullKeptNote}</p>}
+        </>
+      )}
     </div>
   );
 }

@@ -171,6 +171,8 @@ export const frontEn = {
       title: "What it holds",
       unread: "What it holds could not be read.",
       readAt: "Read",
+      /** Where something is full: to an operator, who gives it more room themselves. */
+      full: "Where it is full, it takes no more. Give it more under Limits, below.",
     },
 
     limits: {
@@ -233,7 +235,7 @@ export const frontEn = {
       body: "For a workspace nobody can get into any more. Whoever is named is one at their next sign-in there.",
       login: "Login at the git host, or address at Google",
       submit: "Name them",
-      done: (login: string) => `${login} is an administrator of it now.`,
+      done: (login: string) => `${login} becomes an administrator when they next sign in there.`,
     },
 
     name: {

@@ -279,7 +279,7 @@ export function OperatorUsage(props: {
         {figures.held === null ? (
           <p className="sc-muted">{one.usage.unread}</p>
         ) : (
-          <WorkspaceUsageView usage={usageOf(workspace, figures.held)} />
+          <WorkspaceUsageView usage={usageOf(workspace, figures.held)} fullNote={one.usage.full} />
         )}
       </Pane>
     </>
