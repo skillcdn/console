@@ -3978,7 +3978,7 @@ export const en = {
           // Whom it takes another way than it would by itself, by its own word (ADR-0355).
           writers: "Writers",
           // Whoever writes at a messenger where the console is told nobody's accounts.
-          unknown: "Anyone the console does not know",
+          unknown: "Anyone, while no plugin says whose accounts they are",
           hows: { now: "At once", gathered: "Gathered", off: "Not taken" },
           places: {
             conversation: "Conversation",

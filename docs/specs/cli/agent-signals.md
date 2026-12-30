@@ -151,6 +151,7 @@ Some commands need more than their row:
   The writer is named as a wake names who wrote, by the account the messenger gives them (`slack:U0123ABCD`, `discord:600000000000000001`), which the wake source of that name reads (`WakeSource.writer`): a name it does not read is a misuse, and the console is not asked.
   `--now` wakes the account at once, for someone outside the console too; `--gathered` hands it over gathered, a member's too; `--off` takes neither, and counts; `--default` takes the word back; one of the four is needed with a writer, and no more than one.
   A source alone (`agent hear discord --gathered`) is whoever the console can say nothing of at that messenger, all together, kept as the writer `*`: `--now`, as where nothing is said, `--gathered`, as people outside the console, or `--default`; `--off` is a misuse, since a supervisor may be among them, and says how one writer is left.
+  The answer to `--gathered` says first where it holds, a messenger whose accounts no plugin tells the console of, and how to say it of one writer where a plugin does.
   `--gathered` answers first that the account names its supervisors and colleagues there, each with `--now`, with the line that does.
   It answers how the writer is taken from now on, and the line that takes the word back.
   Alone it lists the words, one a line, and under them the day's counts of each wake source that says any: the messages from outside the console, the wakes, what was left and what waits, and who wrote most.

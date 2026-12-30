@@ -791,7 +791,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         writers={[{ source: "discord", writer: UNKNOWN_WRITERS, how: "gathered", at: WHEN }]}
       />,
     );
-    expect(textOf(unknown)).toMatch(/discord\s*Anyone the console does not know · Gathered/);
+    expect(textOf(unknown)).toMatch(
+      /discord\s*Anyone, while no plugin says whose accounts they are · Gathered/,
+    );
     expect(unknown).not.toContain(UNKNOWN_WRITERS);
     // An account that listens nowhere by its word and said one of a writer shows the writer.
     const alone = drawn(<AgentListenList listens={[]} writers={writers.slice(0, 1)} />);

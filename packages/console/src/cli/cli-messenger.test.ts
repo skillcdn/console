@@ -892,7 +892,7 @@ describe("configuring, as the person", () => {
       const { calls, cli, refuses } = asked(of("gathered"), of("now"), of("now"));
       const gathered = await cli("agent hear discord --gathered");
       expect(gathered.out()).toBe(
-        "First name your supervisors and colleagues at discord, each by their account: the console cannot tell them from anyone there, so what they say is gathered too until you do: console agent hear discord:<account> --now\nWhoever the console can say nothing of at discord is taken as someone outside it: what they say to you is handed to you gathered, and wakes you at once for an hour where you answered. Your runner takes it with its next heartbeat, within half a minute.\nAt once again: console agent hear discord --default\n",
+        "This holds where no plugin tells the console whose the accounts at discord are. Where one does, say it of a writer: console agent hear discord:<account> --gathered\nFirst name your supervisors and colleagues at discord, each by their account: the console cannot tell them from anyone there, so what they say is gathered too until you do: console agent hear discord:<account> --now\nWhoever the console can say nothing of at discord is taken as someone outside it: what they say to you is handed to you gathered, and wakes you at once for an hour where you answered. Your runner takes it with its next heartbeat, within half a minute.\nAt once again: console agent hear discord --default\n",
       );
       expect(calls.at(-1)?.body).toEqual({
         writers: [{ source: "discord", writer: UNKNOWN_WRITERS, how: "gathered" }],

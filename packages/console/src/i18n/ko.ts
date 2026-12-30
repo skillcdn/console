@@ -3634,7 +3634,7 @@ export const ko: Messages = {
           followed: "팔로우 중",
           left: "제외",
           writers: "작성자",
-          unknown: "콘솔이 모르는 사람",
+          unknown: "모든 사람 (계정 주인을 알려 주는 플러그인이 없을 때)",
           hows: { now: "바로 전달", gathered: "모아서 전달", off: "받지 않음" },
           places: {
             conversation: "대화",

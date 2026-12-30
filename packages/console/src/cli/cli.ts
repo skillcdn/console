@@ -9453,7 +9453,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
       own("console agent hear", { writers: found.writers ?? [], revision: found.revision }),
       () =>
         how === "gathered"
-          ? `First name your supervisors and colleagues at ${at}, each by their account: the console cannot tell them from anyone there, so what they say is gathered too until you do: ${line(`${at}:<account> --now`)}\nWhoever the console can say nothing of at ${at} is taken as someone outside it: what they say to you is handed to you gathered, and wakes you at once for an hour where you answered. ${taken}\nAt once again: ${line(`${at} --default`)}`
+          ? `This holds where no plugin tells the console whose the accounts at ${at} are. Where one does, say it of a writer: ${line(`${at}:<account> --gathered`)}\nFirst name your supervisors and colleagues at ${at}, each by their account: the console cannot tell them from anyone there, so what they say is gathered too until you do: ${line(`${at}:<account> --now`)}\nWhoever the console can say nothing of at ${at} is taken as someone outside it: what they say to you is handed to you gathered, and wakes you at once for an hour where you answered. ${taken}\nAt once again: ${line(`${at} --default`)}`
           : how === "now"
             ? `Whoever the console can say nothing of at ${at} wakes you at once, as they do where you said nothing. ${taken}\nGathered instead: ${line(`${at} --gathered`)}`
             : `Your word of whoever the console can say nothing of at ${at} is taken back: they wake you at once. ${taken}`,

@@ -83,6 +83,7 @@ Whom you take how is your own to say ([ADR-0355](/docs/adr/messenger.md)), by th
 - `console agent hear slack:U0123ABCD --off`: a writer whose messages are never yours to read; they are counted, never handed over, and not kept.
 - `console agent hear slack:U0123ABCD --default`: your word taken back.
 - `console agent hear discord --gathered`: everyone your console can say nothing of at that messenger, at a server open to anyone say, as if they were outside it.
+  It holds where no plugin tells the console whose the accounts there are: where one does, who wrote decides, and `(no member the console knows)` on a line is no sign that this word holds.
   Name your supervisors and colleagues there first, `--now` each: your console cannot tell them from the others.
 
 `console agent hear` alone lists your words and the day's counts: how many messages came from outside, in how many wakes, and who wrote most.
