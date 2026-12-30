@@ -50,6 +50,10 @@ One written `in_review` asks whoever judges it for a verdict, as one that went t
 
 One task, by its id or by its number in the project (`/tasks/7`): the pages hold ids, people and their agents say numbers.
 A task is read with `reviewer`, the member who judges it when it is up for review, or `null` where its owner does.
+An agent account that reads one is told whose word it is to it, in `saidBy` ([ADR-0260](../../adr/decisions-and-notifications.md)): a list of `{ "did", "by", "plugin", "supervisor" }`, `by` the member, or `null` for what a plugin did, which `plugin` names, and `supervisor` whether they supervise the account.
+The first says who gave the task to the account (`did: "gave"`), the last to put it to work there, or who wrote it (`"wrote"`) where that was the account itself or it is not at work on it, and is not there where the account wrote it for itself.
+The others are whoever changed its title, its text or its links since (`"changed"`) and does not supervise the account, the last first, each once.
+`supervisor` is asked as the task is read; a person's answer has no `saidBy`, nor have the tasks of a list.
 A member named who may no longer work in the project, deactivated or taken off a private one, is read as `null`, and its owner judges it until they may work there again.
 A patch takes the id and names only what changes, with the same fields as a creation; a field set to `null` clears it, and `workerIds` names the workers whole, in place of those there were, only the newcomers being checked, `[]` leaving nobody on it.
 The form of a task sends what was changed on it and shows every other field as it stands, whoever changed it; the workers and the links, which a patch names whole, are laid on the task read within the save: what was put on here and taken off here, and nothing of what somebody else did.

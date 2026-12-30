@@ -39,6 +39,7 @@ import {
 } from "../db/queries/pack-notes.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import { forgetTelling, holdTold, noticeToldOf } from "../db/queries/plugin-notices.js";
+import { doerOf } from "../db/queries/standing.js";
 import { lastOf } from "../db/queries/wake-ends.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import { MemberOutError } from "../errors.js";
@@ -369,8 +370,12 @@ export class BoardWakes {
       await sendSignal(database, {
         account: telling.person,
         kind: "wake",
-        // Who did what woke it, where the board says: the header names them.
-        by: event.actor === undefined ? undefined : { id: event.actor.id, agent: event.agent },
+        // Who did what woke it, where the board says: the header names them, or the plugin that
+        // did it and whom the event names for it alone.
+        by:
+          event.actor === undefined
+            ? undefined
+            : { id: event.actor.id, agent: event.agent, plugin: doerOf(event)?.plugin },
         source: "board",
         key: telling.key,
         text: telling.text,
@@ -392,8 +397,12 @@ export class BoardWakes {
         return 0;
       }
       // The account it was for, or the one it is about, was erased since the telling was read
-      // (ADR-0352): there is nobody to tell, or nothing to tell of.
-      if (error instanceof MemberOutError) {
+      // (ADR-0352): there is nobody to tell, or nothing to tell of. Where it was whoever did what
+      // it tells of, the event is read again in the next pass, and names nobody.
+      if (
+        error instanceof MemberOutError &&
+        (error.personId === telling.person.id || error.personId === telling.aboutId)
+      ) {
         return 0;
       }
       throw error;

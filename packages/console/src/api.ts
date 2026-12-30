@@ -711,6 +711,7 @@ export {
   type RestTaskInput,
   type RestTaskLink,
   type RestTaskPatch,
+  type RestTaskSaidBy,
   type RestTasks,
   type RestTeam,
   type RestTeamInput,
@@ -930,6 +931,7 @@ export {
   restTaskInputSchema,
   restTaskLinkSchema,
   restTaskPatchSchema,
+  restTaskSaidBySchema,
   restTaskSchema,
   restTasksSchema,
   restTeamInputSchema,
@@ -1013,6 +1015,7 @@ export {
   setupGuideText,
   setupSentenceOf,
 } from "./setup-guide.js";
+export { NO_SUPERVISOR, namedTo } from "./standing.js";
 export {
   firstOf,
   hasForbiddenCodePoint,

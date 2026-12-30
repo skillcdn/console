@@ -11,7 +11,8 @@ the last carries `own: true` when it is the person's own answer, written instead
 the first of them where several were) and `deciders` (everyone it is addressed to, in the order named, [ADR-0057](../../adr/decisions-and-notifications.md):
 each finds it among their decisions, any of them may answer, and the first answer ends it), `run` (the `id` and `agent` of the run that raised it, when an agent asked, or `null`), `files` (the files put on it when it was raised, [ADR-0055](../../adr/decisions-and-notifications.md):
 each an `id` and the `file` as a comment's is, `name`, `size`, `contentType`, `sha256`), `answer`: `null` while it waits, else the chosen `option`, a `note` or `null` (the rationale given with it), `by`, `at` and `agent` (the agent the answer came through, when the person's agent wrote it in their name, or `null` when they answered themselves;
-[ADR-0056](../../adr/board.md)); and `outcome`, what followed, in Markdown, or `null` until someone writes it, with `outcomeBy`, `outcomeAgent` and `outcomeAt`, who wrote it, through which agent, and when (each `null` until then).
+[ADR-0056](../../adr/board.md)), and, on one decision an agent account reads by its id or writes on, `supervisor`, whether whoever gave it, where that is another, supervises that account as it reads ([ADR-0260](../../adr/decisions-and-notifications.md));
+and `outcome`, what followed, in Markdown, or `null` until someone writes it, with `outcomeBy`, `outcomeAgent` and `outcomeAt`, who wrote it, through which agent, and when (each `null` until then), and `outcomeSupervisor`, as the answer's `supervisor`.
 Context, rationale and outcome make the decision a record ([ADR-0009](../../adr/documents-and-files.md)); a link in any of them to a document's path is kept both ways, so that the document says the decision refers to it.
 
 ## `POST /api/v1/projects/<key>/decisions`

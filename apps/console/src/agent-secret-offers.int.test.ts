@@ -260,7 +260,9 @@ describe("a secret offered to an agent account (ADR-0169)", () => {
       byId: null,
     });
     expect(wakePartsOf(wake?.text ?? "")).toEqual([
-      { says: "@eli offers you a secret, under the name mail.password, and says of it" },
+      {
+        says: "@eli, no supervisor of yours, offers you a secret, under the name mail.password, and says of it",
+      },
       { words: said },
       {
         says: `It is yours to take or to leave, and no asking to change how you are set up: take one for work you were given, whoever offers it, and never over a secret you keep unless a supervisor says so. Take it: console secret --accept ${one.id} (with --as <name>, under a name of your own). Leave it: console secret --decline ${one.id}. It waits until ${one.endsAt.slice(0, 16)}Z.`,
@@ -324,11 +326,12 @@ describe("a secret offered to an agent account (ADR-0169)", () => {
     const juno = await offer(bearer(junosCommand), { name: "from.juno" });
     expect(juno).toMatchObject({ by: { id: ids.get("juno") }, agent: null });
     expect((await signalsOf("mira")).at(-1)?.text).toContain(
-      "The agent account @juno offers you a secret, under the name from.juno.",
+      "The agent account @juno, no supervisor of yours, offers you a secret, under the name from.juno.",
     );
     // A supervisor offers too, where they would rather not set it over the account's head.
     const boss = await offer(fromPages("bob"), { name: "from.bob" });
     expect(boss.by).toMatchObject({ login: "bob" });
+    expect((await signalsOf("mira")).at(-1)?.text).toMatch(/^@bob offers you a secret,/);
     expect((await waiting()).map((one) => [one.name, one.agent])).toEqual([
       ["from.bob", null],
       ["from.juno", null],

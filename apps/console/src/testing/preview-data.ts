@@ -245,7 +245,7 @@ export const AT_WORK: Readonly<Record<"free" | "subagents" | "cut", readonly Wor
     {
       ago: 31,
       kind: "wake",
-      text: "A comment on #9 in website.",
+      text: "A comment on #9 in website by @dana, no supervisor of yours.",
       data: { kind: "wake", source: "board", key: "website#9" },
     },
     { ago: 4, kind: "error", text: "The connection to the model was lost." },
@@ -1539,7 +1539,7 @@ export const SESSION_SCRIPT: readonly {
   },
   {
     kind: "wake",
-    text: "A comment on #{errors} in website. Read it: console task {errors} --project website",
+    text: "A comment on #{errors} in website by @carol. Read it: console task {errors} --project website",
     data: { kind: "wake", source: "board", key: "website#{errors}" },
     after: 2,
   },
@@ -1765,7 +1765,7 @@ export const SESSION_SCRIPT: readonly {
   },
   {
     kind: "wake",
-    text: "A comment on #{link} in website. Read it: console task {link} --project website",
+    text: "A comment on #{link} in website by @carol. Read it: console task {link} --project website",
     data: { kind: "wake", source: "board", key: "website#{link}" },
     after: 600,
   },

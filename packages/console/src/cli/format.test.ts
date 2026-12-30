@@ -158,6 +158,79 @@ const task = (over: Partial<RestTask> = {}) =>
 const goal = (over: Partial<RestGoal> = {}) =>
   aGoal({ title: "Ship v1", state: "planned", dueOn: null, createdBy: alice, ...MADE, ...over });
 
+// Whose word it is to the agent account that reads it (ADR-0260): said by the console, which
+// asks its policy, and by the command in the words every wake has.
+describe("whose word a task and an answer are", () => {
+  const by = (login: string) => ({ ...alice, id: idOf(60), login });
+
+  it("says who gave a task and who changed it since, and of nobody who supervises the account that they do not", () => {
+    const line = (saidBy: RestTask["saidBy"]) =>
+      formatTask(task({ saidBy }))
+        .split("\n")
+        .find((one) => /^(given|written|changed)/.test(one));
+    expect(line([{ did: "gave", by: by("kim"), plugin: null, supervisor: true }])).toBe(
+      "given to you by kim",
+    );
+    expect(
+      line([
+        { did: "gave", by: by("kim"), plugin: null, supervisor: true },
+        { did: "changed", by: by("bob"), plugin: null, supervisor: false },
+      ]),
+    ).toBe("given to you by kim; changed since by bob, no supervisor of yours");
+    expect(line([{ did: "wrote", by: null, plugin: "deploys", supervisor: false }])).toBe(
+      "written by the plugin deploys, no supervisor of yours",
+    );
+    // To a person, and of a task the account wrote for itself, the console says nothing of it.
+    expect(line(undefined)).toBeUndefined();
+    expect(line([])).toBeUndefined();
+  });
+
+  it("says of an answer whether whoever gave it supervises the account, and of a person's nothing", () => {
+    const line = (supervisor: boolean | undefined) =>
+      formatDecision(
+        decision({
+          answer: {
+            option: "1",
+            note: null,
+            by: by("bob"),
+            at: "2026-11-06T09:00:00.000Z",
+            agent: AGENT,
+            ...(supervisor === undefined ? {} : { supervisor }),
+          },
+        }),
+      )
+        .split("\n")
+        .find((one) => one.startsWith("Answered"));
+    expect(line(false)).toBe(
+      `Answered: 1) This, by bob through ${AGENT}, no supervisor of yours at 2026-11-06T09:00:00.000Z`,
+    );
+    for (const said of [true, undefined]) {
+      expect(line(said)).toBe(
+        `Answered: 1) This, by bob through ${AGENT} at 2026-11-06T09:00:00.000Z`,
+      );
+    }
+  });
+
+  it("says it of whoever wrote what followed too, in the whole decision and where it stands", () => {
+    const followed = (supervisor: boolean | undefined) =>
+      decision({
+        outcome: "Done.",
+        outcomeBy: by("bob"),
+        outcomeAgent: null,
+        outcomeAt: "2026-11-06T10:00:00.000Z",
+        ...(supervisor === undefined ? {} : { outcomeSupervisor: supervisor }),
+      });
+    for (const format of [formatDecision, formatDecisionStands]) {
+      expect(format(followed(false))).toContain(
+        "written by bob, no supervisor of yours at 2026-11-06T10:00:00.000Z",
+      );
+      for (const said of [true, undefined]) {
+        expect(format(followed(said))).toContain("written by bob at 2026-11-06T10:00:00.000Z");
+      }
+    }
+  });
+});
+
 // A record that names the person who did a thing names the agent they did it through
 // (ADR-0056): the command prints it beside the login, and nothing when they did it themselves.
 describe("the agent beside the person", () => {

@@ -3289,6 +3289,22 @@ export const restCategoryPatchSchema = z.object({
 });
 export type RestCategoryPatch = z.infer<typeof restCategoryPatchSchema>;
 
+/**
+ * Whose word a task is to the agent account that reads it (ADR-0260), as the feed has it. First
+ * who put it to work on the task, or, where nobody else did, who wrote it; then who changed what
+ * the task says since, its title, its text or its links, where they do not supervise it. Nothing
+ * of what the account did itself.
+ */
+export const restTaskSaidBySchema = z.object({
+  did: z.enum(["gave", "wrote", "changed"]),
+  /** Who; `null` where a plugin did it, which `plugin` then names. */
+  by: z.nullable(restPersonSchema),
+  plugin: z.nullable(z.string()),
+  /** Whether they supervise the account that reads (ADR-0084), now; a plugin supervises nobody. */
+  supervisor: z.boolean(),
+});
+export type RestTaskSaidBy = z.infer<typeof restTaskSaidBySchema>;
+
 export const restTaskSchema = z.object({
   id: uuid,
   /** The task's number in its project, the one people say out loud. */
@@ -3334,6 +3350,8 @@ export const restTaskSchema = z.object({
   openDecisions: count,
   /** How many runs are at work on it, or waiting. */
   openRuns: count,
+  /** To an agent account that reads the task by itself (`GET .../tasks/<ref>`), and to nobody else: whose word it is. */
+  saidBy: z.optional(z.array(restTaskSaidBySchema)),
   createdAt: instant,
   updatedAt: instant,
 });
@@ -3597,6 +3615,11 @@ export const restDecisionSchema = z.object({
        * (`console answer`, ADR-0021), or `null` when they answered themselves (ADR-0056).
        */
       agent: z.nullable(z.string()),
+      /**
+       * To an agent account that reads the decision by itself or writes on it, and to nobody
+       * else: whether whoever answered, where that is another, supervises it (ADR-0084), now.
+       */
+      supervisor: z.optional(z.boolean()),
     }),
   ),
   /** What followed the decision, in Markdown, written afterwards; `null` until someone does. */
@@ -3608,6 +3631,8 @@ export const restDecisionSchema = z.object({
   outcomeBy: z.nullable(restPersonSchema),
   outcomeAgent: z.nullable(z.string()),
   outcomeAt: z.nullable(instant),
+  /** As `answer.supervisor`, of whoever wrote what followed. */
+  outcomeSupervisor: z.optional(z.boolean()),
   /**
    * The files put on it when it was raised (ADR-0055), in the order they came; a picture among
    * them is shown where the context names it as `![words](its name)`, else after it.

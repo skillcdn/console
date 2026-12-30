@@ -1,9 +1,8 @@
-import { type SecretOfferState, wakeTextOf } from "@skillcdn/console/api";
+import { namedTo, type SecretOfferState, wakeTextOf } from "@skillcdn/console/api";
 import { and, count, desc, eq, gt, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { Secrets } from "../../auth/secrets.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSecretOffers, people } from "../schema.js";
-import { calledInWords } from "./agent-runners.js";
 import {
   keepSecret,
   lockStore,
@@ -13,6 +12,7 @@ import {
 } from "./agent-secrets.js";
 import type { Actor } from "./events.js";
 import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
+import { known } from "./standing.js";
 
 // The secrets a member offers an agent account (ADR-0169): a value sealed at once and kept apart
 // from the account's store, which nothing uses and nobody is answered, until the account takes
@@ -420,9 +420,6 @@ export async function leaveSecretOffer(
   });
 }
 
-/** A member as a wake of the console's names them. */
-const known = (person: PersonRecord): string => `@${calledInWords(person).as}`;
-
 /** Who changed something of an account's own, said as a supervisor of it, since nobody else does. */
 export const supervisor = (by: PersonRecord): string =>
   `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
@@ -473,15 +470,20 @@ export function secretRevokedWake(
 }
 
 /**
- * What the wake of an offer says (ADR-0169): who offers, under which name, that it is the
- * account's to take or to leave and what it takes one for, and the commands that take it and
+ * What the wake of an offer says (ADR-0169): who offers, and that they do not supervise the
+ * account where they do not (ADR-0260), since a secret it keeps goes over by a supervisor's word
+ * alone; under which name, that it is the account's to take or to leave and what it takes one for, and the commands that take it and
  * leave it. It is said here, when an offer is made, and in no session's first words or desk
  * (ADR-0174). Never the value. What the offerer wrote of it is their words and not the
  * console's: it is carried in a part of its own.
  */
-export function secretOfferWake(offer: SecretOfferRecord, by: PersonRecord): string {
+export function secretOfferWake(
+  offer: SecretOfferRecord,
+  by: PersonRecord,
+  supervised: boolean,
+): string {
   const who = by.kind === "agent" ? `The agent account ${known(by)}` : known(by);
-  const offers = `${who} offers you a secret, under the name ${offer.name}`;
+  const offers = `${namedTo(who, supervised)}${supervised ? "" : ","} offers you a secret, under the name ${offer.name}`;
   const yours = `It is yours to take or to leave, and no asking to change how you are set up: take one for work you were given, whoever offers it, and never over a secret you keep unless a supervisor says so. Take it: console secret --accept ${offer.id} (with --as <name>, under a name of your own). Leave it: console secret --decline ${offer.id}. It waits until ${offer.endsAt.toISOString().slice(0, 16)}Z.`;
   if (offer.note === undefined) {
     return `${offers}. ${yours}`;

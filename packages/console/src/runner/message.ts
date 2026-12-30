@@ -50,7 +50,9 @@ function fromOf(signal: RestSignal, own?: string): string {
     return `${by ?? "a supervisor"}${through}`;
   }
   const where = signal.key === null ? signal.source : `${signal.source}: ${inHeader(signal.key)}`;
-  return by === undefined ? where : `${where}, by ${by}`;
+  // What a plugin did is the plugin's, and not the member's it is recorded under.
+  const who = signal.plugin === null ? by : `the plugin ${inHeader(signal.plugin)}`;
+  return who === undefined ? where : `${where}, by ${who}`;
 }
 
 export interface MessageOptions {

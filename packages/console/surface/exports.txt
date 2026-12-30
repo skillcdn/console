@@ -228,6 +228,7 @@ entry ./api
 ./api NOTIFICATIONS_PAGE
 ./api NOTIFICATION_DEFAULTS
 ./api NOTIFICATION_KINDS
+./api NO_SUPERVISOR
 ./api ONBOARDING_KEY
 ./api OPEN_GOAL_STATES
 ./api OPEN_TASK_STATES
@@ -414,6 +415,7 @@ entry ./api
 ./api momentOn
 ./api nameOf
 ./api namedServicesOf
+./api namedTo
 ./api namesPlace
 ./api noLoginOf
 ./api normalizeConnectCode
@@ -685,6 +687,7 @@ entry ./api
 ./api restTaskInputSchema
 ./api restTaskLinkSchema
 ./api restTaskPatchSchema
+./api restTaskSaidBySchema
 ./api restTaskSchema
 ./api restTasksSchema
 ./api restTeamInputSchema
@@ -1080,6 +1083,7 @@ entry ./api
 ./api type RestTaskInput
 ./api type RestTaskLink
 ./api type RestTaskPatch
+./api type RestTaskSaidBy
 ./api type RestTasks
 ./api type RestTeam
 ./api type RestTeamInput

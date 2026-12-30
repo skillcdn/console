@@ -536,7 +536,7 @@ export function registerAgentSecretsRest(
         by: undefined,
         source: "console",
         key: `secret-offer:${offer.id}`,
-        text: secretOfferWake(offer, found.caller.person),
+        text: secretOfferWake(offer, found.caller.person, found.supervised),
         names: [calledInWords(found.caller.person)],
         set: undefined,
         now,

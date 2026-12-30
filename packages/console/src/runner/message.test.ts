@@ -136,6 +136,15 @@ describe("the header of a signal", () => {
     expect(headerOf(signal(3, { by: null }), options)).toBe(
       "[console k3f9a2 #3 · tell · a supervisor · 14:02]",
     );
+    // What a plugin did wakes in the plugin's name, and not in that of the member who enabled it,
+    // whom the board records it under.
+    const board = { kind: "wake" as const, source: "board" as const, key: "ops#12" };
+    expect(headerOf(signal(4, board), options)).toBe(
+      "[console k3f9a2 #4 · wake · board: ops#12, by Jane · 14:02]",
+    );
+    expect(headerOf(signal(5, { ...board, plugin: "deploys" }), options)).toBe(
+      "[console k3f9a2 #5 · wake · board: ops#12, by the plugin deploys · 14:02]",
+    );
   });
 
   it("says where a signal came from when no supervisor sent it, with its reference", () => {

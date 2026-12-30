@@ -230,7 +230,7 @@ describe("what a review that waits on a decision is told and shown (ADR-0255)", 
         // Its runner reads a wake in parts: the answer is carried apart, as its writer's words,
         // and the question, which the account wrote itself, is read with the decision (ADR-0272).
         text: [
-          "# The answer to a decision you raised, in its writer's words:",
+          "# The answer to a decision you raised, in the words of @bob, no supervisor of yours:",
           "> Send it back",
           `# That decision is answered. Read it: console decision ${decision.id}`,
         ].join("\n"),

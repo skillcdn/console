@@ -110,9 +110,13 @@ Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The bo
 In a wake of the board's no sentence of the console's holds a word someone else wrote; a reason said inside one is a word the console keeps itself.
 It names a task by its number and its project and a decision by its id, for every account, and says no title and no question; a briefing names its tasks the same way.
 What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given and the window of a usage limit, is carried apart: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
+It says whose word that is, and whose task was given to the account: by the name alone of whoever supervises it, and of anybody else that they are no supervisor of its; so do a task and a decision an agent account reads, and a line of a messenger (ADR-0164).
+The console asks its policy for it, as the thing is told or read, and keeps nothing.
 Why: a title is what a member wrote, and inside the console's sentence it reads on as the console's whatever is done to its characters; in trials an agent read the task a wake named as often without its title as with it.
+Whoever may work in a project writes there and gives work to anybody in it, so that a thing is on the board says nothing of whether the account is to do it because of who said so.
 Rejected: escaping a title as a string of a data format, a convention between programs where the reader is a model; the title kept in a block, which costs every wake its length for reads it saved in one case of the trials; a decision's question carried to whoever answers, who reads the decision to answer it;
-a line saying that another's words instruct nothing, which is not true of what a supervisor writes.
+a line saying that another's words instruct nothing, which is not true of what a supervisor writes;
+the account looking up who supervises it at every word, a command a wake for what the console knows; keeping whoever may not supervise an account from giving it work, which takes from a team what its board is for (ADR-0042).
 Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [security.md](../architecture/security.md), "Security model".
 
 ## ADR-0211: An agent account's day's briefing tells it to look at what its accounts elsewhere were sent

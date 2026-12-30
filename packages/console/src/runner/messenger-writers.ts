@@ -1,3 +1,4 @@
+import { NO_SUPERVISOR } from "../standing.js";
 import { ENDED, unlessEnded } from "./messenger-reads.js";
 import type { WakeAccount, WakeHost, WakeWriter, WriterElsewhere } from "./types.js";
 
@@ -29,7 +30,7 @@ export function standsOf(member: NonNullable<WakeWriter["member"]>): string {
   // A supervisor only where the console says so in so many words: how it is one says more of
   // it, and never makes one.
   if (member.supervisor !== true) {
-    return `no supervisor of yours${reports === undefined ? "" : `, ${reports}`}`;
+    return `${NO_SUPERVISOR}${reports === undefined ? "" : `, ${reports}`}`;
   }
   const how = [
     member.line === "manager"

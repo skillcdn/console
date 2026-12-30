@@ -587,9 +587,15 @@ describe("what the console wrote of a member to other accounts", () => {
       expect(told.status).toBeLessThan(300);
       const before = await signalsTo(mira.id);
       const consoles = before.filter((signal) => signal.source !== "person");
-      expect(consoles.filter((signal) => signal.text.includes(`@${IVY} `)).length).toBe(1);
-      expect(consoles.filter((signal) => signal.text.includes(`@${IVY},`)).length).toBe(1);
-      expect(consoles.filter((signal) => signal.text.includes(`@${IVY_TOO} `)).length).toBe(1);
+      expect(
+        consoles.filter((signal) => signal.text.includes(`@${IVY}, no supervisor`)).length,
+      ).toBe(1);
+      expect(
+        consoles.filter((signal) => signal.text.includes(`@${IVY}, a supervisor`)).length,
+      ).toBe(1);
+      expect(
+        consoles.filter((signal) => signal.text.includes(`@${IVY_TOO}, no supervisor`)).length,
+      ).toBe(1);
       // And how the account takes them as a writer at a messenger, by the id it gives them: its
       // word of them, and one of a writer whose id begins as theirs does.
       await putMessengerAccount(h.database, {
@@ -650,7 +656,9 @@ describe("what the console wrote of a member to other accounts", () => {
       const own = after.filter((signal) => signal.source !== "person");
       expect(own.filter((signal) => /@ivy-vq(?!-2)/.test(signal.text))).toEqual([]);
       expect(
-        own.filter((signal) => signal.text.includes(`${ERASED_LOGIN} offers you a secret`)).length,
+        own.filter((signal) =>
+          signal.text.includes(`${ERASED_LOGIN}, no supervisor of yours, offers you a secret`),
+        ).length,
       ).toBe(1);
       expect(
         own.filter((signal) => signal.text.includes(`${ERASED_LOGIN}, a supervisor of yours,`))
@@ -658,7 +666,9 @@ describe("what the console wrote of a member to other accounts", () => {
       ).toBe(1);
       // The other member's login, which begins as theirs did, is whole.
       expect(
-        own.filter((signal) => signal.text.includes(`@${IVY_TOO} offers you a secret`)).length,
+        own.filter((signal) =>
+          signal.text.includes(`@${IVY_TOO}, no supervisor of yours, offers you a secret`),
+        ).length,
       ).toBe(1);
       // What a member wrote is theirs, and says what it said.
       expect(after.find((signal) => signal.source === "person")?.text).toBe(

@@ -145,7 +145,7 @@ export function weekOfTurns(
           {
             kind: "wake",
             at: moment(0),
-            text: `A comment on #${task} in website. Read it: console task ${task} --project website`,
+            text: `A comment on #${task} in website by @carol. Read it: console task ${task} --project website`,
             data: { kind: "wake", source: "board", key: `website#${task}` },
           },
           true,

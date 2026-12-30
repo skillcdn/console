@@ -90,6 +90,7 @@ import type {
   RestTask,
   RestTaskBrief,
   RestTaskFollow,
+  RestTaskSaidBy,
   RestTeam,
   RestTurnSignal,
   RestVerdict,
@@ -101,6 +102,7 @@ import type {
 } from "../schemas.js";
 import { hasLogin } from "../schemas.js";
 import { namedServicesOf } from "../services.js";
+import { namedTo } from "../standing.js";
 import { firstOf } from "../text.js";
 import {
   RUNNER_SOURCE,
@@ -1642,6 +1644,25 @@ export function formatVerdict(given: RestVerdict, verdict: TaskVerdict, read?: s
   return `${verdict === "pass" ? "Passed" : "Sent back"} #${task.number} ${task.title}: it is ${task.state} now${comment === null ? "" : ", and your words are a comment on it"}.${waiting}`;
 }
 
+const SAID_BY: Readonly<Record<RestTaskSaidBy["did"], string>> = {
+  gave: "given to you by",
+  wrote: "written by",
+  changed: "changed since by",
+};
+
+/** Whose word a task is to the agent account that reads it (ADR-0260), on a line of its own; none to a person, whom the console tells nothing of it. */
+const saidByLines = (task: RestTask): string[] =>
+  task.saidBy === undefined || task.saidBy.length === 0
+    ? []
+    : [
+        task.saidBy
+          .map(({ did, by, plugin, supervisor }) => {
+            const name = by === null ? `the plugin ${plugin ?? "of this console"}` : calledOf(by);
+            return `${SAID_BY[did]} ${namedTo(name, supervisor)}`;
+          })
+          .join("; "),
+      ];
+
 /** What stands in a task's lines in place of a body left out, where the caller has just written it (ADR-0218). */
 const bodyLeftOut = (task: RestTask): string =>
   `body: as this command wrote it, left out here; ${lineToRun(`console task ${task.number}`)} prints it`;
@@ -1664,6 +1685,7 @@ export function formatTask(
     standingLine(task),
     `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
     ...(page === undefined ? [] : [pageLine(page)]),
+    ...saidByLines(task),
     ...(task.agent === null ? [] : [`written through: ${task.agent}`]),
     ...(follow == null
       ? []
@@ -2178,8 +2200,12 @@ function answeredLine(decision: RestDecision): string {
     return `waits for ${deciderLogins(decision)}.`;
   }
   const chosen = decision.options.find((option) => option.id === answer.option);
-  return `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${calledOf(answer.by)}${through(answer.agent)} at ${moment(answer.at)}`;
+  return `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${namedTo(`${calledOf(answer.by)}${through(answer.agent)}`, answer.supervisor)} at ${moment(answer.at)}`;
 }
+
+/** Who wrote what followed a decision, through what, and to an agent account whether they supervise it. */
+const followedBy = (by: RestPerson, decision: RestDecision): string =>
+  namedTo(`${calledOf(by)}${through(decision.outcomeAgent)}`, decision.outcomeSupervisor);
 
 /** The first lines of a decision, whole or where it stands: its question, who asked it and when, and its page. */
 const decisionHead = (decision: RestDecision, page: string | undefined): string[] => [
@@ -2202,10 +2228,7 @@ export function formatDecisionStands(
   const lines = [...decisionHead(decision, options.page), answeredLine(decision)];
   if (decision.outcome !== null && decision.outcome.trim().length > 0) {
     // Who wrote it and when, where the board kept it.
-    const by =
-      decision.outcomeBy === null
-        ? ""
-        : ` by ${calledOf(decision.outcomeBy)}${through(decision.outcomeAgent)}`;
+    const by = decision.outcomeBy === null ? "" : ` by ${followedBy(decision.outcomeBy, decision)}`;
     const at = decision.outcomeAt === null ? "" : ` at ${moment(decision.outcomeAt)}`;
     lines.push(`what followed: written${by}${at}`);
   }
@@ -2257,7 +2280,7 @@ export function formatDecision(
     if (decision.outcomeBy !== null && decision.outcomeAt !== null) {
       lines.push(
         indent(
-          `written by ${calledOf(decision.outcomeBy)}${through(decision.outcomeAgent)} at ${moment(decision.outcomeAt)}`,
+          `written by ${followedBy(decision.outcomeBy, decision)} at ${moment(decision.outcomeAt)}`,
         ),
       );
     }

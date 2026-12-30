@@ -32,10 +32,11 @@ import { calledInWords } from "./agent-runners.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { actors, type PersonRecord, personColumns, toPerson } from "./people.js";
 import { forgetTelling, noticeToldOf, toldBy } from "./plugin-notices.js";
 import { linkerOf } from "./product-sign-ins.js";
 import { excerptOf } from "./runs.js";
+import { type Doer, doerOf, doerTo, givenOf, namesOf, supervisionOf } from "./standing.js";
 import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
 
 // Whom the board tells of what happens on it (ADR-0157):
@@ -76,7 +77,7 @@ export interface BoardTelling {
   readonly decisionId: string | undefined;
   /** The agent account it is about, for one of how an account stands. */
   readonly aboutId: string | undefined;
-  /** Whom its words call by name, for the signal to keep beside them (ADR-0352). */
+  /** Whom its words call by name, for the signal to keep beside them (ADR-0352): the account it is about, and whoever did what it tells of. */
   readonly names: readonly SignalName[];
 }
 
@@ -158,13 +159,23 @@ const RUN_ENDED: Readonly<Record<string, string>> = {
   abandoned: "was given up",
 };
 
+/** The first line of a wake for a comment: on which task, whether it names whom it wakes, and by whom. */
+const commentOn = (named: string, by: string, names: boolean): string =>
+  `A comment on ${named}${names ? " that names you" : ""}${by === "" ? "" : `${names ? "," : ""} by ${by}`}`;
+
 /**
- * A wake for a comment, with the comment in it (ADR-0166); where the comment names whom it wakes
- * (ADR-0338), it says so, and `answer` how they answer.
+ * A wake for a comment, with the comment in it (ADR-0166) and whose it is; where the comment
+ * names whom it wakes (ADR-0338), it says so, and `answer` how they answer.
  */
-const commentWake = (named: string, read: string, body: string, answer?: string): string =>
+const commentWake = (
+  named: string,
+  by: string,
+  read: string,
+  body: string,
+  answer?: string,
+): string =>
   wordsWake(
-    `A comment on ${named}${answer === undefined ? "" : " names you"}`,
+    commentOn(named, by, answer !== undefined),
     body,
     (cut) =>
       `The task, with ${cut ? "the comment whole" : "the rest of what was said on it"}: ${read}`,
@@ -188,7 +199,9 @@ async function closingOf(
   database: Database,
   event: EventRecord,
   taskId: string,
-): Promise<{ readonly status: string; readonly words: string } | undefined> {
+): Promise<
+  { readonly status: string; readonly words: string; readonly by: Doer | undefined } | undefined
+> {
   const [move] =
     event.kind === "task.moved"
       ? [{ id: event.id, actorId: event.actor?.id ?? null, createdAt: event.createdAt }]
@@ -202,9 +215,10 @@ async function closingOf(
     return undefined;
   }
   const [ended] = await drizzleOf(database)
-    .select({ status: runs.status, summary: runs.summary })
+    .select({ status: runs.status, summary: runs.summary, by: personColumns(actors) })
     .from(events)
     .innerJoin(runs, eq(runs.id, events.runId))
+    .innerJoin(actors, eq(actors.id, events.actorId))
     .where(
       and(
         eq(events.taskId, taskId),
@@ -219,7 +233,7 @@ async function closingOf(
   const words = ended?.summary?.trim();
   return ended === undefined || words === undefined || words.length === 0
     ? undefined
-    : { status: ended.status, words };
+    : { status: ended.status, words, by: { person: toPerson(ended.by) } };
 }
 
 /**
@@ -331,8 +345,10 @@ function tellingsOf(
   follows: ReadonlyMap<string, TaskFollowState>,
   thing: {
     readonly key: string;
-    /** What they are told, by why: one told only because it follows the task (`followed`) is told as such. */
-    readonly words: (kind: NotificationKind, followed: boolean) => string;
+    /** What they are told, by why and by who is told: one told only because it follows the task (`followed`) is told as such. */
+    readonly words: (kind: NotificationKind, followed: boolean, member: MemberToTell) => string;
+    /** Whose doing the words say, by whom an account is told who did it. */
+    readonly doers?: readonly (Doer | undefined)[] | undefined;
     /** Whether it waits, by why and by who is told (ADR-0214, ADR-0234); by the kind alone where left out. */
     readonly waits?:
       | ((kind: NotificationKind, member: MemberToTell, followed: boolean) => boolean)
@@ -367,19 +383,23 @@ function tellingsOf(
         follow: undefined,
         projectId: thing.projectId,
       }) === undefined;
+    const text = thing.words(kind, followed, member);
     tellings.push({
       person: member.person,
       kind,
       followed,
       key: thing.key,
-      text: thing.words(kind, followed),
+      text,
       waits:
         thing.waits === undefined ? notificationWaits(kind) : thing.waits(kind, member, followed),
       projectId: thing.projectId,
       taskId: thing.taskId,
       decisionId: thing.decisionId,
       aboutId: thing.about?.id,
-      names: thing.about === undefined ? [] : [thing.about],
+      names: [
+        ...(thing.about === undefined ? [] : [thing.about]),
+        ...namesOf(thing.doers ?? []).filter(({ as }) => text.includes(`@${as}`)),
+      ],
     });
   }
   return tellings;
@@ -595,6 +615,29 @@ async function taskTellings(
       ? await commentOf(database, event, task.id)
       : undefined;
   const members = await membersToTell(database, event.workspaceId, concerned.ids(), task.projectId);
+  // Whose word each account is told (ADR-0260): who did this, whose words the run ended with, and
+  // who gave the task to an account that is told it is theirs, which another event may have done.
+  const accounts = members.flatMap(({ person }) => (person.kind === "agent" ? [person.id] : []));
+  const given = await givenOf(
+    database,
+    { id: task.id, workers },
+    accounts.filter((id) => concerned.of(id).some((one) => one === "ready" || one === "assigned")),
+  );
+  const doer = doerOf(event);
+  const doers = [doer, closing?.by, ...[...given.values()].map((one) => one.doer)];
+  const supervises = await supervisionOf(
+    database,
+    doers.map((one) => one?.person?.id),
+    accounts,
+  );
+  /** Who did a thing, as the member is told it, after the words that lead to it; nothing where nobody did. */
+  const by = (member: MemberToTell, one: Doer | undefined = doer, lead = " by "): string =>
+    one === undefined ? "" : `${lead}${doerTo(one, member.person.id, supervises)}`;
+  /** That an account was given the task and by whom, where somebody gave it. */
+  const givenTo = (member: MemberToTell): string | undefined => {
+    const one = given.get(member.person.id);
+    return one?.gave === true ? `given to you${by(member, one.doer)}` : undefined;
+  };
   // A task sent back is said as it stands, which is what its workers will find.
   const stands =
     task.state === "ready"
@@ -602,19 +645,22 @@ async function taskTellings(
       : task.state === "in_progress"
         ? "at work again"
         : `${task.state} now`;
-  /** What came of a task that is out of review. */
-  const outcome =
+  /** What came of a task that is out of review, and by whom. */
+  const outcome = (member: MemberToTell): string =>
     to === "done"
-      ? "passed review, and is done"
+      ? `passed review${by(member)}, and is done`
       : back
-        ? `came back from review, and is ${stands}`
-        : `came out of review, and is ${to ?? "elsewhere"} now`;
-  const review = (): string => {
+        ? `came back from review${by(member)}, and is ${stands}`
+        : `came out of review${by(member)}, and is ${to ?? "elsewhere"} now`;
+  /** That the run whose end put the task up ended, and whose words follow. */
+  const endedWith = (member: MemberToTell, ended: NonNullable<typeof closing>): string =>
+    `Its run ${RUN_ENDED[ended.status] ?? "ended"}, and ended with these words${ended.by?.person?.id === member.person.id ? " of yours" : by(member, ended.by, " of ")}`;
+  const review = (member: MemberToTell): string => {
     if (!out) {
       const asked = `${named} is up for review, and its verdict is yours`;
       return closing !== undefined
         ? wordsWake(
-            `${asked}. Its run ${RUN_ENDED[closing.status] ?? "ended"}, and ended with`,
+            `${asked}. ${endedWith(member, closing)}`,
             closing.words,
             () => `The task, with its runs and what was handed in: ${read}`,
           )
@@ -622,21 +668,21 @@ async function taskTellings(
     }
     return verdict !== undefined
       ? wordsWake(
-          `${named} ${outcome}. ${back ? "What is wanted" : "What was said"}`,
+          `${named} ${outcome(member)}. ${back ? "What is wanted" : "What was said"}`,
           verdict,
           (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
         )
-      : `${named} ${outcome}. Read it: ${read}`;
+      : `${named} ${outcome(member)}. Read it: ${read}`;
   };
   /**
    * What whoever follows the task on purpose is told of its end (ADR-0234): what came of it,
    * with the words it came with, as its judge or its workers are told them (ADR-0215).
    */
-  const followedEnd = (): string => {
+  const followedEnd = (member: MemberToTell): string => {
     const of = `${named}, which you follow,`;
     if (to === "in_review" && closing !== undefined) {
       return wordsWake(
-        `${of} is up for review. Its run ${RUN_ENDED[closing.status] ?? "ended"}, and ended with`,
+        `${of} is up for review. ${endedWith(member, closing)}`,
         closing.words,
         () => `The task, with its runs and what was handed in: ${read}`,
       );
@@ -646,10 +692,10 @@ async function taskTellings(
         ? "is up for review"
         : to === "done"
           ? out
-            ? "passed review, and is done"
+            ? `passed review${by(member)}, and is done`
             : "is done"
           : out
-            ? "came out of review, and is dropped"
+            ? `came out of review${by(member)}, and is dropped`
             : "was dropped";
     return verdict !== undefined
       ? wordsWake(
@@ -659,44 +705,47 @@ async function taskTellings(
         )
       : `${of} ${came}. Read it: ${read}`;
   };
-  const words = (kind: NotificationKind, followed: boolean): string => {
+  const words = (kind: NotificationKind, followed: boolean, member: MemberToTell): string => {
     switch (kind) {
-      case "ready":
-        return `${named} is ready, and you are at work on it. Read it: ${read}`;
+      case "ready": {
+        const one = givenTo(member);
+        return `${named} is ready, and ${one === undefined ? "you are at work on it" : `was ${one}`}. Read it: ${read}`;
+      }
       case "review":
-        return review();
+        return review(member);
       case "assigned":
-        return `${named} was given to you. Read it: ${read}`;
+        return `${named} was ${givenTo(member) ?? "given to you"}. Read it: ${read}`;
       case "mentioned":
         // Named in the words of a verdict: what came of the task with them, to whom the review
         // is not told.
         return verdict !== undefined
           ? wordsWake(
-              `${named} ${outcome}. What was said names you`,
+              `${named} ${outcome(member)}. What was said names you`,
               verdict,
               (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
               answer,
             )
           : comment !== undefined
-            ? commentWake(named, read, comment, answer)
-            : `A comment on ${named} names you. Read it: ${read}`;
+            ? commentWake(named, by(member, doer, ""), read, comment, answer)
+            : `${commentOn(named, by(member, doer, ""), true)}. Read it: ${read}`;
       case "commented":
         return comment !== undefined
-          ? commentWake(named, read, comment)
-          : `A comment on ${named}. Read it: ${read}`;
+          ? commentWake(named, by(member, doer, ""), read, comment)
+          : `${commentOn(named, by(member, doer, ""), false)}. Read it: ${read}`;
       case "moved":
         return followed && ends
-          ? followedEnd()
+          ? followedEnd(member)
           : `${named} went from ${from ?? "one state"} to ${to ?? "another"}. Read it: ${read}`;
       case "archived":
         return `${named} was put away. Read it: ${read}`;
       default:
-        return `${named} changed${changed}. Read it: ${read}`;
+        return `${named} was changed${changed}${by(member)}. Read it: ${read}`;
     }
   };
   return tellingsOf(event, members, concerned, follows, {
     key: `${task.project}#${task.number}`,
     words,
+    doers,
     // A task given is news, but where it is also the member's to begin now; and one that came
     // out of review is news but to whoever is at work on it where work came back with it: an
     // owner who neither judges it nor works on it reads a return with what wakes them next.
@@ -875,24 +924,34 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     await membersToTell(database, event.workspaceId, concerned.ids()),
     nobodyElse ? decisionToldAbove : decisionReachableBy,
   );
+  const doer = doerOf(event);
+  const supervises = await supervisionOf(
+    database,
+    [doer?.person?.id],
+    members.flatMap(({ person }) => (person.kind === "agent" ? [person.id] : [])),
+  );
   // A decision is named by its id and its question is said by none of its wakes (ADR-0272):
   // whoever is asked reads it to answer, its question with it, and whoever raised it wrote it.
-  // What happened to one raised is its answer, carried apart as its writer's words (ADR-0260).
+  // What happened to one raised is its answer, carried apart as its writer's words (ADR-0260),
+  // and with whose it is: whoever may work in the project answers (ADR-0042), a supervisor of the
+  // account that asked or not.
   return tellingsOf(event, members, concerned, new Map(), {
     key: `decision:${decision.id}`,
-    words: (kind) => {
+    doers: [doer],
+    words: (kind, _followed, member) => {
       if (kind === "answered") {
+        const who = doer === undefined ? undefined : doerTo(doer, member.person.id, supervises);
         return (event.data.option ?? "").trim() !== ""
           ? carrying(
               [
                 [
-                  "The answer to a decision you raised, in its writer's words:",
+                  `The answer to a decision you raised, in ${who === undefined ? "its writer's words" : `the words of ${who}`}:`,
                   event.data.option ?? "",
                 ],
               ],
               `That decision is answered. Read it: ${read}`,
             )
-          : `The decision you raised is answered. Read it: ${read}`;
+          : `The decision you raised is answered${who === undefined ? "" : ` by ${who}`}. Read it: ${read}`;
       }
       return `A decision waits for you. Read it and answer: ${read}`;
     },

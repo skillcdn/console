@@ -39,6 +39,7 @@ import {
   type RestComments,
   type RestConnection,
   type RestConnectRequest,
+  type RestDecision,
   type RestDecisionInput,
   type RestDecisions,
   type RestDocuments,
@@ -278,6 +279,7 @@ import {
   RunError,
   startRun,
 } from "../db/queries/runs.js";
+import { saidByOf, supervisionOf } from "../db/queries/standing.js";
 import {
   archiveTask,
   archiveTasksOfGoal,
@@ -1278,6 +1280,34 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return now !== undefined && now.answer === undefined;
     });
     return read();
+  };
+
+  /**
+   * One decision as it is answered to whoever reads or writes it: to an agent account with whether
+   * whoever answered it and whoever wrote what followed, where that is another, supervise the
+   * account (ADR-0260), since whoever may work in the project does either.
+   */
+  const decisionTo = async (
+    person: PersonRecord,
+    record: DecisionRecord,
+  ): Promise<RestDecision> => {
+    const decision = restDecision(record);
+    if (person.kind !== "agent") {
+      return decision;
+    }
+    const other = (by: { readonly id: string } | undefined | null) =>
+      by?.id === person.id ? undefined : by?.id;
+    const answered = other(decision.answer?.by);
+    const followed = other(decision.outcomeBy);
+    const supervises = await supervisionOf(database, [answered, followed], [person.id]);
+    const { answer } = decision;
+    return {
+      ...decision,
+      ...(answer === null || answered === undefined
+        ? {}
+        : { answer: { ...answer, supervisor: supervises(answered, person.id) } }),
+      ...(followed === undefined ? {} : { outcomeSupervisor: supervises(followed, person.id) }),
+    };
   };
 
   // The workspace: its people, its projects, its own events, and the tokens.
@@ -2379,7 +2409,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     const body: RestReachedDecision = {
       project: projectRefOf(shown.project),
-      decision: restDecision(shown.decision),
+      decision: await decisionTo(person, shown.decision),
       mayAnswer: shown.mayAnswer,
     };
     return c.json(body);
@@ -2458,7 +2488,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         { person: person.id, decision: decision.id, requestId: c.get("requestId") },
         "decision answered",
       );
-      return c.json(restDecision(decision));
+      return c.json(await decisionTo(person, decision));
     } catch (error) {
       return failure(c, error);
     }
@@ -3394,7 +3424,22 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return found;
     }
     const task = await taskOf(found.scope, c.req.param("id"));
-    return task === undefined ? noSuchTask(c) : c.json(restTask(task));
+    if (task === undefined) {
+      return noSuchTask(c);
+    }
+    // An agent account is told whose word the task is, and whether they supervise it (ADR-0260):
+    // whoever sees the project may have written it and given it to the account.
+    const { person } = found;
+    const saidBy =
+      person.kind === "agent"
+        ? await saidByOf(
+            database,
+            { id: task.id, workers: task.workers.map((worker) => worker.id) },
+            person.id,
+            restPerson,
+          )
+        : undefined;
+    return c.json({ ...restTask(task), ...(saidBy === undefined ? {} : { saidBy }) });
   });
 
   /**
@@ -3721,7 +3766,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         },
         "decision raised",
       );
-      return c.json(restDecision(decision), 201);
+      return c.json(await decisionTo(found.person, decision), 201);
     } catch (error) {
       return failure(c, error);
     }
@@ -3756,7 +3801,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         return still;
       }
     }
-    return c.json(restDecision(decision));
+    return c.json(await decisionTo(found.person, decision));
   });
 
   // The record of a decision grows: its context, or what followed, by anyone who works in the project.
@@ -3781,7 +3826,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         patch,
         now: clock.now(),
       });
-      return c.json(restDecision(decision));
+      return c.json(await decisionTo(found.person, decision));
     } catch (error) {
       return failure(c, error);
     }
@@ -3814,7 +3859,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         { person: found.person.id, decision: decision.id, requestId: c.get("requestId") },
         "decision addressed anew",
       );
-      return c.json(restDecision(decision));
+      return c.json(await decisionTo(found.person, decision));
     } catch (error) {
       return failure(c, error);
     }
@@ -3847,7 +3892,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         { person: found.person.id, decision: decision.id, requestId: c.get("requestId") },
         "decision answered",
       );
-      return c.json(restDecision(decision));
+      return c.json(await decisionTo(found.person, decision));
     } catch (error) {
       return failure(c, error);
     }

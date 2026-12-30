@@ -152,7 +152,7 @@ describe("whom a comment names (ADR-0338)", () => {
     expect(await told(mira)).toEqual(["mentioned of task.commented"]);
     // Woken, with the comment in the wake and why it is told.
     expect(await lastSignal()).toBe(
-      `# A comment on #${work.number} in ops names you\n> @bob can you look? @mira too.\n# The task, with the rest of what was said on it: console task ${work.number} --project ops\n# To answer there, naming them with @: console comment ${work.number} --project ops "<words>"`,
+      `# A comment on #${work.number} in ops that names you, by @Alice\n> @bob can you look? @mira too.\n# The task, with the rest of what was said on it: console task ${work.number} --project ops\n# To answer there, naming them with @: console comment ${work.number} --project ops "<words>"`,
     );
     // The record says whose act the wake is of, as a turn it begins is said to be woken by.
     const [last] = (await readAs(restSignalsSchema, alice, agentPath("mira", "signals"))).items;
@@ -234,7 +234,7 @@ describe("whom a comment names (ADR-0338)", () => {
     });
     expect(await told(mira)).toEqual(["mentioned of task.moved"]);
     expect(await lastSignal()).toBe(
-      `# #${other.number} in ops passed review, and is done. What was said names you\n> Good. @mira reads this next.\n# The task: console task ${other.number} --project ops\n# To answer there, naming them with @: console comment ${other.number} --project ops "<words>"`,
+      `# #${other.number} in ops passed review by @Alice, and is done. What was said names you\n> Good. @mira reads this next.\n# The task: console task ${other.number} --project ops\n# To answer there, naming them with @: console comment ${other.number} --project ops "<words>"`,
     );
   });
 

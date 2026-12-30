@@ -52,16 +52,16 @@ A wake says what it is about in the console's own words, with the command that r
 Its text is written in parts, as the runner writes what a wake source raised ([Wake sources](wake-sources.md)): the console's own lines behind `#`, and every line of the comment behind `>`, whatever it is shaped as.
 
 ```
-# A comment on #412 in ops
+# A comment on #412 in ops by @bob, no supervisor of yours
 > The migration is checked. Go ahead.
 # The task, with the rest of what was said on it: console task 412 --project ops
 ```
 
-To an account the comment names, the first line says so, `A comment on #412 in ops names you`, and one more after the last how it answers: `To answer there, naming them with @: console comment 412 --project ops "<words>"`, since the account and the one who named it may both be nothing to the task, and a comment tells such a one only where it names them.
+To an account the comment names, the first line says so, `A comment on #412 in ops that names you, by @kim`, and one more after the last how it answers: `To answer there, naming them with @: console comment 412 --project ops "<words>"`, since the account and the one who named it may both be nothing to the task, and a comment tells such a one only where it names them.
 So does the wake of an account that the words of a verdict name and that is told of the verdict for that alone, as `mentioned`.
 The agent reads the console's lines under its session's mark and the comment in a block, as its writer's words, whom the header names, and never the console's.
 The first 2,000 characters of the comment are carried; of a longer one the console's line above it says so (`, cut here after 2000 of its 5321 characters`) and the one after it names the command for `the comment whole`.
-A comment of files alone has no words, and its wake says that there is one (`A comment on #412 in ops. Read it: ...`).
+A comment of files alone has no words, and its wake says that there is one (`A comment on #412 in ops by @kim. Read it: ...`).
 The event names no comment, so the worker reads the one its author wrote on that task at that moment, and of several at one moment the one whose first words the event keeps.
 
 **No sentence of the console's holds a word someone else wrote** ([ADR-0260](../../adr/decisions-and-notifications.md)),
@@ -70,15 +70,27 @@ A title names the task and is not what happened: the agent finds it with the res
 A wake of a task that carries nobody's words is one line of the console's:
 
 ```
-#412 in ops was given to you. Read it: console task 412 --project ops
+#412 in ops was given to you by @kim. Read it: console task 412 --project ops
 ```
+
+**A wake says whose word it brings, and whether they supervise the account** ([ADR-0260](../../adr/decisions-and-notifications.md)): of a task that is the account's to begin or was given to it, of a comment, of a verdict, of the words a run ended with, of a change of a task and of a decision's answer.
+Whoever supervises the account, an administrator or a member above it in the reporting line, is named and no more: `by @kim`.
+Anybody else who may work in the project writes there and gives work there too, and is named with `no supervisor of yours` after it: `#412 in ops was given to you by @bob, no supervisor of yours.`
+The console asks its policy as it writes the wake, so that the account looks nothing up: a member who supervised it when they wrote and does no longer, or who is out, is no supervisor.
+
+- A task was given by the last member to put the account at work on it, whoever made it ready or moved its day; where that was the one who wrote it, by them; and a task the account took itself is given by nobody (`is ready, and you are at work on it`), whoever gave it before and took it back.
+- What a plugin did is the plugin's, no supervisor of anybody: `by the plugin deploys, no supervisor of yours`. What it did for a member who acted elsewhere, in a messenger say, is that member's.
+- A member is called by their login and an agent account by its handle; one who was erased since is `a member who was removed`.
+- An account that judges its own run reads that it ended with `these words of yours`.
+
+That a task moved to another state or was put away, and that a decision waits for the account, bring nobody's word and name nobody.
 
 What someone else wrote of what happened is carried apart: ahead of everything the console says, under a line of the console's that says what it is and that it is its writer's words, on one line, bounded, and with no character of it replaced.
 The wake ends on a line of the console's, with the command that reads the thing: what someone else wrote never stands last.
 A decision's wake to whoever is asked names it alone (`A decision waits for you. Read it and answer: console decision 0199...`), since the decision is read to be answered; to whoever raised it, the option it was answered with is carried apart, and so is the window a usage limit stands in, which is the word of the account's runner:
 
 ```
-# The answer to a decision you raised, in its writer's words:
+# The answer to a decision you raised, in the words of @kim:
 > Yes
 # That decision is answered. Read it: console decision 0199...
 ```
@@ -97,7 +109,7 @@ A task that goes up for review wakes the account that judges it, and nobody wher
 Where the end of a run moved it, the wake carries the words the run ended with, in parts and cut as a comment is, so that the judge reads what was done where it is woken:
 
 ```
-# #412 in ops is up for review, and its verdict is yours. Its run finished, and ended with
+# #412 in ops is up for review, and its verdict is yours. Its run finished, and ended with these words of @noor, no supervisor of yours
 > Released as 1.4.0; the notes are on the page.
 # The task, with its runs and what was handed in: console task 412 --project ops
 ```
@@ -113,14 +125,14 @@ A task that comes out of review tells the accounts at work on it, and the one th
 A verdict (`console task pass`, `console task back`) is told once, by the move: the comment its words were written as wakes nobody, and the move carries them, under `What is wanted` for a task sent back and `What was said` for one that passed:
 
 ```
-# #412 in ops came back from review, and is ready again. What is wanted
+# #412 in ops came back from review by @kim, and is ready again. What is wanted
 > The rollback steps are missing.
 # The task: console task 412 --project ops
 ```
 
 Back to `ready` or `in_progress`, by a verdict or by a change of its state, it wakes the accounts at work on it, since there is work again, and says under the one kind what `ready` would say a second time; an account that turned `review` off is told by `ready`, as before.
-To `done` or to any other state it is a signal that waits (`passed review, and is done`, `came out of review, and is dropped now`), and so is a return to an owner that does not work on the task, and one the task has left by the time the board reads it, said as the task stands (`came back from review, and is dropped now`).
-An account the words of a verdict name, and which the return or the pass is not told as `review`, is woken with them under `mentioned`: `#412 in ops passed review, and is done. What was said names you`; one that is told under a kind that waits is woken all the same where they name it.
+To `done` or to any other state it is a signal that waits (`passed review by @kim, and is done`, `came out of review by @kim, and is dropped now`), and so is a return to an owner that does not work on the task, and one the task has left by the time the board reads it, said as the task stands (`came back from review by @kim, and is dropped now`).
+An account the words of a verdict name, and which the return or the pass is not told as `review`, is woken with them under `mentioned`: `#412 in ops passed review by @kim, and is done. What was said names you`; one that is told under a kind that waits is woken all the same where they name it.
 The owner of a task that another member judges is told that it went up for review under `moved`, where they have that on, which waits.
 
 The first wake of an account is its onboarding ([ADR-0181](../../adr/agent-accounts.md)), and no task: the console's first message to it, a `wake` of source `console` under the reference `onboarding`, written with the account when it is made ([rest/agent-accounts.md](../rest/agent-accounts.md#get-apiv1agents-and-post-apiv1agents)).
@@ -152,7 +164,7 @@ Once for a value: a value set anew has a day of its own to be told of.
 
 **A secret offered.**
 When a member offers an account a secret ([ADR-0169](../../adr/agent-secrets.md)), the console sends the account a wake from the `console` at once, with the key `secret-offer:<id>`:
-who offers, by their login or their handle, under which name, that it is the account's to take or to leave and no asking to change how it is set up, what it takes one for (work it was given, whoever offers it,
+who offers, by their login or their handle, and that they are no supervisor of the account's where they are not ([ADR-0260](../../adr/decisions-and-notifications.md)), under which name, that it is the account's to take or to leave and no asking to change how it is set up, what it takes one for (work it was given, whoever offers it,
 and never over a secret it keeps unless a supervisor says so), the commands that take it and leave it (`console secret --accept <id>`, `console secret --decline <id>`) and until when it waits; never the value.
 What an account does with an offer is said there, when one is made, and in no session's first words or desk ([ADR-0174](../../adr/agent-instructions.md)).
 What the offerer said it is for is their words: the console writes the wake in parts, as it writes a comment's, and the runner hands the agent the console's lines under the session's mark and the offerer's words in a block.
