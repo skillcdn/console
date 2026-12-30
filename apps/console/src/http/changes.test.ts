@@ -220,11 +220,19 @@ describe("what a notification says beyond that the board changed", () => {
     [PERSON, []],
     [`${PERSON} projects`, []],
     [`${PERSON} me projects`, []],
+    [
+      `${PERSON} me tokens plugins`,
+      ["me", "tokens", "plugins"].map((one) => `${one} > person ${PERSON}`),
+    ],
     ["me", []],
     ["agent:mira", []],
     ["plugin:Hello world", []],
     ["plugin:hello\nplugin:other", []],
   ])("is read from %j", (payload, words) => {
     expect(nudgeOf(payload).map(read)).toEqual(words);
+  });
+
+  it("is no list of names that says more than there are, which the console sends none of", () => {
+    expect(nudgeOf(`${PERSON}${" me".repeat(2_000)}`)).toEqual([]);
   });
 });

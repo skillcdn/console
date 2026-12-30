@@ -134,6 +134,13 @@ const CHANGES_PAGE = 1_000;
 const CHANGES_RECENT_MS = 30_000;
 /** How many of the feed's last numbers a window that was away is told of by name; one away for more reads everything again. */
 const CHANGES_WITHIN = 1_000;
+/**
+ * How many different things told by no event are held at once, for the next look and for a window
+ * that opens. More than one change of the console's own tells, a notice for five thousand people;
+ * past it the windows read everything again. A notification is nothing only the console sends: any
+ * role of its database may, a plugin's among them, as many as it likes.
+ */
+export const WORDS_HELD_AT_MOST = 10_000;
 
 /** A message of a stream of names, as it is written. */
 export interface ChangeMessage {
@@ -236,8 +243,8 @@ interface Nudged {
   board: boolean;
   /** Every stream is owed its beat. */
   beat: boolean;
-  /** What no event says, by who hears it. */
-  words: Word[];
+  /** What no event says, by who hears it: each once, by what it says ({@link wordKey}). */
+  words: Map<string, Word>;
 }
 
 /** What a word is, for one told twice to be told once. */
@@ -256,9 +263,11 @@ export class LiveFeed {
   /** The windows' streams of names, and whoever waits for an answer, by the decision: what the shared look is taken for. */
   readonly #windows = new Set<ChangeStream>();
   readonly #answers = new Map<string, Set<() => void>>();
-  /** What was told of late by no event, with when: for a window whose first reads were under way then. */
-  #late: { readonly at: number; readonly word: Word }[] = [];
-  #nudged: Nudged = { board: false, beat: false, words: [] };
+  /** What was told of late by no event, with when, the oldest first and each once: for a window whose first reads were under way then. */
+  readonly #late = new Map<string, { readonly at: number; readonly word: Word }>();
+  /** When there were last too many of those to hold, and all were forgotten. */
+  #lateLost = Number.NEGATIVE_INFINITY;
+  #nudged: Nudged = { board: false, beat: false, words: new Map() };
   /** The number of the last event looked at; none while nobody listens. */
   #cursor: number | undefined;
   #looking = false;
@@ -322,13 +331,42 @@ export class LiveFeed {
     if (words.length === 0) {
       this.#nudged.board = true;
     } else {
-      // No event says it again: kept for a moment, for a window that opens its stream after.
-      const at = this.#options.clock.now().getTime();
-      this.#late = this.#late.filter((one) => one.at >= at - CHANGES_RECENT_MS);
-      this.#late.push(...words.map((word) => ({ at, word })));
-      this.#nudged.words.push(...words);
+      for (const word of words) {
+        this.#keep(word);
+      }
     }
     this.#look();
+  }
+
+  /** Holds what no event says again: for the next look, and for a moment for a window that opens its stream after. */
+  #keep(word: Word): void {
+    const at = this.#options.clock.now().getTime();
+    const key = wordKey(word);
+    this.#late.delete(key);
+    this.#late.set(key, { at, word });
+    for (const [oldest, told] of this.#late) {
+      if (told.at >= at - CHANGES_RECENT_MS) {
+        break;
+      }
+      this.#late.delete(oldest);
+    }
+    if (this.#late.size > WORDS_HELD_AT_MOST) {
+      this.#late.clear();
+      this.#lateLost = at;
+    }
+    const { words } = this.#nudged;
+    words.set(key, word);
+    if (words.size > WORDS_HELD_AT_MOST) {
+      words.clear();
+      this.#letGo();
+    }
+  }
+
+  /** Has every window come back and read everything: what it was to be told by name is not known. */
+  #letGo(): void {
+    for (const stream of [...this.#windows]) {
+      stream.end();
+    }
   }
 
   /**
@@ -336,9 +374,7 @@ export class LiveFeed {
    * says is not found again, so the windows are let go, and each comes back and reads it.
    */
   missed(): void {
-    for (const stream of [...this.#windows]) {
-      stream.end();
-    }
+    this.#letGo();
     this.nudge();
   }
 
@@ -384,11 +420,12 @@ export class LiveFeed {
         through,
         CHANGES_WITHIN,
       );
-      const late = this.#late.filter((one) => one.at >= since).map((one) => one.word);
+      const late = [...this.#late.values()].filter((one) => one.at >= since).map((one) => one.word);
+      const all = far || this.#lateLost >= since;
       const heard = await this.#heard([...items.flatMap(wordsOf), ...late], [owner]);
       stream.greet({
-        names: far ? [] : [...(heard.get(owner.id) ?? [])],
-        ...(far ? { all: true } : {}),
+        names: all ? [] : [...(heard.get(owner.id) ?? [])],
+        ...(all ? { all: true } : {}),
         // Who sees a part of the people is told of none of them, by a word that would say that
         // something happened to another: their lists are read now and then.
         untold: peopleNarrowedFor(owner, settings) ? ["people", "teams", "agents"] : [],
@@ -447,7 +484,7 @@ export class LiveFeed {
       clearTimeout(this.#next);
       this.#next = undefined;
       this.#cursor = undefined;
-      this.#nudged = { board: false, beat: false, words: [] };
+      this.#nudged = { board: false, beat: false, words: new Map() };
     }
   }
 
@@ -467,12 +504,12 @@ export class LiveFeed {
       this.#looking = true;
       this.#lookedAt = performance.now();
       const nudged = this.#nudged;
-      this.#nudged = { board: false, beat: false, words: [] };
+      this.#nudged = { board: false, beat: false, words: new Map() };
       this.#told(nudged).then(
         () => {
           this.#looking = false;
           const { board, beat, words } = this.#nudged;
-          if (board || beat || words.length > 0) {
+          if (board || beat || words.size > 0) {
             this.#look();
           }
         },
@@ -480,7 +517,7 @@ export class LiveFeed {
           this.#looking = false;
           this.#options.logger.warn({ err: error }, "the changes could not be told");
           // Told with the next look, which the beat takes at the latest.
-          this.#nudged.words.push(...nudged.words);
+          this.#nudged.words = new Map([...nudged.words, ...this.#nudged.words]);
           this.#nudged.board = true;
         },
       );
@@ -495,7 +532,7 @@ export class LiveFeed {
    */
   async #told(nudged: Nudged): Promise<void> {
     const { workspace, standing } = this.#options;
-    let { words } = nudged;
+    let words = [...nudged.words.values()];
     let cursor = this.#cursor;
     if (nudged.board) {
       const changes = await this.#changesAfter((await workspace()).id, cursor);
@@ -594,6 +631,8 @@ export class LiveFeed {
         named("plugin").map(async (key) => [key, await readersOf(key, members)] as const),
       ).then((found) => new Map(found)),
     ]);
+    const seenIn = Map.groupBy(seen, (one) => one.projectId);
+    const watchedOf = Map.groupBy(watched, (one) => one.accountId);
     for (const { name, to } of told) {
       const hears = (is: (member: PersonRecord) => boolean): void => {
         for (const member of members) {
@@ -609,22 +648,20 @@ export class LiveFeed {
       } else if (to === "whole") {
         hears((member) => settings !== undefined && !peopleNarrowedFor(member, settings));
       } else if ("person" in to) {
-        hears((member) => member.id === to.person);
+        if (name !== undefined) {
+          heard.get(to.person)?.add(name);
+        }
       } else if ("login" in to) {
         hears((member) => member.login.toLowerCase() === to.login.toLowerCase());
       } else if ("plugin" in to) {
         hears((member) => readers.get(to.plugin)?.has(member.id) === true);
       } else if ("project" in to) {
-        for (const one of seen) {
-          if (one.projectId === to.project) {
-            heard.get(one.personId)?.add(name ?? `project:${one.key}`);
-          }
+        for (const one of seenIn.get(to.project) ?? []) {
+          heard.get(one.personId)?.add(name ?? `project:${one.key}`);
         }
       } else {
-        for (const one of watched) {
-          if (one.accountId === to.account) {
-            heard.get(one.personId)?.add(`agent:${one.handle}`);
-          }
+        for (const one of watchedOf.get(to.account) ?? []) {
+          heard.get(one.personId)?.add(`agent:${one.handle}`);
         }
       }
     }

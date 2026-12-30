@@ -11,7 +11,7 @@ import {
   restTasksSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, drizzleOf } from "./db/client.js";
 import {
@@ -22,6 +22,7 @@ import {
 } from "./db/queries/changes.js";
 import { latestEventId, recordEvent } from "./db/queries/events.js";
 import { projects, tasks } from "./db/schema.js";
+import { WORDS_HELD_AT_MOST } from "./http/live-feed.js";
 import { apiOf, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness } from "./testing/harness.js";
@@ -595,6 +596,23 @@ describe("the stream of names ends", () => {
     h.feed.missed();
     await window.ends();
     expect(window.told.map((one) => one.event)).not.toContain("end");
+    await expect.poll(() => h.feed.streams).toBe(0);
+  });
+
+  it("where more is told by no event than is held by name, and one that opens then reads everything", async () => {
+    // Any role of the database may send notifications, a plugin's among them, as many as it likes.
+    const window = await open({ cookie: bob });
+    await drizzleOf(h.database).execute(
+      sql`select pg_notify('console_events', 'agent:' || gen_random_uuid()) from generate_series(1, ${WORDS_HELD_AT_MOST * 2})`,
+    );
+    await window.ends();
+    expect(window.told.map((one) => one.event)).not.toContain("end");
+    const back = await open({ cookie: bob });
+    expect(back.told[0]?.data).toMatchObject({ all: true, names: [] });
+    // Nothing is lost to it from here on.
+    await writeTask(WEB, "Told after the flood");
+    await back.hears("project:web");
+    await back.close();
     await expect.poll(() => h.feed.streams).toBe(0);
   });
 

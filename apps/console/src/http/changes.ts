@@ -177,7 +177,8 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
 const AN_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const A_PLUGIN = /^plugin:([a-z][a-z0-9-]{1,31})$/;
 const AN_ACCOUNT = new RegExp(`^agent:(${AN_ID})$`);
-const A_PERSON = new RegExp(`^(${AN_ID})((?: (?:me|tokens|plugins))+)$`);
+/** Each name once at the most, whoever sends it: a notification holds some thousands of them. */
+const A_PERSON = new RegExp(`^(${AN_ID})((?: (?:me|tokens|plugins)){1,3})$`);
 
 /**
  * What a notification of the database says beyond that the board changed (`tellPeople`,

@@ -41,6 +41,7 @@ A process looks at the board once for all its windows when notifications of the 
 What no event of the board says, a token or a mark of what was read, is told by the same notification with whom it is for.
 There is no stream of a project's events beside it: a program reads them by number.
 Over HTTP/1.1 the stream takes one of the six connections a browser opens to a host for all its windows, so a proxy speaks HTTP/2 to browsers ([deploy/README.md](../../deploy/README.md#behind-a-reverse-proxy)).
+Any role of the database may send a notification, a plugin's among them: a process holds each thing it was told by one once, ten thousand at most, and past that lets its windows go, which come back and read everything.
 Why: a stream for each project left everything else to timers, and every stream asked the database again on every change of any project; one look costs the same for one window as for thirty.
 Rejected: contents in the stream, which spare some 1,000 small reads a minute for thirty busy windows and make a second, ordered way into every piece; a WebSocket, more to hold up where a window has nothing to send;
 `ETag`, which spares bytes and no query, where thirty idle windows move 0.3 MB a minute; a slower pace alone, under which whole lists read every three seconds still take fifty seconds of the server's thread in a minute; the number of the feed's end in each message, which tells a reader how much happens where they may not look.
