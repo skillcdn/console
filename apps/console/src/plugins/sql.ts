@@ -25,7 +25,7 @@ import {
   PluginRefusal,
 } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
-import { type Client, Pool, type PoolClient, type QueryConfig } from "pg";
+import { type Client, Pool, type PoolClient, Query, type QueryConfig } from "pg";
 import {
   answeredWithin,
   type Database,
@@ -65,6 +65,12 @@ const RESULT_BYTES_AT_MOST = 4 * 1024 * 1024;
  */
 const ANSWER_ROWS_AT_MOST = 2 * MAX_PLUGIN_SQL_ROWS;
 const ANSWER_BYTES_AT_MOST = 2 * RESULT_BYTES_AT_MOST;
+/**
+ * What the statements of one migration's file may answer together, in bytes. Nobody reads it, and
+ * it is dropped as it comes, so that a migration is not refused for how many rows a workspace has:
+ * this is only the end of an answer that has none.
+ */
+const MIGRATION_ANSWER_BYTES_AT_MOST = 256 * 1024 * 1024;
 /** What is said of the words of an error the database answered, in characters: a statement writes them as long as it likes. */
 const ERROR_CHARS_AT_MOST = 2_000;
 /** How long an open transaction waits for its plugin before it is ended. */
@@ -144,6 +150,40 @@ export interface PluginSqlOptions {
 /** The refusal of a statement whose answer was cut off, and its connection with it. */
 class AnswerWithoutEnd extends PluginRefusal {}
 
+/** A text of statements whose rows nobody reads: the driver drops each as it comes, and keeps none. */
+class Unread extends Query {
+  // What the driver calls with a row, which its types leave out.
+  handleDataRow(): void {}
+}
+
+/** Runs a migration's text on a connection within its time, and resolves once it is through. */
+function runUnread(
+  client: PoolClient,
+  text: string,
+  within: ReturnType<typeof answeredUntil>,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    client.query(
+      Object.assign(
+        new Unread(text, (error: Error | undefined) => {
+          if (error) {
+            reject(error);
+          } else {
+            resolve();
+          }
+        }),
+        within,
+      ),
+    );
+  });
+}
+
+/** How what comes on a connection is bounded. */
+interface Answers {
+  /** Whether a migration runs on the connection, whose answers nobody reads. */
+  unread: boolean;
+}
+
 /** What an error of the database says, cut to what is worth reading. */
 function wordsOf(error: unknown): string {
   const words = error instanceof Error ? error.message : String(error);
@@ -155,8 +195,10 @@ function wordsOf(error: unknown): string {
  * ends the connection past {@link ANSWER_BYTES_AT_MOST} or {@link ANSWER_ROWS_AT_MOST}: whatever
  * waits on it is refused with that, and the server ends the statement as it finds nobody there.
  * `came` is told of all of it, an answer that is cut off or refused after it too: it was read.
+ * Where a migration runs its rows are not counted, and its bytes have a bound of their own.
  */
-function boundAnswers(client: PoolClient, came: (what: Came) => void): void {
+function boundAnswers(client: PoolClient, came: (what: Came) => void): Answers {
+  const answers: Answers = { unread: false };
   // The driver's own connection, which its types do not name.
   const { connection } = client as unknown as {
     readonly connection: NodeJS.EventEmitter & { readonly stream: Socket };
@@ -173,25 +215,32 @@ function boundAnswers(client: PoolClient, came: (what: Came) => void): void {
     rows = 0;
     values = 0;
   };
-  const end = (what: string): void => {
-    stream.destroy(new AnswerWithoutEnd("plugin.too_many", `a result holds ${what} at most`));
+  const end = (words: string): void => {
+    stream.destroy(new AnswerWithoutEnd("plugin.too_many", words));
   };
   // Before the driver reads the piece, which may say that the statement is over: its bytes are that one's.
   stream.prependListener("data", (chunk: Buffer) => {
     bytes += chunk.length;
-    if (bytes > ANSWER_BYTES_AT_MOST) {
-      end(`${RESULT_BYTES_AT_MOST} bytes`);
+    if (answers.unread) {
+      if (bytes > MIGRATION_ANSWER_BYTES_AT_MOST) {
+        end(
+          `its statements answer more than ${MIGRATION_ANSWER_BYTES_AT_MOST} bytes, which nobody reads; write "perform" in a "do" block in place of a "select" that is run for what it does`,
+        );
+      }
+    } else if (bytes > ANSWER_BYTES_AT_MOST) {
+      end(`a result holds ${RESULT_BYTES_AT_MOST} bytes at most`);
     }
   });
   connection.on("dataRow", (row: { readonly fields: { readonly length: number } }) => {
     rows += 1;
     values += row.fields.length;
-    if (rows > ANSWER_ROWS_AT_MOST) {
-      end(`${MAX_PLUGIN_SQL_ROWS} rows`);
+    if (rows > ANSWER_ROWS_AT_MOST && !answers.unread) {
+      end(`a result holds ${MAX_PLUGIN_SQL_ROWS} rows at most`);
     }
   });
   connection.on("readyForQuery", over);
   stream.once("close", over);
+  return answers;
 }
 
 export interface SqlResult {
@@ -330,6 +379,8 @@ export class PluginSqlService {
   private readonly ready = new Set<string>();
   /** The sessions that apply a migration now, each with its plugin: what a stop ends. */
   private readonly migrating = new Map<PoolClient, string>();
+  /** How what comes on each session of a plugin's role is bounded. */
+  private readonly answers = new WeakMap<PoolClient, Answers>();
   private readonly stopping = new AbortController();
   private readonly pools = new Map<string, { readonly pool: Pool; close(): Promise<void> }>();
   private readonly transactions = new Map<string, OpenTransaction>();
@@ -749,7 +800,10 @@ export class PluginSqlService {
     // holds has nobody listening, and an event nobody hears ends the process.
     pool.on("connect", (client) => {
       client.on("error", () => {});
-      boundAnswers(client, (what) => this.options.came?.(key, what));
+      this.answers.set(
+        client,
+        boundAnswers(client, (what) => this.options.came?.(key, what)),
+      );
     });
     // Its sessions are ended by the console's own user, which holds what the role holds.
     const { close } = poolEnd(pool, { connectionString, ca, applicationName, over, role });
@@ -1237,10 +1291,14 @@ export class PluginSqlService {
         }, migrationMs);
         timer.unref();
         this.migrating.set(client, key);
+        const answers = this.answers.get(client);
+        if (answers !== undefined) {
+          answers.unread = true;
+        }
         try {
           refuseIfOver(name);
           await client.query("begin");
-          await client.query({ text, ...answeredUntil(until) });
+          await runUnread(client, text, answeredUntil(until));
           await client.query("insert into _migrations (name) values ($1)", [name]);
           refuseIfOver(name);
           // What the migration deferred is done by its commit, under the timeout it set.
@@ -1254,6 +1312,9 @@ export class PluginSqlService {
         } finally {
           clearTimeout(timer);
           this.migrating.delete(client);
+          if (answers !== undefined) {
+            answers.unread = false;
+          }
           // A migration is the plugin's own text: what it set or took for its session goes too.
           await this.giveBack(client);
         }

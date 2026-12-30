@@ -575,21 +575,48 @@ describe("a plugin's schema", () => {
       expect(failed?.message.length).toBeLessThan(2_100);
     });
 
-    it("of a migration, which fails by it", async () => {
+    it("of a migration at its own bound alone, far past any number of rows a workspace has, and says what to write instead", async () => {
       const dir = await mkdtemp(join(tmpdir(), "console-plugin-migrations-"));
+      const long = serviceOf({ migrationMs: 120_000 });
       try {
+        // Two statements in one file, each past what a result holds, and notices past its bytes.
         await writeFile(
-          join(dir, "0003-flood.sql"),
-          "select generate_series(1, 1000000000) as n;\n",
+          join(dir, "0003-touch.sql"),
+          [
+            "create table touched (id integer primary key, times integer not null default 0);",
+            "insert into touched (id) select generate_series(1, 35000);",
+            "create function touch(one integer) returns integer language sql as 'update touched set times = times + 1 where id = one returning times';",
+            "select touch(id) from touched;",
+            "select touch(id) from touched;",
+            "do $$ declare one record; begin for one in select id from touched loop raise notice '% %', one.id, repeat('x', 300); end loop; end $$;",
+            "",
+          ].join("\n"),
         );
-        await expect(patient.applyMigrations(tally, dir)).rejects.toMatchObject({
+        const before = process.memoryUsage().heapUsed;
+        expect(await long.applyMigrations(tally, dir)).toBe(1);
+        expect((await long.query(tally, "select min(times) as n from touched", [])).rows).toEqual([
+          { n: 2 },
+        ]);
+        // No row of theirs is kept, and the next statement on the session has a result's bound.
+        expect(process.memoryUsage().heapUsed - before).toBeLessThan(200 * 1024 * 1024);
+        await expect(
+          long.query(tally, "select generate_series(1, 1000000000) as n", []),
+        ).rejects.toMatchObject({ message: "a result holds 10000 rows at most" });
+        await writeFile(
+          join(dir, "0004-flood.sql"),
+          "select repeat('x', 1000000), generate_series(1, 1000000000);\n",
+        );
+        await expect(long.applyMigrations(tally, dir)).rejects.toMatchObject({
           code: "plugin.failed",
-          message: expect.stringMatching(/^the migration 0003-flood\.sql failed: a result holds /),
+          message: expect.stringMatching(
+            /^the migration 0004-flood\.sql failed: its statements answer more than 268435456 bytes, .* write "perform" in a "do" block/,
+          ),
         });
       } finally {
+        await long.stop();
         await rm(dir, { recursive: true, force: true });
       }
-    });
+    }, 180_000);
   });
 
   it("says the database did not answer where a connection died without a word, and asks the next on another", () =>
