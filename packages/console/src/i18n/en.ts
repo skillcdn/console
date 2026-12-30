@@ -333,7 +333,7 @@ export const en = {
       "No sign-in that you began waits for a code. Begin one again on the account's page.",
     "agent.sign_in_not_linked": "No sign-in of that product is linked for this account.",
     "agent.sign_in_unread":
-      "That is not a sign-in of the product. Take the file from a machine where the product is signed in through its own page, and bring all of it.",
+      "That is not a sign-in of the product. Make a new one for this agent on a machine, as the account's page shows, and bring all of the file it leaves.",
     "agent.environment_not_found":
       "The account is signed in at no such environment: it was ended, or its day has passed.",
     "agent.too_many_environments":
@@ -3933,8 +3933,8 @@ export const en = {
             "Go on only if you began this here yourself. If a website or another person gave you this link or code, stop. Sign in with an account of your own: this agent account alone works with it.",
           goodUntil: "The link is good until",
           unseen:
-            "Signing in at the product's page has not been tried to its end yet. If it does not work, bring the sign-in from a machine.",
-          file: "Or bring the sign-in from a machine",
+            "Signing in at the product's page has not been tried to its end yet. If it does not work, make a sign-in for this agent on a machine and bring that.",
+          file: "Or make one on a machine and bring it",
           alone:
             "Make a new sign-in for this agent: where it shares the one you use yourself, one of the two may be signed out.",
           anew: {
@@ -3942,6 +3942,7 @@ export const en = {
             "claude-cloud":
               "On Linux, run this in a terminal. A Mac keeps the sign-in in its keychain, and has no file to bring.",
           } as Readonly<Record<string, string>>,
+          onWindows: "On Windows, run this in PowerShell.",
           paste: "What the file holds",
           where: (file: string) =>
             `The sign-in is then in ${file}. Delete that folder once it is linked.`,
@@ -3951,18 +3952,18 @@ export const en = {
           kept: "The console keeps it sealed, for this account alone, and shows it to nobody. It is used for as long as you supervise the account.",
           problems: {
             volume:
-              "The console was given nowhere to keep the product's command. Bring the sign-in from a machine instead, or ask whoever operates the console.",
+              "The console has nowhere to keep the product's command, and the account cannot run here until it does. Whoever operates the console adds the folder.",
             network: "The product's command could not be fetched. Try again in a minute.",
             platform:
-              "The product has no command for the system this console runs on. Bring the sign-in from a machine instead.",
+              "The product has no command for the system this console runs on, so the account cannot run here.",
             changed:
-              "What was fetched as the product's command is not what its maker published, and was thrown away. Whoever operates the console reads more in its log.",
-            link: "The product gave no link to its own page. Try again, or bring the sign-in from a machine.",
+              "The product's command is not the one its maker published, and is not run. Whoever operates the console reads in its log what to do.",
+            link: "The product gave no link to its own page. Try again, or make a sign-in for this agent on a machine and bring that.",
             code: "The product did not take that code. Copy all of it, and hand it over again.",
             expired: "The time to sign in was over. Begin again.",
             room: "Too many people are signing in here right now. Try again in a few minutes.",
             refused:
-              "The product ended without a sign-in. Try again, or bring the sign-in from a machine.",
+              "The product ended without a sign-in. Try again, or make one for this agent on a machine and bring that.",
             left: "Whoever began this does not supervise the account any more.",
             cut: "The console started anew meanwhile. Begin again.",
           } as Readonly<Record<string, string>>,
@@ -3987,12 +3988,13 @@ export const en = {
                 "Its runner on a machine still says that it runs. The console takes over once that one is quiet.",
               sign_in: "No sign-in of its product is linked, or the one that was has ended.",
               volume:
-                "The console was given nowhere to keep the product's command. Whoever operates it adds the folder.",
+                "The console has nowhere to keep the product's command, and the account cannot run here until it does. Whoever operates the console adds the folder.",
               network:
                 "The product's command could not be fetched. The console tries again every minute.",
-              platform: "The product has no command for the system this console runs on.",
+              platform:
+                "The product has no command for the system this console runs on, so the account cannot run here.",
               changed:
-                "What was fetched as the product's command is not what its maker published, and was thrown away. Whoever operates the console reads more in its log.",
+                "The product's command is not the one its maker published, and is not run. Whoever operates the console reads in its log what to do.",
               room: "The console runs as many accounts as it does at once: this one waits for its turn.",
               start: "It could not be started. The console tries again every minute.",
             },

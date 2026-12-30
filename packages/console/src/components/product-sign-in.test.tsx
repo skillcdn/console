@@ -84,6 +84,13 @@ describe("the sign-in of an account's product", () => {
     ] as const) {
       const said = readOf(drawPanel({ driver }));
       expect(said).toContain(line);
+      // Windows has no such shell of its own: its line sets the same variable to the same folder.
+      const [variable, rest] = line.split("=") as [string, string];
+      const [folder, ...command] = rest.split(" ");
+      expect(said).toContain(words.onWindows);
+      expect(said).toContain(
+        `$env:${variable} = (mkdir -Force ${folder}).FullName; ${command.join(" ")}; $env:${variable} = $null`,
+      );
       expect(said).toContain(words.where(file));
       expect(said).toContain(words.anew[driver]);
     }
@@ -139,6 +146,28 @@ describe("the sign-in of an account's product", () => {
     // One this release has no word for is said as the plainest of them.
     expect(failed("constructor")).toContain(words.problems.refused);
     expect(failed(null)).toContain(words.problems.refused);
+  });
+
+  it("sends nobody to a file where a file is no help, nor to the sign-in they work with themselves", () => {
+    for (const pack of [ENGLISH, KOREAN]) {
+      const page = pack.messages.agents.page.settings;
+      const machine = pack === ENGLISH ? "machine" : "머신";
+      for (const why of ["volume", "platform", "changed"] as const) {
+        // The command runs every call of the account: without it no sign-in is of any use.
+        expect(page.signIn.problems[why], why).not.toContain(machine);
+        expect(page.signIn.problems[why], why).toBe(page.runs.hosting.waits[why]);
+      }
+      const anew = pack === ENGLISH ? "for this agent" : "이 에이전트가 쓸 로그인";
+      for (const said of [
+        page.signIn.unseen,
+        page.signIn.alone,
+        page.signIn.problems.link,
+        page.signIn.problems.refused,
+        pack.messages.errors["agent.sign_in_unread"],
+      ]) {
+        expect(said).toContain(anew);
+      }
+    }
   });
 
   it("offers nothing to whoever may not link one, or where the product works on a machine", () => {

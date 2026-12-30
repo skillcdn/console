@@ -22,19 +22,32 @@ const isProblem = (word: string): word is LinkProblem =>
 
 /**
  * What signs a product in anew on a machine, in a folder of its own beside the sign-in a person
- * works with there: the line to run, and the file it leaves.
+ * works with there: the variable that names the folder, the command, and the file it leaves.
  */
 const ANEW: Readonly<
-  Record<string, (handle: string) => { readonly line: string; readonly file: string }>
+  Record<string, { readonly variable: string; readonly command: string; readonly file: string }>
 > = {
-  "codex-cloud": (handle) => ({
-    line: `mkdir -p ~/codex-${handle} && CODEX_HOME=~/codex-${handle} codex login`,
-    file: `~/codex-${handle}/auth.json`,
-  }),
-  "claude-cloud": (handle) => ({
-    line: `mkdir -p ~/claude-${handle} && CLAUDE_CONFIG_DIR=~/claude-${handle} claude auth login`,
-    file: `~/claude-${handle}/.credentials.json`,
-  }),
+  "codex-cloud": { variable: "CODEX_HOME", command: "codex login", file: "auth.json" },
+  "claude-cloud": {
+    variable: "CLAUDE_CONFIG_DIR",
+    command: "claude auth login",
+    file: ".credentials.json",
+  },
+};
+
+/** The two lines, for a shell and for PowerShell, which keeps a variable that is set and is told to let go of it. */
+const anewFor = (driver: string, handle: string) => {
+  const its = ANEW[driver];
+  if (its === undefined) {
+    return undefined;
+  }
+  const { variable, command } = its;
+  const folder = `~/${command.split(" ")[0]}-${handle}`;
+  return {
+    shell: `mkdir -p ${folder} && ${variable}=${folder} ${command}`,
+    powershell: `$env:${variable} = (mkdir -Force ${folder}).FullName; ${command}; $env:${variable} = $null`,
+    file: `${folder}/${its.file}`,
+  };
 };
 
 export interface ProductSignInPanelProps {
@@ -180,7 +193,7 @@ function SignInFile(props: {
   const [text, setText] = useState("");
   const [tooLarge, setTooLarge] = useState(false);
   const where: Readonly<Record<string, string>> = words.anew;
-  const anew = ANEW[driver]?.(props.handle);
+  const anew = anewFor(driver, props.handle);
   const choose = async (file: File | undefined): Promise<void> => {
     if (file === undefined) {
       return;
@@ -207,10 +220,17 @@ function SignInFile(props: {
           {words.alone} {where[driver]}
         </p>
         {anew !== undefined && (
-          <div className="sc-copyable">
-            <pre className="sc-code">{anew.line}</pre>
-            <CopyButton text={anew.line} size="sm" />
-          </div>
+          <>
+            <div className="sc-copyable">
+              <pre className="sc-code">{anew.shell}</pre>
+              <CopyButton text={anew.shell} size="sm" />
+            </div>
+            <p className="sc-field-hint">{words.onWindows}</p>
+            <div className="sc-copyable">
+              <pre className="sc-code">{anew.powershell}</pre>
+              <CopyButton text={anew.powershell} size="sm" />
+            </div>
+          </>
         )}
         <Field
           label={words.paste}
