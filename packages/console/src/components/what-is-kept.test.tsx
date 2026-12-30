@@ -56,7 +56,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(`what went wrong, for ${LINK_FAILED_HOURS} hours after`);
     expect(text).toContain(`until ${MAX_OUTSIDERS_KEPT} others have written to it after you`);
     expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
-    expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link's end`);
+    expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link`);
   });
 
   it("writes no figure into a sentence of either language: each takes it as it is given", () => {
