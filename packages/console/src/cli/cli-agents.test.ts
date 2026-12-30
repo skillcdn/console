@@ -1303,7 +1303,7 @@ describe("configuring, as the person", () => {
         },
         "POST /api/v1/agents/me/wakes": {
           status: 201,
-          body: { signal: null, kept: kept(), replaced: kept({ text: words(700) }) },
+          body: { signal: null, kept: kept(), replaced: kept({ text: words(700) }), waiting: 12 },
         },
       });
       // One raised once is told by its first words; a duty is read whole, up to a length at which
@@ -1318,6 +1318,10 @@ describe("configuring, as the person", () => {
       // What a new one took the place of stands nowhere else: whole, however long.
       const moved = await cli("agent wake me look --in 30", at);
       expect(moved.out()).toContain(words(700));
+      // The last one it raised may come with the old words, from a runner that has it already.
+      expect(moved.out()).toContain(
+        "The last one it raised, #12, still waits for you, and may come with the old words: go by the new ones.",
+      );
     });
   });
 

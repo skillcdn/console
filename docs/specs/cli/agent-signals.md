@@ -41,7 +41,7 @@ Some commands need more than their row:
   The answer says that it is raised once, and what keeps one that comes again.
 - `agent wake me ["<words>"] --every <rhythm> [--on <n>] [--at <HH:MM>] --key <name>`: `--every` is `day`, `weekday` for Monday to Friday, or days by their names (`monday,thursday`, also `mon,thu`), each at `--at`; `month`, on the day of the month `--on` says, 31 being the last of a shorter one, at `--at`; or `<n>h`, so many hours apart, the first that long from now or when `--at` and `--on` say.
   Said otherwise, it is answered with the form to type before the console is asked: a minute's rhythm with what looks oftener than an hour and costs no turn, `week` with the day that is missing, and a name that is missing or is `wake` with one to take.
-  Under a name that comes again already it changes that one, whose words stay where none are said.
+  Under a name that comes again already it changes that one, whose words stay where none are said; where they change and the last one raised still waits, the answer names it, since it may come with the old words.
 - `agent listen consoles:<host> [--off]` is of another console the account is a member of ([ADR-0394](../../adr/runner.md), [other-consoles.md](../runner/other-consoles.md)): with `--off` its runner asks that one nothing more, and without it is asked again.
 - `agent reset me "<why>"`, why also from `--file <path>`, or from standard input as `-`: Why is needed, and asked for before the console is.
   Refused while a supervisor's stop stands (`agent.stopped`) and past six within an hour (`signal.too_many`).

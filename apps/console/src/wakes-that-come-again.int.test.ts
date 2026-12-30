@@ -469,6 +469,36 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect((await send(mira, "DELETE", agentPath("me", "wakes", "drafts"))).status).toBe(200);
   });
 
+  it("is changed with the last one it raised, where that still waits for its agent", async () => {
+    await delivered(0);
+    await kept({ key: "inbox", every: { hours: 1 }, text: "Read the mail." });
+    const from = now.getTime();
+    const hours = (count: number) => at(new Date(from + count * 60 * 60_000 + 5000).toISOString());
+    await hours(1);
+    const [waits] = await raised("inbox");
+    const changed = await kept({ key: "inbox", every: { hours: 2 }, text: "Read Bob's mail." });
+    expect(changed).toMatchObject({
+      replaced: { text: "Read the mail." },
+      waiting: waits?.number,
+    });
+    // It is for the new words now, and so is what comes while it waits.
+    await hours(4);
+    const [first, ...more] = await raised("inbox");
+    expect(more).toEqual([]);
+    expect(first?.text.split("\n")).toEqual([
+      "Read Bob's mail.",
+      "",
+      expect.stringMatching(/^\(The console raises this by itself /),
+      expect.stringMatching(/^\(It came once more while this waited, /),
+    ]);
+    // One that was handed over is what it was, and nothing waits of it.
+    await delivered(first?.number ?? 0);
+    const again = await kept({ key: "inbox", every: { hours: 2 }, text: "Read all mail." });
+    expect(again).not.toHaveProperty("waiting");
+    expect((await raised("inbox"))[0]?.text).toBe(first?.text);
+    expect((await send(mira, "DELETE", agentPath("me", "wakes", "inbox"))).status).toBe(200);
+  });
+
   it("is taken away with the last one it raised, where that still waits for its agent", async () => {
     await delivered(0);
     const wednesdays = { days: ["wednesday"], at: "09:00" };

@@ -160,6 +160,7 @@ import {
   type RestNotificationSettings,
   type RestOutsiderErased,
   type RestOwnWake,
+  type RestOwnWakeRaised,
   type RestPackConnectStarted,
   type RestPerson,
   type RestPersonFound,
@@ -7963,11 +7964,20 @@ const takesAway = (key: string): string =>
  * duty with the first turn that is cut, and here is where it learns that it need not. Of one
  * that comes again, that nothing is kept for its next time, and what its words are for.
  */
-function wakeKeptAnswer(kept: RestOwnWake, replaced: RestOwnWake | undefined): string {
+function wakeKeptAnswer(
+  kept: RestOwnWake,
+  { replaced, waiting }: Pick<RestOwnWakeRaised, "replaced" | "waiting">,
+): string {
   const place =
     replaced === undefined
       ? []
       : [`It took the place of: ${formatOwnWakeLine(replaced, undefined)}`];
+  // A runner that has the last one already hands it over with the words it had.
+  if (waiting !== undefined && replaced?.text !== kept.text) {
+    place.push(
+      `The last one it raised, #${waiting}, still waits for you, and may come with the old words: go by the new ones.`,
+    );
+  }
   return (
     kept.every === undefined
       ? [
@@ -8045,7 +8055,7 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   answer(io, session, raised, () =>
     raised.kept === null
       ? `Raised, as signal #${raised.signal?.number ?? "?"} of your record: your runner takes it as it takes any wake.`
-      : wakeKeptAnswer(raised.kept, raised.replaced),
+      : wakeKeptAnswer(raised.kept, raised),
   );
   return EXIT.ok;
 };

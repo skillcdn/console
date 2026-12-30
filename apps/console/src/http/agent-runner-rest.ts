@@ -821,7 +821,7 @@ export function registerAgentRunnerRest(
             ),
           };
     try {
-      const { kept, replaced } = await keepOwnWake(database, {
+      const { kept, replaced, waiting } = await keepOwnWake(database, {
         account: caller.person,
         key: key ?? OWN_WAKE_KEY,
         at: at ?? (comes === undefined ? now : nextTime(comes.every, comes.zone, now)),
@@ -835,6 +835,7 @@ export function registerAgentRunnerRest(
         signal: null,
         kept: restOwnWake(kept),
         ...(replaced === undefined ? {} : { replaced: restOwnWake(replaced) }),
+        ...(waiting === undefined ? {} : { waiting }),
       };
       return c.json(body, 201);
     } catch (error) {

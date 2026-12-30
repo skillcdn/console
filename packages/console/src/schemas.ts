@@ -1605,6 +1605,8 @@ export const restOwnWakeRaisedSchema = z.object({
   kept: z.nullable(restOwnWakeSchema),
   /** The wake whose place the one kept took: the account kept it under the same name. */
   replaced: z.optional(restOwnWakeSchema),
+  /** The signal that one was raised as last, where it still waits for the agent, with the new words. */
+  waiting: z.optional(z.number()),
 });
 export type RestOwnWakeRaised = z.infer<typeof restOwnWakeRaisedSchema>;
 

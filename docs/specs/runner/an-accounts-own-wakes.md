@@ -31,6 +31,7 @@ What an account is to do every morning or each Monday is a wake that comes again
 - **Its name** is its own, and never `wake`, the name every wake has that is given none: a duty under it would go with the next one-time wake.
   A wake that is raised once does not take the place of one that comes again (`wake.comes_again`, 409): an account that keeps the next one at each raising is told here that it need not.
   One that comes again takes the place of whatever is kept under the name, and the answer says what that was (`replaced`); without `text`, the words of the one it takes the place of stay.
+  Where the last one that was raised still waits for the agent, it gets the new words, and the answer names it (`waiting`), for a runner that had it already and hands it over with the old ones.
 - **The workspace's clock** counts its times, here and at each raising, so that nine o'clock stays nine o'clock through a change of summer time.
   An hour the clock skips that night comes just past it, and one it says twice comes once.
   Where the workspace's time zone is changed, the worker counts the next time anew by the new clock, and so it does of one that stands further off than its rhythm can put it, a pass having gone by a clock that ran ahead.

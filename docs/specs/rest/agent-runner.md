@@ -129,7 +129,7 @@ The worker raises a wake kept when its moment has come ([runner.md](../runner/an
 With `every`, `{ "hours" }` or `{ "at", "days"? | "monthDay"? }`, the wake comes again under `key`, which is needed and is not `wake` (`request.invalid` otherwise).
 The console counts its first time by the workspace's clock: `at` beside it is taken with `hours` alone, and is the first of them.
 `text` left out keeps the words of the one that comes again under the key, and is `request.invalid` where there is none.
-`201` answers `{ "signal": null, "kept", "replaced"? }`: `kept` with `every` and `at`, its next time, and `replaced`, the wake whose place it took.
+`201` answers `{ "signal": null, "kept", "replaced"?, "waiting"? }`: `kept` with `every` and `at`, its next time, `replaced`, the wake whose place it took, and `waiting`, the number of that one's last signal where the agent has yet to take it.
 A wake with `at` and no `every` under the key of one that comes again is `wake.comes_again` (`409`), and nothing is changed.
 Where wakes are listed, one that comes again has `every`, `last`, `{ "signal", "at", "how" }`, once it was raised, and `passed`, `{ "times", "since" }`, where it came without a wake of its own since.
 `DELETE /api/v1/agents/<handle>/wakes/<key>` takes a wake of the account's away for a supervisor of it (`auth.forbidden`, `403`; `wake.not_found`, `404`), answers the same, and tells the account by a signal that waits.
