@@ -14,12 +14,10 @@ import { cutEnd, subagentsAfter, type WorkingSubagent } from "./transcript-work.
 // Pure: the events come in as kinds, facts and moments, a session's in order and the sessions
 // in the order they began, and nothing they said is read here.
 
-/** A session as its turns are read: when it began, whether it is over, and whether it went on with the conversation of the one before. */
+/** A session as its turns are read: which it is, and whether it is over. */
 export interface TurnSession {
   readonly id: string;
-  readonly startedAt: Date;
   readonly ended: boolean;
-  readonly resumed: boolean;
 }
 
 /** A signal as an event of the transcript names it, beside its words, which are not read. */
@@ -61,8 +59,6 @@ export interface TurnEvent {
   readonly cached: number | undefined;
   readonly written: number | undefined;
   readonly context: number | undefined;
-  /** A `status` that says the product compacted the conversation. */
-  readonly compacted: boolean;
   /** What a `wake` or a `person` names of its signal. */
   readonly signal: TurnSignal | undefined;
   /** A `status` that says the runner began a turn with a word of its own, and what for (ADR-0237). */
@@ -153,18 +149,36 @@ const handed = (event: TurnEvent): boolean =>
   (event.kind === "wake" || event.kind === "person") && !event.unread;
 /** What begins a turn as something handed does: a signal, or a word of the runner's own (ADR-0237). */
 const begins = (event: TurnEvent): boolean => handed(event) || event.runner !== undefined;
+/** Whether an event begins a turn where none is under way: something of the session's own. */
+export const beginsTurn = (event: TurnEvent): boolean =>
+  event.parent === undefined && (begins(event) || AT_WORK.has(event.kind));
 
 /**
- * Where a read begins inside its first session, after a `status` that said a turn completed:
- * the conversation as it stood there, what it last counted left out, or none where the read
- * counts it anew; and the tool calls above it that a sub-agent's call below names, which count
- * to a turn before.
+ * The calls whose sub-agents go on in the background after some events more of their session,
+ * from those that did before: told to go on, and not said to have ended, nor cut with it.
+ */
+export function goingOn(before: ReadonlySet<string>, events: readonly TurnEvent[]): Set<string> {
+  const going = new Set(before);
+  for (const event of events) {
+    if (event.cut !== undefined) {
+      going.clear();
+    } else if (event.over && event.parent !== undefined) {
+      going.delete(event.parent);
+    } else if (event.background && event.answers !== undefined) {
+      going.add(event.answers);
+    }
+  }
+  return going;
+}
+
+/**
+ * What of a session lies before where a read of it begins, after a `status` that said a turn
+ * completed: the calls there that a sub-agent's call read names, which counts to a turn before;
+ * and those of them whose sub-agents were at work in the background there.
  */
 export interface TurnsMidway {
-  readonly conversation?: Omit<ReadConversation, "last"> | undefined;
   readonly calls: readonly string[];
-  /** The calls whose sub-agents were at work in the background there. */
-  readonly running?: readonly string[] | undefined;
+  readonly running: readonly string[];
 }
 
 /** A turn that is not read, which what a read counts to one before it is counted to. */
@@ -184,10 +198,9 @@ const EARLIER: Omit<ReadTurn, "woke" | "subagentsAfter"> = {
 };
 
 /**
- * The turns of sessions that follow one another, in the order they began, and the conversation
- * as the last of them leaves it. The first session's events are read from a turn's boundary:
- * from its beginning, or from after a `status` that said a turn completed, as `midway` says. `kept`
- * says that what began the conversation of the first is not among them, put away with its month.
+ * The turns of sessions that follow one another, in the order they began. The first session's
+ * events are read from a turn's boundary: from its beginning, or from after a `status` that said
+ * a turn completed, as `midway` says.
  * A session's `after` are its events past the last turn read, which end none and begin none: a
  * sub-agent's call among them counts to the turn of the call it names, as one in the background
  * of a turn that completed does. `beyond` are the events from the end of the last turn read to
@@ -200,25 +213,10 @@ export function readTurns(
     readonly after?: readonly TurnEvent[] | undefined;
     readonly beyond?: readonly TurnEvent[] | undefined;
   }[],
-  kept = false,
   midway?: TurnsMidway,
-): { readonly turns: ReadTurn[]; readonly conversation: ReadConversation | undefined } {
+): ReadTurn[] {
   const turns: ReadTurn[] = [];
-  let conversation: ReadConversation | undefined =
-    midway?.conversation === undefined ? undefined : { ...midway.conversation, last: undefined };
   for (const [index, { session, events, after, beyond }] of sessions.entries()) {
-    // Read from inside the session, the conversation stands as it stood there.
-    const inside = index === 0 && midway?.conversation !== undefined;
-    if (conversation === undefined || (!inside && !session.resumed)) {
-      conversation = {
-        since: session.startedAt,
-        from: conversation === undefined && kept ? "kept" : "begun",
-        sessions: 1,
-        last: countedEarlier(conversation?.last),
-      };
-    } else if (!inside) {
-      conversation.sessions += 1;
-    }
     let open: ReadTurn | undefined;
     // An error of the product's own under way: a turn that says no completion ends with it.
     let failed = false;
@@ -274,29 +272,23 @@ export function readTurns(
         turn.subagentsAfter.push(stretch);
       }
     };
-    if (index === 0) {
-      agents = (midway?.running ?? []).map((id) => ({ id, at: "", on: true }));
+    if (index === 0 && midway !== undefined) {
+      agents = midway.running.map((id) => ({ id, at: "", on: true }));
       // Calls of a turn before, which is not read: what is counted to it is counted to none.
       const before = { ...EARLIER, woke: [], subagentsAfter: [] };
-      for (const call of midway?.calls ?? []) {
+      for (const call of midway.calls) {
         calls.set(call, before);
       }
     }
     for (const event of events) {
       const own = event.parent === undefined;
-      if (own && event.compacted) {
-        conversation.since = event.at;
-        conversation.from = "compacted";
-        conversation.sessions = 1;
-        conversation.last = countedEarlier(conversation.last);
-      }
       if (open !== undefined && failed && own && begins(event)) {
         open.how = "failed";
         close(open);
         open = undefined;
         failed = false;
       }
-      if (open === undefined && own && (begins(event) || AT_WORK.has(event.kind))) {
+      if (open === undefined && beginsTurn(event)) {
         open = {
           session: session.id,
           n: event.n,
@@ -371,7 +363,6 @@ export function readTurns(
           open.cached = cost.cached;
           open.written = cost.written;
           open.context = cost.context;
-          conversation.last = { at: event.at, received: event.receivedAt, ...cost };
         }
         close(open);
         open = undefined;
@@ -399,5 +390,5 @@ export function readTurns(
     // One of which nothing was heard after the turn's end is no stretch.
     turn.subagentsAfter = turn.subagentsAfter.filter((one) => one.to > one.from);
   }
-  return { turns, conversation };
+  return turns;
 }

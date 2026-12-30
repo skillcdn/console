@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readTurns, type TurnEvent, type TurnSession } from "./transcript-turns.js";
 
 // The turns of an agent account, read off its transcript without its content (ADR-0233,
-// ADR-0265): kinds, facts and moments in, turns and the conversation out.
+// ADR-0265): kinds, facts and moments in, turns out.
 
 const T0 = Date.parse("2031-03-02T09:00:00.000Z");
 const at = (minutes: number) => new Date(T0 + minutes * 60_000);
@@ -29,7 +29,6 @@ function events(...said: (readonly [TranscriptKind, Partial<TurnEvent>?])[]): Tu
     cached: undefined,
     written: undefined,
     context: undefined,
-    compacted: false,
     signal:
       kind === "wake" || kind === "person"
         ? { number: index + 1, source: "board", kind: "tell", key: `ACME-${index + 1}` }
@@ -40,9 +39,7 @@ function events(...said: (readonly [TranscriptKind, Partial<TurnEvent>?])[]): Tu
 }
 const session = (id: string, more: Partial<TurnSession> = {}): TurnSession => ({
   id,
-  startedAt: at(0),
   ended: false,
-  resumed: false,
   ...more,
 });
 const done = (
@@ -56,7 +53,7 @@ const done = (
 
 describe("an account's turns", () => {
   it("reads a turn from what it was handed to the status that says it completed, with what it cost", () => {
-    const { turns, conversation } = readTurns([
+    const turns = readTurns([
       {
         session: session("s1"),
         events: events(
@@ -93,19 +90,6 @@ describe("an account's turns", () => {
         subagentsAfter: [],
       },
     ]);
-    expect(conversation).toEqual({
-      since: at(0),
-      from: "begun",
-      sessions: 1,
-      last: {
-        at: at(10),
-        received: at(10),
-        read: 86_098,
-        cached: 63_140,
-        written: 53,
-        context: 43_093,
-      },
-    });
   });
 
   describe("where sub-agents went on past it (ADR-0332)", () => {
@@ -124,9 +108,8 @@ describe("an account's turns", () => {
             ...(more.beyond === undefined ? {} : { beyond: more.beyond }),
           },
         ],
-        true,
         more.running === undefined ? undefined : { calls: [], running: more.running },
-      ).turns.map((turn) =>
+      ).map((turn) =>
         turn.subagentsAfter.map(({ from, to }) => [
           (from.getTime() - T0) / 60_000,
           (to.getTime() - T0) / 60_000,
@@ -230,7 +213,7 @@ describe("an account's turns", () => {
   it("ends a turn that was cut at the last that was heard before, whenever its runner was back to say so", () => {
     // Woken at 22:00, last heard from at 22:05, and the machine back at 08:05.
     const turnOf = (...said: Parameters<typeof events>) =>
-      readTurns([{ session: session("s1", { ended: true }), events: events(...said) }]).turns.map(
+      readTurns([{ session: session("s1", { ended: true }), events: events(...said) }]).map(
         (turn) => [turn.how, (turn.last.getTime() - turn.begun.getTime()) / 60_000],
       );
     const cut = ["status", { cut: { at: undefined }, at: at(605) }] as const;
@@ -255,7 +238,7 @@ describe("an account's turns", () => {
 
   it("ends a turn an error ended with the last that was heard of it, and not with its session hours after", () => {
     const lengths = (...said: Parameters<typeof events>) =>
-      readTurns([{ session: session("s1", { ended: true }), events: events(...said) }]).turns.map(
+      readTurns([{ session: session("s1", { ended: true }), events: events(...said) }]).map(
         (turn) => [turn.how, (turn.last.getTime() - turn.begun.getTime()) / 60_000],
       );
     const over = ["status", { at: at(200) }] as const;
@@ -268,7 +251,7 @@ describe("an account's turns", () => {
   });
 
   it("reads a turn's counts as data: none where nothing read was counted, and no more from the cache than was read", () => {
-    const { turns, conversation } = readTurns([
+    const turns = readTurns([
       {
         session: session("s1"),
         events: events(
@@ -291,11 +274,10 @@ describe("an account's turns", () => {
       { read: 100, cached: 100, written: 3, context: 90 },
       { read: 12, cached: undefined, written: undefined, context: undefined },
     ]);
-    expect(conversation?.last).toMatchObject({ read: 12, cached: undefined, written: undefined });
   });
 
   it("begins a turn the product began by itself, takes what it was handed meanwhile into it, and counts a sub-agent's calls to the turn that started it", () => {
-    const { turns } = readTurns([
+    const turns = readTurns([
       {
         session: session("s1"),
         events: events(
@@ -328,7 +310,7 @@ describe("an account's turns", () => {
   });
 
   it("begins a turn its runner began with a word of its own, names that word among what woke it, and ends a failed turn there (ADR-0237)", () => {
-    const { turns } = readTurns([
+    const turns = readTurns([
       {
         session: session("s1"),
         events: events(
@@ -370,7 +352,7 @@ describe("an account's turns", () => {
     // A status of the runner's that says nothing of the kind begins nothing.
     const plain = readTurns([
       { session: session("s1"), events: events(["status"], ["wake"], ["assistant"], done()) },
-    ]).turns.map((turn) => turn.n);
+    ]).map((turn) => turn.n);
     expect(plain).toEqual([2]);
   });
 
@@ -389,7 +371,7 @@ describe("an account's turns", () => {
           ["assistant"],
         ),
       },
-    ]).turns.map((turn) => [turn.n, turn.how]);
+    ]).map((turn) => [turn.n, turn.how]);
     expect(failed).toEqual([
       [1, "completed"],
       [5, "failed"],
@@ -397,11 +379,11 @@ describe("an account's turns", () => {
     ]);
     const open = readTurns([
       { session: session("s1"), events: events(["wake"], ["tool_call"]) },
-    ]).turns.map((turn) => turn.how);
+    ]).map((turn) => turn.how);
     expect(open).toEqual(["under_way"]);
-    const cut = readTurns([
-      { session: session("s1"), events: events(["wake"], ["error"]) },
-    ]).turns.map((turn) => turn.how);
+    const cut = readTurns([{ session: session("s1"), events: events(["wake"], ["error"]) }]).map(
+      (turn) => turn.how,
+    );
     expect(cut).toEqual(["failed"]);
     // A request the product makes again ends none: what it is handed then joins the turn.
     const again = readTurns([
@@ -409,97 +391,8 @@ describe("an account's turns", () => {
         session: session("s1"),
         events: events(["wake"], ["error", { again: true }], ["wake"], done()),
       },
-    ]).turns.map((turn) => [turn.how, turn.woke.length]);
+    ]).map((turn) => [turn.how, turn.woke.length]);
     expect(again).toEqual([["completed", 2]]);
-  });
-
-  it("counts the conversation through the sessions that went on with it, and from where it began anew or was compacted", () => {
-    const one = { session: session("s1"), events: events(["wake"], ["assistant"], done()) };
-    const resumed = {
-      session: session("s2", { startedAt: at(60), resumed: true }),
-      events: events(["wake"], done()),
-    };
-    const carried = readTurns([one, resumed]);
-    expect(carried.conversation).toMatchObject({ since: at(0), from: "begun", sessions: 2 });
-
-    const anew = readTurns([one, { ...resumed, session: { ...resumed.session, resumed: false } }]);
-    expect(anew.conversation).toMatchObject({ since: at(60), from: "begun", sessions: 1 });
-
-    const compacted = readTurns([
-      one,
-      {
-        session: resumed.session,
-        events: events(["wake"], ["status", { compacted: true }], ["assistant"], done(), ["wake"]),
-      },
-    ]);
-    // The turn under way when the product compacted began before it.
-    expect(compacted.turns.map((turn) => turn.n)).toEqual([1, 1, 5]);
-    expect(compacted.conversation).toMatchObject({ since: at(1), from: "compacted", sessions: 1 });
-
-    const kept = readTurns([resumed], true);
-    expect(kept.conversation).toMatchObject({ since: at(60), from: "kept" });
-  });
-
-  it("says the context of the last counted turn where that turn is of the conversation as it stands, by where it lies and not by the two clocks (ADR-0270)", () => {
-    /** A session's events as a runner wrote them whose clock is `minutes` off the console's. */
-    const off = (minutes: number, from: number, said: TurnEvent[]): TurnEvent[] =>
-      said.map((event, index) => ({ ...event, at: at(from + minutes + index) }));
-    const lastOf = (...sessions: Parameters<typeof readTurns>[0]) => {
-      const { conversation } = readTurns(sessions);
-      return {
-        from: conversation?.from,
-        since: conversation?.since,
-        at: conversation?.last?.at,
-        read: conversation?.last?.read,
-        context: conversation?.last?.context,
-      };
-    };
-    // A runner ten minutes ahead: the last turn of the first conversation ended, by its clock,
-    // after the console says the next one began. It is of the conversation before all the same.
-    const ahead = { session: session("s1"), events: off(10, 0, events(["wake"], done(100, 40))) };
-    const next = session("s2", { startedAt: at(5) });
-    expect(lastOf(ahead, { session: next, events: off(10, 6, events(["wake"])) })).toEqual({
-      from: "begun",
-      since: at(5),
-      at: at(11),
-      read: 100,
-      context: undefined,
-    });
-    // A runner ten minutes behind: the first turn of the new conversation ended, by its clock,
-    // before the console says the conversation began. It is of this conversation all the same.
-    const behind = { session: session("s1"), events: off(-10, 0, events(["wake"], done(100, 40))) };
-    expect(
-      lastOf(behind, { session: next, events: off(-10, 6, events(["wake"], done(200, 50))) }),
-    ).toEqual({ from: "begun", since: at(5), at: at(-3), read: 200, context: 50 });
-    // A session that went on with the conversation keeps what the turn before said of it.
-    expect(
-      lastOf(ahead, {
-        session: { ...next, resumed: true },
-        events: off(10, 6, events(["wake"])),
-      }),
-    ).toMatchObject({ from: "begun", since: at(0), read: 100, context: 40 });
-    // A compaction, as before: a turn that ended before it says nothing of what is left, and
-    // the turn it was made in says it once it ends.
-    const compacted = events(["wake"], done(100, 40), ["wake"], ["status", { compacted: true }]);
-    expect(lastOf({ session: session("s1"), events: compacted })).toEqual({
-      from: "compacted",
-      since: at(3),
-      at: at(1),
-      read: 100,
-      context: undefined,
-    });
-    expect(
-      lastOf({
-        session: session("s1"),
-        events: events(
-          ["wake"],
-          done(100, 40),
-          ["wake"],
-          ["status", { compacted: true }],
-          done(300, 20),
-        ),
-      }),
-    ).toEqual({ from: "compacted", since: at(3), at: at(4), read: 300, context: 20 });
   });
 
   it("reads from a turn's boundary inside a session as the whole read does, and past the last turn only what a sub-agent called", () => {
@@ -520,21 +413,19 @@ describe("an account's turns", () => {
       ["assistant"],
     );
     const whole = readTurns([{ session: session("s1"), events: all }]);
-    // From after the first turn's end, with the conversation as it stood there and the calls
-    // above it that a call below names.
-    const midway = readTurns([{ session: session("s1"), events: all.slice(4) }], false, {
-      conversation: { since: at(0), from: "begun", sessions: 1 },
+    // From after the first turn's end, with the calls above it that a call below names.
+    const midway = readTurns([{ session: session("s1"), events: all.slice(4) }], {
       calls: ["c1"],
+      running: [],
     });
-    expect(midway.turns).toEqual(whole.turns.slice(1));
-    expect(midway.conversation).toEqual(whole.conversation);
+    expect(midway).toEqual(whole.slice(1));
     // To the second turn's end, the rest read for a sub-agent's calls alone: those in the
     // background of the turns read count to them, and the turn they were made in is none.
     const upTo = readTurns([
       { session: session("s1"), events: all.slice(0, 9), after: all.slice(9) },
     ]);
-    expect(upTo.turns).toEqual(whole.turns.slice(0, 2));
-    expect(whole.turns.map((turn) => [turn.tools, turn.subagentTools])).toEqual([
+    expect(upTo).toEqual(whole.slice(0, 2));
+    expect(whole.map((turn) => [turn.tools, turn.subagentTools])).toEqual([
       [1, 4],
       [1, 1],
       [0, 0],

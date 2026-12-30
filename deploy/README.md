@@ -608,6 +608,7 @@ It ends with 1 where a session does not hold or a month asked for is away, with 
 A session's row keeps which of its events were sealed ([ADR-0103](../docs/adr/transcript-and-usage.md)), which is what a sealed event is held to.
 The bytes of the long texts and the pictures are held by their names, which are their hashes: the bucket's own tools check an object against its name.
 A month that was put away before a release that changed the transcript's tables is brought to their shape before it is attached, the columns that release added among it.
+An index it lacks is built as it is attached, which reads the month once and holds up nobody.
 
 The console makes a month's partitions itself, when a session begins in it and ahead of time from the `worker` role, so its database role creates tables in the schema `transcript`: each as a table of its own, attached as above, which waits on none of the console's reads and writes, nor on what a role that may not use the schema holds through the catalog's functions.
 An `analyze` of `transcript.events`, `transcript.files` or `transcript.blobs` takes the lock attaching takes, so a month is made after it, by the worker's next pass if not by the first.

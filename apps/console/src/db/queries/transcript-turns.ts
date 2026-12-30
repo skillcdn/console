@@ -1,46 +1,54 @@
+import { RUNNER_WAKES, type RunnerWake } from "@skillcdn/console/api";
+import { and, asc, type Column, eq, gt, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import {
-  MAX_TRANSCRIPT_BATCH,
-  RUNNER_WAKES,
-  type RunnerWake,
-  TRANSCRIPT_COMPACTED_WORDS,
-} from "@skillcdn/console/api";
-import { and, asc, desc, eq, gt, inArray, lt, lte, or, type SQL, sql } from "drizzle-orm";
-import {
+  beginsTurn,
   type CountedTurn,
   countedEarlier,
+  goingOn,
   type ReadConversation,
   type ReadTurn,
   readTurns,
   type TurnEvent,
-  type TurnSession,
   type TurnSignal,
+  type TurnsMidway,
   turnCost,
 } from "../../transcript-turns.js";
 import { isSignalNumber, momentOf } from "../../transcript-work.js";
 import { type Database, drizzleOf } from "../client.js";
 import { transcriptEvents, transcriptSessions } from "../schema.js";
+import { callMark, MARK_OF_EVENT, type TranscriptMark } from "../transcript-marks.js";
 import { type SignalRecorded, signalsRecorded } from "./agent-runners.js";
-import { attachedMonths } from "./transcript.js";
+import { attachedMonths, firstReceivedFrom } from "./transcript.js";
 
 // What an agent account's turns cost, read off its transcript (ADR-0233, ADR-0265): the
-// sessions of the conversation the turns asked for are in, read as kinds, facts and moments,
-// never as words. What the database keeps alone is read: a month put away holds its events
-// apart. Only the events of the turns asked for come out of the database, from the turn's
-// boundary before the first of them on, and no further than the turn under way at the end of
-// the page; since when the conversation is counted before and after them, and the turn it last
-// counted, is looked up there. Whether that turn is of the conversation as it stands, and so
-// says how large it is, is told by where the turn lies among the events and never by its
-// moment: a turn's moment is its runner's clock, and the moment a session began the console's.
+// sessions the turns asked for are in, read as kinds, facts and moments, never as words. What
+// the database keeps alone is read: a month put away holds its events apart.
+//
+// A page costs what it holds, wherever in the account's history it lies: weeks of events after
+// it, and the months a conversation goes back, are not gone through for it. Where a stretch of
+// moments begins in a session is found by halves, since a session's events are received in the
+// order of their numbers; where its turns completed, which sub-agents went on past one and what
+// they called, where the conversation was last compacted and which turn was last counted is found
+// by the index of the events that say so (`transcript-marks.ts`); and of the events only those of the
+// turns asked for come out of the database, from a turn's boundary before the first of them on,
+// no further than the turn under way at the end of the page, so many at a time.
+
+/** How many events one statement hands over at the most: a page with more is read by several, and nobody waits for a connection behind a long one. */
+const EVENTS_A_READ = 5_000;
+/** How many events a page goes through at the most: one whose turns hold more ends sooner than asked, with a whole turn at the least, and says that there are more. */
+export const TURNS_EVENTS_A_PAGE = 20_000;
+/** How many sessions one statement looks into, each by a search of the index of its own. */
+const SESSIONS_A_READ = 50;
 
 const data = transcriptEvents.data;
 const kind = transcriptEvents.kind;
-/** A `status` of the session's own that says the product compacted the conversation: by its fact, or by the words a runner before 0.6.7 said it in alone. */
-const compacted = sql<boolean>`(${kind} = 'status' and ${data}->>'parent' is null and (${data}->>'compacted' = 'true' or ${transcriptEvents.text} = ${TRANSCRIPT_COMPACTED_WORDS}))`;
-const completed = sql<boolean>`(${kind} = 'status' and ${data}->>'parent' is null and ${data}->>'turn' = 'completed')`;
+const mark = sql`${sql.raw(MARK_OF_EVENT)}`;
+const marked = (what: TranscriptMark) => sql`${mark} = ${sql.raw(`'${what}'`)}`;
+/** A turn completed there, the session's own. */
+const completed = sql<boolean>`coalesce(${mark} in ('counted', 'completed'), false)`;
 const handed = sql`${kind} in ('wake', 'person')`;
 const unread = sql<boolean>`coalesce(${data}->>'unread' = 'true', false)`;
-/** A completed turn's count, where it is one a count is read as. */
-const counted = sql<boolean>`(${completed} and ${data}->>'read' ~ '^[0-9]{1,15}$')`;
 
 /** A whole number a fact says, or nothing: a fact is the runner's word, read as data. */
 const countOf = (value: string | null): number | undefined => {
@@ -62,7 +70,8 @@ const runnerOf = (value: string | null): RunnerWake | undefined =>
 export interface AccountTurns {
   /**
    * The turns that began from `since` on and before `before`, the newest first: `limit` of
-   * them, and with them those the console received in the same moment as the last.
+   * them, and with them those the console received in the same moment as the last; or fewer,
+   * where they hold more events than a page goes through (`TURNS_EVENTS_A_PAGE`).
    */
   readonly turns: (Omit<ReadTurn, "woke"> & {
     readonly woke: (TurnSignal & {
@@ -74,12 +83,22 @@ export interface AccountTurns {
   readonly conversation: ReadConversation | undefined;
 }
 
+export interface TurnsPage {
+  readonly since: Date;
+  readonly before: Date | undefined;
+  readonly limit: number;
+  /** As far back as the asker reads the transcript: no turn older is named, even by its count. */
+  readonly reach: Date;
+}
+
 interface Listed {
   readonly id: string;
   readonly month: string;
   readonly startedAt: Date;
   readonly endedAt: Date | null;
   readonly resumed: boolean;
+  /** The number of its last event, as its row was read: what comes after is none of this answer. */
+  readonly events: number;
   readonly lastEventAt: Date | null;
 }
 
@@ -90,26 +109,65 @@ interface Place {
 }
 const isAfter = (one: Place, other: Place): boolean =>
   one.index > other.index || (one.index === other.index && one.n > other.n);
+const isAt = (one: Place, other: Place): boolean => one.index === other.index && one.n === other.n;
 
-/** The events of the sessions after `from` and up to `to`, or to the last where none is said. */
-function within(sessions: readonly Listed[], from: Place, to?: Place): SQL | undefined {
-  const some = sessions.slice(from.index, (to?.index ?? sessions.length - 1) + 1);
-  const first = sessions[from.index];
-  const last = to === undefined ? undefined : sessions[to.index];
-  return and(
-    inArray(transcriptEvents.month, [...new Set(some.map((session) => session.month))]),
-    inArray(
-      transcriptEvents.sessionId,
-      some.map((session) => session.id),
-    ),
-    first === undefined || from.n === 0
-      ? undefined
-      : sql`(${transcriptEvents.sessionId} <> ${first.id} or ${transcriptEvents.n} > ${from.n})`,
-    last === undefined || to === undefined
-      ? undefined
-      : sql`(${transcriptEvents.sessionId} <> ${last.id} or ${transcriptEvents.n} <= ${to.n})`,
-  );
+/** Events of one session that follow one another: those after `low`, up to `high`. */
+interface Stretch {
+  readonly session: Listed;
+  readonly low: number;
+  readonly high: number;
 }
+
+/** The events between two places by their sessions, in order: `most` of them at a time, of so many sessions as one statement asks. */
+function* stretches(
+  sessions: readonly Listed[],
+  from: Place,
+  to: Place,
+  most: number,
+): Generator<readonly Stretch[]> {
+  let some: Stretch[] = [];
+  let room = most;
+  for (const [index, session] of sessions.entries()) {
+    if (index < from.index || index > to.index) {
+      continue;
+    }
+    const end = index === to.index ? to.n : session.events;
+    let low = index === from.index ? from.n : 0;
+    while (low < end) {
+      const high = Math.min(end, low + room);
+      some.push({ session, low, high });
+      room -= high - low;
+      low = high;
+      if (room === 0 || some.length === SESSIONS_A_READ) {
+        yield some;
+        some = [];
+        room = most;
+      }
+    }
+  }
+  if (some.length > 0) {
+    yield some;
+  }
+}
+
+/** The place so many events before another, or `floor` where that is the later. */
+function placeBefore(sessions: readonly Listed[], to: Place, events: number, floor: Place): Place {
+  let left = events;
+  for (let index = to.index; index >= floor.index; index -= 1) {
+    const end = index === to.index ? to.n : (sessions[index]?.events ?? 0);
+    const begin = index === floor.index ? floor.n : 0;
+    if (end - begin >= left) {
+      return { index, n: end - left };
+    }
+    left -= end - begin;
+  }
+  return floor;
+}
+
+const ofSession = (session: Pick<Listed, "id" | "month">) =>
+  and(eq(transcriptEvents.month, session.month), eq(transcriptEvents.sessionId, session.id));
+const inStretch = ({ session, low, high }: Stretch) =>
+  and(ofSession(session), gt(transcriptEvents.n, low), lte(transcriptEvents.n, high));
 
 /** What a completed turn's `status` counted, each as the text of its fact. */
 const COUNTS = {
@@ -131,114 +189,217 @@ const costOf = (row: {
   context: countOf(row.context),
 });
 
-/** An answer that says the sub-agent its call started goes on in the background (ADR-0161). */
-const goesOn = sql`${kind} = 'tool_result' and coalesce(${data}->>'background' = 'true', false)`;
-
 /** The line of a cut of the session's own (ADR-0321), and not that the agent is brought back to it. */
 const cut = sql`${kind} = 'status' and ${data}->>'parent' is null and coalesce(jsonb_typeof(${data}->'cut') = 'string' and ${data}->>'cut' <> 'back', false)`;
 
-/** An event as a turn is read off it: its kind, its facts and its moments. */
-const COLUMNS = {
-  session: transcriptEvents.sessionId,
-  n: transcriptEvents.n,
-  kind,
-  at: transcriptEvents.at,
-  receivedAt: transcriptEvents.receivedAt,
-  parent: sql<string | null>`${data}->>'parent'`,
-  call: sql<string | null>`case when ${kind} = 'tool_call' then ${data}->>'id' end`,
-  answers: sql<string | null>`case when ${kind} = 'tool_result' then ${data}->>'id' end`,
-  starts: sql<boolean>`(${kind} = 'tool_call' and ${data} ? 'starts')`,
-  background: sql<boolean>`(${goesOn})`,
-  over: sql<boolean>`(${kind} = 'status' and ${data} ? 'over')`,
-  cut: sql<boolean>`(${cut})`,
-  cutAt: sql<string | null>`case when ${cut} then ${data}->>'at' end`,
-  again: sql<boolean>`(${kind} = 'error' and ${data} ? 'attempt')`,
-  unread,
-  completed,
-  read: sql<string | null>`case when ${completed} then ${data}->>'read' end`,
-  cached: sql<string | null>`case when ${completed} then ${data}->>'cached' end`,
-  written: sql<string | null>`case when ${completed} then ${data}->>'written' end`,
-  context: sql<string | null>`case when ${completed} then ${data}->>'context' end`,
-  compacted,
-  signal: sql<string | null>`case when ${handed} then ${data}->>'signal' end`,
-  source: sql<string | null>`case when ${handed} then ${data}->>'source' end`,
-  signalKind: sql<string | null>`case when ${handed} then ${data}->>'kind' end`,
-  key: sql<string | null>`case when ${handed} then ${data}->>'key' end`,
-  /** A `status` of the session's own that says the runner began a turn with a word of its own (ADR-0237): `woken`, or the way back from a usage limit or a cut. */
-  runner: sql<
-    string | null
-  >`case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken', case when ${data}->>'limit' = 'back' then 'back' when ${data}->>'cut' = 'back' then 'cut' end) end`,
+/** Milliseconds, as a moment is made from: the driver reads a moment a hundred times slower. */
+const msOf = (moment: Column) => sql`(extract(epoch from ${moment}) * 1000)::float8`;
+/** The kinds that say more than whose call an event is, each of which says little of it. */
+const saying = sql`${kind} in ('status', 'wake', 'person', 'error')`;
+
+/**
+ * An event as a turn is read off it: its kind, its facts and its moments. A page goes through
+ * thousands, and most are calls and answers: what those never say comes in one column, empty for them.
+ */
+const EVENT = sql`${transcriptEvents.sessionId} as session, ${transcriptEvents.n} as n, ${kind} as kind,
+  ${msOf(transcriptEvents.at)} as at, ${msOf(transcriptEvents.receivedAt)} as received,
+  ${data}->>'parent' as parent,
+  case when ${kind} in ('tool_call', 'tool_result') then ${data}->>'id' end as call,
+  ${kind} = 'tool_call' and ${data} ? 'starts' as starts,
+  ${kind} = 'tool_result' and coalesce(${data}->>'background' = 'true', false) as background,
+  ${unread} as unread,
+  case when ${saying} then json_build_object(
+    'over', ${kind} = 'status' and ${data} ? 'over',
+    'cut', ${cut},
+    'cutAt', case when ${cut} then ${data}->>'at' end,
+    'again', ${kind} = 'error' and ${data} ? 'attempt',
+    'completed', ${completed},
+    'read', case when ${completed} then ${data}->>'read' end,
+    'cached', case when ${completed} then ${data}->>'cached' end,
+    'written', case when ${completed} then ${data}->>'written' end,
+    'context', case when ${completed} then ${data}->>'context' end,
+    'signal', case when ${handed} then ${data}->>'signal' end,
+    'source', case when ${handed} then ${data}->>'source' end,
+    'signalKind', case when ${handed} then ${data}->>'kind' end,
+    'key', case when ${handed} then ${data}->>'key' end,
+    'runner', case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken',
+      case when ${data}->>'limit' = 'back' then 'back' when ${data}->>'cut' = 'back' then 'cut' end) end
+  ) end as said`;
+
+/** An event as a row the query answered. */
+type EventRow = {
+  readonly session: string;
+  readonly n: number;
+  readonly kind: TurnEvent["kind"];
+  readonly at: number;
+  readonly received: number;
+  readonly parent: string | null;
+  /** The call a `tool_call` makes, or a `tool_result` answers. */
+  readonly call: string | null;
+  readonly starts: boolean;
+  /** An answer that says the sub-agent its call started goes on in the background (ADR-0161). */
+  readonly background: boolean;
+  readonly unread: boolean;
+  readonly said: {
+    readonly over: boolean;
+    readonly cut: boolean;
+    readonly cutAt: string | null;
+    readonly again: boolean;
+    readonly completed: boolean;
+    readonly read: string | null;
+    readonly cached: string | null;
+    readonly written: string | null;
+    readonly context: string | null;
+    readonly signal: string | null;
+    readonly source: string | null;
+    readonly signalKind: string | null;
+    readonly key: string | null;
+    /** What a `status` of the session's own says the runner began a turn for with a word of its own (ADR-0237): `woken`, or the way back from a usage limit or a cut. */
+    readonly runner: string | null;
+  } | null;
 };
 
-/** The events as rows the query answered, each session's in order. */
-function eventsBySession(
-  rows: readonly {
-    session: string;
-    n: number;
-    kind: TurnEvent["kind"];
-    at: Date;
-    receivedAt: Date;
-    parent: string | null;
-    call: string | null;
-    answers: string | null;
-    starts: boolean;
-    background: boolean;
-    over: boolean;
-    cut: boolean;
-    cutAt: string | null;
-    again: boolean;
-    unread: boolean;
-    completed: boolean;
-    read: string | null;
-    cached: string | null;
-    written: string | null;
-    context: string | null;
-    compacted: boolean;
-    signal: string | null;
-    source: string | null;
-    signalKind: string | null;
-    key: string | null;
-    runner: string | null;
-  }[],
-): Map<string, TurnEvent[]> {
-  const eventsOf = new Map<string, TurnEvent[]>();
-  for (const row of rows) {
-    const handedOne = row.kind === "wake" || row.kind === "person";
-    const event: TurnEvent = {
-      n: row.n,
-      kind: row.kind,
-      at: row.at,
-      receivedAt: row.receivedAt,
-      parent: wordOf(row.parent),
-      call: wordOf(row.call),
-      answers: wordOf(row.answers),
-      starts: row.starts === true,
-      background: row.background === true,
-      over: row.over === true,
-      cut: row.cut === true ? { at: momentOf(row.cutAt) } : undefined,
-      again: row.again === true,
-      unread: row.unread === true,
-      completed: row.completed === true,
-      ...costOf(row),
-      compacted: row.compacted === true,
-      signal: handedOne
+const NOTHING_SAID: NonNullable<EventRow["said"]> = {
+  over: false,
+  cut: false,
+  cutAt: null,
+  again: false,
+  completed: false,
+  read: null,
+  cached: null,
+  written: null,
+  context: null,
+  signal: null,
+  source: null,
+  signalKind: null,
+  key: null,
+  runner: null,
+};
+
+const toEvent = (row: EventRow): TurnEvent => {
+  const said = row.said ?? NOTHING_SAID;
+  return {
+    n: row.n,
+    kind: row.kind,
+    at: new Date(row.at),
+    receivedAt: new Date(row.received),
+    parent: wordOf(row.parent),
+    call: row.kind === "tool_call" ? wordOf(row.call) : undefined,
+    answers: row.kind === "tool_result" ? wordOf(row.call) : undefined,
+    starts: row.starts === true,
+    background: row.background === true,
+    over: said.over === true,
+    cut: said.cut === true ? { at: momentOf(said.cutAt) } : undefined,
+    again: said.again === true,
+    unread: row.unread === true,
+    completed: said.completed === true,
+    ...costOf(said),
+    signal:
+      row.kind === "wake" || row.kind === "person"
         ? {
-            number: signalOf(row.signal),
-            source: wordOf(row.source),
-            kind: wordOf(row.signalKind),
-            key: wordOf(row.key),
+            number: signalOf(said.signal),
+            source: wordOf(said.source),
+            kind: wordOf(said.signalKind),
+            key: wordOf(said.key),
           }
         : undefined,
-      runner: runnerOf(row.runner),
-    };
-    const events = eventsOf.get(row.session);
-    if (events === undefined) {
-      eventsOf.set(row.session, [event]);
+    runner: runnerOf(said.runner),
+  };
+};
+
+/** The events of a session that something holds of, in order. */
+async function eventsWhere(
+  database: Database,
+  session: Listed,
+  holds: SQL | undefined,
+): Promise<TurnEvent[]> {
+  const { rows } = await drizzleOf(database).execute<EventRow>(
+    sql`select ${EVENT} from ${transcriptEvents} where ${and(ofSession(session), holds)} order by ${transcriptEvents.n}`,
+  );
+  return rows.map(toEvent);
+}
+
+/** Reads events of some sessions, each session's in order, into what was read of them before. */
+async function readInto(
+  database: Database,
+  eventsOf: Map<string, TurnEvent[]>,
+  some: readonly Stretch[],
+): Promise<void> {
+  if (some.length === 0) {
+    return;
+  }
+  // A search by the key for each stretch, whatever the database thinks of how many they are.
+  const { rows } = await drizzleOf(database).execute<EventRow>(
+    sql.join(
+      some.map((one) => sql`select ${EVENT} from ${transcriptEvents} where ${inStretch(one)}`),
+      sql` union all `,
+    ),
+  );
+  const read = new Map<string, TurnEvent[]>();
+  for (const row of rows) {
+    const events = read.get(row.session) ?? [];
+    read.set(row.session, events);
+    events.push(toEvent(row));
+  }
+  for (const [session, events] of read) {
+    events.sort((one, other) => one.n - other.n);
+    const before = eventsOf.get(session);
+    if (before === undefined) {
+      eventsOf.set(session, events);
     } else {
-      events.push(event);
+      before.push(...events);
     }
   }
-  return eventsOf;
+}
+
+/** The end of a turn that lies nearest: the last up to an event's number, or the first from it on; nothing where there is none. */
+async function turnEnd(
+  database: Database,
+  session: Listed,
+  side: "up to" | "from",
+  n: number,
+): Promise<number | undefined> {
+  const number = transcriptEvents.n;
+  const of = (what: TranscriptMark) =>
+    side === "up to"
+      ? sql`(select max(${number}) from ${transcriptEvents} where ${ofSession(session)} and ${marked(what)} and ${lte(number, n)})`
+      : sql`(select min(${number}) from ${transcriptEvents} where ${ofSession(session)} and ${marked(what)} and ${gte(number, n)})`;
+  // Each mark by itself: the index has the events of one in the order of their numbers.
+  const { rows } = await drizzleOf(database).execute<{ n: number | null }>(
+    side === "up to"
+      ? sql`select greatest(${of("counted")}, ${of("completed")}) as n`
+      : sql`select least(${of("counted")}, ${of("completed")}) as n`,
+  );
+  return rows[0]?.n ?? undefined;
+}
+
+/** The last event of some sessions with a mark, by its place among them: looked for in the latest first, and in more of them with every statement. */
+async function lastMarked(
+  database: Database,
+  sessions: readonly Listed[],
+  what: TranscriptMark,
+): Promise<Place | undefined> {
+  let end = sessions.length;
+  for (let some = SESSIONS_A_READ; end > 0; some *= 4) {
+    const from = Math.max(0, end - some);
+    const asked = sessions.slice(from, end);
+    const { rows } = await drizzleOf(database).execute<{ at: number; n: number }>(sql`
+      select asked.at::int as at, found.n from unnest(
+        ${sql.param(asked.map((session) => session.id))}::uuid[],
+        ${sql.param(asked.map((session) => session.month))}::text[]
+      ) with ordinality as asked(id, month, at) cross join lateral (
+        select ${transcriptEvents.n} as n from ${transcriptEvents}
+        where ${transcriptEvents.month} = asked.month and ${transcriptEvents.sessionId} = asked.id
+          and ${marked(what)}
+        order by ${transcriptEvents.n} desc limit 1
+      ) as found order by asked.at desc limit 1`);
+    const [found] = rows;
+    if (found !== undefined) {
+      return { index: from + found.at - 1, n: found.n };
+    }
+    end = from;
+  }
+  return undefined;
 }
 
 /**
@@ -253,483 +414,39 @@ function eventsBySession(
 export async function readAccountTurns(
   database: Database,
   personId: string,
-  page: {
-    readonly since: Date;
-    readonly before: Date | undefined;
-    readonly limit: number;
-    /** As far back as the asker reads the transcript: no turn older is named, even by its count. */
-    readonly reach: Date;
-  },
+  page: TurnsPage,
 ): Promise<AccountTurns> {
   const db = drizzleOf(database);
-  const months = await attachedMonths(database);
-  const listed = await db
-    .select({
-      id: transcriptSessions.id,
-      month: transcriptSessions.month,
-      startedAt: transcriptSessions.startedAt,
-      endedAt: transcriptSessions.endedAt,
-      resumed: transcriptSessions.resumed,
-      lastEventAt: transcriptSessions.lastEventAt,
-    })
-    .from(transcriptSessions)
-    .where(eq(transcriptSessions.personId, personId))
-    .orderBy(asc(transcriptSessions.startedAt), asc(transcriptSessions.id));
   // Only what the database keeps is read: a session of a month put away holds no events here.
-  const sessions = listed.filter((session) => months.has(session.month));
-  const heard = sessions.filter((session) => session.lastEventAt !== null);
-  // The oldest session with an event since then; or, where none has one, the latest that has any,
-  // whose conversation is the one that stands.
-  const first =
-    heard.find((session) => session.lastEventAt !== null && session.lastEventAt >= page.since) ??
-    heard.at(-1);
-  if (first === undefined) {
-    return { turns: [], more: false, conversation: undefined };
-  }
-  // Back to the session that began its conversation, as far as the database keeps.
-  let from = sessions.indexOf(first);
-  while (from > 0 && sessions[from]?.resumed === true) {
-    from -= 1;
-  }
-  const chain = sessions.slice(from);
-  const kept = chain[0]?.resumed === true;
-  // From the last compaction before `since` where there is one in that conversation: from the
-  // turn's boundary before it, which the compaction then begins the count after.
-  const before = chain.slice(0, chain.indexOf(first) + 1);
-  const [compaction] = await db
-    .select({ session: transcriptEvents.sessionId, n: transcriptEvents.n })
-    .from(transcriptEvents)
-    .where(
-      and(
-        inArray(transcriptEvents.month, [...new Set(before.map((session) => session.month))]),
-        inArray(
-          transcriptEvents.sessionId,
-          before.map((session) => session.id),
-        ),
-        lt(transcriptEvents.receivedAt, page.since),
-        compacted,
-      ),
-    )
-    .orderBy(sql`${transcriptEvents.receivedAt} desc, ${transcriptEvents.n} desc`)
-    .limit(1);
-  let start = chain;
-  let after = 0;
-  if (compaction !== undefined) {
-    const at = chain.findIndex((session) => session.id === compaction.session);
-    const session = chain[at];
-    if (session !== undefined) {
-      start = chain.slice(at);
-      const [boundary] = await db
-        .select({ n: sql<number>`coalesce(max(${transcriptEvents.n}), 0)`.mapWith(Number) })
-        .from(transcriptEvents)
-        .where(
-          and(
-            eq(transcriptEvents.month, session.month),
-            eq(transcriptEvents.sessionId, session.id),
-            lt(transcriptEvents.n, compaction.n),
-            completed,
-          ),
-        );
-      after = boundary?.n ?? 0;
-    }
-  }
-  /** Where the conversation is read from: every count below is of what lies after it. */
-  const origin: Place = { index: 0, n: after };
-  const fromStart = kept && start === chain;
-  const indexOf = new Map(start.map((session, index) => [session.id, index]));
-  const latest = <T extends { session: string; n: number }>(found: readonly T[]) =>
-    found
-      .map((one) => ({ ...one, index: indexOf.get(one.session) ?? -1 }))
-      .filter((one) => one.index >= 0)
-      .sort((one, other) => one.index - other.index || one.n - other.n)
-      .at(-1);
-
-  // Where each session's events reach `since` and `before`, and where its turns completed
-  // around those places: a row a session, summed where the events are. The events are gone
-  // through once, for what little of each is asked, and that is summed twice: a window over
-  // them sorts every one, which took four fifths of the time of a long conversation's page.
-  const marks = await db.execute<{
-    session: string;
-    x: number | null;
-    y: number | null;
-    beforeX: number | null;
-    beforeY: string;
-    afterY: number | null;
-    firstDone: number | null;
-    lastCompacted: number | null;
-  }>(sql`
-    with marked as materialized (
-      select ${transcriptEvents.sessionId} as sid, ${transcriptEvents.n} as n, ${completed} as done,
-        ${compacted} as cut, ${transcriptEvents.receivedAt} as received
-      from ${transcriptEvents}
-      where ${within(start, origin)}
-    ), reached as (
-      select sid, min(n) filter (where received >= ${page.since}) as x,
-        min(n) filter (where received >= ${page.before ?? null}::timestamptz) as y
-      from marked group by sid
-    )
-    select reached.sid as session, x, y,
-      max(n) filter (where done and (x is null or n < x)) as "beforeX",
-      count(*) filter (where done and (y is null or n < y)) as "beforeY",
-      min(n) filter (where done and n >= y) as "afterY",
-      min(n) filter (where done) as "firstDone",
-      max(n) filter (where cut) as "lastCompacted"
-    from reached left join marked on marked.sid = reached.sid and (done or cut)
-    group by reached.sid, x, y`);
-  const markOf = new Map(marks.rows.map((row) => [row.session, row]));
-  const mark = (index: number) => markOf.get(start[index]?.id ?? "");
-
-  // The turn's boundary before `since`: no turn that began before it is asked for, and every
-  // event before the first received from `since` on was received before it.
-  const reached = start.findIndex((_, index) => mark(index)?.x != null);
-  let sinceBoundary = origin;
-  for (let index = reached === -1 ? start.length - 1 : reached; index >= 0; index -= 1) {
-    const n = mark(index)?.beforeX;
-    if (n != null) {
-      sinceBoundary = { index, n };
-      break;
-    }
-  }
-  const beyond =
-    page.before === undefined ? -1 : start.findIndex((_, index) => mark(index)?.y != null);
-  /**
-   * The turn's boundary that leaves `turns` turns and one more after it before `before`: the
-   * turns that completed after it are that many at the least. The boundary of `since` where
-   * that is the later, or where fewer completed.
-   */
-  const boundaryLeaving = async (turns: number): Promise<Place> => {
-    let skip = turns + 1;
-    for (let index = beyond === -1 ? start.length - 1 : beyond; index >= 0; index -= 1) {
-      const count = Number(mark(index)?.beforeY ?? 0);
-      const session = start[index];
-      if (index < sinceBoundary.index) {
-        // Before the boundary of `since`, which is the later then.
-        break;
-      }
-      if (count > skip && session !== undefined) {
-        const y = index === beyond ? mark(index)?.y : undefined;
-        const [nth] = await db
-          .select({ n: transcriptEvents.n })
-          .from(transcriptEvents)
+  const months = [...(await attachedMonths(database))];
+  const sessions: Listed[] =
+    months.length === 0
+      ? []
+      : await db
+          .select({
+            id: transcriptSessions.id,
+            month: transcriptSessions.month,
+            startedAt: transcriptSessions.startedAt,
+            endedAt: transcriptSessions.endedAt,
+            resumed: transcriptSessions.resumed,
+            events: transcriptSessions.events,
+            lastEventAt: transcriptSessions.lastEventAt,
+          })
+          .from(transcriptSessions)
           .where(
             and(
-              eq(transcriptEvents.month, session.month),
-              eq(transcriptEvents.sessionId, session.id),
-              index === 0 ? gt(transcriptEvents.n, origin.n) : undefined,
-              y == null ? undefined : lt(transcriptEvents.n, y),
-              completed,
+              eq(transcriptSessions.personId, personId),
+              inArray(transcriptSessions.month, months),
             ),
           )
-          .orderBy(desc(transcriptEvents.n))
-          .offset(skip)
-          .limit(1);
-        if (nth !== undefined && isAfter({ index, n: nth.n }, sinceBoundary)) {
-          return { index, n: nth.n };
-        }
-        break;
-      }
-      skip -= count;
-    }
-    return sinceBoundary;
-  };
-  // Where what is asked for ends: the first turn's end from `before` on, which every turn that
-  // began before it has ended by.
-  let until: Place | undefined;
-  if (beyond !== -1) {
-    const n = mark(beyond)?.afterY;
-    if (n != null) {
-      until = { index: beyond, n };
-    } else {
-      for (let index = beyond + 1; index < start.length; index += 1) {
-        const done = mark(index)?.firstDone;
-        if (done != null) {
-          until = { index, n: done };
-          break;
-        }
-      }
-    }
+          .orderBy(asc(transcriptSessions.startedAt), asc(transcriptSessions.id));
+  if (!sessions.some((session) => session.lastEventAt !== null)) {
+    return { turns: [], more: false, conversation: undefined };
   }
-
-  /**
-   * The conversation as it stood at a place, or at the end: since when it is counted, and
-   * through how many sessions; and `reset`, the place it is counted from, its last compaction
-   * or the beginning of the session that began it.
-   */
-  const conversationAt = async (
-    place: Place | undefined,
-  ): Promise<{
-    readonly conversation: Omit<ReadConversation, "last">;
-    readonly reset: Place;
-  }> => {
-    const last = place?.index ?? start.length - 1;
-    // The last compaction at the place or before it: each session's last, unless the place's
-    // own came after the place, where the one before it in that session is asked for.
-    let cut: Place | undefined;
-    for (let index = last; index >= 0 && cut === undefined; index -= 1) {
-      const n = mark(index)?.lastCompacted;
-      if (n == null) {
-        continue;
-      }
-      if (place === undefined || index < place.index || n <= place.n) {
-        cut = { index, n };
-      } else {
-        const [earlier] = await db
-          .select({ n: sql<number | null>`max(${transcriptEvents.n})` })
-          .from(transcriptEvents)
-          .where(and(within(start, index === 0 ? origin : { index, n: 0 }, place), compacted));
-        cut = earlier?.n == null ? undefined : { index, n: earlier.n };
-      }
-    }
-    const cutSession = cut === undefined ? undefined : start[cut.index];
-    const [cutEvent] =
-      cut === undefined || cutSession === undefined
-        ? []
-        : await db
-            .select({ at: transcriptEvents.at })
-            .from(transcriptEvents)
-            .where(
-              and(
-                eq(transcriptEvents.month, cutSession.month),
-                eq(transcriptEvents.sessionId, cutSession.id),
-                eq(transcriptEvents.n, cut.n),
-              ),
-            );
-    const compactedAt =
-      cut === undefined || cutEvent === undefined ? undefined : { ...cut, at: cutEvent.at };
-    let begun = 0;
-    for (let index = last; index > 0; index -= 1) {
-      if (start[index]?.resumed === false) {
-        begun = index;
-        break;
-      }
-    }
-    const reset: Place =
-      compactedAt !== undefined && compactedAt.index >= begun
-        ? compactedAt
-        : begun > 0
-          ? { index: begun, n: 0 }
-          : origin;
-    return {
-      conversation: {
-        since:
-          compactedAt !== undefined && reset === compactedAt
-            ? compactedAt.at
-            : (start[reset.index]?.startedAt ?? first.startedAt),
-        from:
-          compactedAt !== undefined && reset === compactedAt
-            ? "compacted"
-            : reset === origin && fromStart
-              ? "kept"
-              : "begun",
-        sessions: last - reset.index + 1,
-      },
-      reset: { index: reset.index, n: reset.n },
-    };
-  };
-
-  /**
-   * The last turn the product counted after one place and up to another, or to the end, and
-   * the place of the `status` that counted it. A place that is a turn's boundary is that
-   * turn's end, which is the last where it was counted.
-   */
-  const countedIn = async (
-    from: Place,
-    to: Place | undefined,
-  ): Promise<{ readonly turn: CountedTurn; readonly place: Place } | undefined> => {
-    const COUNT = {
-      session: transcriptEvents.sessionId,
-      n: transcriptEvents.n,
-      at: transcriptEvents.at,
-      receivedAt: transcriptEvents.receivedAt,
-      ...COUNTS,
-    };
-    const end = to === undefined ? undefined : start[to.index];
-    const [itself] =
-      to === undefined || end === undefined || !isAfter(to, from)
-        ? []
-        : await db
-            .select(COUNT)
-            .from(transcriptEvents)
-            .where(
-              and(
-                eq(transcriptEvents.month, end.month),
-                eq(transcriptEvents.sessionId, end.id),
-                eq(transcriptEvents.n, to.n),
-                counted,
-              ),
-            );
-    const found = latest(
-      itself !== undefined
-        ? [itself]
-        : await db
-            .selectDistinctOn([transcriptEvents.sessionId], COUNT)
-            .from(transcriptEvents)
-            .where(and(within(start, from, to), counted))
-            .orderBy(transcriptEvents.sessionId, desc(transcriptEvents.n)),
-    );
-    const cost = found === undefined ? undefined : turnCost(costOf(found));
-    return found === undefined || cost === undefined
-      ? undefined
-      : {
-          turn: { at: found.at, received: found.receivedAt, ...cost },
-          place: { index: found.index, n: found.n },
-        };
-  };
-  /** A counted turn as a conversation counted from `reset` says it: with its context where it lies after that place. */
-  const standing = (
-    found: { readonly turn: CountedTurn; readonly place: Place },
-    reset: Place,
-  ): CountedTurn | undefined =>
-    isAfter(found.place, reset) ? found.turn : countedEarlier(found.turn);
-
-  /** The turns read from a turn's boundary, up to `until` where it is said. */
-  const readFrom = async (boundary: Place) => {
-    const midway = isAfter(boundary, origin);
-    const end = until !== undefined && isAfter(until, boundary) ? until : until && boundary;
-    const rows = await db
-      .select(COLUMNS)
-      .from(transcriptEvents)
-      .where(within(start, boundary, end))
-      .orderBy(asc(transcriptEvents.sessionId), asc(transcriptEvents.n));
-    const last = until === undefined ? undefined : start[until.index];
-    const tail =
-      end === undefined || end !== until || last === undefined
-        ? []
-        : await db
-            .select(COLUMNS)
-            .from(transcriptEvents)
-            .where(
-              and(
-                eq(transcriptEvents.month, last.month),
-                eq(transcriptEvents.sessionId, last.id),
-                gt(transcriptEvents.n, until.n),
-                eq(kind, "tool_call"),
-                sql`${data}->>'parent' is not null`,
-                // A call under one of a later turn's own is that turn's, which is not read.
-                sql`not exists (select 1 from ${transcriptEvents} as later where later.month = ${transcriptEvents.month} and later.session_id = ${transcriptEvents.sessionId} and later.n > ${until.n} and later.kind = 'tool_call' and later.data->>'parent' is null and later.data->>'id' = ${data}->>'parent')`,
-              ),
-            )
-            .orderBy(asc(transcriptEvents.n));
-    // What came after the last turn read, to the event the next one begins with: how long
-    // sub-agents went on past it (ADR-0332).
-    const beyond =
-      end === undefined || end !== until || last === undefined
-        ? []
-        : await db
-            .select(COLUMNS)
-            .from(transcriptEvents)
-            .where(
-              and(
-                eq(transcriptEvents.month, last.month),
-                eq(transcriptEvents.sessionId, last.id),
-                gt(transcriptEvents.n, until.n),
-                sql`${transcriptEvents.n} <= coalesce((select min(next.n) from ${transcriptEvents} as next where next.month = ${last.month} and next.session_id = ${last.id} and next.n > ${until.n} and next.data->>'parent' is null and (next.kind in ('assistant', 'thinking', 'tool_call', 'tool_result') or (next.kind in ('wake', 'person') and next.data->>'unread' is distinct from 'true') or (next.kind = 'status' and (next.data ? 'woken' or next.data->>'limit' = 'back' or next.data->>'cut' = 'back')))), 2147483647)`,
-              ),
-            )
-            .orderBy(asc(transcriptEvents.n));
-    const eventsOf = eventsBySession(rows);
-    const tailOf = eventsBySession(tail);
-    const beyondOf = eventsBySession(beyond);
-    // The calls above the boundary that a sub-agent's call below names: of a turn before it,
-    // the one before a compaction among them, which the whole conversation read counts it to.
-    const head = start[boundary.index];
-    const calls =
-      boundary.n === 0 || head === undefined
-        ? []
-        : (
-            await db.execute<{ id: string }>(sql`
-              select distinct ${data}->>'id' as id from ${transcriptEvents}
-              where ${transcriptEvents.month} = ${head.month} and ${transcriptEvents.sessionId} = ${head.id}
-                and ${transcriptEvents.n} <= ${boundary.n}
-                and ${kind} = 'tool_call' and ${data}->>'id' is not null
-                and exists (select 1 from ${transcriptEvents} as below where below.month = ${head.month}
-                  and below.session_id = ${head.id} and below.n > ${boundary.n} and below.kind = 'tool_call'
-                  and below.data->>'parent' = ${data}->>'id')`)
-          ).rows.map((row) => row.id);
-    // The sub-agents at work in the background at the boundary: told to go on, and not said to
-    // have ended by then. A few rows of the session, read in one pass over it.
-    const running = new Set<string>();
-    if (boundary.n > 0 && head !== undefined) {
-      const said = await db
-        .select({
-          goesOn: sql<boolean>`(${goesOn})`,
-          id: sql<string | null>`${data}->>'id'`,
-          parent: sql<string | null>`${data}->>'parent'`,
-        })
-        .from(transcriptEvents)
-        .where(
-          and(
-            eq(transcriptEvents.month, head.month),
-            eq(transcriptEvents.sessionId, head.id),
-            lte(transcriptEvents.n, boundary.n),
-            or(goesOn, sql`(${kind} = 'status' and ${data} ? 'over')`),
-          ),
-        )
-        .orderBy(asc(transcriptEvents.n));
-      for (const { goesOn: on, id, parent } of said) {
-        if (on && id !== null) {
-          running.add(id);
-        } else if (!on && parent !== null) {
-          running.delete(parent);
-        }
-      }
-    }
-    return readTurns(
-      start.slice(boundary.index, (end?.index ?? start.length - 1) + 1).map((session) => ({
-        session: {
-          id: session.id,
-          startedAt: session.startedAt,
-          ended: session.endedAt !== null,
-          resumed: session.resumed,
-        } satisfies TurnSession,
-        events: eventsOf.get(session.id) ?? [],
-        after: tailOf.get(session.id),
-        beyond: beyondOf.get(session.id),
-      })),
-      fromStart,
-      {
-        conversation: midway ? (await conversationAt(boundary)).conversation : undefined,
-        calls,
-        running: [...running],
-      },
-    );
-  };
-
-  const inPage = (turn: ReadTurn) =>
-    turn.received >= page.since && (page.before === undefined || turn.received < page.before);
-  /** The turns asked for of those read from a boundary, the newest first, and how many of them make the page. */
-  const pageFrom = async (from: Place) => {
-    const read = await readFrom(from);
-    const asked = read.turns.filter(inPage).reverse();
-    // With the last of the `limit`, the turns the console received in the same moment.
-    let count = Math.min(page.limit, asked.length);
-    const moment = asked[count - 1]?.received.getTime();
-    while (count < asked.length && asked[count]?.received.getTime() === moment) {
-      count += 1;
-    }
-    return { boundary: from, read, asked, count };
-  };
-  // From the boundary that leaves the page and a turn more. Where the page's last moment
-  // reaches the oldest turn read, more turns of that moment may lie before the boundary: a
-  // batch holds no more events than `MAX_TRANSCRIPT_BATCH`, so a boundary that leaves as many
-  // turns more shows where the moment begins. Where the turns after a boundary are fewer than
-  // its count said, which a `status` that ended no turn would make, or the moment is not seen
-  // whole even so, from the boundary before `since`.
-  let found = await pageFrom(await boundaryLeaving(page.limit));
-  const whole = () =>
-    found.boundary === sinceBoundary ||
-    (found.asked.length > page.limit && found.count < found.asked.length);
-  if (!whole() && found.asked.length > page.limit) {
-    found = await pageFrom(await boundaryLeaving(page.limit + MAX_TRANSCRIPT_BATCH));
-  }
-  if (!whole()) {
-    found = await pageFrom(sinceBoundary);
-  }
-  const { read, boundary, asked } = found;
-  const shown = asked.slice(0, found.count);
+  const { turns, more } = await turnsAsked(database, sessions, page);
   const numbers = [
     ...new Set(
-      shown.flatMap((turn) =>
+      turns.flatMap((turn) =>
         turn.woke.flatMap((signal) => (signal.number === undefined ? [] : [signal.number])),
       ),
     ),
@@ -737,108 +454,331 @@ export async function readAccountTurns(
   // Whether each signal waited (ADR-0214) and whose word it was is the signal's record, not the
   // transcript's.
   const recorded = await signalsRecorded(db, personId, numbers);
-  // The conversation at the end: as the turns read leave it, or summed past them.
-  const end = until === undefined ? undefined : await conversationAt(undefined);
-  const conversation: ReadConversation | undefined =
-    end === undefined ? read.conversation : { ...end.conversation, last: undefined };
-  if (conversation !== undefined) {
-    // The last turn counted, looked for from the end back: past the turns read, among them,
-    // between where the conversation is read from and them, then before that. Each says its
-    // context where it lies after the place the conversation at the end is counted from
-    // (ADR-0270).
-    const past =
-      until === undefined || end === undefined ? undefined : await countedIn(until, undefined);
-    if (past !== undefined && end !== undefined) {
-      conversation.last = standing(past, end.reset);
-    } else if (read.conversation?.last !== undefined) {
-      // The turns read leave it as the conversation stood at their end: what began anew or
-      // was compacted after `until` is not among them.
-      conversation.last =
-        until !== undefined && end !== undefined && isAfter(end.reset, until)
-          ? countedEarlier(read.conversation.last)
-          : read.conversation.last;
-    } else {
-      const between = isAfter(boundary, origin) ? await countedIn(origin, boundary) : undefined;
-      conversation.last =
-        between !== undefined
-          ? standing(between, (end ?? (await conversationAt(undefined))).reset)
-          : // Before where the conversation is read from: of a conversation before, or of
-            // before the compaction the read begins after.
-            countedEarlier(
-              await countedBefore(
-                database,
-                sessions.slice(0, sessions.indexOf(start[0] ?? first)),
-                { session: start[0], upTo: after, reach: page.reach },
-              ),
-            );
-    }
-    if (conversation.last !== undefined && conversation.last.received < page.reach) {
-      conversation.last = undefined;
-    }
-  }
   return {
-    turns: shown.map((turn) => ({
+    turns: turns.map((turn) => ({
       ...turn,
       woke: turn.woke.map((signal) => {
         const of = signal.number === undefined ? undefined : recorded.get(signal.number);
         return { ...signal, waited: of?.waits ?? false, sender: of?.sender };
       }),
     })),
-    more: asked.length > shown.length,
-    conversation,
+    more,
+    conversation: await conversationOf(database, sessions, page.reach),
   };
 }
 
-/**
- * The last turn the product counted before what was read: of the session read from, up to the
- * turn's boundary it was read after, then of each session before it, the latest first, as far
- * back as `reach`. Each is read from its last event back, and the first found ends the read.
- */
-async function countedBefore(
+/** The turns a page asks for, the newest first, and whether there are more before them. */
+async function turnsAsked(
   database: Database,
-  earlier: readonly {
-    readonly id: string;
-    readonly month: string;
-    readonly lastEventAt: Date | null;
-  }[],
-  from: {
-    readonly session: { readonly id: string; readonly month: string } | undefined;
-    readonly upTo: number;
-    readonly reach: Date;
-  },
-): Promise<CountedTurn | undefined> {
-  const asked = [
-    ...(from.session === undefined || from.upTo === 0
-      ? []
-      : [{ ...from.session, upTo: from.upTo as number | undefined }]),
-    ...earlier
-      .filter((session) => session.lastEventAt !== null && session.lastEventAt >= from.reach)
-      .reverse()
-      .map((session) => ({ ...session, upTo: undefined })),
-  ];
-  for (const session of asked) {
-    const [found] = await drizzleOf(database)
-      .select({
-        at: transcriptEvents.at,
-        receivedAt: transcriptEvents.receivedAt,
-        ...COUNTS,
-      })
-      .from(transcriptEvents)
-      .where(
-        and(
-          eq(transcriptEvents.month, session.month),
-          eq(transcriptEvents.sessionId, session.id),
-          session.upTo === undefined ? undefined : lte(transcriptEvents.n, session.upTo),
-          completed,
-          sql`${data} ? 'read'`,
-        ),
+  sessions: readonly Listed[],
+  page: TurnsPage,
+): Promise<{ readonly turns: readonly ReadTurn[]; readonly more: boolean }> {
+  const NONE = { turns: [], more: false };
+  const heardFrom = (moment: Date) =>
+    sessions.findIndex((session) => session.lastEventAt !== null && session.lastEventAt >= moment);
+  /** The place before the first event of a session that was received from a moment on. */
+  const placeOf = async (index: number, moment: Date): Promise<Place> => {
+    const session = sessions[index];
+    if (session !== undefined && session.startedAt >= moment) {
+      return { index, n: 0 };
+    }
+    const n = session && (await firstReceivedFrom(database, session, moment));
+    return { index, n: n === undefined ? (session?.events ?? 0) : n - 1 };
+  };
+  const reached = heardFrom(page.since);
+  const oldest = sessions[reached];
+  if (oldest === undefined) {
+    return NONE;
+  }
+  // The turn's end before `since`, or where its session begins: a turn is of one session, and
+  // none that began before that end is asked for.
+  const since = await placeOf(reached, page.since);
+  const floor: Place = {
+    index: reached,
+    n: since.n === 0 ? 0 : ((await turnEnd(database, oldest, "up to", since.n)) ?? 0),
+  };
+  // Where what is asked for ends, and where the turn under way there does: the first turn's end
+  // from there on, or its session's. None is under way where one ended just there.
+  const beyond = page.before === undefined ? -1 : heardFrom(page.before);
+  const newest = sessions[beyond];
+  const end: Place =
+    page.before === undefined || newest === undefined
+      ? { index: sessions.length - 1, n: sessions.at(-1)?.events ?? 0 }
+      : await placeOf(beyond, page.before);
+  if (!isAfter(end, floor)) {
+    return NONE;
+  }
+  const until: Place =
+    newest === undefined || end.n === 0
+      ? end
+      : {
+          index: beyond,
+          n: (await turnEnd(database, newest, "from", end.n)) ?? newest.events,
+        };
+
+  /** Where turns completed between two places, in order. */
+  const endsBetween = async (from: Place, to: Place): Promise<Place[]> => {
+    const db = drizzleOf(database);
+    const places: Place[] = [];
+    const indexOf = new Map(sessions.map((session, index) => [session.id, index]));
+    for (const some of stretches(sessions, from, to, Number.POSITIVE_INFINITY)) {
+      const each = some.map((one) =>
+        db
+          .select({ session: transcriptEvents.sessionId, n: transcriptEvents.n })
+          .from(transcriptEvents)
+          .where(and(inStretch(one), sql`${mark} in ('counted', 'completed')`)),
+      );
+      const [first, second, ...others] = each;
+      if (first !== undefined) {
+        const rows = second === undefined ? await first : await unionAll(first, second, ...others);
+        places.push(...rows.map((row) => ({ index: indexOf.get(row.session) ?? -1, n: row.n })));
+      }
+    }
+    return places.sort((one, other) => one.index - other.index || one.n - other.n);
+  };
+
+  /**
+   * A turn's boundary to read from: the end of a turn, or the beginning of a session, that leaves
+   * so many completed turns before the page's end, or `floor` where fewer are left. It lies no
+   * more than `most` events back, unless not one boundary does, and says where that bound cut it short.
+   */
+  const boundaryLeaving = async (
+    turns: number,
+    most: number,
+  ): Promise<{ readonly place: Place; readonly short: boolean }> => {
+    // Looked for among so many events as the turns may hold, and among four times as many where
+    // they hold more.
+    for (let events = Math.min(turns * 50, most); ; events *= 4) {
+      const from = placeBefore(sessions, end, events, floor);
+      const ends = await endsBetween(from, end);
+      const place = ends.at(-1 - turns);
+      if (place !== undefined) {
+        return { place, short: false };
+      }
+      if (isAt(from, floor)) {
+        return { place: floor, short: false };
+      }
+      if (events >= most) {
+        const begun: Place = from.n === 0 ? from : { index: from.index + 1, n: 0 };
+        const [first = begun] = ends;
+        const least = isAfter(first, begun) ? begun : first;
+        if (isAfter(end, least)) {
+          return { place: least, short: true };
+        }
+      } else if (events * 4 > most) {
+        events = most / 4;
+      }
+    }
+  };
+
+  /** The turns read from a turn's boundary, to the end of the one under way where the page ends. */
+  const readFrom = async (boundary: Place): Promise<readonly ReadTurn[]> => {
+    const eventsOf = new Map<string, TurnEvent[]>();
+    for (const some of stretches(sessions, boundary, until, EVENTS_A_READ)) {
+      await readInto(database, eventsOf, some);
+    }
+    const head = sessions[boundary.index];
+    const last = sessions[until.index];
+    const midway =
+      boundary.n === 0 || head === undefined
+        ? undefined
+        : await midwayAt(database, head, boundary.n, eventsOf.get(head.id) ?? []);
+    const past =
+      last === undefined || until.n === last.events
+        ? undefined
+        : await goneOnPast(database, last, until.n, eventsOf.get(last.id) ?? []);
+    return readTurns(
+      sessions.slice(boundary.index, until.index + 1).map((session) => ({
+        session: { id: session.id, ended: session.endedAt !== null },
+        events: eventsOf.get(session.id) ?? [],
+        ...(session === last ? past : {}),
+      })),
+      midway,
+    );
+  };
+
+  // From the boundary that leaves the page and a turn more. The turns received in the oldest
+  // moment read may have others of that moment before the boundary, which are on no other page:
+  // they are shown where everything was read, and otherwise from a boundary further back, unless
+  // the page went through as many events as it may and has others to show.
+  let most = TURNS_EVENTS_A_PAGE;
+  for (let turns = page.limit + 1; ; turns *= 4) {
+    const { place, short } = await boundaryLeaving(turns, most);
+    const asked = (await readFrom(place))
+      .filter(
+        (turn) =>
+          turn.received >= page.since && (page.before === undefined || turn.received < page.before),
       )
-      .orderBy(desc(transcriptEvents.n))
-      .limit(1);
-    const cost = found === undefined ? undefined : turnCost(costOf(found));
-    if (found !== undefined && cost !== undefined) {
-      return { at: found.at, received: found.receivedAt, ...cost };
+      .reverse();
+    const momentOfTurn = (index: number) => asked[index]?.received.getTime();
+    let whole = asked.length;
+    if (!isAt(place, floor)) {
+      while (whole > 0 && momentOfTurn(whole - 1) === momentOfTurn(asked.length - 1)) {
+        whole -= 1;
+      }
+    }
+    let count = Math.min(page.limit, asked.length);
+    while (count < asked.length && momentOfTurn(count) === momentOfTurn(count - 1)) {
+      count += 1;
+    }
+    if (count <= whole || (short && whole > 0)) {
+      const shown = asked.slice(0, Math.min(count, whole));
+      return { turns: shown, more: asked.length > shown.length };
+    }
+    if (short) {
+      most *= 4;
     }
   }
-  return undefined;
+}
+
+/** The calls named by what sub-agents did among some events, but for those made among them. */
+function callsAbove(events: readonly TurnEvent[]): string[] {
+  const made = new Set(events.flatMap((event) => event.call ?? []));
+  return [
+    ...new Set(
+      events.flatMap(({ kind: what, parent }) =>
+        what === "tool_call" && parent !== undefined && !made.has(parent) ? [parent] : [],
+      ),
+    ),
+  ];
+}
+
+/**
+ * What of a session lies before a turn's boundary in it that the turns after are read with: the
+ * sub-agents at work in the background there, told to go on and not said to have ended by then;
+ * and of the calls the events read name and do not hold, those made before it. Each is, where a
+ * sub-agent went on, which may have called others; where none did, one that called something then.
+ */
+async function midwayAt(
+  database: Database,
+  session: Listed,
+  n: number,
+  read: readonly TurnEvent[],
+): Promise<TurnsMidway> {
+  const db = drizzleOf(database);
+  const told = await eventsWhere(
+    database,
+    session,
+    and(marked("background"), lte(transcriptEvents.n, n)),
+  );
+  const running = [...goingOn(new Set(), told)];
+  const named = callsAbove(read);
+  if (named.length === 0 || running.length > 0) {
+    return { calls: named, running };
+  }
+  const { rows } = await db.execute<{ call: string }>(sql`
+    select asked.call from unnest(${sql.param(named)}::text[], ${sql.param(named.map(callMark))}::text[]) as asked(call, mark)
+    where exists (select 1 from ${transcriptEvents} where ${ofSession(session)}
+      and ${mark} = asked.mark and ${lte(transcriptEvents.n, n)})`);
+  return { calls: rows.map((row) => row.call), running };
+}
+
+/**
+ * What of a session goes on past the last turn read from it: the events up to the one the next
+ * turn begins with, which say how long sub-agents were at work there (ADR-0332); and the calls
+ * its turns' sub-agents make from there on, and those that these start, however much later.
+ */
+async function goneOnPast(
+  database: Database,
+  session: Listed,
+  n: number,
+  read: readonly TurnEvent[],
+): Promise<{ readonly after: readonly TurnEvent[]; readonly beyond: readonly TurnEvent[] }> {
+  const beyond: TurnEvent[] = [];
+  // A turn follows another at once as a rule, and what sub-agents do for hours between is not little.
+  for (let low = n, some = 100; low < session.events; some = EVENTS_A_READ) {
+    const high = Math.min(session.events, low + some);
+    const events = await eventsWhere(
+      database,
+      session,
+      and(gt(transcriptEvents.n, low), lte(transcriptEvents.n, high)),
+    );
+    const next = events.findIndex(beginsTurn);
+    beyond.push(...(next === -1 ? events : events.slice(0, next + 1)));
+    low = next === -1 ? high : session.events;
+  }
+  const after: TurnEvent[] = [];
+  const made = new Set(read.flatMap((event) => event.call ?? []));
+  const named = read.flatMap((event) => (event.starts ? event.call : event.parent) ?? []);
+  const asked = new Set(named.filter((call) => made.has(call)));
+  let calls = [...asked];
+  while (calls.length > 0) {
+    const events = await eventsWhere(
+      database,
+      session,
+      and(sql`${mark} = any(${sql.param(calls.map(callMark))}::text[])`, gt(transcriptEvents.n, n)),
+    );
+    after.push(...events);
+    calls = events
+      .flatMap((event) => (event.starts ? (event.call ?? []) : []))
+      .filter((call) => !asked.has(call));
+    for (const call of calls) {
+      asked.add(call);
+    }
+  }
+  return { after: after.sort((one, other) => one.n - other.n), beyond };
+}
+
+/**
+ * The account's conversation as it stands: since when it is counted, its last compaction or the
+ * beginning of the session that began it, as far back as the database keeps; through how many
+ * sessions; and the last turn the product counted, no older than `reach`, with its context where
+ * it lies after that place (ADR-0270). Whether it does is told by where the turn lies among the
+ * events and never by its moment: a turn's moment is its runner's clock, and the moment a session
+ * began the console's.
+ */
+async function conversationOf(
+  database: Database,
+  sessions: readonly Listed[],
+  reach: Date,
+): Promise<ReadConversation | undefined> {
+  const db = drizzleOf(database);
+  let begun = sessions.length - 1;
+  while (begun > 0 && sessions[begun]?.resumed === true) {
+    begun -= 1;
+  }
+  const session = sessions[begun];
+  if (session === undefined) {
+    return undefined;
+  }
+  const eventAt = async (place: Place) => {
+    const of = sessions[place.index];
+    const [found] =
+      of === undefined
+        ? []
+        : await db
+            .select({
+              at: transcriptEvents.at,
+              receivedAt: transcriptEvents.receivedAt,
+              ...COUNTS,
+            })
+            .from(transcriptEvents)
+            .where(and(ofSession(of), eq(transcriptEvents.n, place.n)));
+    return found;
+  };
+  const cutAt = await lastMarked(database, sessions.slice(begun), "compacted");
+  const reset: Place =
+    cutAt === undefined ? { index: begun, n: 0 } : { index: begun + cutAt.index, n: cutAt.n };
+  const compacted = cutAt === undefined ? undefined : await eventAt(reset);
+  // Only in the sessions something was heard of since: an older turn is none the asker reads.
+  const heard = sessions.findIndex(
+    ({ lastEventAt }) => lastEventAt !== null && lastEventAt >= reach,
+  );
+  const found =
+    heard === -1 ? undefined : await lastMarked(database, sessions.slice(heard), "counted");
+  const place = found === undefined ? undefined : { index: heard + found.index, n: found.n };
+  const counted = place === undefined ? undefined : await eventAt(place);
+  const cost = counted === undefined ? undefined : turnCost(costOf(counted));
+  let last: CountedTurn | undefined;
+  if (place !== undefined && counted !== undefined && cost !== undefined) {
+    const turn = { at: counted.at, received: counted.receivedAt, ...cost };
+    last =
+      counted.receivedAt < reach ? undefined : isAfter(place, reset) ? turn : countedEarlier(turn);
+  }
+  return {
+    since: compacted?.at ?? session.startedAt,
+    from: compacted !== undefined ? "compacted" : session.resumed ? "kept" : "begun",
+    sessions: sessions.length - reset.index,
+    last,
+  };
 }

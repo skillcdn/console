@@ -1,0 +1,390 @@
+import { randomUUID } from "node:crypto";
+import process from "node:process";
+import { type SQL, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDatabase, type Database, drizzleOf } from "../client.js";
+import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../testing.js";
+import { ensureMonths, eventsReceivedBefore, firstReceivedFrom } from "./transcript.js";
+import { type AccountTurns, readAccountTurns, TURNS_EVENTS_A_PAGE } from "./transcript-turns.js";
+import { ensureWorkspace } from "./workspaces.js";
+
+// What a page of an agent account's turns costs the database (ADR-0233): what the page holds, and
+// neither the weeks after it nor the months its conversation goes back. Counted in blocks, by the
+// database's own count of them, on a history with a long session, and never by a clock. And what
+// follows of it: a page whose turns hold more than one goes through ends sooner and says so, and
+// no turn is on two pages or on none.
+
+const NOW = new Date("2031-03-29T00:00:00.000Z");
+const [EARLIER, MONTH] = ["2031-02", "2031-03"] as const;
+const SECOND = 1_000;
+const DAY = 86_400 * SECOND;
+/** The events of a turn: what woke it, calls and their answers, and that it completed. */
+const A_TURN = 125;
+const daysAgo = (days: number): Date => new Date(NOW.getTime() - days * DAY);
+
+let shared: TestDatabase;
+/** One connection, whose own count of the blocks it went through is asked for on it. */
+let one: Database;
+let workspaceId: string;
+
+const run = async (what: SQL) => await drizzleOf(one).execute(what);
+
+async function account(): Promise<string> {
+  const id = randomUUID();
+  await run(sql`
+    insert into people (id, workspace_id, kind, host, login, status, deactivated_at, erased_at)
+    values (${id}, ${workspaceId}, 'agent', 'gh', ${id}, 'deactivated', now(), now())`);
+  return id;
+}
+
+interface Session {
+  readonly id: string;
+  readonly month: string;
+  readonly personId: string;
+  readonly startedAt: Date;
+  readonly events: number;
+}
+
+/** A session of so many events, a second apart, each received as it happened; `kind` and `data` say what the event `n` is, a turn's of `A_TURN` where they are left out. */
+async function session(
+  personId: string,
+  startedAt: Date,
+  events: number,
+  options: {
+    readonly month?: string;
+    readonly resumed?: boolean;
+    readonly kind?: SQL;
+    readonly data?: SQL;
+    readonly received?: SQL;
+  } = {},
+): Promise<Session> {
+  const id = randomUUID();
+  const month = options.month ?? MONTH;
+  const place = sql`(n - 1) % ${sql.raw(String(A_TURN))}`;
+  const last = sql.raw(String(A_TURN - 1));
+  const kind =
+    options.kind ??
+    sql`case when ${place} = 0 then 'wake' when ${place} = ${last} then 'status' when ${place} % 2 = 1 then 'tool_call' else 'tool_result' end`;
+  const data =
+    options.data ??
+    sql`case when ${place} = 0 then '{}' when ${place} = ${last} then '{"turn":"completed","read":1000,"cached":900,"written":10,"context":500}'
+      else json_build_object('id', 'c' || (n - 1 + ${place} % 2), 'tool', 'Read')::text end`;
+  const received = options.received ?? sql`0`;
+  if (month !== "2031-01") {
+    await run(sql`
+      insert into transcript.events (month, session_id, n, person_id, kind, at, received_at, text, data, files)
+      select ${month}, ${id}, n, ${personId}, ${kind}, ${startedAt}::timestamptz + n * interval '1 second',
+        ${startedAt}::timestamptz + n * interval '1 second' + (${received}) * interval '1 second', repeat('a', 200), (${data})::jsonb, '[]'
+      from generate_series(1, ${sql.raw(String(events))}) as n`);
+  }
+  const endedAt = new Date(startedAt.getTime() + (events + 1) * SECOND);
+  await run(sql`
+    insert into transcript.sessions (id, workspace_id, person_id, month, started_at, product, resumed, machine, events, last_event_at, ended_at, ended)
+    values (${id}, ${workspaceId}, ${personId}, ${month}, ${startedAt}, '{}', ${options.resumed ?? false}, '{}', ${events}, ${endedAt}, ${endedAt}, 'stopped')`);
+  return { id, month, personId, startedAt, events };
+}
+
+const read = async (
+  personId: string,
+  page: { readonly since: Date; readonly before?: Date | undefined; readonly limit?: number },
+): Promise<AccountTurns> =>
+  await readAccountTurns(one, personId, {
+    since: page.since,
+    before: page.before,
+    limit: page.limit ?? 200,
+    reach: daysAgo(30),
+  });
+
+/** How many blocks of the transcript's tables and indexes the connection went through so far. */
+async function blocks(): Promise<number> {
+  await run(sql`select pg_stat_force_next_flush()`);
+  const { rows } = await run(sql`
+    select sum(coalesce(heap_blks_read, 0) + coalesce(heap_blks_hit, 0) + coalesce(idx_blks_read, 0)
+      + coalesce(idx_blks_hit, 0))::float8 as blocks
+    from pg_statio_all_tables where schemaname = 'transcript'`);
+  return Number(rows[0]?.blocks);
+}
+async function costOf<T>(what: () => Promise<T>): Promise<{ answer: T; cost: number }> {
+  const before = await blocks();
+  const answer = await what();
+  return { answer, cost: (await blocks()) - before };
+}
+
+/** The moment the event `n` of a session was received. */
+const momentOf = (of: Session, n: number) => new Date(of.startedAt.getTime() + n * SECOND);
+
+beforeAll(async () => {
+  shared = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+  one = createDatabase({
+    connectionString: shared.connectionString,
+    maxConnections: 1,
+    connectTimeoutMs: 60_000,
+  });
+  workspaceId = (await ensureWorkspace(one, { name: "Acme", now: NOW })).id;
+  await ensureMonths(one, [EARLIER, MONTH]);
+  for (const month of [EARLIER, MONTH]) {
+    // Cleaned up by the test alone, whose blocks would else be counted with those of a read.
+    await run(
+      sql.raw(
+        `alter table transcript.events_${month.replace("-", "_")} set (autovacuum_enabled = false)`,
+      ),
+    );
+  }
+}, 120_000);
+afterAll(async () => {
+  await one?.close();
+  await shared?.drop();
+});
+
+describe("what a page of turns costs", () => {
+  /** Turns asked for of either account, and how many events they hold. */
+  const TURNS = 20;
+  let little: Session;
+  let long: Session;
+  /** The page's turns in the long session: after so many events of it, and before so many. */
+  const BEFORE = 160 * A_TURN;
+  const AFTER = 400 * A_TURN;
+
+  beforeAll(async () => {
+    little = await session(await account(), daysAgo(20), TURNS * A_TURN);
+    const noor = await account();
+    // The conversation began a month before, was compacted there, and went on for a session as long.
+    await session(noor, daysAgo(40), 160 * A_TURN, {
+      month: EARLIER,
+      kind: sql`case when n = 5000 then 'status' when n % 100 = 1 then 'wake' when n % 100 = 0 then 'status' else 'assistant' end`,
+      data: sql`case when n = 5000 then '{"compacted":"true"}' when n % 100 = 0 then '{"turn":"completed","read":"7"}' else '{}' end`,
+    });
+    long = await session(noor, daysAgo(20), BEFORE + TURNS * A_TURN + AFTER, { resumed: true });
+    await run(sql`vacuum analyze transcript.events`);
+  }, 120_000);
+
+  const pageOf = (of: Session, after: number) =>
+    read(of.personId, {
+      since: momentOf(of, after + 1),
+      before: momentOf(of, after + TURNS * A_TURN + 1),
+    });
+
+  it("is what the page holds, whatever came before it and after it", async () => {
+    const alone = await costOf(() => pageOf(little, 0));
+    const amid = await costOf(() => pageOf(long, BEFORE));
+    expect(alone.answer.turns).toHaveLength(TURNS);
+    expect(amid.answer.turns).toHaveLength(TURNS);
+    expect(amid.answer.turns[0]).toMatchObject({
+      session: long.id,
+      n: BEFORE + (TURNS - 1) * A_TURN + 1,
+      tools: (A_TURN - 1) / 2,
+      read: 1_000,
+    });
+    // Twenty-five times as many events lie about it: some searches by an index more, and no scan.
+    expect(amid.cost).toBeLessThan(alone.cost + 300);
+  });
+
+  it("is found by the index of the events that mark a turn, whose words the queries say", async () => {
+    const searched = async () =>
+      Number(
+        (
+          await run(sql`
+            select sum(idx_scan)::float8 as scans from pg_stat_all_indexes
+            join pg_index on pg_index.indexrelid = pg_stat_all_indexes.indexrelid
+            where schemaname = 'transcript' and starts_with(relname, 'events_') and indpred is not null and indkey[0] = 1`)
+        ).rows[0]?.scans,
+      );
+    await blocks();
+    const before = await searched();
+    await pageOf(long, BEFORE);
+    await blocks();
+    // Where the page begins and ends, the conversation's last compaction and its last count, and more.
+    expect((await searched()) - before).toBeGreaterThanOrEqual(5);
+  });
+
+  it("is nothing much for a stretch without a turn, however much came after", async () => {
+    const quiet = await costOf(() =>
+      read(long.personId, { since: daysAgo(30), before: daysAgo(21) }),
+    );
+    expect(quiet.answer).toMatchObject({ turns: [], more: false });
+    expect(quiet.cost).toBeLessThan(60);
+  });
+
+  it("says the conversation as it stands, which goes back further than the page", async () => {
+    const { conversation } = await pageOf(long, BEFORE);
+    expect(conversation).toEqual({
+      since: new Date(daysAgo(40).getTime() + 5_000 * SECOND),
+      from: "compacted",
+      sessions: 2,
+      last: {
+        at: momentOf(long, long.events),
+        received: momentOf(long, long.events),
+        read: 1_000,
+        cached: 900,
+        written: 10,
+        context: 500,
+      },
+    });
+  });
+
+  it("holds as many events as a page goes through at the most, and says that there are more", async () => {
+    const all: string[] = [];
+    let before: Date | undefined;
+    let pages = 0;
+    for (;;) {
+      const { answer, cost } = await costOf(() =>
+        read(long.personId, { since: long.startedAt, before }),
+      );
+      pages += 1;
+      all.push(...answer.turns.map((turn) => `${turn.session} ${turn.n}`));
+      // Two hundred turns are asked for, and hold more than a page goes through.
+      expect(answer.turns.length).toBeLessThanOrEqual(TURNS_EVENTS_A_PAGE / A_TURN);
+      expect(cost).toBeLessThan(TURNS_EVENTS_A_PAGE / 4);
+      before = answer.turns.at(-1)?.received;
+      if (!answer.more) {
+        break;
+      }
+      expect(answer.turns.length).toBeGreaterThan(100);
+    }
+    expect(pages).toBeGreaterThan(3);
+    // Every turn of the session once, the newest first.
+    expect(all).toEqual(
+      Array.from(
+        { length: long.events / A_TURN },
+        (_, turn) => `${long.id} ${long.events - (turn + 1) * A_TURN + 1}`,
+      ),
+    );
+  });
+});
+
+describe("a page of turns that are not like others", () => {
+  it("shows a turn that holds more events than a page goes through, whole", async () => {
+    const events = TURNS_EVENTS_A_PAGE + 5_000;
+    const [end, second] = [events + 2 * A_TURN, events + A_TURN].map((n) => sql.raw(String(n)));
+    const giant = await session(await account(), daysAgo(9), events + 2 * A_TURN, {
+      kind: sql`case when n in (1, ${sql.raw(String(events + 1))}, ${second} + 1) then 'wake' when n in (${sql.raw(String(events))}, ${second}, ${end}) then 'status' else 'tool_call' end`,
+      data: sql`case when n in (${sql.raw(String(events))}, ${second}, ${end}) then '{"turn":"completed"}' else '{}' end`,
+    });
+    const pages: (readonly (readonly number[])[])[] = [];
+    for (let before: Date | undefined, more = true; more; ) {
+      const page = await read(giant.personId, { since: giant.startedAt, before });
+      pages.push(page.turns.map((turn) => [turn.n, turn.tools]));
+      before = page.turns.at(-1)?.received;
+      more = page.more;
+    }
+    expect(pages).toEqual([
+      // The page went through as many events as it may, and says that there is more.
+      [[events + A_TURN + 1, A_TURN - 2]],
+      [
+        [events + 1, A_TURN - 2],
+        [1, events - 2],
+      ],
+    ]);
+  });
+
+  it("is full where the product said again and again that a turn completed, and none was under way", async () => {
+    // A turn of four events, and then sixteen times that one completed.
+    const again = await session(await account(), daysAgo(8), 60 * 20, {
+      kind: sql`case (n - 1) % 20 when 0 then 'wake' when 1 then 'tool_call' when 2 then 'tool_result' else 'status' end`,
+      data: sql`case when (n - 1) % 20 > 2 then '{"turn":"completed","read":"5"}' else '{}' end`,
+    });
+    const page = await read(again.personId, { since: again.startedAt, limit: 30 });
+    expect(page.turns.map((turn) => turn.n)).toEqual(
+      Array.from({ length: 30 }, (_, turn) => (59 - turn) * 20 + 1),
+    );
+    expect(page.more).toBe(true);
+  });
+
+  it("counts to a turn what its sub-agents called long after it, and what those they started did", async () => {
+    // The first turn starts a sub-agent that goes on in the background, two hundred turns past it.
+    const at = (n: number) => sql.raw(String(n));
+    const late = 200 * A_TURN + 10;
+    const some = await session(await account(), daysAgo(7), 202 * A_TURN, {
+      kind: sql`case when n = 3 or n in (${at(late)}, ${at(late + 1)}, ${at(late + 2)}) then 'tool_call' when n = 4 then 'tool_result'
+        when (n - 1) % ${at(A_TURN)} = 0 then 'wake' when n % ${at(A_TURN)} = 0 then 'status' else 'assistant' end`,
+      data: sql`case when n = 3 then '{"id":"first","starts":"Explore"}' when n = 4 then '{"id":"first","background":"true"}'
+        when n = ${at(late)} then '{"id":"second","starts":"Explore","parent":"first"}'
+        when n = ${at(late + 1)} then '{"id":"x","parent":"second"}' when n = ${at(late + 2)} then '{"id":"y","parent":"second"}'
+        when n % ${at(A_TURN)} = 0 then '{"turn":"completed"}' else '{}' end`,
+    });
+    const page = await read(some.personId, {
+      since: some.startedAt,
+      before: momentOf(some, 2 * A_TURN + 1),
+    });
+    expect(page.turns.map((turn) => [turn.n, turn.tools, turn.subagentTools])).toEqual([
+      [A_TURN + 1, 0, 0],
+      [1, 1, 3],
+    ]);
+    // Beside the turn they were called in, they are not that one's.
+    const newest = await read(some.personId, {
+      since: momentOf(some, 200 * A_TURN + 1),
+    });
+    expect(newest.turns.map((turn) => turn.subagentTools)).toEqual([0, 0]);
+  });
+
+  it("takes a call by a name of any length, which an index would not", async () => {
+    // Longer than an entry of an index may be, and nothing that packs smaller.
+    const name = Array.from({ length: 120 }, () => randomUUID()).join("");
+    const odd = await session(await account(), daysAgo(6), 6, {
+      kind: sql`(array['wake', 'tool_call', 'tool_call', 'tool_call', 'status', 'status'])[n]`,
+      data: sql`case n when 2 then json_build_object('id', ${name}::text, 'starts', 'Explore')::text
+        when 3 then json_build_object('id', 'a', 'parent', ${name}::text)::text when 4 then json_build_object('id', 'b', 'parent', ${name}::text)::text
+        when 5 then '{"turn":"completed"}' else '{}' end`,
+    });
+    const { turns } = await read(odd.personId, { since: odd.startedAt });
+    expect(turns.map((turn) => [turn.tools, turn.subagentTools])).toEqual([[1, 2]]);
+  });
+
+  it("says that a conversation began before what is kept, where the session it began in is put away", async () => {
+    const mira = await account();
+    // Its month has no partition here: put away.
+    await session(mira, daysAgo(60), 100, { month: "2031-01" });
+    const kept = await session(mira, daysAgo(5), A_TURN, { resumed: true });
+    expect((await read(mira, { since: daysAgo(30) })).conversation).toMatchObject({
+      from: "kept",
+      since: kept.startedAt,
+      sessions: 1,
+    });
+  });
+});
+
+describe("where a moment lies in a session", () => {
+  it("is found where the clocks of the console's processes lie apart, as a look at every event finds it", async () => {
+    // A minute apart at the most, and each event by another process than the one before it.
+    const some = await session(await account(), daysAgo(4), 700, {
+      received: sql`(n * 7919) % 59 - 29`,
+    });
+    const record = {
+      ...some,
+      startedAt: some.startedAt,
+      lastEventAt: new Date(NOW.getTime()),
+    } as unknown as Parameters<typeof eventsReceivedBefore>[1];
+    const { rows } = await run(sql`
+      select n, extract(epoch from received_at) * 1000 as at from transcript.events
+      where session_id = ${some.id} order by n`);
+    const received = rows.map((row) => ({ n: Number(row.n), at: Number(row.at) }));
+    for (let second = -40; second < 760; second += 23) {
+      const moment = momentOf(some, second);
+      const first = received.find(({ at }) => at >= moment.getTime())?.n;
+      const last = received.findLast(({ at }) => at < moment.getTime())?.n ?? 0;
+      expect([second, await firstReceivedFrom(one, some, moment)]).toEqual([second, first]);
+      if (second > 0) {
+        expect([second, await eventsReceivedBefore(one, record, [moment])]).toEqual([
+          second,
+          [last],
+        ]);
+      }
+    }
+  });
+
+  it("is found in a few blocks of a long session", async () => {
+    const some = await session(await account(), daysAgo(3), 40_000, {
+      kind: sql`'assistant'`,
+      data: sql`'{}'`,
+    });
+    const record = {
+      ...some,
+      lastEventAt: momentOf(some, some.events),
+    } as unknown as Parameters<typeof eventsReceivedBefore>[1];
+    const { answer, cost } = await costOf(() =>
+      eventsReceivedBefore(one, record, [momentOf(some, 10_000), momentOf(some, 30_000)]),
+    );
+    expect(answer).toEqual([9_999, 29_999]);
+    expect(cost).toBeLessThan(400);
+  });
+});

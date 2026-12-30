@@ -70,8 +70,11 @@ Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transc
 The console reads an agent account's turns off its transcript from kinds, facts and moments alone, and nothing a turn said, thought or was told: what each was handed, how long it ran, the tools it called and what it cost (ADR-0265).
 A word of the runner's own that began a turn is named first among what the turn was handed, as a source of its own, so that it is told from a turn the product began by itself.
 One route answers it to whoever reads the transcript, as far back as they read it (ADR-0230); the command and the Turns view of the account's page read that route and sum what they read, so that a person and an agent who supervise one account speak of the same figures.
+A page costs what it holds, however long ago: only its own turns' events are read, so many at the most, and what tells of a turn or a conversation from afar is found by an index of those events alone (ADR-0285); a read past its time all the same says so, as no fault.
 Why: the console is measured by what it costs an agent account to be told and to read (ADR-0213), which is argued from counts; the transcript holds what a turn was, in order, for every runner that ever ran.
-Rejected: a new conversation begun by the runner past a size, a bound that cuts wherever the work stands; the counts sent in the heartbeat, a second channel for a part of the transcript; sums answered by the console for a stretch, a second read of what the page reads to list its turns; a field of a turn for the runner, a second way to say what it was handed;
+A page of weeks ago read every event since, forty times what it held, and a few at once ran into a statement's time; the index adds a twentieth to a write.
+Rejected: a row a turn, folded as events come, wrong after a late event or a new rule of what a turn is; a new conversation begun by the runner past a size, a bound that cuts wherever the work stands;
+the counts sent in the heartbeat, a second channel for a part of the transcript; sums answered by the console for a stretch, a second read of what the page reads to list its turns; a field of a turn for the runner, a second way to say what it was handed;
 the turns under the list of sessions, since a conversation runs through several sessions and a stretch through several conversations.
 Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessions and the transcript"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages".
 

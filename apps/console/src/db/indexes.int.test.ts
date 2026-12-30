@@ -1,7 +1,8 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BUILT_INDEXES, buildIndexes } from "./indexes.js";
+import { BUILT_INDEXES, BUILT_PARTITIONED_INDEXES, buildIndexes } from "./indexes.js";
 import { migrateDatabase } from "./migrate.js";
+import { ensureMonths } from "./queries/transcript.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
 // The indexes `migrate` builds beside a running console, after the migrations (ADR-0285): built
@@ -152,5 +153,102 @@ describe("the indexes built beside a running console", () => {
     expect(runs.map((run) => run.indexes.failed)).toEqual([[], []]);
     expect(runs.flatMap((run) => run.indexes.built)).toEqual([NAME]);
     expect(await indexOf(client)).toMatchObject({ valid: true });
+  });
+});
+
+describe("the index of a table that is partitioned, built a partition at a time", () => {
+  const MARKS = "events_marks_idx";
+  const own = (month: string) => `events_${month}_${MARKS}`;
+  /** The index of the table and each partition's own, by whose it is, with whether it is valid. */
+  const marks = async (client: Client): Promise<Record<string, boolean>> => {
+    const { rows } = await client.query<{ on: string; valid: boolean }>(
+      `select indrelid::regclass::text as on, indisvalid as valid from pg_index
+       where indexrelid = to_regclass($1) or indexrelid in (select inhrelid from pg_inherits where inhparent = to_regclass($1))`,
+      [`transcript.${MARKS}`],
+    );
+    return Object.fromEntries(rows.map((row) => [row.on, row.valid]));
+  };
+  const EACH = {
+    "transcript.events": true,
+    "transcript.events_2031_01": true,
+    "transcript.events_2031_02": true,
+  };
+
+  it("is there before any month is, and a month made since has its own", async () => {
+    expect(BUILT_PARTITIONED_INDEXES.map((index) => index.name)).toEqual([MARKS]);
+    const client = await connect();
+    expect(await marks(client)).toEqual({ "transcript.events": true });
+    await ensureMonths(testDatabase.database, ["2031-01", "2031-02"]);
+    expect(await marks(client)).toEqual(EACH);
+  });
+
+  it("is built beside the writers of every month there is", async () => {
+    const client = await connect();
+    await client.query(`drop index transcript.${MARKS}`);
+    const writer = await connect();
+    await writer.query("begin");
+    await writer.query("lock table transcript.events_2031_01 in row exclusive mode");
+    const run = migrateDatabase(testDatabase.connectionString);
+    await until(async () => {
+      const { rows } = await client.query<{ waiting: string | null }>(
+        "select wait_event as waiting from pg_stat_activity where datname = current_database() and state = 'active' and query like 'create index concurrently%'",
+      );
+      return rows[0]?.waiting === "virtualxid";
+    });
+    const next = await connect();
+    await next.query("begin");
+    await next.query("lock table transcript.events in row exclusive mode nowait");
+    await next.query("commit");
+    await writer.query("commit");
+    expect((await run).indexes).toEqual({ built: [MARKS], failed: [] });
+    expect(await marks(client)).toEqual(EACH);
+    const again = await migrateDatabase(testDatabase.connectionString);
+    expect(again.indexes).toEqual({ built: [], failed: [] });
+  });
+
+  it("goes on from where a build ended halfway, and from one that could not have a month", async () => {
+    const client = await connect();
+    await client.query(`drop index transcript.${MARKS}`);
+    const holder = await connect();
+    await holder.query("begin");
+    await holder.query("lock table transcript.events_2031_02 in share mode");
+    const builder = await connect();
+    expect(await buildIndexes(builder, "200ms")).toEqual({
+      built: [],
+      failed: [{ name: MARKS, reason: "canceling statement due to lock timeout" }],
+    });
+    await holder.query("commit");
+    expect(await marks(client)).toEqual({
+      "transcript.events": false,
+      "transcript.events_2031_01": true,
+    });
+    // And what a build leaves whose session ended within it: the month's own, marked not valid.
+    await client.query(`create index ${own("2031_02")} on transcript.events_2031_02 (n)`);
+    await client.query(
+      "update pg_index set indisvalid = false where indexrelid = to_regclass($1)",
+      [`transcript.${own("2031_02")}`],
+    );
+    const run = await migrateDatabase(testDatabase.connectionString);
+    expect(run.indexes).toEqual({ built: [MARKS], failed: [] });
+    expect(await marks(client)).toEqual(EACH);
+    const { rows } = await client.query<{ shape: string }>(
+      "select pg_get_indexdef(to_regclass($1)) as shape",
+      [`transcript.${own("2031_02")}`],
+    );
+    expect(rows[0]?.shape).toContain("month, session_id, ");
+  });
+
+  it("is given to a month that was put away before there was one, as it is brought back", async () => {
+    const client = await connect();
+    await client.query("alter table transcript.events detach partition transcript.events_2031_01");
+    await client.query(`drop index transcript.${own("2031_01")}`);
+    expect(await marks(client)).toEqual({
+      "transcript.events": true,
+      "transcript.events_2031_02": true,
+    });
+    await client.query(
+      "alter table transcript.events attach partition transcript.events_2031_01 for values in ('2031-01')",
+    );
+    expect(await marks(client)).toEqual(EACH);
   });
 });

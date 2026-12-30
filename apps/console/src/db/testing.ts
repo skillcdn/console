@@ -48,7 +48,7 @@ function templateName(): string {
       .sort()
       .map((file) => `${MIGRATIONS}/${file}`),
     `${MIGRATIONS}/meta/_journal.json`,
-    ...["./migrate.ts", "./indexes.ts"].map((file) =>
+    ...["./migrate.ts", "./indexes.ts", "./transcript-marks.ts"].map((file) =>
       fileURLToPath(new URL(file, import.meta.url)),
     ),
   ];

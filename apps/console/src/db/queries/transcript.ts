@@ -7,7 +7,22 @@ import {
   TRANSCRIPT_INLINE_BYTES,
   type TranscriptKind,
 } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import type { KeptBytes } from "../../picture-bytes.js";
 import { type BlobStore, isMonth } from "../../ports/blob-store.js";
@@ -1059,43 +1074,88 @@ export async function eventsReceivedBefore(
   session: SessionRecord,
   moments: readonly Date[],
 ): Promise<number[]> {
-  const answers = moments.map((moment) =>
-    session.events === 0 || session.startedAt >= moment
-      ? 0
-      : session.lastEventAt !== undefined && session.lastEventAt < moment
-        ? session.events
-        : undefined,
-  );
-  const asked = moments.filter((_, index) => answers[index] === undefined);
-  if (asked.length === 0) {
-    return answers.map((answer) => answer ?? 0);
-  }
-  const [row] = await drizzleOf(database)
-    .select(
-      Object.fromEntries(
-        asked.map((moment, index) => [
-          `before${index}`,
-          sql<number>`coalesce(max(${transcriptEvents.n}) filter (where ${transcriptEvents.receivedAt} < ${moment.toISOString()}::timestamptz), 0)`.mapWith(
-            Number,
+  const answers: number[] = [];
+  for (const moment of moments) {
+    if (session.events === 0 || session.startedAt >= moment) {
+      answers.push(0);
+    } else if (session.lastEventAt !== undefined && session.lastEventAt < moment) {
+      answers.push(session.events);
+    } else {
+      const near = placeNear(session, new Date(moment.getTime() + CLOCKS_APART_MS));
+      const [found] = await drizzleOf(database)
+        .select({ n: transcriptEvents.n })
+        .from(transcriptEvents)
+        .where(
+          and(
+            eq(transcriptEvents.month, session.month),
+            eq(transcriptEvents.sessionId, session.id),
+            lte(transcriptEvents.n, near),
+            lt(transcriptEvents.receivedAt, moment),
           ),
-        ]),
-      ),
-    )
+        )
+        .orderBy(desc(transcriptEvents.n))
+        .limit(1);
+      answers.push(found?.n ?? 0);
+    }
+  }
+  return answers;
+}
+
+/** The number of the first event of the session the console received from the moment on, or nothing where it received none. */
+export async function firstReceivedFrom(
+  database: Database,
+  session: Pick<SessionRecord, "id" | "month" | "events">,
+  moment: Date,
+): Promise<number | undefined> {
+  const near = placeNear(session, new Date(moment.getTime() - CLOCKS_APART_MS));
+  const [found] = await drizzleOf(database)
+    .select({ n: transcriptEvents.n })
     .from(transcriptEvents)
     .where(
-      and(eq(transcriptEvents.month, session.month), eq(transcriptEvents.sessionId, session.id)),
-    );
-  let next = 0;
-  return answers.map((answer) => {
-    if (answer !== undefined) {
-      return answer;
-    }
-    const found = row?.[`before${next}`];
-    next += 1;
-    // What could not be read is older: nothing of it is read.
-    return typeof found === "number" && Number.isInteger(found) ? found : session.events;
-  });
+      and(
+        eq(transcriptEvents.month, session.month),
+        eq(transcriptEvents.sessionId, session.id),
+        gt(transcriptEvents.n, near),
+        gte(transcriptEvents.receivedAt, moment),
+      ),
+    )
+    .orderBy(asc(transcriptEvents.n))
+    .limit(1);
+  return found?.n;
 }
+
+/**
+ * How far the clocks of two processes of one console may lie apart, and a batch wait for the one
+ * before it: a session's events are received in the order of their numbers but for that much.
+ */
+const CLOCKS_APART_MS = 60_000;
+
+/**
+ * The number of an event of a session, or 0, that was received before a moment where the next was
+ * not: found by halves, a search by the key for each, sixteen for sixty thousand events. Where
+ * the events are not quite in the order they were received in, those up to there were received
+ * less than `CLOCKS_APART_MS` after the moment, and those past it no more than that before it.
+ */
+const placeNear = (
+  session: Pick<SessionRecord, "id" | "month" | "events">,
+  moment: Date,
+): SQL => sql`(
+  with recursive halves(low, high) as (
+    select 0, ${session.events}::int + 1
+    union all
+    select case when probe.early then probe.middle else low end,
+      case when probe.early then high else probe.middle end
+    from halves cross join lateral (
+      select (low + high) / 2 as middle, coalesce((
+        select ${transcriptEvents.receivedAt} < ${moment.toISOString()}::timestamptz from ${transcriptEvents}
+        where ${eq(transcriptEvents.month, session.month)} and ${eq(transcriptEvents.sessionId, session.id)}
+          and ${transcriptEvents.n} = (low + high) / 2
+      ), true) as early
+    ) as probe
+    where high - low > 1
+  )
+  select max(low) from halves
+)`;
 
 /** The events of a session after a number, in order: a page of them, and whether there are more. */
 export async function listSessionEvents(

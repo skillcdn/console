@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { MARK_OF_EVENT } from "./transcript-marks.js";
 
 /**
  * An index `migrate` builds beside a running console, after the migrations, rather than in one
@@ -44,12 +45,45 @@ export const BUILT_INDEXES: readonly BuiltIndex[] = [
 ];
 
 /**
+ * An index of the same kind on a table that is partitioned, which PostgreSQL builds beside its
+ * writers a partition at a time and never whole: each partition's own is built `concurrently`
+ * and then made a part of the table's, which is an entry of the catalog and holds nothing. A
+ * partition made since has its own from the table (`ensureMonths`), and one brought back is
+ * given it as it is attached.
+ */
+export interface BuiltPartitionedIndex {
+  readonly schema: string;
+  readonly table: string;
+  /** Its name, in the table's schema; a partition's own is the partition's name and this behind it. */
+  readonly name: string;
+  /**
+   * What it is made with, behind the table's name. Written out whole, as nothing of it is a
+   * value. One that changes is another index, under another name.
+   */
+  readonly shape: string;
+}
+
+export const BUILT_PARTITIONED_INDEXES: readonly BuiltPartitionedIndex[] = [
+  {
+    // The events by which an account's turns, its conversation and its sub-agents are told, by
+    // what each says (ADR-0233): a page of turns from weeks ago went through every event since,
+    // and through every one of the conversation before it.
+    schema: "transcript",
+    table: "events",
+    name: "events_marks_idx",
+    shape: `using btree (month, session_id, ${MARK_OF_EVENT}, n) where ${MARK_OF_EVENT} is not null`,
+  },
+];
+
+/**
  * How long a build waits for a lock, the waits for the transactions under way among them: longer
  * than any transaction of the console's own that writes may last (the pool ends one idle for
  * thirty seconds), so that only something else holding the table makes a build give up, and the
  * next run of `migrate` builds it.
  */
 const BUILD_LOCK_WAIT = "60s";
+/** How long the entry of a partitioned table's index waits for the writers under way: those that come after stand behind it meanwhile. */
+const ENTRY_LOCK_WAIT = "2s";
 
 export interface IndexesBuilt {
   /** The indexes this run built, anew or again. */
@@ -59,7 +93,7 @@ export interface IndexesBuilt {
 }
 
 /**
- * Builds every index of `BUILT_INDEXES` that is missing, or that a build that ended halfway left
+ * Builds every index of `BUILT_INDEXES` and `BUILT_PARTITIONED_INDEXES` that is missing, or that a build that ended halfway left
  * not valid, on `client`, a connection outside any transaction that holds the migrations' lock, so
  * that no other run builds at the same time. One that fails is said, and the others are built: an
  * index is a way to read faster, and a run of the migrations that went through is not undone for it.
@@ -69,7 +103,9 @@ export async function buildIndexes(
   /** How long a build waits for a lock; shorter only in a test that sees one give up. */
   lockWait: string = BUILD_LOCK_WAIT,
 ): Promise<IndexesBuilt> {
-  await client.query("select set_config('lock_timeout', $1, false)", [lockWait]);
+  const wait = async (how: string) =>
+    await client.query("select set_config('lock_timeout', $1, false)", [how]);
+  await wait(lockWait);
   const built: string[] = [];
   const failed: { name: string; reason: string }[] = [];
   for (const index of BUILT_INDEXES) {
@@ -95,5 +131,73 @@ export async function buildIndexes(
       });
     }
   }
+  for (const index of BUILT_PARTITIONED_INDEXES) {
+    try {
+      if (await buildPartitioned(client, index, wait, lockWait)) {
+        built.push(index.name);
+      }
+    } catch (error) {
+      failed.push({
+        name: index.name,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+    await wait(lockWait);
+  }
   return { built, failed };
+}
+
+/** Builds what is missing of one partitioned table's index, and says whether anything was. */
+async function buildPartitioned(
+  client: Client,
+  index: BuiltPartitionedIndex,
+  wait: (how: string) => Promise<unknown>,
+  lockWait: string,
+): Promise<boolean> {
+  const named = (name: string) =>
+    `${client.escapeIdentifier(index.schema)}.${client.escapeIdentifier(name)}`;
+  const whole = named(index.name);
+  const there = await client.query<{ there: boolean }>(
+    "select to_regclass($1) is not null as there",
+    [whole],
+  );
+  let built = false;
+  if (there.rows[0]?.there !== true) {
+    // Of the table alone: no row is read, and it is not valid until every partition has its own.
+    await wait(ENTRY_LOCK_WAIT);
+    await client.query(
+      `create index ${client.escapeIdentifier(index.name)} on only ${named(index.table)} ${index.shape}`,
+    );
+    await wait(lockWait);
+    built = true;
+  }
+  const without = await client.query<{ name: string }>(
+    `select child.relname as name
+     from pg_inherits join pg_class child on child.oid = pg_inherits.inhrelid
+     where pg_inherits.inhparent = to_regclass($1) and not pg_inherits.inhdetachpending
+       and not exists (
+         select 1 from pg_inherits part join pg_index on pg_index.indexrelid = part.inhrelid
+         where part.inhparent = to_regclass($2) and pg_index.indrelid = child.oid)
+     order by child.relname`,
+    [named(index.table), whole],
+  );
+  for (const { name } of without.rows) {
+    const own = `${name}_${index.name}`;
+    const left = await client.query<{ valid: boolean }>(
+      "select indisvalid as valid from pg_index where indexrelid = to_regclass($1)",
+      [named(own)],
+    );
+    if (left.rows[0]?.valid === false) {
+      // Left by a build that ended halfway, as above.
+      await client.query(`drop index concurrently if exists ${named(own)}`);
+    }
+    if (left.rows[0]?.valid !== true) {
+      await client.query(
+        `create index concurrently ${client.escapeIdentifier(own)} on ${named(name)} ${index.shape}`,
+      );
+    }
+    await client.query(`alter index ${whole} attach partition ${named(own)}`);
+    built = true;
+  }
+  return built;
 }
