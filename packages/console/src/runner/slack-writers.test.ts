@@ -297,8 +297,8 @@ describe("the slack wake source", () => {
           .map((line) => line.replace(/^.* ago, from the member |, the message .*$/g, ""));
       };
       expect(await saysRead(reads(guests))).toEqual([
-        "U0FULL (a member of your workspace, no member the console knows)",
-        "U0FULL (a member of your workspace, no member the console knows)",
+        "U0FULL (a colleague: a full member of your Slack workspace, no member the console knows)",
+        "U0FULL (a colleague: a full member of your Slack workspace, no member the console knows)",
         "U0GUEST (no member the console knows)",
         "U0EXT (no member the console knows)",
       ]);

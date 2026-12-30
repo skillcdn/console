@@ -748,7 +748,8 @@ function accountOf(message: Written, home?: string): WakeAccount | undefined {
 }
 
 /** What a line says of a full member of the agent's own workspace the console knows nobody for (ADR-0373). */
-const OF_YOUR_WORKSPACE = " (a member of your workspace, no member the console knows)";
+const OF_YOUR_WORKSPACE =
+  " (a colleague: a full member of your Slack workspace, no member the console knows)";
 
 /**
  * Asks the console who wrote (ADR-0164), of so many messages at once, and answers what a line

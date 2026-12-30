@@ -161,7 +161,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     // A full member the console knows nobody for is a colleague, and is said so where the
     // messenger answered it (ADR-0373): said as a stranger, one was taken for somebody outside.
     expect(firstOf(one.raised[2])).toBe(
-      "A direct message at Slack, from the member U0FULL (a member of your workspace, no member the console knows), in the conversation D0FULL",
+      "A direct message at Slack, from the member U0FULL (a colleague: a full member of your Slack workspace, no member the console knows), in the conversation D0FULL",
     );
     // The messenger is asked whether someone is a guest only of an account the console knows
     // nobody for, in the agent's own workspace.

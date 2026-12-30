@@ -114,6 +114,6 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
 
   A wake carries such a word where a line of its source's own says of who wrote `(no member the console knows)`, `outside the console` or, of one the account takes so by its word of everyone the console can say nothing of, `taken as outside the console` (`carriesOutsider`).
   A message whose words say so of themselves is none; and where the console was told nothing of who wrote, or not asked in time, no line says it, so the runner does not either.
-  A full member of the agent's own Slack workspace whom the console knows nobody for is a colleague, and is said so: `(a member of your workspace, no member the console knows)`, where the source knows it by the writer's profile ([Messages of people outside](messenger-outsiders.md)).
+  A full member of the agent's own Slack workspace whom the console knows nobody for is a colleague, and is said so: `(a colleague: a full member of your Slack workspace, no member the console knows)`, where the source knows it by the writer's profile ([Messages of people outside](messenger-outsiders.md)).
   The moment is kept (`outside`) and the line said again as the one on a team's chat is, so an account no outsider writes to reads none of it.
   It names no page: the rest is in `references/woken-from-a-messenger.md` of the skill `running-an-agent`, which every other line on a wake leads to.

@@ -1023,7 +1023,7 @@ describe("how an account takes people outside its organization, as its runner sa
     for (const who of [
       " (@kim in the console, no supervisor of yours)",
       " (@kim at a.example, a member there, no supervisor of yours)",
-      " (a member of your workspace, no member the console knows)",
+      " (a colleague: a full member of your Slack workspace, no member the console knows)",
       "",
     ]) {
       expect(carriesOutsider(wake(line(who), { words: "Hi" })), who).toBe(false);
