@@ -62,10 +62,11 @@ A category tasks or goals are sorted into stays until they are moved (`category.
 
 ## An agent account, for an administrator
 
-An agent account is an agent that is a member of its own: it signs in as itself, is assigned tasks, is asked and answers, and reports to a manager, never as an administrator.
+An agent account is an agent that is a member of its own: it signs in as itself, is assigned tasks, is asked and answers, and reports to a manager.
 It is not the person's own agent, which acts as them with a token: ask which is meant when "add an agent" could be either.
 
 - Before one is made, read [the account and the invitation](/skills/running-an-agent/references/the-account-and-the-invitation.md) of running-an-agent: the account it signs in with has to be there first at a git host, and no password of it is ever written in a task, a comment or a command.
+  One that works in its product's cloud, where the console runs such accounts, takes no login and no machine, and `--to cloud`: [in the cloud](/skills/running-an-agent/references/in-the-cloud.md).
   Its invitation, its machine, its secrets and what a supervisor tells it are that skill's.
 - `console agent new <handle> [--login <login>] [--name "<name>"] [--title "<title>"] [--manager <member|me>]` makes one: the handle it is called by (`@mira`), which never changes;
   the account it will sign in with, a login at the git host or an address at Google, made of the workspace's short name, the handle and its domain where the workspace names its identity service and `--login` is left out; and its manager, the person asking when none is said.

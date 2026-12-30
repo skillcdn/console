@@ -67,26 +67,9 @@ Some routes need more than their row:
 ## The command
 
 `console plugins` and `console plugin <key> …` are two entries of the command's table; the command sends words and renders the generic shapes, and knows nothing of any plugin.
-`console help` gains one line: the plugins of this console, if any, are `console plugins`, and one of them `console plugin <key>`.
 
-| Command | Asks | Says |
-|---|---|---|
-| `plugins` | `GET /api/v1/plugins` | a line per plugin: key, name, version, state, the caller's roles, what the caller has to do in it first |
-| `plugin <key>` | `GET /api/v1/plugins/<key>` | the description and the agent note; its problems, a job that keeps failing among them; a line per command and query, its usage in brief, the positionals and the required flags, the rest as `[options]`, since an agent reads this whole at every first use; the skills (`console plugin <key> skills`); the board project, or while it has none the one `enable --board new` would make, with the mark the plugin names for it |
-| `plugin <key> help [<command>]` | the same | one command whole, in the form of `console help <command>`: the forms, every argument, the limits, the refusals; without a command, every one in the brief form |
-| `plugin <key> <command> [args] [--<flag> <value>]... [--file <path> \| -] [--run <id>] [--json]` | `POST .../files` where `--file` or `-`, then `POST .../invoke` with the words as typed, the handle, the project the command works in and the run named | the command's `text`, or its `data` with `--json`; a query's answer as JSON, a file it answers saved under its name; exit `0` |
-| `plugin <key> close-notice <notice>` | `GET /api/v1/plugins/<key>`, then `POST .../notices/<notice>/close` | that the [notice](notices.md) is closed for the caller, each item for the occasion it stands for, and what each said |
-| `plugin <key> records <collection> [<id>] [--where <field>=<value>]... [--search "<words>"] [--project <key>] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]` | `GET .../records/...` | the records, one a line, or one whole, or its versions |
-| `plugin <key> events [--kind <kind>] [--limit <n>] [--offset <n>]` | `GET .../events` | the plugin's events the caller may read ("REST": every one for an administrator; for anyone else those of the projects they may see, their own commands, and the console's word of the plugin), newest first, one a line: its number, when, its kind, who did it and through what, and what it says, the problem of a `plugin.failed`, the command and how it ended of a `plugin.command` |
-| `plugin <key> skills [--search "<words>"]`, `plugin <key> skill <path>` | `GET .../skills...` | as `console skills` and `console skill` |
-| `plugin <key> enable`, `disable`, `capabilities`, `settings`, `secret`, `grant`, `revoke` | the administrator's routes | what changed; [cli/plugins.md](../cli/plugins.md), "Commands for plugins", holds their forms and what each asks and prints |
-
-Some of these need more than their row:
-
-- `plugin <key>`: a line per job, how often it runs, how its last run went and since when it has failed, and when it runs next, where the console names them; the settings an agent should know.
-- `plugin <key> <command> [args] [--<flag> <value>]... [--file <path> | -] [--run <id>] [--json]`: it exits with `3` with `waiting`, printing the decision's id, the project it waits in and `console decision <id> --wait`, which reads the decision wherever it is, from a checkout bound to another project or none; `1` on a refusal, in the console's form.
-  `--json`, `--url`, `--account`, `--project`, `--file` and `--run` are the command's own wherever they stand; every other word is the plugin's.
-- `plugin <key> events [--kind <kind>] [--limit <n>] [--offset <n>]`: `--kind plugin.failed` for the failures alone, which is where a job's failure says why; a page of up to 100, 50 unless said; where the console answers none, `No event of <key> that you may read`, which says nothing of whether the plugin has others.
+What each form asks of the console and what it prints is in [the command line's specification](../cli/plugins.md), "Commands for plugins".
+Of a plugin's own command it exits with `0` where the plugin answered, with `3` where a decision waits (`waiting`), and with `1` on a refusal, in the console's form.
 
 The rules an agent reads carry the plugins:
 `GET /api/v1/rules` and `GET /api/v1/projects/<key>/rules` answer `plugins`, each with its `key`, `name`, `agentNote` and `description` by language and the caller's `roles` in it, and `console take` and `console rules` print, after what the project adds to the rules and before the rest,
