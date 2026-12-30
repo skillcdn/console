@@ -16,10 +16,41 @@ const anyObject = {
   },
 };
 
+/** What it notes of people, with a history: what a member's erasure must find its way through. */
+const notes = {
+  name: "notes",
+  schema: anyObject,
+  indexes: ["personId"],
+  search: ["name", "note"],
+  owner: "personId",
+  project: "none",
+  read: [],
+  readOwn: [],
+  history: true,
+};
+
 export default {
   pluginApi: 1,
-  collections: [],
+  collections: [notes],
   commands: {
+    note: command(
+      "Notes something of a member, and then something else in its place.",
+      { who: argument("person"), first: argument("text"), next: argument("text") },
+      async (ctx, args) => {
+        const { id: personId, login, name } = args.who;
+        const { id } = await ctx.records(notes).create({ personId, login, name, note: args.first });
+        await ctx.records(notes).update(id, { note: args.next });
+        return { text: "noted", data: { id } };
+      },
+    ),
+    away: command("Puts a note away.", { id: argument("text") }, async (ctx, args) => {
+      await ctx.records(notes).archive(args.id);
+      return { text: "away" };
+    }),
+    drop: command("Removes a note for good.", { id: argument("text") }, async (ctx, args) => {
+      await ctx.records(notes).remove(args.id);
+      return { text: "gone" };
+    }),
     peek: command(
       "Asks Leave for a person's balance, through its api.",
       { person: argument("text") },
@@ -226,8 +257,12 @@ export default {
       await leave.api.note({ title: `Noted ${event.data.requestId}` });
     },
     // That a member was erased reaches every plugin, whatever it may read (ADR-0352): this one
-    // reads no directory, and is told their id, by which it removes what it keeps of them.
+    // reads no directory, and is told their id, by which it removes what it keeps of them, as
+    // the specification shows it (docs/specs/plugins/events-hooks-and-jobs.md).
     "console:person.erased": async (ctx, event) => {
+      const where = { personId: event.data.personId };
+      const theirs = await ctx.records(notes).list({ where, archived: true });
+      for (const { id } of theirs.items) await ctx.records(notes).remove(id);
       await ctx.events.emit("erased", {
         personId: event.data.personId ?? null,
         login: event.data.login ?? null,

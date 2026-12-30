@@ -27,6 +27,19 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   A plugin with `notifications:read` hears, besides, the events of no project that members are told of, `plugin.notified`, `workspace.directory_changed`, `workspace.bound_near` and `workspace.notes_waiting`, with whom the console told ([Capabilities](capabilities.md)), so that a messenger's plugin can carry them; the people's and the agent accounts' events reach it by `people:read:all` alone.
   One people event reaches every plugin that names it, whatever else the plugin may read: `console:person.erased`, when an administrator erased a member ([ADR-0353](../../adr/workspace.md)), with `data.personId` and no name.
   A plugin that keeps data of a person removes it then, by that id: the console reaches none of a plugin's tables, and the member is found by no read afterwards.
+  Records go with `remove`, archived ones asked for too, page after page until none is left ([Records and SQL](records-and-sql.md#records)):
+
+  ```js
+  "console:person.erased": async (ctx, event) => {
+    const where = { personId: event.data.personId };
+    let theirs;
+    do {
+      theirs = await ctx.records(notes).list({ where, archived: true });
+      for (const { id } of theirs.items) await ctx.records(notes).remove(id);
+    } while (theirs.after !== null);
+  },
+  ```
+
   Delivery is at least once and in order: a handler that fails is retried five times with doubling backoff, then the event is skipped with a `plugin.failed` event; a handler has thirty seconds.
   A try in which the console itself could not make the event ready, or could not call the hook, counts as a try the hook failed, so that an event it can never deliver is skipped the same way and does not hold the plugin at it.
   An event waits, with no try counted, while the plugin's module is not loaded ([The host](host-and-lifecycle.md#the-host)): nobody was asked to handle it.

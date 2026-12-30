@@ -73,6 +73,48 @@ describe("createTestContext", () => {
     expect((await ctx.records(requests).list()).items).toHaveLength(1);
   });
 
+  it("removes a record for good, as the console does: its versions, its files and the links from and to it", async () => {
+    const ctx = createTestContext({ collections: [requests] });
+    const records = ctx.records(requests);
+    const asked = { personId: "p1", state: "requested", days: 2 } as const;
+    const { id } = await records.create(asked);
+    await records.update(id, { days: 3 });
+    await records.files(id).attach("handle-1");
+    const stays = await records.create(asked);
+    await records.link(stays.id, { kind: "record", collection: "requests", id });
+    await records.link(stays.id, { kind: "task", id: "t1" });
+    await records.archive(id);
+
+    await records.remove(id);
+
+    expect(await records.get(id)).toBeNull();
+    expect((await records.list({ archived: true })).items.map((item) => item.id)).toEqual([
+      stays.id,
+    ]);
+    expect(await records.links(stays.id)).toEqual([{ kind: "task", id: "t1" }]);
+    const gone = { code: "plugin.not_found" };
+    await expect(records.versions(id)).rejects.toMatchObject(gone);
+    await expect(records.files(id).list()).rejects.toMatchObject(gone);
+    await expect(records.update(id, { days: 4 })).rejects.toMatchObject(gone);
+    await expect(records.remove(id)).rejects.toMatchObject(gone);
+  });
+
+  it("goes on after the last page though its last record was removed meanwhile, as the console does", async () => {
+    const ctx = createTestContext({ collections: [requests] });
+    const records = ctx.records(requests);
+    for (const days of [4, 3, 2, 1]) {
+      await records.create({ personId: "p1", state: "requested", days });
+    }
+    for (const order of [undefined, { field: "days", descending: true }]) {
+      const first = await records.list({ limit: 2, order });
+      const last = first.items.at(-1);
+      await records.remove(last?.id ?? "");
+      const next = await records.list({ limit: 2, order, after: first.after ?? "" });
+      expect(next.items.map((item) => item.data.days)).toEqual(order === undefined ? [2, 1] : [1]);
+      expect(next.after).toBeNull();
+    }
+  });
+
   it.each([
     ["on one version", { baseVersion: 1 }],
     ["on no version, as each read the record it changes", undefined],

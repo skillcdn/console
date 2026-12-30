@@ -8,7 +8,7 @@ The last column is the reach of a plugin that turns out malicious and holds the 
 
 | Capability | Opens | Reach, if malicious |
 |---|---|---|
-| (none) | its own records, versions, links and events; its settings; its log | its own data, spoiled; the versions restore it |
+| (none) | its own records, versions, links and events; its settings; its log | its own data, spoiled, which the versions restore, or removed, which nothing does |
 | `files` | files on its records, within `PLUGIN_FILE_BYTES_AT_MOST` | storage filled to the bound |
 | `people:read` | the people the caller may see, as the person, and among them who was granted a role of the plugin (`ctx.console.people.granted(role)`) and, for a frame, their pictures | the names, logins and pictures its role holders may see anyway |
 | `people:read:all` | everyone, for `console` callers too, and in a person's call unless the read asks for the caller's own view (`seenByCaller`); and the workspace's people events | the directory, and when people come and go |

@@ -545,6 +545,49 @@ export class RecordStore {
     return this.setArchived(scope, id, false);
   }
 
+  /**
+   * Removes the records that `which` finds in the collection, for good, and answers their ids:
+   * whatever takes one away goes through here, but for a purge. Their versions, their files and
+   * their links go with them by the database's own keys; a link of another record to one, which no
+   * key holds, is taken away beside, whichever plugin made it. A file's bytes stay in the store,
+   * as those of a file taken off a record do.
+   *
+   * A link that another change holds is being taken away by it and is passed over: two records
+   * that link each other, removed at once, would each wait for the other's.
+   */
+  private async take(scope: RecordScope, which: SQL | undefined): Promise<string[]> {
+    return drizzleOf(this.database).transaction(async (tx) => {
+      const rows = await tx
+        .delete(pluginRecords)
+        .where(and(this.within(scope), which))
+        .returning({ id: pluginRecords.id });
+      const gone = rows.map((row) => row.id);
+      if (gone.length > 0) {
+        const toThem = tx
+          .select({ id: pluginLinks.id })
+          .from(pluginLinks)
+          .where(
+            and(
+              eq(pluginLinks.workspaceId, scope.workspaceId),
+              eq(pluginLinks.targetKind, "record"),
+              inArray(pluginLinks.targetId, gone),
+            ),
+          )
+          .for("update", { skipLocked: true });
+        await tx.delete(pluginLinks).where(inArray(pluginLinks.id, toThem));
+      }
+      return gone;
+    });
+  }
+
+  /** Removes one record for good, archived or not (`take`): how a plugin forgets a person. */
+  async remove(scope: RecordScope, id: string): Promise<void> {
+    const gone = UUID.test(id) ? await this.take(scope, eq(pluginRecords.id, id)) : [];
+    if (gone.length === 0) {
+      throw new PluginRefusal("plugin.not_found", `${scope.collection.name}: no record ${id}`);
+    }
+  }
+
   /** A page of the collection, in the order asked, from the cursor on. */
   async list(
     scope: RecordScope,
@@ -808,25 +851,41 @@ export class RecordStore {
     return { kind: target.kind, id: target.id, plugin: null, collection: null };
   }
 
-  async link(scope: RecordScope, id: string, target: LinkTarget): Promise<void> {
-    const record = await this.read(drizzleOf(this.database), scope, id);
-    if (record === undefined) {
+  /**
+   * Holds a record for what is written beside it, so that it is not removed before that stands;
+   * one that is being removed is waited for, and is not there then.
+   */
+  private async hold(tx: Transaction, scope: RecordScope, id: string): Promise<void> {
+    const [row] = UUID.test(id)
+      ? await tx
+          .select({ id: pluginRecords.id })
+          .from(pluginRecords)
+          .where(and(this.within(scope), eq(pluginRecords.id, id)))
+          .for("key share")
+      : [];
+    if (row === undefined) {
       throw new PluginRefusal("plugin.not_found", `${scope.collection.name}: no record ${id}`);
     }
-    const resolved = this.targetOf(target);
-    await drizzleOf(this.database)
-      .insert(pluginLinks)
-      .values({
-        workspaceId: scope.workspaceId,
-        pluginKey: scope.plugin,
-        recordId: id,
-        targetKind: resolved.kind,
-        targetId: resolved.id,
-        targetPlugin: resolved.plugin,
-        targetCollection: resolved.collection,
-        createdAt: this.clock.now(),
-      })
-      .onConflictDoNothing();
+  }
+
+  async link(scope: RecordScope, id: string, target: LinkTarget): Promise<void> {
+    await drizzleOf(this.database).transaction(async (tx) => {
+      await this.hold(tx, scope, id);
+      const resolved = this.targetOf(target);
+      await tx
+        .insert(pluginLinks)
+        .values({
+          workspaceId: scope.workspaceId,
+          pluginKey: scope.plugin,
+          recordId: id,
+          targetKind: resolved.kind,
+          targetId: resolved.id,
+          targetPlugin: resolved.plugin,
+          targetCollection: resolved.collection,
+          createdAt: this.clock.now(),
+        })
+        .onConflictDoNothing();
+    });
   }
 
   async unlink(scope: RecordScope, id: string, target: LinkTarget): Promise<void> {
@@ -1000,10 +1059,7 @@ export class RecordStore {
     const now = this.clock.now();
     return drizzleOf(this.database).transaction(async (tx) => {
       await this.refuseErased(tx, writer);
-      const record = await this.read(tx, scope, id);
-      if (record === undefined) {
-        throw new PluginRefusal("plugin.not_found", `${scope.collection.name}: no record ${id}`);
-      }
+      await this.hold(tx, scope, id);
       const [upload] = await tx
         .select()
         .from(pluginUploads)
@@ -1252,11 +1308,7 @@ export class RecordStore {
       const expired = rows.filter((row) => row.past === true).map((row) => row.id);
       if (expired.length > 0) {
         // Past again as it is removed, so that a record written since it was looked at stays.
-        const gone = await db
-          .delete(pluginRecords)
-          .where(and(this.within(scope), inArray(pluginRecords.id, expired), past))
-          .returning({ id: pluginRecords.id });
-        removed += gone.length;
+        removed += (await this.take(scope, and(inArray(pluginRecords.id, expired), past))).length;
       }
       const last = rows.at(-1);
       if (rows.length < batch || last === undefined || options.more?.() === false) {

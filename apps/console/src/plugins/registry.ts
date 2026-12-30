@@ -3614,6 +3614,9 @@ export class Plugins {
       case "restore":
         await store.restore(scope, text(rest[0], "id"));
         return null;
+      case "remove":
+        await store.remove(scope, text(rest[0], "id"));
+        return null;
       case "list":
         return store.list(scope, object(rest[0]) as RecordQuery);
       case "search":

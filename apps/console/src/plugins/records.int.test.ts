@@ -1,10 +1,11 @@
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type CollectionDescription,
   MAX_PLUGIN_RECORD_BYTES,
   type PluginRecord,
 } from "@skillcdn/console/plugin";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
 import { drizzleOf } from "../db/client.js";
@@ -318,6 +319,140 @@ describe("the record store", () => {
     });
   });
 
+  it("removes a record for good, with its versions, its files and the links from it and to it", async () => {
+    const own = { ...scope, plugin: "removing" };
+    const other = { ...scope, plugin: "beside", collection: notes };
+    const asked = { personId: alice.id, state: "requested", days: 1 };
+    const record = await store.create(own, { ...asked, reason: "Mira is away" }, {}, CONSOLE);
+    await store.update(own, record.id, { ...asked, reason: "removed" }, {}, CONSOLE);
+    const stays = await store.create(own, asked, {}, CONSOLE);
+    await store.update(own, stays.id, { ...asked, days: 2 }, {}, CONSOLE);
+    const handle = await store.upload(
+      workspaceId,
+      "removing",
+      alice.id,
+      new TextEncoder().encode("a note"),
+      "note.txt",
+      "text/plain",
+    );
+    const file = await store.attachFile(own, record.id, handle, {}, CONSOLE);
+    const task = { kind: "task" as const, id: "00000000-0000-7000-8000-00000000a002" };
+    const toIt = { kind: "record" as const, collection: "requests", id: record.id };
+    await store.link(own, record.id, task);
+    await store.link(own, stays.id, task);
+    await store.link(own, stays.id, toIt);
+    const beside = await store.create(other, { text: "x" }, {}, CONSOLE);
+    await store.link(other, beside.id, { ...toIt, plugin: "removing" });
+
+    await store.remove(own, record.id);
+
+    expect(await store.get(own, record.id)).toBeUndefined();
+    expect((await store.list(own, { archived: true })).items.map((item) => item.id)).toEqual([
+      stays.id,
+    ]);
+    expect(await store.fileOf(workspaceId, "removing", file.id)).toBeUndefined();
+    expect(await store.fileBytes(workspaceId, "removing")).toBe(0);
+    expect(await store.links(own, stays.id)).toEqual([task]);
+    expect(await store.links(other, beside.id)).toEqual([]);
+    const lines: string[] = [];
+    for await (const line of store.exportLines(workspaceId, "removing")) {
+      lines.push(line);
+    }
+    expect(lines.map((line) => (JSON.parse(line) as { type: string }).type)).toEqual([
+      "record",
+      "version",
+      "link",
+    ]);
+    expect(lines.join("")).not.toContain("Mira");
+    // The bytes stay in the store, named by no row, as those of a file taken off a record do.
+    expect(new TextDecoder().decode(await store.bytesOf(file.sha256))).toBe("a note");
+    // What is not there is answered as an update of it is.
+    const gone = { code: "plugin.not_found", message: `requests: no record ${record.id}` };
+    await expect(store.update(own, record.id, asked, {}, CONSOLE)).rejects.toMatchObject(gone);
+    await expect(store.remove(own, record.id)).rejects.toMatchObject(gone);
+  });
+
+  it("removes an archived record, and none of another plugin or collection by its id", async () => {
+    const own = { ...scope, plugin: "removing-archived" };
+    const asked = { personId: alice.id, state: "requested", days: 1 };
+    const record = await store.create(own, asked, {}, CONSOLE);
+    await store.archive(own, record.id);
+    for (const elsewhere of [
+      { ...own, plugin: "another" },
+      { ...own, collection: { ...requests, name: "drafts" } },
+    ]) {
+      await expect(store.remove(elsewhere, record.id)).rejects.toMatchObject({
+        code: "plugin.not_found",
+      });
+    }
+    await expect(store.remove(own, "no id at all")).rejects.toMatchObject({
+      code: "plugin.not_found",
+    });
+    expect(await store.get(own, record.id)).toBeDefined();
+    await store.remove(own, record.id);
+    expect(await store.get(own, record.id)).toBeUndefined();
+  });
+
+  it("removes a record while another it links, and that links it, is being removed", async () => {
+    const own = { ...scope, plugin: "both-at-once" };
+    const asked = { personId: alice.id, state: "requested", days: 1 };
+    const one = await store.create(own, asked, {}, CONSOLE);
+    const two = await store.create(own, asked, {}, CONSOLE);
+    await store.link(own, one.id, { kind: "record", collection: "requests", id: two.id });
+    await store.link(own, two.id, { kind: "record", collection: "requests", id: one.id });
+    let removed: Promise<unknown> = Promise.resolve();
+    await drizzleOf(testDatabase.database).transaction(async (tx) => {
+      await tx.delete(pluginRecords).where(eq(pluginRecords.id, two.id));
+      removed = store.remove(own, one.id).then(() => "removed");
+      // Were it to wait for the other's link, the other would wait for its own in turn.
+      expect(await Promise.race([removed, sleep(5_000, "waits")])).toBe("removed");
+    });
+    await removed;
+    expect(await store.count(workspaceId, "both-at-once")).toBe(0);
+  });
+
+  it("finds no record to link or to put a file on that is removed at that moment", async () => {
+    const own = { ...scope, plugin: "racing" };
+    const asked = { personId: alice.id, state: "requested", days: 1 };
+    const upload = () =>
+      store.upload(
+        workspaceId,
+        "racing",
+        alice.id,
+        new TextEncoder().encode("late"),
+        "late.txt",
+        "text/plain",
+      );
+    for (const late of [
+      async (id: string) => {
+        await store.link(own, id, { kind: "task", id: "00000000-0000-7000-8000-00000000a003" });
+      },
+      async (id: string) => {
+        await store.attachFile(own, id, await upload(), {}, CONSOLE);
+      },
+    ]) {
+      const record = await store.create(own, asked, {}, CONSOLE);
+      let met: Promise<unknown> = Promise.resolve();
+      await drizzleOf(testDatabase.database).transaction(async (tx) => {
+        await tx.delete(pluginRecords).where(eq(pluginRecords.id, record.id));
+        met = late(record.id).then(
+          () => "took it",
+          (error: unknown) => error,
+        );
+        // Until the other waits for the row this one took away.
+        await expect
+          .poll(async () => {
+            const waiting = await tx.execute<{ count: number }>(
+              sql`select count(*)::int as count from pg_locks where not granted and pid <> pg_backend_pid()`,
+            );
+            return waiting.rows[0]?.count;
+          })
+          .toBeGreaterThan(0);
+      });
+      expect(await met).toMatchObject({ code: "plugin.not_found" });
+    }
+  });
+
   it("reads for a person by their roles and within the projects they see", async () => {
     const own = { ...scope, plugin: "visibility" };
     const mine = await store.create(
@@ -524,10 +659,15 @@ describe("the record store", () => {
     // Thirty days before noon is noon of 2026-10-09: an instant later that day stays.
     const edge = await store.create(own, { sentOn: "2026-10-09T13:00:00Z" }, {}, CONSOLE);
     const fresh = await store.create(own, { sentOn: "2026-11-01" }, {}, CONSOLE);
+    await store.link(own, fresh.id, { kind: "record", collection: "deliveries", id: old.id });
+    await store.link(own, fresh.id, { kind: "record", collection: "deliveries", id: edge.id });
     // What does not read as a day is kept, never guessed at.
     const odd = await store.create(own, { sentOn: "yesterday" }, {}, CONSOLE);
     expect(await store.sweepExpired(own, now)).toBe(1);
     expect(await store.get(own, old.id)).toBeUndefined();
+    expect(await store.links(own, fresh.id)).toEqual([
+      { kind: "record", collection: "deliveries", id: edge.id },
+    ]);
     expect(await store.get(own, edge.id)).toBeDefined();
     expect(await store.get(own, fresh.id)).toBeDefined();
     expect(await store.get(own, odd.id)).toBeDefined();

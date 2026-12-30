@@ -343,22 +343,34 @@ function memoryRecords<T extends Record<string, unknown>>(
     }
     return found;
   };
+  type Place = readonly [value: WhereScalar | undefined, id: string];
   const page = (records: PluginRecord<T>[], query: RecordQuery): RecordPage<T> => {
     const limit = Math.min(Math.max(query.limit ?? PLUGIN_LIST_LIMIT, 1), PLUGIN_LIST_LIMIT);
     const field = query.order?.field;
     if (field !== undefined) {
       indexed(field);
     }
-    const sorted = [...records].sort((a, b) => {
-      const order = field === undefined ? 0 : compare(fieldOf(a, field), fieldOf(b, field));
+    const placeOf = (record: PluginRecord<T>): Place => [
+      field === undefined ? null : (fieldOf(record, field) ?? null),
+      record.id,
+    ];
+    const between = (a: Place, b: Place): number => {
+      const order = compare(a[0], b[0]);
       const signed = query.order?.descending === true ? -order : order;
-      return signed !== 0 ? signed : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-    const start =
-      query.after === undefined ? 0 : sorted.findIndex((record) => record.id === query.after) + 1;
-    const items = sorted.slice(start, start + limit);
+      return signed !== 0 ? signed : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0;
+    };
+    // From the place the cursor names on, as the console reads it: the record that stood there
+    // may be removed by now.
+    const from = query.after === undefined ? undefined : (JSON.parse(query.after) as Place);
+    const left = [...records]
+      .sort((a, b) => between(placeOf(a), placeOf(b)))
+      .filter((record) => from === undefined || between(placeOf(record), from) > 0);
+    const items = left.slice(0, limit);
     const last = items.at(-1);
-    return { items, after: start + limit < sorted.length && last !== undefined ? last.id : null };
+    return {
+      items,
+      after: left.length > limit && last !== undefined ? JSON.stringify(placeOf(last)) : null,
+    };
   };
   const visible = (query: RecordQuery): PluginRecord<T>[] =>
     [...kept().values()]
@@ -480,6 +492,13 @@ function memoryRecords<T extends Record<string, unknown>>(
     async restore(id) {
       const entry = one(id);
       entry.record = { ...entry.record, archivedAt: null };
+    },
+    async remove(id) {
+      one(id);
+      kept().delete(id);
+      for (const entry of [...store.collections.values()].flatMap((all) => [...all.values()])) {
+        entry.links = entry.links.filter((link) => link.kind !== "record" || link.id !== id);
+      }
     },
     async list(query = {}) {
       return page(visible(query), query);

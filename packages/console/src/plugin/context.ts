@@ -195,8 +195,15 @@ export interface PluginRecords<T = Record<string, unknown>> {
     patch: Partial<T>,
     options?: { readonly baseVersion?: number },
   ): Promise<PluginRecord<T>>;
+  /** Puts the record away: out of the lists, with everything kept of it, until `restore`. */
   archive(id: string): Promise<void>;
   restore(id: string): Promise<void>;
+  /**
+   * Removes the record for good, archived or not: its versions, its files, its links and those of
+   * other records to it. How a plugin forgets a person it is told was erased, since what an
+   * `update` takes out of a record stays in the version before.
+   */
+  remove(id: string): Promise<void>;
   list(query?: RecordQuery): Promise<RecordPage<T>>;
   search(
     words: string,

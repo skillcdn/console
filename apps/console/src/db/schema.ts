@@ -2709,8 +2709,8 @@ export const pluginKeyedSecrets = pgTable(
  * collection's schema in the plugin's thread on every write; `search_text` is what the
  * collection's search fields held at the write, which the database indexes; `project_id` is the
  * project the record is linked to, where the collection has one; `owner_id` the person the
- * collection's owner field names. Nothing is deleted but by purge: `archived_at` keeps a record
- * out of the lists.
+ * collection's owner field names. `archived_at` keeps a record out of the lists; one is deleted by
+ * its plugin's word, by its collection's retention and by a purge, and by nothing else.
  */
 export const pluginRecords = pgTable(
   "plugin_records",

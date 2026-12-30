@@ -11,8 +11,11 @@ import {
   restPluginEventsSchema,
   restPluginGrantSchema,
 } from "@skillcdn/console/api";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "../db/client.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { pluginRecordVersions } from "../db/schema.js";
 import { PluginBoard } from "../plugins/board.js";
 import { answerOf, apiOf, bearer, errorOf } from "../testing/api.js";
 import { BOARD, leaveBoard, PNG } from "../testing/leave-board.js";
@@ -484,6 +487,68 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
       emitted.items.filter((event) => event.kind === "erased").map((event) => event.data),
     ).toEqual([{ personId: carolId, login: null }]);
     expect(emitted.items.some((event) => event.kind === "left")).toBe(false);
+  });
+
+  it("leaves nothing of an erased member in a plugin that removes its records as it hears of it, their history included", async () => {
+    // The account erased in the test before is let in again, and is a new member.
+    const listed = await send(admin, "POST", REST_ROUTES.listings, { host: "gh", login: "carol" });
+    expect(listed.status, await listed.clone().text()).toBeLessThan(300);
+    const { person } = (await (await get(await h.signIn("carol"), REST_ROUTES.me)).json()) as {
+      person: { id: string };
+    };
+    const told = "Prefers the late shift";
+    const noted = async (who: string, first: string, next: string) =>
+      (
+        (await invoked(admin, "audit", ["note", "--who", who, "--first", first, "--next", next]))
+          .data as { id: string }
+      ).id;
+    const put = await noted("carol", told, "Asked for March");
+    const away = await noted("carol", "On leave", told);
+    await invoked(admin, "audit", ["away", "--id", away]);
+    const bobs = await noted("bob", "Likes mornings", "Likes evenings");
+    /**
+     * The rows of what the plugins keep that say a word of her, every column read as text. What a
+     * plugin told others in an event is no part of it, and goes with its age.
+     */
+    const kept = async () => {
+      const rows: string[] = [];
+      for (const table of [
+        "plugin_records",
+        "plugin_record_versions",
+        "plugin_record_files",
+        "plugin_links",
+      ]) {
+        const found = await drizzleOf(h.testDatabase.database).execute<{ row: string }>(
+          sql.raw(`select to_jsonb(kept)::text as row from ${table} as kept`),
+        );
+        rows.push(...found.rows.map(({ row }) => row));
+      }
+      return rows.filter((row) => row.includes(told) || /carol/i.test(row));
+    };
+    expect(await kept()).toHaveLength(4);
+
+    const out = await send(admin, "PATCH", `${REST_ROUTES.people}/${person.id}`, {
+      status: "deactivated",
+    });
+    expect(out.status, await out.clone().text()).toBe(200);
+    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${person.id}/erase`);
+    expect(erased.status, await erased.clone().text()).toBe(200);
+    await dispatcher.dispatch();
+
+    expect(await kept()).toEqual([]);
+    for (const id of [put, away]) {
+      const again = await invoke(admin, "audit", ["drop", "--id", id]);
+      expect(await errorOf(again)).toBe("plugin.not_found");
+    }
+    // Another member's note stands with its history, until the plugin takes it away by itself.
+    const versions = () =>
+      drizzleOf(h.testDatabase.database)
+        .select({ data: pluginRecordVersions.data })
+        .from(pluginRecordVersions)
+        .where(eq(pluginRecordVersions.recordId, bobs));
+    expect((await versions()).map(({ data }) => data.note)).toEqual(["Likes mornings"]);
+    await invoked(admin, "audit", ["drop", "--id", bobs]);
+    expect(await versions()).toEqual([]);
   });
 
   it("tells a plugin a person's language, and keeps the one text it writes in it (ADR-0065)", async () => {

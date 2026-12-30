@@ -57,6 +57,7 @@ Spec: [plugins/host-and-lifecycle.md](../specs/plugins/host-and-lifecycle.md), "
 ## ADR-0051: A plugin keeps its data in records the console holds, or in a schema of its own by consent
 
 Every plugin has collections it declares, kept by the console in tables of its own with versions, files, links, search and quotas; they are read under the roles a collection names and a person's sight of a linked project, and written by plugin code alone.
+A record goes for good, with its versions, files and links, by its plugin's own `remove`, by its collection's retention or by a purge, and by nothing else; a plugin forgets an erased person with the first (ADR-0353).
 A plugin that holds `storage:sql` gets a PostgreSQL schema and a login role of its own in the console's database: its migrations ship in its package and are applied as that role when the plugin is enabled and when a process of the console starts, `migrate` first, and `ctx.sql` runs on that role and no other (ADR-0133 and ADR-0148 say what the role reaches and how it is made).
 No capability reads or writes the console's own tables, and purging a plugin removes all it kept, its schema and role among it; what it put on the board stays, marked as its (ADR-0052).
 Why: a plugin handed the console's database holds every table and its removal is a hunt, and one handed nothing keeps its state elsewhere; most plugins keep documents and want search, history and files for free, and some run relational queries over many rows.

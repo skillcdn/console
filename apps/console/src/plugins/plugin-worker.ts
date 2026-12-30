@@ -120,6 +120,7 @@ function records<T extends Record<string, unknown>>(
     },
     archive: (id) => call("archive", id) as never,
     restore: (id) => call("restore", id) as never,
+    remove: (id) => call("remove", id) as never,
     list: (query) => call("list", query ?? {}) as never,
     search: (words, options) => call("search", words, options ?? {}) as never,
     aggregate: (aggregation) => call("aggregate", aggregation) as never,
