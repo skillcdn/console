@@ -3213,8 +3213,11 @@ export const en = {
             work: "Work that was not pushed, in its desk and in the projects it has there",
             ignored: "Files that git leaves out",
             memory: "What its product remembers outside the desk",
+            product: "What was added to its product there: MCP servers, skills and settings",
             jobs: "The jobs its runner runs there: none of them runs in the cloud",
             browser: "What its browser there is signed in at",
+            consoles:
+              "The other consoles it is signed in at: nothing of them reaches it in the cloud",
             secrets: "Secrets handed to its sessions: it reads each from the console itself there",
             conversation: "The conversation: a new one begins",
           },

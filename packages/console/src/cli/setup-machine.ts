@@ -43,6 +43,12 @@ export interface SetupMachine {
   read(path: string): Promise<string | undefined>;
   /** Whether a directory holds anything; false for one that is not there. */
   holds(path: string): Promise<boolean>;
+  /** What a directory holds, each by its name and what it is; nothing for one that is not there or does not read. */
+  list(
+    path: string,
+  ): Promise<
+    readonly { readonly name: string; readonly is: "folder" | "link" | "file" }[] | undefined
+  >;
   /** Writes a whole file in a mode, its folders made on the way. */
   write(path: string, text: string, mode: number): Promise<void>;
   /** Runs a program to its end, with what is added to the environment; never a shell. */
@@ -321,6 +327,16 @@ export function createSetupMachine(
         return (await readdir(path)).length > 0;
       } catch {
         return false;
+      }
+    },
+    async list(path) {
+      try {
+        return (await readdir(path, { withFileTypes: true })).map((one) => ({
+          name: one.name,
+          is: one.isDirectory() ? "folder" : one.isSymbolicLink() ? "link" : "file",
+        }));
+      } catch {
+        return undefined;
       }
     },
     async write(path, text, mode) {

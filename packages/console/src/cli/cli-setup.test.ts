@@ -472,6 +472,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       },
       exists: async (path) => files.has(path) || under(path),
       read: async (path) => files.get(path),
+      list: async () => undefined,
       holds: async (path) => under(path),
       write: async (path, text, mode) => {
         files.set(path, text);

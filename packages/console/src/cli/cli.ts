@@ -12,6 +12,7 @@ import {
   machineNeeds,
   moveChange,
   moveNeeds,
+  staysBehind,
 } from "../agent-move.js";
 import {
   AGENT_SETTING_KEYS,
@@ -357,7 +358,7 @@ import {
   standsInTheWay,
   systemPageWords,
 } from "./machine-check.js";
-import { leftWords, lookBehind } from "./move.js";
+import { deskAt, leftWords, lookBehind } from "./move.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
@@ -9254,6 +9255,20 @@ const moveNeedLine = (
   return one.ready ? `there: ${words[one.need][0]}` : `needed: ${words[one.need][1]}`;
 };
 
+/** What a change says other than the settings do, each by its name as they have it and what it becomes. */
+const movedKeys = (
+  settings: AgentSettings,
+  change: NonNullable<ReturnType<typeof moveChange>>,
+): readonly string[] => [
+  ...(change.driver === (settings.driver ?? "claude") ? [] : [`driver ${change.driver}`]),
+  ...(change.cloud === undefined
+    ? []
+    : (["environment", "session", "repository"] as const).flatMap((key) => {
+        const [was, is] = [settings.cloud?.[key], change.cloud?.[key]];
+        return was === is ? [] : [`cloud.${key} ${is ?? "of none"}`];
+      })),
+];
+
 // An agent account moved between its machine and its product's cloud (ADR-0392): what is
 // needed first and what stays behind, and then the settings that say it, all in one change, so
 // that no runner works by half of them. Where an account runs is its supervisors' to say; the
@@ -9306,10 +9321,12 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
     const issue = read.error.issues[0];
     throw misuse(`${issue?.path.slice(1).join(".") ?? "It"}: ${issue?.message ?? "does not read"}`);
   }
-  const desk =
+  const root =
     itself && io.machine !== undefined && io.runner !== undefined
-      ? { machine: io.machine, cwd: io.runner.cwd }
+      ? await deskAt(io.machine, io.runner.cwd)
       : undefined;
+  const desk =
+    root === undefined || io.machine === undefined ? undefined : { machine: io.machine, root };
   const [agentRead, hosting, signIns, environments] = await Promise.all([
     session.client.agent(handle),
     session.client.agentHosting(handle),
@@ -9317,16 +9334,27 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
     session.client.agentEnvironments(handle).catch(() => undefined),
   ]);
   const { driver } = change;
-  const needs = worksInCloud(driver)
-    ? moveNeeds({ driver, cloud: change.cloud ?? undefined }, { up: hosting.up, signIns })
-    : machineNeeds(agentRead.person.login);
+  const inCloud = worksInCloud(driver);
+  // By where its runner is to be: one on a machine speaks to a product in the cloud by itself.
+  const needs =
+    to === "cloud" && inCloud
+      ? moveNeeds({ driver, cloud: change.cloud ?? undefined }, { up: hosting.up, signIns })
+      : machineNeeds(agentRead.person.login);
   const leaves = await lookBehind({
-    to,
+    to: inCloud ? "cloud" : "machine",
+    leaves: staysBehind(kept.settings, change),
     settings: kept.settings,
     agent: agentRead,
     environments,
     desk,
+    // Its command's sign-ins are kept beside its desk: anywhere else none of them is looked at.
+    consoles:
+      desk === undefined
+        ? undefined
+        : (await otherConsolesOf(io, session.url))?.map(({ url }) => new URL(url).host),
   });
+  /** Whether its runner is there as it is: another place or product is then all that changes. */
+  const already = (kept.settings.runs === "hosted") === (to === "cloud");
   const ready = needs.every((one) => one.ready);
   const page = `${session.url}${agentHref(handle, "settings")}`;
   const there = to === "cloud" ? "the cloud" : "a machine";
@@ -9362,19 +9390,37 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
         not_looked_at: "not looked at",
       } as const;
       const behind = leaves.flatMap((one) => {
-        const words = leftWords()[to][one.what];
+        const words = leftWords()[inCloud ? "cloud" : "machine"][one.what];
         return words === undefined
           ? []
           : [
               `  ${looked[one.looked]}: ${words.is}${one.found === undefined ? "" : ` (${one.found})`}${one.looked === "none" ? "" : `. ${words.do}`}`,
             ];
       });
+      const place = [
+        inCloud ? "in its product's cloud" : "on a machine",
+        ...(inCloud
+          ? [`run by ${to === "cloud" ? "this console" : "the runner of a machine"}`]
+          : []),
+        `with the driver ${driver}`,
+      ].join(", ");
+      const changed = movedKeys(kept.settings, change);
       return [
-        `@${handle} ${answered === undefined ? "would work" : "works"} ${to === "cloud" ? "in its product's cloud, run by this console" : "on a machine"}, with the driver ${driver}.`,
+        already
+          ? `@${handle} works there already: ${place}. ${changed.length === 0 ? "Nothing of it changes." : `${answered === undefined ? "It would change" : "Changed"}: ${changed.join(", ")}.`}`
+          : `@${handle} ${answered === undefined ? "would work" : "works"} ${place}.`,
         ...(needed.length === 0 ? [] : ["What it needs there:", ...needed]),
-        `What stays ${to === "cloud" ? "on the machine it leaves" : "in the cloud it leaves"}:`,
-        ...behind,
-        "What goes along: how far it is in its signals and which its agent has not read, where it listens, its secrets, its settings and its record.",
+        ...(behind.length === 0
+          ? []
+          : [
+              `What stays ${worksInCloud(kept.settings.driver) && !inCloud ? "in the cloud it leaves" : already ? "behind" : "on the machine it leaves"}:`,
+              ...behind,
+            ]),
+        ...(already
+          ? []
+          : [
+              "What goes along: how far it is in its signals and which its agent has not read, where it listens, its secrets, its settings and its record.",
+            ]),
         ...(answered === undefined
           ? [
               ...(to === "cloud" && leaves.some((one) => one.looked === "not_looked_at") && !itself
@@ -9382,17 +9428,28 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
                     `What was not looked at, the account itself looks at: have it run ${lineForAnother("console agent move me --to cloud --check")} at its desk.`,
                   ]
                 : []),
+              ...(itself && desk === undefined && leaves.some((one) => one.what === "work")
+                ? [
+                    "This folder is in no desk, and nothing was looked at: run it in the desk, the folder the account's runner is started in.",
+                  ]
+                : []),
               "Nothing was changed: this was a look.",
             ]
-          : [
-              to === "cloud"
-                ? agentRead.state === null
-                  ? "No runner of it was heard of yet: the console's own begins within half a minute."
-                  : agentRead.state.state === "unheard"
-                    ? "Its machine is not heard of: the console's own begins without what the runner there keeps, messages put by for later among it, and is left them once that machine is back."
-                    : "The runner on its machine ends within half a minute, or once the turn under way is over, and leaves what it keeps to the console's own, which begins with it."
-                : `The runner at the console ends within half a minute, or once the turn under way is over. One on a machine goes on from there by itself; where none is set up, make its invitation: ${lineToRun(`console agent invite ${handle}`)}`,
-            ]),
+          : already
+            ? [
+                ...(changed.length === 0
+                  ? []
+                  : ["Its runner goes on with that between two turns, within half a minute."]),
+              ]
+            : [
+                to === "cloud"
+                  ? agentRead.state === null
+                    ? "No runner of it was heard of yet: the console's own begins within half a minute."
+                    : agentRead.state.state === "unheard"
+                      ? "Its machine is not heard of: the console's own begins without what the runner there keeps, messages put by for later among it, and is left them once that machine is back."
+                      : "The runner on its machine ends within half a minute, or once the turn under way is over, and leaves what it keeps to the console's own, which begins with it."
+                  : `The runner at the console ends within half a minute, or once the turn under way is over. One on a machine goes on from there by itself; where none is set up, make its invitation: ${lineToRun(`console agent invite ${handle}`)}`,
+              ]),
       ].join("\n");
     },
   );

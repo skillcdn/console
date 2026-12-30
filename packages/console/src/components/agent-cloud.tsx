@@ -6,7 +6,7 @@ import {
   type RestAgentHosting,
   worksInCloud,
 } from "../agent-hosting.js";
-import { cloudDriverOf, leftBehind, moveChange } from "../agent-move.js";
+import { cloudDriverOf, moveChange, staysBehind } from "../agent-move.js";
 import {
   type AgentSettings,
   cloudSessionAddress,
@@ -255,9 +255,10 @@ export function AgentCloud(props: AgentCloudProps) {
   /** What stays where the account leaves, in words. */
   const stays = (to: "cloud" | "machine") => {
     const said = words.left[to === "cloud" ? "machine" : "cloud"];
-    return (
+    const settled = moveChange(settings, to, to === "cloud" ? { driver: chosen } : {});
+    return settled === undefined ? undefined : (
       <ul className="sc-agent-cloud-left">
-        {leftBehind(to).map((what) => (
+        {staysBehind(settings, settled).map((what) => (
           <li key={what}>{said[what]}</li>
         ))}
       </ul>

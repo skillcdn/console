@@ -41,6 +41,7 @@ function machineOf(
         : over.gone?.includes(path) !== true,
     path: unused,
     read: unused,
+    list: async () => undefined,
     holds: unused,
     write: unused,
     run: unused,

@@ -36,6 +36,7 @@ function machineOf(
     path: (...parts) => parts.join(platform === "win32" ? "\\" : "/"),
     exists: async (path) => (over.there ?? []).includes(path),
     read: async () => undefined,
+    list: async () => undefined,
     holds: async () => false,
     write: async () => undefined,
     run: async (command, args) => {

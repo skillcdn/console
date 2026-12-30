@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  type AgentMoveTo,
   cloudDriverOf,
-  leftBehind,
+  LEFT_BEHIND,
   machineDriverOf,
   machineNeeds,
   moveChange,
   moveNeeds,
+  staysBehind,
 } from "./agent-move.js";
-import { restAgentSettingsInputSchema } from "./agent-settings.js";
+import { type AgentSettings, restAgentSettingsInputSchema } from "./agent-settings.js";
 import { noLoginOf } from "./schemas.js";
 
 // The move of an account between a machine and its product's cloud (ADR-0392): the settings
@@ -100,11 +102,26 @@ describe("the change that moves an account", () => {
     expect(machineNeeds(noLoginOf("mira"))).toEqual([{ need: "login", ready: false }]);
   });
 
-  it("leaves the conversation behind either way, and a machine's things only where one is left", () => {
-    expect(leftBehind("cloud")).toContain("jobs");
-    expect(leftBehind("machine")).not.toContain("jobs");
-    for (const to of ["cloud", "machine"] as const) {
-      expect(leftBehind(to).at(-1)).toBe("conversation");
-    }
+  it("leaves behind what is where its product leaves, the jobs where its runner does, and nothing where neither moves", () => {
+    const of = (
+      settings: AgentSettings,
+      to: AgentMoveTo,
+      said?: Parameters<typeof moveChange>[2],
+    ) => {
+      const change = moveChange(settings, to, said);
+      return change === undefined ? undefined : staysBehind(settings, change);
+    };
+    const hosted = { runs: "hosted", driver: "codex-cloud" } as const;
+    expect(of({}, "cloud")).toEqual(LEFT_BEHIND.machine);
+    expect(of(hosted, "machine")).toEqual(LEFT_BEHIND.cloud);
+    // The runner of a machine may speak to a product in the cloud: what is there stays in reach.
+    expect(of({ driver: "codex-cloud" }, "cloud")).toEqual(["jobs"]);
+    expect(of(hosted, "machine", { driver: "codex-cloud" })).toEqual([]);
+    expect(of({ driver: "codex" }, "machine", { driver: "codex-cloud" })).toEqual(
+      LEFT_BEHIND.machine.filter((what) => what !== "jobs"),
+    );
+    // There already: another place, and another product, whose conversation is another one.
+    expect(of(hosted, "cloud", { cloud: { environment: "env_2" } })).toEqual([]);
+    expect(of(hosted, "cloud", { driver: "claude-cloud" })).toEqual(["conversation"]);
   });
 });

@@ -4,7 +4,7 @@ import { type CliIo, EXIT } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import type { SetupMachine } from "./setup-machine.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
-import { type Answer, accounts, fakeConsole } from "./testing/cli.js";
+import { type Answer, accounts, fakeConsole, memoryStore, SIGNED_IN } from "./testing/cli.js";
 
 // `console agent move` (ADR-0392, docs/specs/cli/agent-accounts.md): what is needed first, what
 // stays behind, and the one change of the account's settings that moves it.
@@ -166,6 +166,37 @@ describe("a supervisor who moves an account to its product's cloud", () => {
     expect(changes(calls)).toEqual([]);
   });
 
+  it("says what an account that is there already changes of its place, and of no runner that ends", async () => {
+    const hosted = {
+      driver: "codex-cloud",
+      runs: "hosted",
+      cloud: { environment: "env_1", repository: "acme/desk-mira" },
+    };
+    const { calls, cli } = consoleWith({ settings: hosted });
+    const { out } = await cli("agent move mira --to cloud --environment env_2");
+    expect(changes(calls)).toHaveLength(1);
+    expect(out().trimEnd().split("\n")).toEqual([
+      "@mira works there already: in its product's cloud, run by this console, with the driver codex-cloud. Changed: cloud.environment env_2.",
+      "What it needs there:",
+      ...Array.from({ length: 3 }, () => expect.stringMatching(/^ {2}there: /)),
+      "Its runner goes on with that between two turns, within half a minute.",
+    ]);
+    // Another product's conversation is another one, and its session is not carried over.
+    const other = consoleWith({ settings: hosted, driver: "claude-cloud" });
+    const said = (
+      await other.cli(
+        "agent move mira --to cloud --driver claude-cloud --session session_01 --check",
+      )
+    ).out();
+    expect(said).toContain("It would change: driver claude-cloud, cloud.session session_01.");
+    expect(said).toContain("What stays behind:\n  found: the conversation");
+    expect(said).not.toContain("not looked at");
+    const same = consoleWith({ settings: hosted });
+    expect((await same.cli("agent move mira --to cloud --check")).out()).toContain(
+      "Nothing of it changes.",
+    );
+  });
+
   it("answers with --json what is needed, what stays and whether it moved", async () => {
     const { cli } = consoleWith({ driver: "claude-cloud" });
     const { out } = await cli("agent move mira --to cloud --session session_01 --json");
@@ -240,6 +271,24 @@ describe("a supervisor who moves an account back to a machine", () => {
     expect(out()).toContain("console agent invite mira");
   });
 
+  it("goes by where the runner is to be: a machine's own speaks to a product in the cloud, and needs nothing of the console", async () => {
+    const { calls, cli } = consoleWith({
+      settings: { driver: "codex-cloud", runs: "hosted", cloud: { environment: "env_1" } },
+      up: false,
+      signIn: null,
+    });
+    const { out } = await cli("agent move mira --to machine --driver codex-cloud");
+    expect(changes(calls)).toEqual([
+      { settings: { runs: "machine", driver: "codex-cloud" }, revision: 4 },
+    ]);
+    expect(out().split("\n")[0]).toBe(
+      "@mira works in its product's cloud, run by the runner of a machine, with the driver codex-cloud.",
+    );
+    // What is at the product's stays in its reach.
+    expect(out()).not.toContain("What stays");
+    expect(out()).toContain("The runner at the console ends within half a minute");
+  });
+
   it("says a turn at work of one that is at work, none of one that is free, and neither where nobody knows", async () => {
     const of = async (stands: Stands) => {
       const { cli } = consoleWith({
@@ -286,14 +335,32 @@ describe("the account itself, at its desk", () => {
     },
   };
   const host = { cwd: DESK } as RunnerHost;
-  /** A machine that answers git from a table, by its words, and holds the folders and files named. */
+  /**
+   * A machine whose desk has a `runner.json`, the files named and the checkouts under them,
+   * and that answers git from a table, by its words.
+   */
   const machineWith = (
     git: Readonly<Record<string, string>>,
     holds: readonly string[] = [],
     files: Readonly<Record<string, string>> = {},
   ) => {
     const asked: string[] = [];
+    const all = Object.keys({ [`${DESK}/runner.json`]: "", ...files });
     const machine = {
+      exists: async (path: string) =>
+        all.some((file) => file === path || file.startsWith(`${path}/`)),
+      list: async (path: string) => {
+        const under = all.flatMap((file) =>
+          file.startsWith(`${path}/`) ? [file.slice(path.length + 1).split("/")] : [],
+        );
+        const names = new Map(under.map(([name = "", ...rest]) => [name, rest.length > 0]));
+        return under.length === 0
+          ? undefined
+          : [...names].map(([name, folder]) => ({
+              name,
+              is: folder ? ("folder" as const) : ("file" as const),
+            }));
+      },
       platform: "darwin",
       user: "mira",
       home: "/Users/mira",
@@ -304,25 +371,40 @@ describe("the account itself, at its desk", () => {
         const words = [command, ...args].join(" ");
         asked.push(words);
         const said = Object.entries(git).find(([like]) => words.includes(like));
-        return { code: 0, out: said?.[1] ?? "", err: "" };
+        return said?.[1] === REFUSED
+          ? { code: 128, out: "", err: "fatal: no" }
+          : { code: 0, out: said?.[1] ?? "", err: "" };
       },
     } as unknown as SetupMachine;
     return { io: { machine, runner: host } satisfies Partial<CliIo>, asked };
   };
+  const REFUSED = "refused";
+  const look = async (io: Partial<CliIo>) =>
+    (
+      await consoleWith({ settings: { driver: "claude" } }, itself).cli(
+        "agent move me --to cloud --check",
+        io,
+      )
+    ).out();
 
   it("finds the work it did not push, the files git leaves out, its product's memory and its jobs", async () => {
     const { calls, cli } = consoleWith({ settings: { driver: "claude" } }, itself);
     const { io, asked } = machineWith(
       {
-        "-C work/acme-web/ log": "abc1234\ndef5678\n",
+        [`-C ${DESK}/work/acme-web/ log`]: "abc1234\ndef5678\n",
         "--ignored --exclude-standard --directory": "node_modules/\nwork/\nnotes.local\n",
-        "--ignored --exclude-standard work":
-          "work/acme-web/\nwork/runner-state.json\nwork/plan.md\n",
-        "fsmonitor=false status": " M AGENTS.md\n",
-        "fsmonitor=false stash": "aaa1111\n",
+        [`-C ${DESK}/. status`]: " M AGENTS.md\n",
+        [`-C ${DESK}/. stash`]: "aaa1111\n",
       },
       ["/Users/mira/.claude/projects/-Users-mira-desk/memory"],
-      { "runner.json": JSON.stringify({ jobs: [{ name: "nightly" }, { name: "Not a name" }] }) },
+      {
+        [`${DESK}/runner.json`]: JSON.stringify({
+          jobs: [{ name: "nightly" }, { name: "Not a name" }],
+        }),
+        [`${DESK}/work/acme-web/.git/HEAD`]: "",
+        [`${DESK}/work/runner-state.json`]: "{}",
+        [`${DESK}/work/plan.md`]: "",
+      },
     );
     const { out } = await cli("agent move me --to cloud --check", io);
     expect(out()).toContain(
@@ -335,11 +417,36 @@ describe("the account itself, at its desk", () => {
     expect(out()).toContain("found: jobs its runner runs by itself (nightly)");
     // Nothing looks into the browser, and nobody is sent to a desk they are at.
     expect(out()).toContain("not looked at: what the browser of the machine is signed in at");
+    expect(out()).toContain("not looked at: what was added to the product on the machine");
+    expect(out()).toContain("none found: other consoles it is signed in at");
     expect(out()).not.toContain("have it run console agent move me");
     expect(changes(calls)).toEqual([]);
     // No program of a checkout's configuration is run for it, and nothing but looks is asked of git.
-    expect(asked.every((words) => words.startsWith("git -c core.fsmonitor=false "))).toBe(true);
+    expect(asked.every((words) => words.startsWith("git -c core.fsmonitor=false -C "))).toBe(true);
     expect(asked.some((words) => /\b(push|commit|fetch|add|clean)\b/.test(words))).toBe(false);
+  });
+
+  it("names the other consoles its command is signed in at, of which nothing reaches it in the cloud", async () => {
+    const login = (url: string) => ({
+      url,
+      token: "a".repeat(32),
+      account: "acme-mira",
+      agent: undefined,
+      since: WHEN,
+    });
+    const at = (...urls: string[]) => {
+      const { store } = memoryStore({ default: undefined, logins: urls.map(login) });
+      const { io } = machineWith({}, [], { [`${DESK}/runner.json`]: "{}" });
+      return look({ ...io, env: SIGNED_IN, store });
+    };
+    const home = "https://console.test";
+    expect(await at(home, "https://other.example:8443")).toContain(
+      "found: other consoles it is signed in at (other.example:8443)",
+    );
+    // Where whose sign-ins they are is not known, nothing is said of them.
+    expect(await at("https://other.example", "https://third.example")).toContain(
+      "not looked at: other consoles it is signed in at",
+    );
   });
 
   it("says that nothing was found where all is pushed, and moves nothing itself", async () => {
@@ -351,6 +458,64 @@ describe("the account itself, at its desk", () => {
     const { err } = await clean.cli("agent move me --to cloud", { ...io, exit: EXIT.failed });
     expect(err()).toContain("Where an account runs is for a supervisor of it to say");
     expect(changes(clean.calls)).toEqual([]);
+  });
+
+  it("finds a checkout wherever it stands under work/, however much else is there", async () => {
+    const deep = `${DESK}/work/clients/acme/site`;
+    const files = Object.fromEntries([
+      ...Array.from({ length: 400 }, (_, at) => [`${DESK}/work/drafts/${at}.md`, ""]),
+      [`${deep}/.git`, "gitdir: elsewhere"],
+      // What a program put there is nobody's checkout.
+      [`${DESK}/work/node_modules/thing/.git/HEAD`, ""],
+    ]);
+    const { io, asked } = machineWith({ [`-C ${deep}/ status`]: "?? new.ts\n" }, [], files);
+    expect(await look(io)).toContain("(work/clients/acme/site/: 1 file not committed)");
+    expect(asked.some((words) => words.includes("node_modules"))).toBe(false);
+  });
+
+  it("looks at the whole desk from any folder in it, and says that it looked at none where it stands in none", async () => {
+    const files = { [`${DESK}/work/acme-web/.git/HEAD`]: "" };
+    const { io } = machineWith({ [`-C ${DESK}/. status`]: " M AGENTS.md\n" }, [], files);
+    for (const cwd of [`${DESK}/records`, `${DESK}/work/acme-web/src`]) {
+      const said = await look({ ...io, runner: { cwd } as RunnerHost });
+      expect(said).toContain(
+        "found: work that is not at the repository's host (1 file not committed)",
+      );
+      expect(said).not.toContain("This folder is in no desk");
+    }
+    const away = await look({ ...io, runner: { cwd: "/Users/mira" } as RunnerHost });
+    expect(away).toContain("not looked at: work that is not at the repository's host");
+    expect(away).toContain("This folder is in no desk, and nothing was looked at");
+    // What the console itself keeps, the secrets its settings hand on, is known from anywhere.
+    expect(away.match(/none found: .*/g)).toEqual([expect.stringContaining("secrets handed")]);
+  });
+
+  it("never says none of what it could not look through: an answer cut short, a checkout git does not read", async () => {
+    // The command keeps the end of what a program says: the first line of so much is half a line.
+    const long = `lf-a-line\n${" M a.ts\n".repeat(2400)}`.slice(-16 * 1024);
+    const cut = machineWith({ [`-C ${DESK}/. status`]: long });
+    expect(await look(cut.io)).toMatch(/\(more than \d+ files not committed\)/);
+    const files = { [`${DESK}/work/acme-web/.git/HEAD`]: "" };
+    const refused = { [`-C ${DESK}/work/acme-web/ `]: REFUSED };
+    expect(await look(machineWith(refused, [], files).io)).toContain(
+      "not looked at: work that is not at the repository's host",
+    );
+    const beside = { ...refused, [`-C ${DESK}/. stash`]: "aaa1111\n" };
+    expect(await look(machineWith(beside, [], files).io)).toContain(
+      "(1 stash; and not all of work/ was looked at)",
+    );
+  });
+
+  it("reads a checkout that has no commit yet by what is in it", async () => {
+    const files = { [`${DESK}/work/new/.git/HEAD`]: "" };
+    const at = `-C ${DESK}/work/new/`;
+    const { io, asked } = machineWith(
+      { [`${at} rev-parse`]: REFUSED, [`${at} status`]: "?? a.ts\n" },
+      [],
+      files,
+    );
+    expect(await look(io)).toContain("(work/new/: 1 file not committed)");
+    expect(asked.find((words) => words.includes(`${at} log`))).not.toContain("HEAD");
   });
 
   it("says that it did not look where git answers nothing", async () => {

@@ -272,6 +272,7 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
         exists: async (path) => files.has(path) || path === "/opt/google/chrome/chrome",
         read: async (path) => files.get(path),
         holds: async () => false,
+        list: async () => undefined,
         write: async (path, text) => {
           files.set(path, text);
         },

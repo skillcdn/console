@@ -169,6 +169,7 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       },
       exists: async (path) => files.has(path) || under(path),
       read: async (path) => files.get(path),
+      list: async () => undefined,
       holds: async (path) => under(path),
       write: async (path, text, mode) => {
         files.set(path, text);
