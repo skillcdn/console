@@ -2,6 +2,7 @@
 
 .sc-callout {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sc-space-4);
@@ -11,6 +12,13 @@
   border-radius: var(--sc-radius-md);
   background: var(--sc-color-sheet);
   font-size: var(--sc-text-sm);
+}
+
+/* What it says keeps room to be read: where the action beside it would leave too little, as on a
+   phone, the action goes under it. */
+.sc-callout > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
 /* The line a clear amber: one of the warning's words on its pale amber reads as a brown outline. */
