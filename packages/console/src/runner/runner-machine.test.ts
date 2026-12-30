@@ -533,7 +533,11 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
       account: MIRA.id,
       config: {
         jobs: [PROBE],
-        secrets: { env: { PROBE_TOKEN: "probe.token" }, files: {} },
+        // A secret under the name of what the runner says of itself does not stand in its place.
+        secrets: {
+          env: { PROBE_TOKEN: "probe.token", CONSOLE_DEFAULT_URL: "probe.token" },
+          files: {},
+        },
       },
       sessionEnv: { CONSOLE_DEFAULT_URL: "https://console.test" },
       before: (at) => {
@@ -543,13 +547,8 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
     });
     await until("the job's wake", () => console.ownWakes.length === 1);
     // Once, for the run that failed: a job due every five minutes runs once here.
-    expect(job.calls).toEqual([
-      {
-        command: "probe",
-        args: ["--once"],
-        env: { PROBE_TOKEN: SECRET, CONSOLE_DEFAULT_URL: "https://console.test" },
-      },
-    ]);
+    const env = { PROBE_TOKEN: SECRET, CONSOLE_DEFAULT_URL: "https://console.test" };
+    expect(job.calls).toEqual([{ command: "probe", args: ["--once"], env }]);
     expect(console.ownWakes[0]?.key).toBe("job-probe");
     const text = console.ownWakes[0]?.text ?? "";
     expect(text).toContain("Your job probe, of this desk's runner.json, failed: exit code 7");
@@ -557,6 +556,7 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
     expect(text).not.toContain(SECRET);
     // The wake comes down the stream as any signal, and begins the turn: read as the account's own.
     const session = await sessionOf(product);
+    expect(session.options.env).toEqual(env);
     session.emit(...STARTED);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("\u00b7 wake \u00b7 yourself \u00b7");
