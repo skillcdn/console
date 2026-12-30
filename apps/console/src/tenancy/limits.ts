@@ -96,7 +96,7 @@ export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Dat
       `${of.pointsPerMinute} points (${of.burst} at once after a pause), ${of.atOnce} requests in flight, ${of.busyMsPerMinute} ms of answering`;
     lines.push(
       `  of one process in a minute: ${said(held.protect)}`,
-      `  and each credential of it: ${said(eachOf(held.protect))}`,
+      `  and each member of it: ${said(eachOf(held.protect))}`,
     );
   }
   if (held.own !== undefined) {

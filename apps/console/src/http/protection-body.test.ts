@@ -21,7 +21,7 @@ async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
   app.use(
     protecting(
       new Protection({
-        protect: { ...whole, credential: each },
+        protect: { ...whole, member: each },
         clock: { now: () => new Date() },
         logger,
       }),

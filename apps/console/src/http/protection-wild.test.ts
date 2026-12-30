@@ -1,51 +1,50 @@
 import { describe, expect, it } from "vitest";
-import type { Protect } from "../config/limit-sets.js";
+import { eachOf, type Protect } from "../config/limit-sets.js";
 import type { Logger } from "../logger.js";
-import type { Credential } from "./auth.js";
 import type { Asked } from "./points.js";
 import { type Admitted, MAX_ADDRESSES, Protection } from "./protection.js";
 
 // What a workspace is promised of `protect` (ADR-0366), each played for an hour of the test's
-// clock with somebody wild beside somebody calm: nobody without a sign-in, and no single
-// credential, takes the answering away from the other members, by whatever addresses.
+// clock with somebody wild beside somebody calm: nobody without a sign-in, and no single member,
+// takes the answering away from the others, by however many sessions, tokens and addresses; and
+// nobody who was a member once.
 
 const HOUR_MS = 3_600_000;
 
-const READ: Asked = { cost: 1, pointsOnly: false, byAddress: false };
-const WRITE: Asked = { cost: 5, pointsOnly: false, byAddress: false };
-const HEAVY: Asked = { cost: 20, pointsOnly: false, byAddress: false };
-const SIGN_IN: Asked = { cost: 1, pointsOnly: false, byAddress: true };
+const READ: Asked = { cost: 1, pointsOnly: false, byAddress: false, forAnybody: false };
+const WRITE: Asked = { cost: 5, pointsOnly: false, byAddress: false, forAnybody: false };
+const HEAVY: Asked = { cost: 20, pointsOnly: false, byAddress: false, forAnybody: false };
+/** A file of the pages, which no route looks for anybody for. */
+const FILE: Asked = { cost: 1, pointsOnly: true, byAddress: false, forAnybody: true };
+const SIGN_IN: Asked = { cost: 1, pointsOnly: false, byAddress: true, forAnybody: false };
 
-/** The figures of the example in `deploy/README.md`, and the same with a credential's left to be half. */
+/** The figures of the example in `deploy/README.md`, and the same with a member's left to be half. */
 const SAID: Protect = {
   pointsPerMinute: 6000,
   burst: 6000,
   atOnce: 60,
   busyMsPerMinute: 120_000,
-  credential: { pointsPerMinute: 2000, burst: 2000, atOnce: 30, busyMsPerMinute: 40_000 },
+  member: { pointsPerMinute: 2000, burst: 2000, atOnce: 30, busyMsPerMinute: 40_000 },
 };
-const HALVES: Protect = { ...SAID, credential: undefined };
+const HALVES: Protect = { ...SAID, member: undefined };
 const SETS = [
-  { name: "a credential's figures said", protect: SAID },
-  { name: "a credential's figures left to be half", protect: HALVES },
+  { name: "a member's figures said", protect: SAID },
+  { name: "a member's figures left to be half", protect: HALVES },
 ];
 
 interface Who {
   readonly secretHash: string | undefined;
   readonly address: string;
-  /** Whose it is; `null` where a route looks for it and it is nobody's. */
-  readonly credential: Credential | null | undefined;
+  /** The member it is; `null` where a route looks and it is nobody, nothing where none looks. */
+  readonly member: string | null | undefined;
 }
-const member = (name: string, address: string): Who => ({
-  secretHash: `hash-of-${name}`,
+/** A member with one of their secrets, a session or a token. */
+const member = (name: string, address: string, secret = 0): Who => ({
+  secretHash: `hash-${secret}-of-${name}`,
   address,
-  credential: { kind: "session", id: `session-of-${name}` },
+  member: `id-of-${name}`,
 });
-const nobody = (address: string): Who => ({
-  secretHash: undefined,
-  address,
-  credential: undefined,
-});
+const nobody = (address: string): Who => ({ secretHash: undefined, address, member: undefined });
 /** An address in the nth network of 64 bits of one of 48, which one client may hold whole. */
 const network = (n: number): string => `2001:db8:77:${(n % 65_536).toString(16)}::1`;
 
@@ -68,7 +67,7 @@ function anHour(protect: Protect) {
     /** Asks and is answered at once: whether it was let in. */
     ask: (who: Who, asked: Asked = READ): boolean => {
       const held = begin(who, asked);
-      held?.done(who.credential);
+      held?.done(who.member);
       return held !== undefined;
     },
     /** Asks as somebody calm does, who is to be let in whatever goes on: written down where not. */
@@ -78,7 +77,7 @@ function anHour(protect: Protect) {
         refused.push(`${who} after ${(at - from) / 1000} s: wait ${held.retryAfter} s`);
         return;
       }
-      held.done(asks.credential);
+      held.done(asks.member);
     },
     refused,
     pass: (ms: number) => {
@@ -94,7 +93,67 @@ function anHour(protect: Protect) {
 const BOB = member("bob", "203.0.113.6");
 
 describe.each(SETS)("beside a member who takes all they can, with $name", ({ protect }) => {
-  it("the others are answered while requests of ten seconds each fill the credential's own share", () => {
+  // A person makes as many tokens as they like, and signs in wherever they like.
+  const SECRETS = [1, 3, 25];
+  const mallorys = (secrets: number): readonly Who[] =>
+    Array.from({ length: secrets }, (_, n) => member("mallory", "203.0.113.7", n));
+
+  it.each(SECRETS)(
+    "the others are answered while %i tokens of one ask all the points they get",
+    (secrets) => {
+      const { ask, calmly, refused, pass, over, seconds } = anHour(protect);
+      calmly("bob", BOB);
+      let through = 0;
+      while (!over()) {
+        for (const mallory of mallorys(secrets)) {
+          while (ask(mallory, WRITE)) {
+            through += 1;
+          }
+        }
+        if (seconds() % 5 === 0) {
+          calmly("bob", BOB, seconds() % 60 === 0 ? HEAVY : WRITE);
+        }
+        pass(1000);
+      }
+      expect(refused).toEqual([]);
+      // What one member may ask in an hour, and no more for having more tokens.
+      const most = eachOf(protect).pointsPerMinute / WRITE.cost;
+      expect(through).toBeGreaterThan(59 * most);
+      expect(through).toBeLessThan(62 * most);
+    },
+  );
+
+  it.each(SECRETS)(
+    "the others are answered while files on a slow line fill all that %i tokens of one may send at once",
+    (secrets) => {
+      const { begin, ask, calmly, refused, pass, over, seconds } = anHour(protect);
+      calmly("bob", BOB);
+      for (const mallory of mallorys(secrets)) {
+        ask(mallory);
+      }
+      let open: { readonly ends: number; readonly held: Admitted }[] = [];
+      let most = 0;
+      while (!over()) {
+        for (const one of open.filter(({ ends }) => ends <= seconds())) {
+          // All of the two minutes was a wait for the sender.
+          one.held.done("id-of-mallory", 120_000);
+        }
+        open = open.filter(({ ends }) => ends > seconds());
+        for (const mallory of mallorys(secrets)) {
+          for (let held = begin(mallory, HEAVY); held !== undefined; held = begin(mallory, HEAVY)) {
+            open.push({ ends: seconds() + 120, held });
+          }
+        }
+        most = Math.max(most, open.length);
+        calmly("bob", BOB, seconds() % 60 === 0 ? HEAVY : READ);
+        pass(1000);
+      }
+      expect(refused).toEqual([]);
+      expect(most).toBe(30);
+    },
+  );
+
+  it("the others are answered while requests of ten seconds each fill the member's own share", () => {
     const { begin, calmly, refused, pass, over, seconds } = anHour(protect);
     const mallory = member("mallory", "203.0.113.7");
     calmly("bob", BOB);
@@ -103,7 +162,7 @@ describe.each(SETS)("beside a member who takes all they can, with $name", ({ pro
     let kept_out = 0;
     while (!over()) {
       for (const one of open.filter(({ ends }) => ends <= seconds())) {
-        one.held.done(mallory.credential);
+        one.held.done(mallory.member);
       }
       open = open.filter(({ ends }) => ends > seconds());
       for (let held = begin(mallory, READ); held !== undefined; held = begin(mallory, READ)) {
@@ -138,7 +197,7 @@ describe.each(SETS)("beside a member who takes all they can, with $name", ({ pro
       }
       pass(1000);
       for (const held of open) {
-        held.done(from(0).credential);
+        held.done(from(0).member);
       }
       open = [];
       calmly("bob", BOB, seconds() % 60 === 0 ? HEAVY : WRITE);
@@ -159,7 +218,7 @@ describe("beside a stranger who holds a network of 48 bits", () => {
     let n = MAX_ADDRESSES;
     let round = 0;
     while (!over()) {
-      // And as many again as one credential may ask in a minute, each from yet another.
+      // And as many again as one member may ask in a minute, each from yet another.
       for (let more = 0; more < 2500; more += 1) {
         ask(nobody(network(n)));
         n += 1;
@@ -184,7 +243,7 @@ describe("beside a token that was taken back, in a loop at the same address", ()
     calmly("bob", BOB);
     const script = member("script", BOB.address);
     expect(ask(script)).toBe(true);
-    const takenBack: Who = { ...script, credential: null };
+    const takenBack: Who = { ...script, member: null };
     let keptOut = 0;
     while (!over()) {
       for (let n = 0; n < 50; n += 1) {
@@ -201,5 +260,71 @@ describe("beside a token that was taken back, in a loop at the same address", ()
     }
     expect(refused).toEqual([]);
     expect(keptOut).toBeGreaterThan(50_000);
+  });
+});
+
+describe.each(SETS)("beside three who were members once, with $name", ({ protect }) => {
+  const DAY_MS = 24 * HOUR_MS;
+  /** The three, by a secret each that the console knows, and asking for what looks for nobody. */
+  const letGo = ["ann", "ben", "cem"].map((name, n) => member(name, `198.51.100.${n}`));
+  const asks = letGo.map((one): Who => ({ ...one, member: undefined }));
+
+  it.each([
+    { what: "files of the pages", asked: FILE },
+    { what: "what is not there", asked: WRITE },
+  ])(
+    "members are answered for all the day their secrets are remembered, whatever they ask of $what",
+    ({ asked }) => {
+      const { ask, calmly, refused, pass, seconds } = anHour(protect);
+      calmly("bob", BOB);
+      for (const one of letGo) {
+        expect(ask(one)).toBe(true);
+      }
+      let through = 0;
+      while (seconds() * 1000 < DAY_MS) {
+        for (const one of asks) {
+          while (ask(one, asked)) {
+            through += 1;
+          }
+        }
+        calmly("bob", BOB, WRITE);
+        // Every second at first, while a route found them a moment ago, then every ten minutes.
+        pass(seconds() < 600 ? 1000 : 600_000);
+      }
+      expect(refused).toEqual([]);
+      expect(through).toBeGreaterThan(100_000);
+    },
+  );
+
+  it.each([
+    { what: "on their way", waited: 120_000 },
+    { what: "being answered", waited: 0 },
+  ])("members are answered while requests of theirs are two minutes $what", ({ waited }) => {
+    const { begin, ask, calmly, refused, pass, over, seconds } = anHour(protect);
+    calmly("bob", BOB);
+    for (const one of letGo) {
+      expect(ask(one)).toBe(true);
+    }
+    // From five minutes after a route last found them; until then they are who they were.
+    pass(300_001);
+    let open: { readonly ends: number; readonly held: Admitted }[] = [];
+    let most = 0;
+    while (!over()) {
+      for (const one of open.filter(({ ends }) => ends <= seconds())) {
+        one.held.done(undefined, waited);
+      }
+      open = open.filter(({ ends }) => ends > seconds());
+      for (const one of asks) {
+        for (let held = begin(one, WRITE); held !== undefined; held = begin(one, WRITE)) {
+          open.push({ ends: seconds() + 120, held });
+        }
+      }
+      most = Math.max(most, open.length);
+      calmly("bob", BOB);
+      pass(1000);
+    }
+    expect(refused).toEqual([]);
+    // More than the workspace has for everybody.
+    expect(most).toBe(90);
   });
 });

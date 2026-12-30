@@ -2,7 +2,6 @@ import { createMiddleware } from "hono/factory";
 import type { ZodObject } from "zod";
 import type { AccessRefusal } from "../auth/membership.js";
 import type { Logger } from "../logger.js";
-import type { Credential } from "./auth.js";
 import { acceptRequestId, type ClientAddressResolver } from "./client-address.js";
 import { type ClientPlace, type PlaceHeaders, readPlace } from "./client-place.js";
 import type { FormParts } from "./form.js";
@@ -28,11 +27,11 @@ export interface AppEnv {
     /** The events the route declares its stream tells (`stream.ts`); nothing where it opens none. */
     tells: readonly string[] | undefined;
     /**
-     * Whose credential the request presents, once a route found that out, and `null` where it
-     * found it to be nobody's, where the workspace's set names `protect` (ADR-0366): what the
-     * request is counted by. Never set elsewhere.
+     * The member the request is asked as, by id, once a route found that out, and `null` where it
+     * found what is presented to be nobody's, where the workspace's set names `protect`
+     * (ADR-0366): whom the request is counted by. Never set elsewhere.
      */
-    credential: Credential | null | undefined;
+    member: string | null | undefined;
     /** Refused as one too many (`request.limited`): the refusals of a minute are logged in one line, not each. */
     limited: boolean | undefined;
   };

@@ -103,7 +103,7 @@ src/
                  workspace.ts (the workspace as the API answers it), quotas.ts (how much of the
                  board a workspace, a project, a task or a person holds at once), points.ts and
                  protection.ts (what a request costs by its route, and how much of the process a
-                 workspace, a credential or an address may take, ADR-0366), pictures.ts and
+                 workspace, a member or an address may take, ADR-0366), pictures.ts and
                  kept-pictures.ts (a picture from elsewhere read through the console and kept a
                  while, ADR-0048, and the pictures the console keeps itself); the agent accounts'
                  routes: agents-rest.ts (the accounts and what their supervisors send them,

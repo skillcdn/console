@@ -89,8 +89,9 @@ export const LONG_TEXTS: readonly string[] = [
 
 /**
  * The files the pages are made of: a page asks for a dozen or more of them at once, each is
- * answered in a moment, and a page with one refused does not open. They cost their points and
- * are not counted in flight.
+ * answered in a moment, and a page with one refused does not open. They are the same for anybody
+ * and look for nobody, so they cost whoever asks their points, and the workspace nothing; and
+ * they are not counted in flight.
  */
 export const FILES: readonly string[] = [
   "GET /*",
@@ -189,6 +190,8 @@ export interface Asked {
   readonly pointsOnly: boolean;
   /** Counted by its address whatever it presents. */
   readonly byAddress: boolean;
+  /** A file of the pages, the same for anybody: nothing of it is the workspace's. */
+  readonly forAnybody: boolean;
 }
 
 /**
@@ -207,10 +210,11 @@ export function askedOf(
     return undefined;
   }
   const name = route === undefined ? undefined : routeName(route);
-  const files = carries.form && name !== undefined && WITH_FILES.includes(name);
+  const among = (names: readonly string[]): boolean => name !== undefined && names.includes(name);
   return {
-    cost: POINTS[files ? "heavy" : counted],
-    pointsOnly: name !== undefined && (WAITING.includes(name) || FILES.includes(name)),
-    byAddress: name !== undefined && BEFORE_SIGN_IN.includes(name),
+    cost: POINTS[carries.form && among(WITH_FILES) ? "heavy" : counted],
+    pointsOnly: among(WAITING) || among(FILES),
+    byAddress: among(BEFORE_SIGN_IN),
+    forAnybody: among(FILES),
   };
 }

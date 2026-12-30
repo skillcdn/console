@@ -46,7 +46,7 @@ const LIMITS: readonly [string, HarnessOptions["limits"]][] = [
     "in a set that names no protect",
     { own: { quotas: { projectsPerWorkspace: 50 }, until: undefined } },
   ],
-  ["in a set that names one", { protect: { ...plenty, credential: plenty } }],
+  ["in a set that names one", { protect: { ...plenty, member: plenty } }],
 ];
 
 describe.each(LIMITS)("a workspace %s", (_, limits) => {

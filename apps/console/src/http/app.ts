@@ -33,7 +33,7 @@ import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
 import { registerProductSignInsRest } from "./product-sign-ins-rest.js";
-import { notingCredential, type Protection, protecting } from "./protection.js";
+import { notingMember, type Protection, protecting } from "./protection.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
 
@@ -155,7 +155,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
 
   // Where the workspace's set names `protect`, every request but a probe is counted before its
   // route does anything (ADR-0366), and one too many is answered `429 request.limited`: by the
-  // credential it presents, which the access leaves on the request once a route found whose it is.
+  // member who asks, whom the access leaves on the request once a route found them.
   const { protection } = dependencies;
   if (protection !== undefined) {
     app.use(
@@ -165,8 +165,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
       ),
     );
   }
-  const access =
-    protection === undefined ? createAccess(auth) : notingCredential(createAccess(auth));
+  const access = protection === undefined ? createAccess(auth) : notingMember(createAccess(auth));
   // Before the sign-in's routes: connecting the Workspace's directory comes back to the address
   // registered for signing in (ADR-0242).
   if (auth !== undefined && dependencies.readings !== undefined) {

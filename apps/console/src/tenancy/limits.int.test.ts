@@ -83,7 +83,7 @@ describe("admin workspace limits", () => {
         "  people: 50",
         "  storedBytes: 1000000",
         "  of one process in a minute: 600 points (600 at once after a pause), 8 requests in flight, 30000 ms of answering",
-        "  and each credential of it: 300 points (300 at once after a pause), 4 requests in flight, 15000 ms of answering",
+        "  and each member of it: 300 points (300 at once after a pause), 4 requests in flight, 15000 ms of answering",
       ].join("\n"),
     });
     expect(await rowOf("acme")).toMatchObject({
@@ -139,7 +139,7 @@ describe("admin workspace limits", () => {
         "  people: 50",
         "  storedBytes: 1000000",
         "  of one process in a minute: 600 points (600 at once after a pause), 8 requests in flight, 30000 ms of answering",
-        "  and each credential of it: 300 points (300 at once after a pause), 4 requests in flight, 15000 ms of answering",
+        "  and each member of it: 300 points (300 at once after a pause), 4 requests in flight, 15000 ms of answering",
         "bounds of its own, until 2031-04-01T00:00:00.000Z:",
         "  people: 80",
         "  plugins: 2",

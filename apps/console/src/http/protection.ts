@@ -7,7 +7,7 @@ import { eachOf, type Protect, type ProtectFigures } from "../config/limit-sets.
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { errorBody } from "./app.js";
-import type { Access, Credential } from "./auth.js";
+import type { Access } from "./auth.js";
 import { networkOf } from "./client-address.js";
 import { carriesForm } from "./form.js";
 import { type Asked, answering, askedOf } from "./points.js";
@@ -16,26 +16,35 @@ import type { AppEnv } from "./request-context.js";
 // How much of one process a workspace may take (ADR-0366): only where its set names `protect`,
 // and a deployment with none builds nothing of this file. A request costs points by the route
 // that answers it (`points.ts`), and is held to three figures twice over: the workspace's, and
-// those of the credential it presents (a session, a token, a command's session), each credential
-// by itself. What presents no credential the console knows is counted by its address, and
-// never against the workspace, so that nobody takes from the members what is theirs.
+// those of the member it is asked as, a person or an agent account, by however many sessions and
+// tokens. What presents nothing the console knows is counted by its address, and never against
+// the workspace, so that nobody takes from the members what is theirs.
 //
 // What holds of it, whoever asks from wherever (`protection-wild.test.ts` plays each for an
-// hour): nobody without a sign-in, and no single credential, takes the answering away from the
-// other members. A credential's figures are less than the workspace's (`limit-sets.ts`), and what
-// it owes beyond them is charged to the workspace only as far as leaves the others a part; an
-// address is always given a meter of its own; whose a secret is, is known for a day; and a
-// secret that is nobody's is counted apart from the rest of its address.
+// hour): nobody without a sign-in, and no single member, takes the answering away from the
+// others. A member's figures are less than the workspace's (`limit-sets.ts`), and what they owe
+// beyond them is charged to the workspace only as far as leaves the others a part. What the
+// workspace is charged with is what a route found a member for: a secret whose member was let go
+// opens nothing, and takes nothing of the others' either, wherever it is presented. An address is
+// always given a meter of its own; whose a secret is, is known for a day; and a secret that is
+// nobody's is counted apart from the rest of its address.
 //
 // Counted in this process, in memory: behind several replicas a bound is that many times
 // looser, which the deployment's page says where the setting is described.
 
 const MINUTE_MS = 60_000;
 /**
- * For how long a credential is counted as itself after a request found whose it is: whoever is
+ * For how long a secret is counted as its member's after a request found whose it is: whoever is
  * back within a day is not a stranger again, at an address where somebody else is wild.
  */
 const KNOWN_MS = 24 * 60 * MINUTE_MS;
+/**
+ * For how long after such a request the workspace is asked, and charged, as the next one is let
+ * in. One that comes later is held to its member's own figures until its route found the member
+ * again, and charged to the workspace then: the member may have been let go meanwhile, or the
+ * session ended, and a body that is long on its way is let in before any route looks.
+ */
+const SURE_MS = 5 * MINUTE_MS;
 /** How many presented secrets are remembered as somebody's, and as nobody's, by their hash; the one last seen the longest ago goes first. */
 const MAX_KNOWN = 10_000;
 /** How many addresses are counted at a time: one more, and the one last seen the longest ago is forgotten. */
@@ -48,7 +57,7 @@ const apart = (one: number, other: number): number => Math.abs(one - other);
 export const MAX_RETRY_AFTER_SECONDS = 3600;
 
 /**
- * What one workspace, one credential or one address has left of its three figures. The points
+ * What one workspace, one member or one address has left of its three figures. The points
  * come back evenly over the minute, up to the burst; the time of answering is a debt paid back
  * the same way, and a request is let in while none is owed.
  */
@@ -160,12 +169,13 @@ interface Left {
 }
 
 /**
- * A request let in: `done` once it is answered, with whose the credential turned out to be,
- * `null` where the route asked and it is nobody's, nothing where no route asked; and how many
- * milliseconds of the time went by waiting for the sender to send, which is no answering.
+ * A request let in: `done` once it is answered, with the member its route found it to be asked
+ * as, by id, `null` where the route looked and what is presented is nobody's, nothing where no
+ * route looked; and how many milliseconds of the time went by waiting for the sender to send,
+ * which is no answering.
  */
 export interface Admitted {
-  done(credential: Credential | null | undefined, waitedMs?: number): void;
+  done(member: string | null | undefined, waitedMs?: number): void;
 }
 
 /** A request refused, and in how many seconds to ask again. */
@@ -186,6 +196,12 @@ export interface ProtectionOptions {
   readonly protect: Protect;
   readonly clock: Clock;
   readonly logger: Logger;
+}
+
+/** The member a secret was found to be of, by id, and when that was. */
+interface Known {
+  readonly member: string;
+  readonly at: number;
 }
 
 /** The names of the meters of an address: what presents a secret that is nobody's is counted apart from the rest there. */
@@ -210,20 +226,21 @@ export class Protection {
   readonly #each: ProtectFigures;
   readonly #workspace: Meter;
   /**
-   * How far a credential's debt is the workspace's too: half of what the workspace has and the
-   * credential has not. The other half is the others', whatever the credential goes on to owe.
+   * How far a member's debt is the workspace's too: half of what the workspace has and the
+   * member has not. The other half is the others', whatever the member goes on to owe.
    */
   readonly #shares: Left;
-  readonly #credentials = new Map<string, Meter>();
+  /** By the member's id, however many secrets are theirs. */
+  readonly #members = new Map<string, Meter>();
   /** By the address, the one last seen the longest ago first. */
   readonly #addresses = new Map<string, Meter>();
   /** Whose a presented secret is, by its hash, and when a request last found it so. */
-  readonly #known = new Map<string, { readonly key: string; readonly at: number }>();
+  readonly #known = new Map<string, Known>();
   /** The secrets a route looked for and found to be nobody's, by their hash: a token that was taken back, in a loop somewhere. */
   readonly #nobodys = new Map<string, true>();
   #swept: number;
   /** The refusals no log line has said yet, and when the last line was written. */
-  #unsaid = { workspace: 0, credential: 0, address: 0 };
+  #unsaid = { workspace: 0, member: 0, address: 0 };
   #said: number | undefined;
 
   constructor(options: ProtectionOptions) {
@@ -247,49 +264,58 @@ export class Protection {
   admit(presented: Presented, asked: Asked): Admitted | Refused {
     const now = this.look();
     const known = asked.byAddress ? undefined : this.#knownOf(presented.secretHash, now);
-    const own = known === undefined ? this.#addressOf(presented, asked, now) : this.#of(known, now);
+    const own =
+      known === undefined ? this.#addressOf(presented, asked, now) : this.#of(known.member, now);
+    // Whether the workspace is asked too: a route found this secret's member a moment ago, and
+    // what is asked for is not the same for anybody.
+    const shared = known !== undefined && !asked.forAnybody && apart(now, known.at) <= SURE_MS;
     // What it takes of the workspace is what it takes of its own meter, here and once it is over.
-    const price = own.priceOf(asked.cost);
+    const ofAll = { ...asked, cost: own.priceOf(asked.cost) };
     const ownWait = own.waitFor(asked, now);
-    const sharedWait =
-      known === undefined ? 0 : this.#workspace.waitFor({ ...asked, cost: price }, now);
+    const sharedWait = shared ? this.#workspace.waitFor(ofAll, now) : 0;
     const wait = Math.max(ownWait, sharedWait);
     if (wait > 0) {
       this.#refused(
-        ownWait >= sharedWait ? (known === undefined ? "address" : "credential") : "workspace",
+        ownWait >= sharedWait ? (known === undefined ? "address" : "member") : "workspace",
         now,
       );
       return { retryAfter: Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.ceil(wait / 1000))) };
     }
     own.take(asked);
-    if (known !== undefined) {
-      this.#workspace.take({ ...asked, cost: price });
+    if (shared) {
+      this.#workspace.take(ofAll);
     }
     return {
-      done: (credential, waitedMs = 0) => {
+      done: (found, waitedMs = 0) => {
         const ended = this.now();
+        const ms = Math.max(0, ended - now - waitedMs);
         own.over(asked);
-        if (known !== undefined) {
+        if (shared) {
           this.#workspace.over(asked);
         }
-        let counted = known;
-        if (!asked.byAddress && presented.secretHash !== undefined && credential !== undefined) {
-          const key = credential === null ? undefined : `${credential.kind}:${credential.id}`;
-          this.#learn(presented.secretHash, key, ended);
-          if (known === undefined && key !== undefined) {
-            // Counted by its address until now, and a member's all along: its points move to
-            // the credential and the workspace, where the next request finds them taken.
-            own.giveBack(asked, ended);
-            this.#charge(key, ended, (meter) => meter.owe(meter.priceOf(asked.cost), ended));
-            counted = key;
+        const { secretHash } = presented;
+        const member = asked.byAddress || secretHash === undefined ? undefined : found;
+        if (secretHash !== undefined && member !== undefined) {
+          this.#learn(secretHash, member, ended);
+        }
+        if (member === undefined || member === null) {
+          // No route found a member in it: what was taken of the workspace is given back, and what
+          // it took to answer is owed by whoever it was counted by alone.
+          if (shared) {
+            this.#workspace.giveBack(ofAll, ended);
           }
-        }
-        const ms = Math.max(0, ended - now - waitedMs);
-        if (counted === undefined) {
           own.answered(asked, ms, ended);
-        } else {
-          this.#charge(counted, ended, (meter) => meter.answered(asked, ms, ended));
+          return;
         }
+        if (known === undefined) {
+          // Counted by its address until now, and a member's all along: its points move to the
+          // member and the workspace, where the next request finds them taken.
+          own.giveBack(asked, ended);
+          this.#charge(member, ended, (meter) => meter.owe(meter.priceOf(asked.cost), ended));
+        } else if (!shared) {
+          this.#workspace.owe(ofAll.cost, ended);
+        }
+        this.#charge(member, ended, (meter) => meter.answered(asked, ms, ended));
       },
     };
   }
@@ -303,12 +329,12 @@ export class Protection {
   }
 
   /**
-   * Takes of a credential's meter what a request owes after the fact, and of the workspace's what
-   * that took, down to where the others' part begins: one credential's debt, however deep and
-   * from however many addresses, leaves the workspace that much for everybody else.
+   * Takes of a member's meter what a request owes after the fact, and of the workspace's what
+   * that took, down to where the others' part begins: one member's debt, however deep and from
+   * however many addresses, leaves the workspace that much for everybody else.
    */
-  #charge(key: string, now: number, owes: (meter: Meter) => void): void {
-    const meter = this.#of(key, now);
+  #charge(member: string, now: number, owes: (meter: Meter) => void): void {
+    const meter = this.#of(member, now);
     const shared = ({ points, busy }: Left): Left => ({
       points: Math.max(-this.#shares.points, points),
       busy: Math.max(-this.#shares.busy, busy),
@@ -320,26 +346,26 @@ export class Protection {
     this.#workspace.busyFor(before.busy - after.busy, now);
   }
 
-  #knownOf(secretHash: string | undefined, now: number): string | undefined {
+  #knownOf(secretHash: string | undefined, now: number): Known | undefined {
     const found = secretHash === undefined ? undefined : this.#known.get(secretHash);
-    return found === undefined || apart(now, found.at) > KNOWN_MS ? undefined : found.key;
+    return found === undefined || apart(now, found.at) > KNOWN_MS ? undefined : found;
   }
 
   /** Keeps whose a secret was found to be, or that it is nobody's: a session that ended, a token taken back. */
-  #learn(secretHash: string, key: string | undefined, now: number): void {
-    if (key === undefined) {
+  #learn(secretHash: string, member: string | null, now: number): void {
+    if (member === null) {
       this.#known.delete(secretHash);
       seen(this.#nobodys, secretHash, true, MAX_KNOWN);
     } else {
       this.#nobodys.delete(secretHash);
-      seen(this.#known, secretHash, { key, at: now }, MAX_KNOWN);
+      seen(this.#known, secretHash, { member, at: now }, MAX_KNOWN);
     }
   }
 
-  /** The meter of a credential the console knows: always one of its own, there are only so many. */
-  #of(key: string, now: number): Meter {
-    const meter = this.#credentials.get(key) ?? new Meter(this.#each, now);
-    this.#credentials.set(key, meter);
+  /** The meter of a member: always one of their own, there are only so many. */
+  #of(member: string, now: number): Meter {
+    const meter = this.#members.get(member) ?? new Meter(this.#each, now);
+    this.#members.set(member, meter);
     return meter;
   }
 
@@ -367,7 +393,7 @@ export class Protection {
       return;
     }
     this.#swept = now;
-    for (const meters of [this.#credentials, this.#addresses]) {
+    for (const meters of [this.#members, this.#addresses]) {
       for (const [key, meter] of meters) {
         if (meter.idle(now)) {
           meters.delete(key);
@@ -383,9 +409,9 @@ export class Protection {
 
   /**
    * A refusal is counted, and said with the others of its minute in one line: however many are
-   * refused, a process writes one line a minute, and none names a credential or an address.
+   * refused, a process writes one line a minute, and none names a member or an address.
    */
-  #refused(of: "workspace" | "credential" | "address", now: number): void {
+  #refused(of: "workspace" | "member" | "address", now: number): void {
     this.#unsaid[of] += 1;
     this.#say(now);
   }
@@ -394,38 +420,38 @@ export class Protection {
   #say(now: number): void {
     const refused = this.#unsaid;
     if (
-      refused.workspace + refused.credential + refused.address === 0 ||
+      refused.workspace + refused.member + refused.address === 0 ||
       (this.#said !== undefined && apart(now, this.#said) < MINUTE_MS)
     ) {
       return;
     }
     this.#said = now;
-    this.#unsaid = { workspace: 0, credential: 0, address: 0 };
+    this.#unsaid = { workspace: 0, member: 0, address: 0 };
     this.#logger.warn(
       { refused },
       "requests were refused: more than the workspace's limits let through (request.limited)",
     );
   }
 
-  /** How many meters and remembered credentials it holds, for a test of what it forgets. */
+  /** How many meters and remembered secrets it holds, for a test of what it forgets. */
   get held(): { readonly meters: number; readonly known: number } {
-    return { meters: this.#credentials.size + this.#addresses.size, known: this.#known.size };
+    return { meters: this.#members.size + this.#addresses.size, known: this.#known.size };
   }
 }
 
 /**
- * The same access, which leaves on the request whose credential it found: what the request is
- * counted by from then on. The credential's kind and id, which no secret is read from; or that
+ * The same access, which leaves on the request the member it found, a person or an agent account:
+ * whom the request is counted by from then on, by whichever of their sessions and tokens; or that
  * what was presented is nobody's. A session that another person's page asks with is somebody's
  * (ADR-0334), and is left as it was.
  */
-export function notingCredential(access: Access): Access {
+export function notingMember(access: Access): Access {
   const caller: Access["caller"] = async (c) => {
     const found = await access.caller(c);
     if (found !== undefined) {
-      c.set("credential", found.by);
+      c.set("member", found.person.id);
     } else if (c.get("refusal")?.code !== "auth.another_person") {
-      c.set("credential", null);
+      c.set("member", null);
     }
     return found;
   };
@@ -471,7 +497,7 @@ function waitingForBody(c: Context<AppEnv>, now: () => number): () => number {
 /**
  * Counts every request but a probe, before its route does anything, and answers `429
  * request.limited` with `retry-after` to one that is over. What is presented is read as the
- * routes read it: a token in the authorization header is the credential and a cookie beside it
+ * routes read it: a token in the authorization header is what is presented and a cookie beside it
  * is not looked at. A request is in flight until its answer begins: a stream that then stays
  * open is held by the bound on streams (`feed.too_many`), and by none of these.
  */
@@ -510,7 +536,7 @@ export function protecting(protection: Protection, session: PresentedSession | u
     try {
       await next();
     } finally {
-      held.done(c.get("credential"), answeredAfter());
+      held.done(c.get("member"), answeredAfter());
     }
   });
 }

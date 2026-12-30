@@ -19,6 +19,7 @@ describe("what a request costs", () => {
       cost: 1,
       pointsOnly: false,
       byAddress: false,
+      forAnybody: false,
     });
     expect(askedOf("HEAD", { method: "GET", path: "/api/v1/projects" })?.cost).toBe(1);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
@@ -72,11 +73,13 @@ describe("what a request costs", () => {
       cost: 1,
       pointsOnly: true,
       byAddress: false,
+      forAnybody: false,
     });
     expect(askedOf("POST", { method: "POST", path: "/api/v1/connect/claim" })).toEqual({
       cost: 5,
       pointsOnly: false,
       byAddress: true,
+      forAnybody: false,
     });
     expect(askedOf("GET", { method: "GET", path: "/auth/:provider/login" })?.byAddress).toBe(true);
     expect(askedOf("GET", { method: "GET", path: "/api/v1/setup/:code" })?.byAddress).toBe(true);
@@ -112,12 +115,13 @@ describe("what a request costs", () => {
     expect(waits("/api/v1/decisions/d1?wait=50", "POST")).toBe(false);
   });
 
-  it("takes the points alone of a file of the pages, which asks for a dozen at once", () => {
+  it("takes the points alone of a file of the pages, and those of nobody but who asks", () => {
     for (const path of ["/*", "/api/v1/plugins/:key/web/:version/*"]) {
       expect(askedOf("GET", { method: "GET", path }), path).toEqual({
         cost: 1,
         pointsOnly: true,
         byAddress: false,
+        forAnybody: true,
       });
     }
   });

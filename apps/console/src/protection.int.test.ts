@@ -1,5 +1,6 @@
 import {
   AUTH_ROUTES,
+  PERSON_HEADER,
   projectPath,
   REST_ROUTES,
   restRunSchema,
@@ -14,29 +15,35 @@ import { createHarness, type Harness, type HarnessOptions } from "./testing/harn
 
 // What a workspace's set lets through of one process where it names `protect` (ADR-0366), asked
 // of the app as a request reaches it: the refusal and what it carries, the probes that are never
-// counted, a credential and the workspace held apart, what is asked before sign-in counted by
-// its address, and what a flood of refusals leaves in the log. The arithmetic of the three
+// counted, a member and the workspace held apart, by whatever the member is signed in with, what
+// is asked before sign-in counted by its address, and what a flood of refusals leaves in the log. The arithmetic of the three
 // figures is held by `http/protection.test.ts`. One database, a console with no `protect` and
 // one with, whose clock the test moves; the describes run in order. Needs PostgreSQL.
 
 const OPTIONS: HarnessOptions = {
   providers: [createFixtureProvider("gh")],
-  listed: ["alice", "bob"],
+  listed: ["alice", "bob", "carol"],
   admins: ["alice"],
+};
+/** The pages, which are files. */
+const WEB: HarnessOptions["web"] = {
+  files: 1,
+  respond: async (request) =>
+    new URL(request.url).pathname.startsWith("/assets/") ? new Response("a file") : undefined,
 };
 /** A console whose set names no `protect`: where everybody signs in, uncounted. */
 const h = boardOf(process.env.TEST_DATABASE_URL, OPTIONS);
 
-/** Ten points at once for the workspace and six for each credential, one more of each a second. */
+/** Ten points at once for the workspace and six for each member, one more of each a second. */
 const PROTECT = {
   pointsPerMinute: 60,
   burst: 10,
   atOnce: 8,
   busyMsPerMinute: 600_000,
-  credential: { pointsPerMinute: 60, burst: 6, atOnce: 8, busyMsPerMinute: 600_000 },
+  member: { pointsPerMinute: 60, burst: 6, atOnce: 8, busyMsPerMinute: 600_000 },
 };
 let at = Date.now();
-/** Long enough for every meter to stand as new, and for nobody to be remembered. */
+/** Long enough for every meter to stand as new, and not for anybody to be forgotten. */
 const rest = () => {
   at += 600_000;
 };
@@ -52,25 +59,16 @@ const ALICE_AT = "203.0.113.1";
 const BOB_AT = "203.0.113.2";
 
 beforeAll(async () => {
-  const held = (protect: Protect, more?: HarnessOptions) =>
+  const held = (protect: Protect) =>
     createHarness(h.testDatabase, {
       ...OPTIONS,
-      ...more,
+      web: WEB,
       clock: { now: () => new Date(at) },
       limits: { protect },
     });
   guarded = held(PROTECT);
   const one = { pointsPerMinute: 600, burst: 600, atOnce: 1, busyMsPerMinute: 600_000 };
-  single = held(
-    { ...one, credential: one },
-    {
-      web: {
-        files: 1,
-        respond: async (request) =>
-          new URL(request.url).pathname.startsWith("/api/") ? undefined : new Response("a file"),
-      },
-    },
-  );
+  single = held({ ...one, member: one });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   token = await apiOf(h).tokenOf(alice, "ci");
@@ -194,7 +192,7 @@ describe("the requests at once", () => {
   });
 });
 
-describe("a credential and its workspace", () => {
+describe("a member and their workspace", () => {
   it("are held apart: a person's own bound, then everybody's", async () => {
     rest();
     expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through).toBe(6);
@@ -202,14 +200,71 @@ describe("a credential and its workspace", () => {
     expect((await untilRefused(() => read({ cookie: bob }, BOB_AT))).through).toBe(4);
   });
 
-  it("count a person's token as another credential than their session", async () => {
+  it("count a person's session and every token of theirs as one member", async () => {
+    const theirs = [bearer(token)];
+    for (const name of ["one", "two"]) {
+      theirs.push(bearer(await apiOf(h).tokenOf(alice, name)));
+    }
+    rest();
+    for (const one of theirs) {
+      expect((await read(one, ALICE_AT)).status).toBe(200);
+    }
     rest();
     expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through).toBe(6);
-    expect((await untilRefused(() => read(bearer(token), ALICE_AT))).through).toBe(4);
+    for (const one of theirs) {
+      // From another address as well: it is hers wherever it is used.
+      expect((await untilRefused(() => read(one, "203.0.113.77"))).through).toBe(0);
+    }
+    expect((await untilRefused(() => read({ cookie: bob }, BOB_AT))).through).toBe(4);
+  });
+
+  it("take nothing of each other by the secrets of a member who was let go", async () => {
+    const carol = await h.signIn("carol");
+    const theirs: Record<string, string>[] = [{ cookie: carol }];
+    for (const name of ["one", "two"]) {
+      theirs.push(bearer(await apiOf(h).tokenOf(carol, name)));
+    }
+    rest();
+    for (const one of theirs) {
+      expect((await read(one, "203.0.113.3")).status).toBe(200);
+    }
+    const person = await apiOf(h).idOf(carol);
+    const out = await apiOf(h).send(alice, "PATCH", `${REST_ROUTES.people}/${person}`, {
+      status: "deactivated",
+    });
+    expect(out.status).toBe(200);
+    // No route looks for anybody for either, so none finds that they are nobody's by now.
+    for (const [method, path] of [
+      ["GET", "/assets/page.js"],
+      ["POST", "/api/v1/nothing"],
+    ] as const) {
+      rest();
+      for (const headers of theirs) {
+        await untilRefused(() =>
+          guarded.request(path, { method, headers }, { peer: "203.0.113.3" }),
+        );
+      }
+      expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through, path).toBe(6);
+      expect((await untilRefused(() => read({ cookie: bob }, BOB_AT))).through, path).toBe(4);
+    }
+  });
+
+  it("count what a page of somebody else's asks with a person's session as that person's", async () => {
+    rest();
+    expect((await read({ cookie: bob }, BOB_AT)).status).toBe(200);
+    rest();
+    const other = await apiOf(h).idOf(alice);
+    // A tab that Alice left open, in the browser Bob signed in with after her (ADR-0334).
+    const left = () => read({ cookie: bob, [PERSON_HEADER]: other }, BOB_AT);
+    for (let n = 0; n < 6; n += 1) {
+      expect(await errorOf(await left())).toBe("auth.another_person");
+    }
+    // Nobody's session it is not: the next request is Bob's own seventh.
+    expect((await read({ cookie: bob }, BOB_AT)).status).toBe(429);
   });
 });
 
-describe("what presents no credential the console knows", () => {
+describe("what presents nothing the console knows", () => {
   it("is counted by its address, and takes nothing from the workspace", async () => {
     rest();
     let made = 0;
@@ -286,7 +341,7 @@ describe("what presents no credential the console knows", () => {
 
 describe("the time a request is on its way to the console", () => {
   it("is nobody's time of answering: files on a slow line keep no other member out, nor their sender", async () => {
-    // The figures of deploy/README.md, of which a credential has forty seconds a minute.
+    // The figures of deploy/README.md, of which a member has forty seconds a minute.
     const console_ = createHarness(h.testDatabase, {
       ...OPTIONS,
       clock: { now: () => new Date(at) },
@@ -296,7 +351,7 @@ describe("the time a request is on its way to the console", () => {
           burst: 6000,
           atOnce: 60,
           busyMsPerMinute: 120_000,
-          credential: { pointsPerMinute: 2000, burst: 2000, atOnce: 30, busyMsPerMinute: 40_000 },
+          member: { pointsPerMinute: 2000, burst: 2000, atOnce: 30, busyMsPerMinute: 40_000 },
         },
       },
     });
@@ -379,9 +434,7 @@ describe("a flood of refusals", () => {
     const said = written.filter((line) => String(line.msg).includes("request.limited"));
     expect(said).toHaveLength(1);
     // What was let through is in the access log as ever; what was refused is not.
-    expect(written.filter((line) => line.msg === "request" && line.status === 200)).toHaveLength(
-      10,
-    );
+    expect(written.filter((line) => line.msg === "request" && line.status === 200)).toHaveLength(6);
     expect(written.filter((line) => line.status === 429)).toEqual([]);
     // A minute later the next request says how many more there were, refused or not.
     at += 60_000;
@@ -390,9 +443,9 @@ describe("a flood of refusals", () => {
       .slice(from)
       .filter((line) => String(line.msg).includes("request.limited"));
     expect(later).toHaveLength(2);
-    // All of them were the workspace's: each credential had a point left.
-    expect(later[1]?.refused).toEqual({ workspace: 109, credential: 0, address: 0 });
-    // Nothing of a credential is in any line.
+    // All of them were hers, by her session and by her token.
+    expect(later[1]?.refused).toEqual({ workspace: 0, member: 113, address: 0 });
+    // Nothing of a secret is in any line.
     const all = JSON.stringify(guarded.logs);
     expect(all).not.toContain(token);
     expect(all).not.toContain(alice.slice(alice.indexOf("=") + 1));

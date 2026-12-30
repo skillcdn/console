@@ -769,7 +769,7 @@ describe("a workspace held to what it may take of the process (ADR-0366)", () =>
       deployment.configWith({
         ...here,
         WORKSPACE_LIMIT_SETS: JSON.stringify({
-          small: { protect: { ...whole, credential: five } },
+          small: { protect: { ...whole, member: five } },
         }),
       }),
       { registry: { refreshEveryMs: 200 } },

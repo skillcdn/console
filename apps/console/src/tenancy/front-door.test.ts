@@ -188,7 +188,7 @@ describe("the front door, where the deployment's default set names protect (ADR-
   it("counts whoever comes by the address they ask from, at the start of a sign-in and at its return", async () => {
     const one = rowOf({});
     const { get, looked, lines } = door([one], {
-      environment: setsOf({ default: { protect: { ...whole, credential: figures } } }),
+      environment: setsOf({ default: { protect: { ...whole, member: figures } } }),
     });
     expect(await statuses(get, login(one.id), "203.0.113.1")).toEqual([302, 302, 302, 429, 429]);
     // Refused before anything is done for it: no look in memory.
