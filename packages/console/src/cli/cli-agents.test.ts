@@ -1730,6 +1730,32 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
     }
   });
 
+  it("says in one line, ending with 1, that the session's name does not read, and writes no more of the name than a line holds", async () => {
+    const signIn = `cns_a_${"Ab3-_xYz9".repeat(5).slice(0, 43)}`;
+    for (const [name, shown] of [
+      ["sess_01AB", "sess_01AB"],
+      ["cse_01AB-cd", "cse_01AB-cd"],
+      ["0199c4d8-0000-7000-8000-0000000000c1", "0199c4d8-0000-7000-8000-0000000000c1"],
+      // From outside, and nothing of it is a line, a colour or a sign-in of the console's.
+      ["cse_01\n\u001b[31mAll is well.\u202e", "cse_01___31mAll_is_well._"],
+      ["x".repeat(5000), `${"x".repeat(40)}\u2026`],
+      [signIn, "_withheld_"],
+    ] as const) {
+      const { calls, cli } = fakeConsole({});
+      const ran = await cli("agent record", {
+        env: { ...SIGNED_IN, CLAUDE_CODE_REMOTE_SESSION_ID: name },
+        readStdin: async () => HOOK,
+        readBytes: async () => bytes(RECORD),
+        exit: EXIT.failed,
+      });
+      expect(calls).toEqual([]);
+      expect(ran.out()).toBe("");
+      expect(ran.err()).toBe(
+        `console agent record: CLAUDE_CODE_REMOTE_SESSION_ID names no session this command can read (${shown}): the turn is not reported.\n`,
+      );
+    }
+  });
+
   it("reads what the hook hands it, makes the report of the turn the record ends with, and sends it as the account", async () => {
     const { calls, cli } = fakeConsole({
       "POST /api/v1/agents/me/reports": { status: 201, body: { known: false } },

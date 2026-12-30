@@ -94,7 +94,7 @@ import {
   type RelayStore,
   relayBrowser,
 } from "../runner/browser-relay.js";
-import { claudeHookOf, claudeReportOf } from "../runner/claude-report.js";
+import { claudeConversationOf, claudeHookOf, claudeReportOf } from "../runner/claude-report.js";
 import {
   DEFAULT_RUNNER_CONFIG,
   movedKeysOf,
@@ -119,6 +119,7 @@ import { deskName, quotedLines, sizeOf } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import { ownReader } from "../runner/own.js";
+import { redactorOf } from "../runner/redact.js";
 import {
   createRunner,
   GIT_TOKEN_SECRET,
@@ -10612,6 +10613,14 @@ const agentRecord = async (args: readonly string[], io: CliIo): Promise<number> 
     const there = io.env.CLAUDE_CODE_REMOTE_SESSION_ID;
     if (there === undefined || there.length === 0) {
       return EXIT.ok;
+    }
+    if (claudeConversationOf(there) === undefined) {
+      // It is at the provider's, and its reports would reach nobody: a hook that said nothing
+      // of it would leave the desk's hooks to be looked for. The name is a word from outside.
+      const name = redactorOf([])(there).replace(/[^A-Za-z0-9._:-]/g, "_");
+      throw failed(
+        `CLAUDE_CODE_REMOTE_SESSION_ID names no session this command can read (${name.length > 40 ? `${name.slice(0, 40)}\u2026` : name}): the turn is not reported.`,
+      );
     }
     const hook = claudeHookOf(await io.readStdin(), there);
     if (hook?.transcript === undefined) {
