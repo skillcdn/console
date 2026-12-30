@@ -11,7 +11,7 @@ import {
   restProductSignInsSchema,
 } from "@skillcdn/console/api";
 import type { Spawn } from "@skillcdn/console/runner";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -628,6 +628,24 @@ describe("a sign-in at the product's own page", () => {
     ahead = 86_400_000;
     await janitor.sweep();
     expect(await linking()).toBeNull();
+  });
+
+  it("gives back its room where the database fails as it is begun, and is begun at the next look", async () => {
+    const told = () => lines.filter((line) => line.includes("could not be looked at")).length;
+    const before = told();
+    await drizzleOf(h.database).execute(
+      sql`alter table agent_product_links add constraint held_by_nobody check (held_by is null)`,
+    );
+    try {
+      await role(codexSignIn().spawn, { room: createRoom({ atOnce: 1, aWorkspace: 1 }) });
+      await begin("codex-cloud");
+      await expect.poll(told, within).toBeGreaterThan(before);
+    } finally {
+      await drizzleOf(h.database).execute(
+        sql`alter table agent_product_links drop constraint held_by_nobody`,
+      );
+    }
+    await expect.poll(async () => (await linking())?.state, within).toBe("shown");
   });
 
   it("is forgotten a day after it came to nothing", async () => {
