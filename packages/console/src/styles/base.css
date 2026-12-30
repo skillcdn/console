@@ -111,6 +111,11 @@ button {
   cursor: pointer;
 }
 
+/* A browser sets the name of a group two pixels in from the names of the fields around it. */
+legend {
+  padding: 0;
+}
+
 :focus-visible {
   outline: var(--sc-focus-ring);
   outline-offset: 2px;

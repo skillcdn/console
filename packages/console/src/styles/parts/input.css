@@ -7,6 +7,8 @@
   background: var(--sc-color-bg-raised);
   color: var(--sc-color-text);
   font-size: var(--sc-text-sm);
+  /* A hint longer than the field ends in dots, not in half a word. */
+  text-overflow: ellipsis;
   transition:
     border-color var(--sc-transition),
     background var(--sc-transition);

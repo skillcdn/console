@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { HOSTED_MACHINE, needsCloudSession, type RestAgentHosting } from "../agent-hosting.js";
-import { machineInUse, machineMeasured, partOf } from "../agent-machines.js";
+import { machineInUse, machineMeasured, machineSystem, partOf } from "../agent-machines.js";
 import {
   AGENT_CONVERSATIONS,
   AGENT_RUNS,
@@ -3265,7 +3265,7 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
       : runner.machine.os === HOSTED_MACHINE.os
         ? ([[words.machine, words.atConsole]] as [string, ReactNode][])
         : ([
-            [words.machine, `${runner.machine.name} · ${runner.machine.os}`],
+            [words.machine, `${runner.machine.name} · ${machineSystem(runner.machine.os)}`],
             [words.user, runner.machine.user],
           ] as [string, ReactNode][])),
     // What keeps it, said only where a login session of its OS account does (ADR-0292): what a

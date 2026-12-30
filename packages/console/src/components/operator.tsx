@@ -216,7 +216,8 @@ export function MakingSteps(props: {
   /** Its heading, for the focus to go to where it takes the place of what was pressed. */
   readonly heading?: Ref<HTMLHeadingElement> | undefined;
 }) {
-  const words = useFrontWords().one.making;
+  const front = useFrontWords();
+  const words = front.one.making;
   const { making } = props;
   const at = Math.max(
     0,
@@ -225,7 +226,7 @@ export function MakingSteps(props: {
   );
   return (
     <Pane
-      title={words.title}
+      title={making.stopped ? front.list.stopped : words.title}
       lead={making.stopped ? undefined : words.body}
       heading={props.heading}
     >

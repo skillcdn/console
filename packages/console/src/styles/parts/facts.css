@@ -94,12 +94,17 @@
   grid-column: 1 / -1;
 }
 
+/* A line parts each fact from the one before it on its row. Every fact has one, and the row begins
+   that much further out with its edge cut off: so none stands before a row's first fact, wherever
+   the facts take another row. */
 .sc-facts-row {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
   gap: var(--sc-space-3) 0;
   margin: 0;
+  margin-inline-start: calc(-1 * var(--sc-space-4));
+  clip-path: inset(-0.25rem -0.25rem -0.25rem 2px);
   font-size: var(--sc-text-sm);
 }
 
@@ -109,11 +114,6 @@
   gap: var(--sc-space-1);
   padding-inline: var(--sc-space-4);
   border-inline-start: var(--sc-hairline);
-}
-
-.sc-facts-row > div:first-child {
-  padding-inline-start: 0;
-  border-inline-start: 0;
 }
 
 .sc-facts-row dd {

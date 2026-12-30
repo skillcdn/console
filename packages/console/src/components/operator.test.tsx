@@ -161,6 +161,9 @@ describe("a making", () => {
     expect(html.match(/sc-step-done/g)).toHaveLength(MAKING_STEPS.indexOf("schema"));
     expect(html).toContain("the server closed the connection");
     expect(html).toContain(frontEn.one.making.stoppedBody);
+    // Its heading says so too: one that stopped is not said to be under way.
+    expect(html).toContain(`>${frontEn.list.stopped}</h`);
+    expect(html).not.toContain(`>${frontEn.one.making.title}</h`);
     const goesOn = drawn(
       <MakingSteps
         making={{ step: null, stopped: false }}
@@ -168,6 +171,7 @@ describe("a making", () => {
       />,
     );
     expect(goesOn).not.toContain("<button");
+    expect(goesOn).toContain(`>${frontEn.one.making.title}</h`);
   });
 });
 

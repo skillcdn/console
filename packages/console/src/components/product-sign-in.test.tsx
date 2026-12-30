@@ -115,6 +115,8 @@ describe("the sign-in of an account's product", () => {
     expect(shown).toContain('rel="noopener noreferrer"');
     expect(readOf(shown)).toContain("THE-CODE");
     expect(readOf(shown)).toContain(words.yoursAlone);
+    // What keeps somebody from ending what another began stands out from what is only told.
+    expect(shown).toContain(`<strong>${words.begunByYou}</strong>`);
     // One at a time: nothing else is begun beside it.
     expect(readOf(shown)).not.toContain(words.begin);
     expect(readOf(under({ state: "asked", link: null, code: null }))).toContain(words.asked);

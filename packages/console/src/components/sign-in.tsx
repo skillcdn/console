@@ -43,6 +43,9 @@ export function SignInHelpLine(props: { readonly help: SignInHelp | undefined })
 /** What an administrator can change: told as something to do, and not as something that passed. */
 const WARNS: ReadonlySet<SignInFailure> = new Set(["full", "refused", "suspended"]);
 
+/** After which whom a provider lets in is no answer: nobody new comes in through any of them. */
+const LETS_NOBODY_NEW_IN: ReadonlySet<SignInFailure> = new Set(["full", "suspended"]);
+
 /** Whether the workspace says anything to whoever cannot sign in. */
 const helps = (help: SignInHelp | undefined): boolean =>
   (help?.note ?? null) !== null || outsideHref(help?.link) !== undefined;
@@ -159,6 +162,7 @@ export function SignInWays(props: { readonly ways: readonly SignInWay[] }) {
 
 export function SignIn(props: SignInProps) {
   const words = useWords().signIn;
+  const closed = props.failure !== undefined && LETS_NOBODY_NEW_IN.has(props.failure);
   const admitsOf = (admits: RestProvider["admits"]): string => {
     if (admits.organization !== null) {
       return words.admits.organization(admits.organization);
@@ -196,7 +200,7 @@ export function SignIn(props: SignInProps) {
             href: loginPath(provider.key, props.returnTo),
             label: words.signInWith(provider.label),
             going: words.going(provider.label),
-            note: admitsOf(provider.admits),
+            note: closed ? undefined : admitsOf(provider.admits),
           }))}
         />
       )}

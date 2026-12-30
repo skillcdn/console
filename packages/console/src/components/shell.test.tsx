@@ -160,6 +160,20 @@ describe("the shell and signing in", () => {
     expect(html).toContain("sc-live-on");
   });
 
+  it("says whom a provider lets in only while anybody new may come in", () => {
+    const saidAfter = (failure?: "full" | "suspended" | "expired") =>
+      drawn(
+        <SignIn
+          title="Acme"
+          providers={[{ key: "gh", label: "GitHub", admits: { organization: null, domains: [] } }]}
+          returnTo="/"
+          failure={failure}
+        />,
+      ).includes("sc-sign-in-admits");
+    expect([saidAfter(), saidAfter("expired")]).toEqual([true, true]);
+    expect([saidAfter("full"), saidAfter("suspended")]).toEqual([false, false]);
+  });
+
   it("offers the way to each provider, and says why the last try did not complete", () => {
     const html = drawn(
       <SignIn
@@ -192,7 +206,7 @@ describe("the shell and signing in", () => {
     // A workspace that says nothing to whoever cannot sign in shows the page as it was: the
     // refusal's words alone, no line under the ways, and no way to a page nobody named.
     expect(html).toContain(
-      '<div class="sc-callout-body">This account is not a member of the board. Ask an administrator of it to add you.</div>',
+      '<div class="sc-callout-body">This account is not a member of the workspace. Ask an administrator of it to add you.</div>',
     );
     expect(html).not.toContain("sc-note");
     expect(html).not.toContain('target="_blank"');
@@ -224,7 +238,7 @@ describe("the shell and signing in", () => {
         />,
       ),
     ).toContain(
-      '<div class="sc-callout-body">이 계정은 보드의 멤버가 아닙니다. 관리자에게 추가를 요청하세요.</div>',
+      '<div class="sc-callout-body">이 계정은 이 워크스페이스의 멤버가 아닙니다. 관리자에게 추가를 요청하세요.</div>',
     );
     // A way with neither names the listings.
     const plain = drawn(
@@ -280,7 +294,7 @@ describe("the shell and signing in", () => {
       true,
     );
     expect(refused).toContain(
-      `<div class="sc-callout-body"><p>This account is not a member of the board. Ask an administrator of it to add you.</p><p>${link}</p></div>`,
+      `<div class="sc-callout-body"><p>This account is not a member of the workspace. Ask an administrator of it to add you.</p><p>${link}</p></div>`,
     );
     expect(refused.split(link)).toHaveLength(2);
     expect(refused).not.toContain("sc-note");

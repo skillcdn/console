@@ -783,7 +783,8 @@ export const en = {
       expired: "The sign-in took too long or was finished in another browser. Try again.",
       failed: "The sign-in did not complete. Try again in a moment.",
       full: "The workspace is full, and nobody new can come in. Ask an administrator of it to make room for you.",
-      refused: "This account is not a member of the board. Ask an administrator of it to add you.",
+      refused:
+        "This account is not a member of the workspace. Ask an administrator of it to add you.",
       suspended:
         "This workspace is suspended, and nobody new is let in. Only those who signed in to it before can sign in, to read it.",
     } satisfies Record<SignInFailure, string>,
@@ -4154,8 +4155,10 @@ export const en = {
           type: "Type this code there:",
           bringBack: "The code the page gives you",
           handOver: "Hand it over",
+          begunByYou:
+            "Go on only if you began this here yourself. If a website or another person gave you this link or code, stop.",
           yoursAlone:
-            "Go on only if you began this here yourself. If a website or another person gave you this link or code, stop. Sign in with an account of your own: this agent account alone works with it.",
+            "Sign in with an account of your own: this agent account alone works with it.",
           goodUntil: "The link is good until",
           unseen:
             "Signing in at the product's page has not been tried to its end yet. If it does not work, make a sign-in for this agent on a machine and bring that.",
@@ -4213,7 +4216,8 @@ export const en = {
                 "This product works on a machine. At the console an account takes one that works in the cloud.",
               machine:
                 "Its runner on a machine still runs. The console takes over once the turn under way there is over.",
-              sign_in: "No sign-in of its product is linked, or the one that was has ended.",
+              sign_in:
+                "It waits for a sign-in of its product: none is linked, or the one that was has ended.",
               place: "No place is named for its product to work in.",
               volume:
                 "The console has nowhere to keep the product's command, and the account cannot run here until it does. Whoever operates the console adds the folder.",

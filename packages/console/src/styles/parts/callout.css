@@ -21,6 +21,12 @@
   min-width: 0;
 }
 
+/* What is copied out of it takes the whole width, and the action goes under it: a box beside the
+   action is so narrow that an address breaks inside a word. */
+.sc-callout > :first-child:has(.sc-copyable) {
+  flex-basis: 100%;
+}
+
 /* The line a clear amber: one of the warning's words on its pale amber reads as a brown outline. */
 .sc-callout-warning {
   border-color: var(--sc-color-warning-line);

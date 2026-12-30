@@ -253,7 +253,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("says what its runner said of itself: its machine, its account, its product and what was delivered", () => {
     const facts = drawn(<AgentRunnerFacts runner={runner} />);
-    expect(facts).toContain("<dt>Machine</dt><dd>mac-mini · Darwin 24.1.0</dd>");
+    expect(facts).toContain("<dt>Machine</dt><dd>mac-mini · Mac</dd>");
     expect(facts).toContain("<dt>OS account</dt><dd>mira</dd>");
     // The product and its version, and no standing label for a version the driver was not
     // tried with: the runner says so on the record where something went wrong (ADR-0182).

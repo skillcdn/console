@@ -173,7 +173,9 @@ function LinkingSteps(props: {
           </div>
         </form>
       )}
-      <p>{words.yoursAlone}</p>
+      <p>
+        <strong>{words.begunByYou}</strong> {words.yoursAlone}
+      </p>
       <p>
         {words.goodUntil} <Time iso={linking.endsAt} precision="clock" /> {stop}
       </p>
