@@ -365,17 +365,47 @@ describe("what an operator is answered", () => {
       `${OPERATOR_ROUTES.workspaces}?q=acme`,
       operatorWorkspacePath("acme"),
       operatorWorkspacePath("acme", "figures"),
+      OPERATOR_ROUTES.invitations,
       OPERATOR_ROUTES.record,
       `${OPERATOR_ROUTES.record}?workspace=acme`,
     ];
+    /** The answer in whole, its headers too: what nobody reads on a page is read all the same. */
+    const wordless = (path: string, { headers, text }: Answered): void => {
+      const said = `${JSON.stringify(headers)} ${text}`;
+      for (const word of WRITTEN) {
+        // The workspace's first administrator is the operator's own word, written by none of these.
+        // A word by itself: the hexadecimal digits of an id may spell a short one.
+        expect(new RegExp(`\\b${word}\\b`).test(said), `${path} says ${word}`).toBe(false);
+      }
+      expect(said, path).not.toMatch(/sealed|postgres:|cns_[a-z]_/i);
+    };
     for (const path of read) {
       const answered = await alice.get(path);
       expect(answered.status, path).toBe(200);
-      for (const word of WRITTEN) {
-        // The workspace's first administrator is the operator's own word, written by none of these.
-        expect(answered.text.includes(word), `${path} says ${word}`).toBe(false);
-      }
-      expect(answered.text, path).not.toMatch(/sealed|postgres:|cns_[a-z]_/i);
+      wordless(path, answered);
+    }
+    // Nor does what answers a change, one that changes nothing here and one that is refused.
+    for (const [part, body] of [
+      ["name", { name: "acme" }],
+      ["host", { host: "acme.console.example.com" }],
+      ["standing", { state: "active" }],
+      ["limits", { set: "vast", bounds: {}, until: null }],
+      ["administrators", { administrator: "not a login" }],
+      ["removal", { confirm: "orchard" }],
+    ] as const) {
+      const path = operatorWorkspacePath("acme", part);
+      wordless(
+        path,
+        await (part === "administrators" || part === "removal" ? alice.post : alice.put)(
+          path,
+          body,
+        ),
+      );
+    }
+    // Nor what the process says of itself, which an operator reads as well.
+    const logged = JSON.stringify(serving.lines);
+    for (const word of WRITTEN.filter((one) => one.includes(" "))) {
+      expect(logged.includes(word), `the log says ${word}`).toBe(false);
     }
     for (const path of [
       `${OPERATOR_ROUTES.workspaces}?offset=-1`,
