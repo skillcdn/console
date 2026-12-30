@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -20,6 +20,7 @@ beforeAll(async () => {
   writeFileSync(join(root, "assets", "index-abc123.js"), "console.log(1)");
   writeFileSync(join(root, "assets", "index-abc123.css"), "body{}");
   writeFileSync(join(root, "assets", "large-abc123.js"), LARGE);
+  writeFileSync(join(root, "assets", "away-abc123.js"), "back()");
   writeFileSync(join(root, "favicon.svg"), "<svg/>");
   web = await loadWebRoot(root);
 });
@@ -33,7 +34,7 @@ const request = (path: string, init?: RequestInit) =>
 
 describe("a web root", () => {
   it("serves the files it has, with their types, and bundles as immutable", async () => {
-    expect(web.files).toBe(4);
+    expect(web.files).toBe(5);
     const script = await request("/assets/index-abc123.js");
     expect(script?.status).toBe(200);
     expect(script?.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
@@ -63,6 +64,14 @@ describe("a web root", () => {
     const whole = await request("/assets/large-abc123.js");
     expect(whole?.headers.get("content-length")).toBe(String(LARGE.length));
     expect(await whole?.text()).toBe(LARGE);
+  });
+
+  it("reads a file again for whoever asks next where it could not be read", async () => {
+    const file = join(root, "assets", "away-abc123.js");
+    renameSync(file, join(root, "away"));
+    await expect(request("/assets/away-abc123.js")).rejects.toThrow("ENOENT");
+    renameSync(join(root, "away"), file);
+    expect(await (await request("/assets/away-abc123.js"))?.text()).toBe("back()");
   });
 
   it("answers every path of the app with the page, under a policy that runs nothing inline", async () => {

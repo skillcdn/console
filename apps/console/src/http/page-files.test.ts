@@ -1,4 +1,4 @@
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, rmdir, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -39,9 +39,19 @@ describe("a file of pages", () => {
     const path = join(dir, "late.js");
     const bytesOf = createPageFiles();
     await expect(bytesOf(path)).rejects.toThrow("ENOENT");
-    await expect(bytesOf(dir)).rejects.toThrow("EISDIR");
     await writeFile(path, "late();");
     expect(Buffer.from(await bytesOf(path)).toString("utf8")).toBe("late();");
+    // One that is there and does not open is the same file once it does, by its time and its size.
+    const shut = join(dir, "shut.js");
+    const at = new Date(1_700_000_000_000);
+    await mkdir(shut);
+    await utimes(shut, at, at);
+    const { size } = await stat(shut);
+    await expect(bytesOf(shut)).rejects.toThrow("EISDIR");
+    await rmdir(shut);
+    await writeFile(shut, "x".repeat(size));
+    await utimes(shut, at, at);
+    expect((await bytesOf(shut)).byteLength).toBe(size);
   });
 });
 
