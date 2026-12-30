@@ -3,6 +3,7 @@ import { CHART_SERIES } from "./charts.js";
 import { addDays, dayOf } from "./dates.js";
 import type {
   RestAgentConversation,
+  RestAgentSession,
   RestAgentTurn,
   RestAgentTurns,
   RestTurnSignal,
@@ -168,6 +169,23 @@ export const subagentCallsOf = (turn: TurnCalls): number | undefined =>
 /** Whether nobody heard how a turn ended: it is over, and how long it took is not known. */
 export const endedUnheard = (turn: Pick<RestAgentTurn, "unknown">): boolean =>
   isUnknown(turn, "end");
+
+/**
+ * The products an account finished a turn with, by their drivers, as far as these turns and
+ * sessions reach: whichever session it was in, since the one that is open may just have begun.
+ */
+export const finishedWith = (
+  sessions: readonly Pick<RestAgentSession, "id" | "product">[],
+  turns: readonly Pick<RestAgentTurn, "session" | "how">[],
+): ReadonlySet<string> => {
+  const driverOf = new Map(sessions.map(({ id, product }) => [id, product.driver]));
+  return new Set(
+    turns.flatMap(({ session, how }) => {
+      const driver = how === "completed" ? driverOf.get(session) : undefined;
+      return driver === undefined ? [] : [driver];
+    }),
+  );
+};
 
 /**
  * Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of

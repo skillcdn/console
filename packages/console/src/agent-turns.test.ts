@@ -3,6 +3,7 @@ import {
   agentsBehind,
   calledNoTool,
   contextOf,
+  finishedWith,
   newestGoesOn,
   partlySaid,
   periodStart,
@@ -312,6 +313,29 @@ describe("what began a stretch's turns, as one bar", () => {
       ["itself", 3],
       ["other", 10],
     ]);
+  });
+});
+
+describe("the products an account finished a turn with", () => {
+  const idOf = (n: number): string => `session-${n}`;
+  const session = (n: number, driver: string) => ({
+    id: idOf(n),
+    product: { driver, name: driver, version: null, tried: true },
+  });
+  const on = (n: number, how: RestAgentTurn["how"]) => ({ session: idOf(n), how });
+
+  it("are known from any session, whatever the newest one does", () => {
+    const sessions = [session(3, "codex-cloud"), session(2, "codex-cloud"), session(1, "codex")];
+    // The newest just began, or met a usage limit.
+    for (const how of ["under_way", "failed", "ended"] as const) {
+      expect([...finishedWith(sessions, [on(3, how), on(2, "completed")])]).toEqual([
+        "codex-cloud",
+      ]);
+    }
+    expect([...finishedWith(sessions, [on(3, "under_way"), on(1, "completed")])]).toEqual([
+      "codex",
+    ]);
+    expect(finishedWith(sessions, [on(3, "under_way"), on(9, "completed")]).size).toBe(0);
   });
 });
 

@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import type { RestAgentEnvironment, RestAgentEnvironmentMade } from "./agent-environment.js";
 import type { HostedDriver } from "./agent-hosting.js";
 import { settingsSaid } from "./agent-settings.js";
+import { finishedWith } from "./agent-turns.js";
 import type { ConsoleClient } from "./client.js";
 import { AgentCloud } from "./components/agent-cloud.js";
 import { AgentEnvironments } from "./components/agent-environments.js";
@@ -96,8 +97,8 @@ export function KeptEnvironments(props: {
   );
 }
 
-/** How many of an account's last turns are looked through for one it finished in the cloud. */
-const TURNS_LOOKED_AT = 10;
+/** How many of an account's last turns, and of its last sessions, are looked through for one it finished in the cloud. */
+const LAST_LOOKED_AT = 20;
 
 export interface AgentCloudPageProps {
   readonly client: ConsoleClient;
@@ -137,17 +138,16 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
     (signal: AbortSignal) => client.agentEnvironments(handle, signal),
     [client, handle],
   );
-  // Whether it has answered: a turn it finished, in a session with its product in the cloud.
+  // Whether it has answered: a turn it finished, in any session with its product in the cloud.
+  // The one that is open says nothing of it: it begins anew with every release and every rest.
   const readAnswered = useCallback(
     async (signal: AbortSignal) => {
-      const [session] = (await client.agentSessions(handle, { limit: 1 }, signal)).items;
-      if (session === undefined) {
-        return undefined;
-      }
-      const turns = await client.agentTurns(handle, { limit: TURNS_LOOKED_AT }, signal);
-      return turns.items.some((turn) => turn.session === session.id && turn.how === "completed")
-        ? session.product.driver
-        : undefined;
+      const last = { limit: LAST_LOOKED_AT };
+      const [sessions, turns] = await Promise.all([
+        client.agentSessions(handle, last, signal),
+        client.agentTurns(handle, last, signal),
+      ]);
+      return finishedWith(sessions.items, turns.items);
     },
     [client, handle],
   );
@@ -200,7 +200,7 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
         heard={agent.state !== null && agent.state !== undefined}
         hosting={hosting.value}
         signIns={found}
-        answered={answered.value !== undefined && answered.value === kept.settings.driver}
+        answered={answered.value?.has(kept.settings.driver ?? "") === true}
         files={filesFor}
         host={here?.host ?? ""}
         origin={here?.origin ?? ""}
