@@ -347,7 +347,8 @@ export async function takeOwnWake(
  * Raises a wake that comes again and whose moment has come (ADR-0397), and moves its row to the
  * next time in the same transaction: once, whatever number of workers pass. However often it came
  * since, that is one wake. Where the last one still waits for its agent, none is added to it: the
- * one that waits says how many times came since, and it is that one the account is handed.
+ * one that waits says how many times came since, and it is that one the account is handed. The
+ * one after it says so once more, since a runner that had it already handed over its first words.
  * Whether a wake was added. `OwnWakeGone` where the row is no more as it was read.
  */
 export async function raiseAgain(
@@ -357,8 +358,9 @@ export async function raiseAgain(
     readonly wake: OwnWakeRecord;
     readonly every: RestRhythm;
     readonly zone: string;
-    /** The signal, its words among it; and the line behind them where more times came than one. */
+    /** The signal, its words among it; and the lines behind them where more times came than one, of the last one and of this. */
     readonly signal: SignalInput;
+    readonly stoodLine: (passed: { readonly times: number; readonly since: Date }) => string;
     readonly passedLine: (passed: { readonly times: number; readonly since: Date }) => string;
     readonly now: Date;
   },
@@ -379,7 +381,7 @@ export async function raiseAgain(
         .set({ at: next, zone, ...set })
         .where(and(eq(agentWakes.personId, account.id), eq(agentWakes.key, wake.key)));
     };
-    const { raised } = toWake(row);
+    const { raised, passed: stood } = toWake(row);
     if (raised !== undefined && raised.taken === undefined && raised.signal > runner.delivered) {
       const [waiting] = await tx
         .select({ text: agentSignals.text })
@@ -405,7 +407,11 @@ export async function raiseAgain(
       times > 1 ? { times: times - 1, since: nextTime(every, zone, wake.at) } : undefined;
     const number = await writeSignal(tx, {
       ...input.signal,
-      text: `${input.signal.text}${passed === undefined ? "" : `\n${input.passedLine(passed)}`}`,
+      text: [
+        input.signal.text,
+        ...(stood === undefined ? [] : [input.stoodLine(stood)]),
+        ...(passed === undefined ? [] : [input.passedLine(passed)]),
+      ].join("\n"),
     });
     await move({
       raised: number,

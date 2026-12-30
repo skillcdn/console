@@ -1,6 +1,6 @@
 import type { RestRhythm } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
-import { againLine, nextTime, passedLine, timesCome, zoneOf } from "./comes-again.js";
+import { againLine, nextTime, passedLine, stoodLine, timesCome, zoneOf } from "./comes-again.js";
 
 const SEOUL = "Asia/Seoul";
 const BERLIN = "Europe/Berlin";
@@ -123,6 +123,15 @@ describe("the console's line under the words of a wake that comes again (ADR-039
     );
     expect(againLine({ ...wake, last: { at, how: undefined } })).toContain(
       "Last time: 2026-12-29 09:00. To end it",
+    );
+  });
+
+  it("says of the one before how many times it stood for", () => {
+    expect(stoodLine({ times: 1, since: at, zone: SEOUL })).toBe(
+      "(The last one waited for you, and stood for the time that came meanwhile too, 2026-12-29 09:00.)",
+    );
+    expect(stoodLine({ times: 3, since: at, zone: SEOUL })).toBe(
+      "(The last one waited for you, and stood for the 3 times that came meanwhile too, from 2026-12-29 09:00 on.)",
     );
   });
 

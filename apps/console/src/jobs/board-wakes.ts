@@ -1,6 +1,6 @@
 import { MAX_OWN_WAKES_PER_HOUR } from "@skillcdn/console/api";
 import { packNoteReadableBy } from "../auth/policy.js";
-import { againLine, passedLine, zoneOf } from "../comes-again.js";
+import { againLine, passedLine, stoodLine, zoneOf } from "../comes-again.js";
 import type { Database } from "../db/client.js";
 import { drizzleOf } from "../db/client.js";
 import { RunnerError, type SignalInput, sendSignal } from "../db/queries/agent-runners.js";
@@ -655,6 +655,7 @@ export class BoardWakes {
         ...signal,
         text: `${signal.text}\n\n${againLine({ key: wake.key, every, zone, last })}`,
       },
+      stoodLine: (passed) => stoodLine({ ...passed, zone }),
       passedLine: (passed) => passedLine({ ...passed, zone }),
       now,
     });

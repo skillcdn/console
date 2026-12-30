@@ -39,7 +39,7 @@ The console raises it each time, by the workspace's clock, until it is taken awa
 Keep nothing for the next time yourself: a wake whose words tell you to keep the next one ends with the first turn that is cut, and a timer of your product ends with its session.
 Its words are all the session it reaches may know: what to do, where the answer goes (`slack:D0…`), and who asked for it and when.
 Each says how the last one went; where that turn was cut, look at what of it stands before you go on.
-What came while you could not take it is one wake, whose last line says how often it came.
+What came while you could not take it is one wake: its last line says how often it came, or the next one's does.
 The same command under the same name changes it, and said without words it keeps those it has; `console agent wake me --cancel --key <name>` ends it.
 `console agent signals me` shows each with how it last went, as whoever supervises you sees on your page, where they may take one away, which you are told.
 What a script can look at without you is a job of your runner instead ([what-is-yours-to-keep.md](what-is-yours-to-keep.md#a-check-that-needs-no-turn-a-job-of-your-runner)).

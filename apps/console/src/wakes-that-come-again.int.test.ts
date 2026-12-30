@@ -231,6 +231,10 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect(second?.text).toContain(
       "next time. Last time: 2026-11-19 09:00, its turn completed. To end it",
     );
+    // Its runner had the last one's words before two more came: this one says it, once.
+    expect(second?.text.split("\n").at(-1)).toBe(
+      "(The last one waited for you, and stood for the 2 times that came meanwhile too, from 2026-11-20 09:00 on.)",
+    );
     expect(await one("morning-report")).not.toHaveProperty("passed");
 
     // This one's turn is cut, and nothing goes on with it: the next says so.
@@ -248,6 +252,7 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect((await raised("morning-report")).at(-1)?.text).toContain(
       "Last time: 2026-11-22 09:00, its turn was cut off: see what of it is still to do. To end it",
     );
+    expect((await raised("morning-report")).at(-1)?.text).not.toContain("The last one waited");
   });
 
   it("follows a turn that was cut into the one its runner went on with it in", async () => {

@@ -112,6 +112,20 @@ export function againLine(wake: {
   return `(The console raises this by itself ${everyWords(wake.every)}: keep no wake for the next time.${last} To end it: console agent wake me --cancel --key ${wake.key})`;
 }
 
+/**
+ * The line of the wake raised next, where more times came while the last one waited: a runner
+ * that was connected had the last one's words already, and handed them over as it had them.
+ */
+export function stoodLine(passed: {
+  readonly times: number;
+  readonly since: Date;
+  readonly zone: string;
+}): string {
+  return passed.times === 1
+    ? `(The last one waited for you, and stood for the time that came meanwhile too, ${said(passed.zone, passed.since)}.)`
+    : `(The last one waited for you, and stood for the ${passed.times} times that came meanwhile too, from ${said(passed.zone, passed.since)} on.)`;
+}
+
 /** The line behind it where more times came than the one wake that is raised or waits. */
 export function passedLine(passed: {
   readonly times: number;
