@@ -835,7 +835,7 @@ async function takeStep(
  * one keeps for them alone; what a text of a member says is left as written.
  *
  * A member who is in is refused (`person.still_in`): they are let go first, which is where the
- * last person who administers is kept. One erased already is answered as they stand, and
+ * last administrator is kept. One erased already is answered as they stand, and
  * nothing is written. The event names who did it and, of the member, the id alone.
  *
  * Under the lock on the workspace's row, which holds every other change of its people and no

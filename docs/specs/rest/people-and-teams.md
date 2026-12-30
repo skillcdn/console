@@ -66,8 +66,7 @@ For an administrator, signed in or through their agent's token ([ADR-0021](../..
 `title` says what the member does, in a line up to `MAX_PERSON_TITLE_LENGTH`, or `null` for none ([ADR-0084](../../adr/agent-accounts.md)): every member's, a person's as an agent account's;
 a patch that names a title alone is taken from a supervisor of an agent account too, an administrator or whoever is above it in the reporting line, who is answered the person without an `email`.
 It writes `person.updated` with `login`, `fields: ["title"]`, and the `handle` of an agent account.
-The board keeps at least one administrator in who is a person, whoever else administers (`person.last_admin`, [ADR-0180](../../adr/agent-accounts.md)):
-the role of the last active person who administers is not taken away, and they are not taken out; where no person administers any more, the last administrator of any kind stays.
+The board keeps at least one administrator in, a person or an agent account alike (`person.last_admin`, [ADR-0180](../../adr/agent-accounts.md)): the role of the last one is not taken away, and they are not taken out.
 Taking someone back in where the workspace holds as many of their kind as its deployment lets it is `workspace.too_many_people` or `workspace.too_many_agents` (`409`, [ADR-0365](../../adr/workspaces.md)); nothing else of the patch is refused by a bound.
 A change of role writes `person.role_changed` with `login` and `role`.
 `managerId` names whom the person reports to: another active person of the workspace who does not report to them, directly or through others, so that the line never loops, or `null` for nobody (`person.invalid_manager` otherwise);
@@ -80,7 +79,7 @@ Each address a sign-in changes, the other person's and the signing-in person's o
 A sign-in at which the provider calls the person something else than before writes `person.updated`, by nobody, with the `login` they have now and the `fields` that changed, among `login`, `name` and `avatar`.
 A name the provider holds is kept without the characters that hide ([Conventions](../rest.md#conventions)), and where nothing is left of it the person has none, as where the provider names none.
 `status: "deactivated"` takes the person out: refused on every request from the next one, their agents' tokens with them, listed nowhere and offered to no picker, kept with everything they did; the listing they came in on goes with it, so that signing in again admits nobody.
-An administrator takes themselves out the same way, where another person administers; what else the patch says is written first.
+An administrator takes themselves out the same way, where another member administers; what else the patch says is written first.
 `status: "active"` takes them back in, and lists them again where a listing let them in.
 Each writes `person.deactivated` or `person.reactivated` with `login`; what is already so writes nothing.
 A member who is out is erased with `POST /api/v1/people/<id>/erase` ([Erasing a member](erasing-a-member.md)).

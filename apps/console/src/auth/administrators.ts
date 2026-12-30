@@ -1,5 +1,5 @@
 import type { Database } from "../db/client.js";
-import { listFormerAdmins, personAdministers } from "../db/queries/admins.js";
+import { anybodyAdministers, listFormerAdmins } from "../db/queries/admins.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 
@@ -33,9 +33,9 @@ export async function sayHowAdministratorsStand(options: {
           : "ADMINS is no longer read: the logins it names that nobody had signed in with are listed as administrators, once; administrators are kept in the database (admin grant, the People page); take the setting out",
       );
     }
-    if (!(await personAdministers(database, workspaceId))) {
+    if (!(await anybodyAdministers(database, workspaceId))) {
       logger.warn(
-        "no person administers the workspace yet: make the first with admin grant <login>, run from the image (deploy/README.md, The first administrator)",
+        "nobody administers the workspace yet: make the first with admin grant <login>, run from the image (deploy/README.md, The first administrator)",
       );
     }
   } catch (error) {

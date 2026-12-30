@@ -26,7 +26,7 @@ An erasure is a job of short steps, each its own transaction, that can always be
 A name goes by the id beside it, a line's or a message's to an agent account, and a run's agent by whose run it was; by its text only in what is older than the ids and while no other member carries it, or else it stays and the answer says so.
 Words of somebody else that a message carries stay as written; so do the workspace's own lines, and the answer says which name them.
 What writes for a member asks again whether they are in, under a lock on their row; a plugin acting of itself goes on without whoever enabled it.
-A member who is in is refused, since taking out is where the last person who administers is kept; nobody erases themselves or whoever supervises them.
+A member who is in is refused, since taking out is where the last administrator is kept; nobody erases themselves or whoever supervises them.
 Why: people from outside come in and ask to be forgotten, and what they wrote is the team's work; a login is the provider's to give again, so only an id says whose a line is.
 Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, an easier mistake than two acts; searching texts for a name, which finds some and promises all; one transaction over all of it, which holds up sign-ins and ends at a timeout; an advisory lock, which any role of the database may take.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/people/<id>/erase`".
@@ -55,10 +55,10 @@ Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api
 ## ADR-0244: Who administers is the database's record, and the operator makes the first with the role `admin`
 
 The administrator's role is on the member's row, kept on the People page by an administrator, and written at a sign-in only where a grant waits for that login.
-The first administrator is made by whoever operates the image, with its role `admin`, run as `migrate` is: it grants and takes back the role by login, a person's or an agent account's, never from the last person who administers (ADR-0180), and is how an installation whose administrators all left gets one back.
+The first administrator is made by whoever operates the image, with its role `admin`, run as `migrate` is: it grants and takes back the role by login, a person's or an agent account's, never from the last administrator (ADR-0180), and is how an installation whose administrators all left gets one back.
 A grant to a login nobody has signed in with waits as a listing that carries the role, and the first sign-in with it uses it up.
 `ADMINS`, a setting given up, is read once, so that an installation that named administrators keeps them.
-While no active person administers, the `api` role says so at every start and goes on.
+While nobody who is in administers, the `api` role says so at every start and goes on.
 Why: a list in the configuration overrides the pages at every sign-in, and a login named there and given up at the provider makes whoever registers it next an administrator; the first has to be made outside the pages, since nobody can sign in to make them.
 Rejected: a one-time link or code printed or logged at start, a credential in a log; the first person to sign in made an administrator, since whoever reaches the console first would take it.
 Spec: [deploy/README.md](../../deploy/README.md), "The first administrator"; [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".

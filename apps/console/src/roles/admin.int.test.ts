@@ -51,7 +51,7 @@ describe("the admin role", () => {
     expect(await admin("grant", "alice")).toEqual(said("alice administers the workspace already"));
     // The last one stays, until there is another.
     expect(await admin("revoke", "alice")).toEqual(
-      refused("alice is the last person who administers the workspace: grant another first"),
+      refused("alice is the last who administers the workspace: grant another first"),
     );
     expect(await admin("grant", "bob")).toEqual(said("bob administers the workspace now"));
     expect(await admin("revoke", "bob")).toEqual(said("bob is a member now"));

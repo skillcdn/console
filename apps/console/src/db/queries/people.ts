@@ -100,7 +100,7 @@ export class PersonError extends DomainError {
 
 const PERSON_ERROR_WORDS = {
   "person.not_found": "the person was not found",
-  "person.last_admin": "the board would be left without an administrator who is a person",
+  "person.last_admin": "the board would be left without an administrator",
   "person.of_organization": "the organization says who is in; the person cannot be changed here",
   "person.invalid_manager":
     "the manager is not another active person of the workspace, or reports to this person already",
@@ -912,13 +912,9 @@ export async function refuseOut(database: Database, personId: string): Promise<v
 }
 
 /**
- * Whether taking this administrator away, or out, or making them an agent account, would leave
- * the board without an administrator in who is a person (ADR-0180). People decide: a workspace
- * keeps a person who administers it, however many agent accounts administer it too, so that
- * what configures it never rests on accounts alone, whose sign-ins live on machines. This is
- * the one place the directory reads the kind of an administrator. Where no person administers
- * any more, since the organization took them out, which the console never refuses, the last
- * administrator there is stays, whatever it is. Under the lock on the workspace's row.
+ * Whether taking this administrator away, or out, would leave the board without one in: a
+ * person or an agent account alike (ADR-0180), so that whatever is set in the workspace is
+ * somebody's in it to set. Under the lock on the workspace's row.
  */
 export async function lastAdministrator(
   tx: Transaction,
@@ -929,10 +925,7 @@ export async function lastAdministrator(
     return false;
   }
   const [admins] = await tx
-    .select({
-      everyone: count(),
-      people: sql<number>`count(*) filter (where ${people.kind} = 'person')::int`,
-    })
+    .select({ inside: count() })
     .from(people)
     .where(
       and(
@@ -941,7 +934,7 @@ export async function lastAdministrator(
         eq(people.status, "active"),
       ),
     );
-  return person.kind === "agent" ? (admins?.everyone ?? 0) <= 1 : (admins?.people ?? 0) <= 1;
+  return (admins?.inside ?? 0) <= 1;
 }
 
 /**
@@ -965,8 +958,8 @@ export async function updatePersonRole(
     if (person.role === role) {
       return person;
     }
-    // An agent account is made an administrator as a person is (ADR-0180); what is kept is a
-    // person who administers.
+    // An agent account is made an administrator, and kept as the last one, as a person is
+    // (ADR-0180).
     if (await lastAdministrator(tx, workspaceId, person)) {
       throw new PersonError("person.last_admin");
     }

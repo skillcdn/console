@@ -429,7 +429,7 @@ A Workspace with several domains is read for the one domain the deployment names
 Where an attempt fails, the Settings page says why and what to do: the API turned off (with a link to turn it on), the permission unticked, an account that may not read users or is of another Workspace.
 
 A reading of the organization or of the directory that cannot be read, or that lists nobody, changes nothing: nobody is taken out and nobody let back in, and the next reading does the work.
-A reading takes out whoever left, the last person who administers among them, which the console refuses to an administrator and never to a reading ([The first administrator](#the-first-administrator) says how one is made again).
+A reading takes out whoever left, the last administrator among them, which the console refuses to an administrator and never to a reading ([The first administrator](#the-first-administrator) says how one is made again).
 When the organization or the directory cannot be read for three hours in a row, the administrators are told once, and the Settings page shows when each was last read ([ADR-0243](../docs/adr/workspace.md)); a grant taken back at Google is told at once.
 **Disconnect** on the same page takes the grant back at Google.
 
@@ -458,14 +458,14 @@ pnpm --filter @skillcdn/console-app start admin grant <login>      # a checkout,
 
 `<login>` is a login at the git host, or an address at Google, as the person signs in with it.
 One who has signed in is made an administrator at once; one nobody has signed in with is let in, and made an administrator at the first sign-in with that login, at the provider the login is of (an address is Google's, anything else the git host's).
-`admin revoke <login>` makes an administrator a member again, or takes back a grant nobody used, and refuses to take away the last person who administers; `admin list` says who administers and whose grant waits.
+`admin revoke <login>` makes an administrator a member again, or takes back a grant nobody used, and refuses to take away the last administrator, a person or an agent account; `admin list` says who administers and whose grant waits.
 Both refuse a login two members carry, as when one renamed at the host has not signed in since another took the name up: the People page changes that role.
 Every change is told to the board, as nobody's.
 It is also how an installation whose administrators all left, or lost the accounts they signed in with, gets one back.
 No link to sign in with is ever printed or logged for it: a link that makes its holder an administrator is a credential, and a log is no place for one.
 
 The role writes to the database alone: what it did is one line on the standard output; a refusal is one on the standard error, with exit code `1`; words it does not read are answered with its usage and exit code `64` ([Process contract](#process-contract)).
-While no active person administers the workspace, the `api` role says so at every start, with the command.
+While nobody who is in administers the workspace, the `api` role says so at every start, with the command.
 
 ## Rotating the secret
 

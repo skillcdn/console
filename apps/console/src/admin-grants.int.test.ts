@@ -3,6 +3,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import {
+  anybodyAdministers,
   grantAdministrator,
   listAdministratorAlone,
   listAdministrators,
@@ -21,7 +22,7 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // Who administers the workspace, kept by the operator from the image in place of `ADMINS`
 // (ADR-0244): a grant makes a member an administrator, or lists a login nobody signed in with
 // so that its first sign-in, and that one alone, makes its person one, whatever else admits
-// them; a revocation keeps a person who administers; and the logins `ADMINS` still names are
+// them; a revocation keeps the last administrator; and the logins `ADMINS` still names are
 // listed once. On a database of its own, every harness on it seeing what the others did.
 
 let testDatabase: TestDatabase;
@@ -76,6 +77,7 @@ describe("granting from the image (ADR-0244)", () => {
     // Nobody is let in yet: the configuration names neither an organization nor a domain.
     expect((await listAdministrators(testDatabase.database, workspaceId)).people).toEqual([]);
     expect(await grant("Alice")).toBe("listed");
+    expect(await anybodyAdministers(testDatabase.database, workspaceId)).toBe(false);
     expect((await listAdministrators(testDatabase.database, workspaceId)).waiting).toEqual([
       { host: "gh", login: "Alice" },
     ]);
@@ -101,13 +103,13 @@ describe("granting from the image (ADR-0244)", () => {
     expect(await roleOf(h, await h.signIn("bob"))).toBe("member");
   });
 
-  it("grants a member, and keeps a person who administers", async () => {
+  it("grants a member, and keeps the last administrator", async () => {
     const h = await harness({ listed: [] });
     expect(await grant("BOB")).toBe("granted");
     expect(await roleOf(h, await h.signIn("bob"))).toBe("admin");
     expect(await grant("bob")).toBe("already");
     expect(await revoke("bob")).toBe("revoked");
-    // Alice is the last person who administers: she stays one.
+    // Alice is the last who administers: she stays one.
     expect(await revoke("alice")).toBe("last");
     expect(await revoke("bob")).toBe("none");
     expect((await listAdministrators(testDatabase.database, workspaceId)).people).toEqual([
@@ -237,6 +239,24 @@ describe("a grant an agent account took over (ADR-0244)", () => {
     expect(told?.data).toEqual({ login: "acme-juno", personId: kept?.personId, role: "member" });
     // Granted again, the account that has not signed in is made one at once, as any member is.
     expect(await grant("acme-juno")).toBe("granted");
+  });
+
+  it("is kept as the last administrator, as a person is (ADR-0180)", async () => {
+    const administrators = async () =>
+      (await listAdministrators(testDatabase.database, workspaceId)).people.map((one) => one.login);
+    const others = (await administrators()).filter((login) => login !== "acme-juno");
+    expect(others).toContain("Alice");
+    for (const login of others) {
+      expect(await revoke(login), login).toBe("revoked");
+    }
+    expect(await revoke("acme-juno")).toBe("last");
+    expect(await administrators()).toEqual(["acme-juno"]);
+    // Nobody is missing: neither a start nor an adoption asks for another.
+    expect(await anybodyAdministers(testDatabase.database, workspaceId)).toBe(true);
+    // The way back where its sign-in is lost: the operator grants anybody, a member or not.
+    expect(await grant("alice")).toBe("granted");
+    expect(await revoke("acme-juno")).toBe("revoked");
+    expect(await revoke("alice")).toBe("last");
   });
 });
 

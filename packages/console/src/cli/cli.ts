@@ -11359,6 +11359,23 @@ async function eraseWhole(
   }
 }
 
+/**
+ * Why an administrator was refused what is of themselves or of whoever supervises them, their
+ * own manager and an erasure (ADR-0180): the hint after a refusal would tell them that they do
+ * not administer. `me` is asked only on a refusal.
+ */
+async function anotherAdministrators(session: Session, error: unknown): Promise<never> {
+  if (error instanceof ApiError && error.code === "auth.forbidden") {
+    const me = await session.client.me().catch(() => undefined);
+    if (me?.person?.role === "admin") {
+      throw failed(
+        `auth.forbidden: ${error.message}\n${lineToRun("console person role <member> <admin|member>")} gives the role and takes it back.`,
+      );
+    }
+  }
+  throw error;
+}
+
 const person: Command = async (args, io) => {
   const what = args[0];
   if (what === "role") {
@@ -11411,7 +11428,9 @@ const person: Command = async (args, io) => {
     const session = await open(io, values);
     const found = await personOf(session, login);
     const managerId = manager === "none" ? null : (await personOf(session, manager)).id;
-    const changed = await session.client.updatePerson(found.id, { managerId });
+    const changed = await session.client
+      .updatePerson(found.id, { managerId })
+      .catch((error: unknown) => anotherAdministrators(session, error));
     answer(io, session, changed, () =>
       formatPersonLine(changed, managerId === null ? undefined : manager),
     );
@@ -11510,7 +11529,9 @@ const person: Command = async (args, io) => {
     const session = await open(io, values);
     // By the id an erasure answered too, for one that is finished: nobody finds them by a name.
     const id = NOTE_ID.test(word) ? word : (await personOf(session, word)).id;
-    const erased = await session.client.erasePerson(id);
+    const erased = await session.client
+      .erasePerson(id)
+      .catch((error: unknown) => anotherAdministrators(session, error));
     answer(io, session, erased, () => formatErased(erased));
     return EXIT.ok;
   }
@@ -12336,7 +12357,7 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "category.in_use":
       return `Tasks are sorted into the category. Move them out first: ${lineToRun("console task edit <number> --category <other|none>")}\n`;
     case "person.last_admin":
-      return "The board keeps at least one administrator in who is a person. Make another person one first.\n";
+      return "The board keeps at least one administrator in, a person or an agent account. Make another member one first.\n";
     case "person.still_in":
       return `The member is in, and only one taken out is erased: ${lineToRun("console person deactivate <member>")}, then erase.\n`;
     case "outsider.is_place":

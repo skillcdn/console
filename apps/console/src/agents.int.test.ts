@@ -294,18 +294,7 @@ describe("an agent account (ADR-0084)", () => {
     expect(await errorOf(unknown)).toBe("agent.unknown_host");
   });
 
-  it("is what a member's login is made only where that is asked for, once, unless they are the last person who administers", async () => {
-    // Alice is the one person who administers: made an agent account, she would leave the
-    // workspace to accounts alone (ADR-0180).
-    const own = await send(
-      alice,
-      "POST",
-      REST_ROUTES.agents,
-      account({ login: "alice", handle: "ally", convert: true }),
-    );
-    expect(own.status).toBe(409);
-    expect(await errorOf(own)).toBe("person.last_admin");
-    expect((await personOf(alice)).kind ?? "person").toBe("person");
+  it("is what a member's login is made only where that is asked for, once", async () => {
     const updatedBefore = (await eventsOf(alice)).filter(
       (event) => event.kind === "person.updated",
     ).length;

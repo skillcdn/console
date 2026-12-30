@@ -1527,12 +1527,22 @@ describe("an adoption that is refused", () => {
     expect(await keysUnder(at, prefix)).toEqual([]);
   }, 240_000);
 
-  it("where nobody but an agent account would administer it, it is taken in and says so", async () => {
+  it("where nobody would administer it, it is taken in and says so, and where an agent account alone does, nothing of it", async () => {
     const single = await copyOf("unled");
     await inDatabase(inRows, single.database, "update people set role = 'member'");
     const taken = await adopt(inRows, single, { slug: "unled" });
     expect(taken.said).toContain(
-      "no person administers it: admin grant <login> --workspace unled gives it an administrator",
+      "nobody administers it: admin grant <login> --workspace unled gives it an administrator",
     );
-  }, 120_000);
+    // Led by Mira, an agent account, alone (ADR-0180).
+    const other = await copyOf("ledby");
+    await inDatabase(
+      inRows,
+      other.database,
+      "update people set role = case kind when 'agent' then 'admin' else 'member' end",
+    );
+    const led = await adopt(inRows, other, { slug: "ledby" });
+    expect(led.refused, led.said).toBe(false);
+    expect(led.said).not.toContain("administers it");
+  }, 240_000);
 });

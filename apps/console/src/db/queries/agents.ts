@@ -8,13 +8,7 @@ import { writeSignal } from "./agent-runners.js";
 import { beginSettings } from "./agent-settings.js";
 import { handleDigest } from "./erasure.js";
 import { type Actor, recordEvent } from "./events.js";
-import {
-  lastAdministrator,
-  PersonError,
-  type PersonRecord,
-  personColumns,
-  toPerson,
-} from "./people.js";
+import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { roomForMember } from "./usage.js";
 
 // The agent accounts of the workspace (ADR-0084): members of their own, rows of the directory
@@ -130,9 +124,9 @@ export interface AgentAccountInput {
  * A login a member already carries, or an account a member already is under another name, is
  * made an agent account only where that
  * is asked for (`convert`, ADR-0104), once: the member's row becomes the account, with
- * everything it did and the role it has, an administrator's too (ADR-0180), unless they are
- * the last person who administers the workspace; unasked, it is refused, since a
- * persona's proposed login may spell a colleague's and `kind` never goes back. Where the host
+ * everything it did and the role it has, an administrator's too, the only one's among them
+ * (ADR-0180); unasked, it is refused, since a persona's proposed login may spell a colleague's
+ * and `kind` never goes back. Where the host
  * said which account the login is, a member bound to another account is not that member,
  * whatever the console last saw them called, and stays as they are. Its manager is another
  * active member, who does not report to it. The account is made in no project (ADR-0181): it
@@ -234,10 +228,7 @@ export async function createAgentAccount(
         throw new AgentError("agent.login_is_member");
       }
       // The role stays as it is: a conversion changes the kind, and an administrator made an
-      // agent account administers still (ADR-0180), unless they are the last person who does.
-      if (await lastAdministrator(tx, workspaceId, toPerson(member))) {
-        throw new PersonError("person.last_admin");
-      }
+      // agent account administers still, the only one too (ADR-0180).
       if (await reportsTo(tx, manager.id, member.id)) {
         throw new AgentError("agent.invalid_manager");
       }

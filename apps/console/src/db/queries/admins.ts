@@ -75,8 +75,11 @@ export async function listAdministrators(
   };
 }
 
-/** Whether an active person, and not an agent account alone, administers the workspace. */
-export async function personAdministers(database: Database, workspaceId: string): Promise<boolean> {
+/** Whether anybody who is in, a person or an agent account, administers the workspace. */
+export async function anybodyAdministers(
+  database: Database,
+  workspaceId: string,
+): Promise<boolean> {
   const [row] = await drizzleOf(database)
     .select({ id: people.id })
     .from(people)
@@ -85,7 +88,6 @@ export async function personAdministers(database: Database, workspaceId: string)
         eq(people.workspaceId, workspaceId),
         eq(people.role, "admin"),
         eq(people.status, "active"),
-        eq(people.kind, "person"),
       ),
     )
     .limit(1);
@@ -314,8 +316,8 @@ export async function listAdministratorAlone(
 
 /**
  * What a revocation did: made an administrator a member; took back a grant nobody had signed in
- * with; found nothing to take; or refused, since the workspace keeps an administrator who is a
- * person (ADR-0180), or since two administrators carry the login (`ambiguous`).
+ * with; found nothing to take; or refused, since the workspace keeps an administrator
+ * (ADR-0180), or since two administrators carry the login (`ambiguous`).
  */
 export type RevokeOutcome = "revoked" | "unlisted" | "none" | "last" | "ambiguous";
 

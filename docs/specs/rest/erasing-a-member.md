@@ -8,7 +8,7 @@ Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md))
 It reads no body.
 For an administrator, signed in or through their agent's token, a person or an agent account alike ([ADR-0180](../../adr/agent-accounts.md)).
 Nobody erases themselves, and an agent account erases neither whoever is above it in the reporting line nor an administrator, who supervise it (`auth.forbidden`); a member who is no administrator is answered `auth.forbidden` too.
-A member who is in is refused (`person.still_in`, 409): they are taken out first, `PATCH /api/v1/people/<id>` with `status: "deactivated"`, which is where the workspace keeps a person who administers (`person.last_admin`).
+A member who is in is refused (`person.still_in`, 409): they are taken out first, `PATCH /api/v1/people/<id>` with `status: "deactivated"`, which is where the workspace keeps an administrator (`person.last_admin`).
 One an organization let in is taken out by the organization while the deployment names it, and by an administrator as anyone else once it names none.
 An id nobody has is `person.not_found`, which every other change of an erased member answers too.
 

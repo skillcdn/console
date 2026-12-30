@@ -342,6 +342,7 @@ import {
   type Access,
   type AccessCaller,
   administratorRequired,
+  anotherAdministratorRequired,
   clientOf,
   foreignOrigin,
   sessionRequired,
@@ -1422,13 +1423,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     // Whom an agent account reports to is another's to say (ADR-0180): refused before anything
     // of the patch is written.
     if (patch.managerId !== undefined && !namesManagerOf(person, id)) {
-      return c.json(
-        errorBody(
-          "auth.forbidden",
-          "An agent account does not name its own manager: another administrator does.",
-        ),
-        403,
-      );
+      return anotherAdministratorRequired(c, "An agent account does not name its own manager");
     }
     try {
       let changed: PersonRecord | undefined;
@@ -1527,12 +1522,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       member.id === person.id ||
       (await isSupervised(database, person.workspaceId, person.id, supervises(member)))
     ) {
-      return c.json(
-        errorBody(
-          "auth.forbidden",
-          "Nobody erases themselves, or whoever supervises them: another administrator does.",
-        ),
-        403,
+      return anotherAdministratorRequired(
+        c,
+        "Nobody erases themselves, or whoever supervises them",
       );
     }
     try {

@@ -1179,19 +1179,21 @@ describe("who erases whom (ADR-0180, ADR-0352)", () => {
     expect(await errorOf(await erase(alice, "nobody"))).toBe("person.not_found");
   });
 
-  it("never reaches the last person who administers: they cannot be let go, and one who is in is not erased", async () => {
-    // Only Alice is left a person who administers once Dana and Eli are members.
+  it("never reaches the last administrator: they cannot be let go, and one who is in is not erased", async () => {
+    // Only Alice is left an administrator once Dana, Eli and Otis are members.
     const patch = (id: string, body: unknown) =>
       send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, body);
-    expect((await patch(ids.dana, { role: "member" })).status).toBe(200);
-    expect((await patch(ids.eli, { role: "member" })).status).toBe(200);
+    for (const id of [ids.dana, ids.eli, ids.otis]) {
+      expect((await patch(id, { role: "member" })).status).toBe(200);
+    }
     expect(await errorOf(await patch(aliceId, { status: "deactivated" }))).toBe(
       "person.last_admin",
     );
-    // Otis administers too, and erases no administrator who is in.
+    for (const id of [ids.dana, ids.eli, ids.otis]) {
+      expect((await patch(id, { role: "admin" })).status).toBe(200);
+    }
+    // Otis administers again, and erases no administrator who is in.
     expect(await errorOf(await erase(otis, aliceId))).toBe("auth.forbidden");
-    expect((await patch(ids.dana, { role: "admin" })).status).toBe(200);
-    expect((await patch(ids.eli, { role: "admin" })).status).toBe(200);
   });
 
   it("is refused to an account that administers of its manager", async () => {

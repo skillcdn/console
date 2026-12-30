@@ -39,7 +39,7 @@
   Whatever reads how one member stands to another reads all three, the direct link, every level of the line and the administrators, and the other way where it says who reports to whom (`writersFor`, [ADR-0164](../adr/messenger.md)):
   the manager alone is the case that is checked first and the others the ones left out.
 - Roles in the workspace: an administrator, who configures it, and a member, who works in the projects they are in; the console's own record on the person ([ADR-0005](../adr/sign-in.md)).
-  The role is the database's: the operator grants or takes it back with `admin grant` and `admin revoke`, an administrator makes or unmakes others on the People page, nothing at sign-in overrides either, and the board keeps at least one who is a person.
+  The role is the database's: the operator grants or takes it back with `admin grant` and `admin revoke`, an administrator makes or unmakes others on the People page, nothing at sign-in overrides either, and the board keeps at least one, a person or an agent account ([ADR-0180](../adr/agent-accounts.md)).
 - Roles in a project ([ADR-0008](../adr/workspace.md)): an owner configures it, a member works on it; a workspace administrator is an owner of every project.
   A project open to the workspace has everyone of it as a member, and a listing there makes an owner; a private one has only those listed ([ADR-0035](../adr/workspace.md)).
   Whether a person, or the agent acting for them, may see or change anything in a project is decided on every request from these records, before any work is done, and a project that cannot be confirmed theirs is not found.

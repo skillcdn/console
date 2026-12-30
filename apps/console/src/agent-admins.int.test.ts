@@ -5,19 +5,17 @@ import {
   type RestAvatarParts,
   restAgentSchema,
   restAgentsSchema,
+  restErrorSchema,
   restManagerSchema,
   restPersonSchema,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { drizzleOf } from "./db/client.js";
-import { people as peopleTable } from "./db/schema.js";
 import { apiOf, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
 // An agent account that administers the workspace (ADR-0180): made an administrator as a person
 // is, under an administrator's rules whole, a supervisor of the other agent accounts and never
-// of itself; and the workspace keeps a person who administers, however many accounts do. Each
+// of itself; and the workspace keeps an administrator, whichever of the two it is. Each
 // relation between members has a case of its own (docs/agreement/code.md, "Relations between
 // members"). On a database of its own.
 
@@ -223,48 +221,98 @@ describe("an agent account that administers (ADR-0180)", () => {
   });
 });
 
-describe("the person who administers (ADR-0180)", () => {
-  it("is kept: the last one is not unmade, taken out or made an agent account, whoever asks", async () => {
-    // Alice is the one person who administers; Mira administers too, and changes nothing of it.
-    for (const cookie of [alice, mira]) {
-      const unmade = await patch(cookie, aliceId, { role: "member" });
-      expect(unmade.status).toBe(409);
-      expect(await errorOf(unmade)).toBe("person.last_admin");
-      const out = await patch(cookie, aliceId, { status: "deactivated" });
-      expect(out.status).toBe(409);
-      expect(await errorOf(out)).toBe("person.last_admin");
-      const converted = await send(
-        cookie,
-        "POST",
-        REST_ROUTES.agents,
-        account({ login: "alice", handle: "ally", name: "Ally", convert: true }),
-      );
-      expect(converted.status).toBe(409);
-      expect(await errorOf(converted)).toBe("person.last_admin");
+describe("the last administrator (ADR-0180)", () => {
+  /** What takes an administrator away: their role, and their being in. */
+  const TAKES = [{ role: "member" }, { status: "deactivated" }] as const;
+  const kept = async (cookie: string, id: string) => {
+    for (const change of TAKES) {
+      const refused = await patch(cookie, id, change);
+      expect(refused.status, JSON.stringify(change)).toBe(409);
+      expect(await errorOf(refused)).toBe("person.last_admin");
     }
-    expect(await personOf(alice)).toMatchObject({ role: "admin", status: "active" });
-    expect((await personOf(alice)).kind ?? "person").toBe("person");
-  });
+  };
 
-  it("lets an account that administers be unmade while a person administers", async () => {
+  it("may be a person, whom their own word does not take away", async () => {
     const unmade = await patch(alice, miraId, { role: "member" });
     expect(restPersonSchema.parse(await unmade.json())).toMatchObject({ role: "member" });
     expect((await get(mira, projectPath("lab"))).status).toBe(404);
-    const again = await patch(alice, miraId, { role: "admin" });
-    expect(restPersonSchema.parse(await again.json())).toMatchObject({ role: "admin" });
+    await kept(alice, aliceId);
+    expect(await personOf(alice)).toMatchObject({ role: "admin", status: "active" });
+    expect((await patch(alice, miraId, { role: "admin" })).status).toBe(200);
   });
 
-  it("goes where another person administers, by an account's word as by a person's", async () => {
+  it("may be an agent account: the only person who administers gives the role up, or is taken out by its word", async () => {
+    for (const [cookie, change, back] of [
+      [alice, { role: "member" }, { role: "admin" }],
+      [mira, { role: "member" }, { role: "admin" }],
+      [mira, { status: "deactivated" }, { status: "active" }],
+    ] as const) {
+      expect((await patch(cookie, aliceId, change)).status, JSON.stringify(change)).toBe(200);
+      await kept(mira, miraId);
+      expect(await personOf(mira)).toMatchObject({
+        kind: "agent",
+        role: "admin",
+        status: "active",
+      });
+      // Alone, it does what an administrator does, making another among it.
+      expect((await patch(mira, aliceId, back)).status).toBe(200);
+    }
+    alice = await h.signIn("alice");
+    expect(await personOf(alice)).toMatchObject({ role: "admin", status: "active" });
+  });
+
+  it("is one of the two who go at once, a person and an agent account", async () => {
+    for (const [change, back] of [
+      [{ role: "member" }, { role: "admin" }],
+      [{ status: "deactivated" }, { status: "active" }],
+    ] as const) {
+      const [person, agent] = await Promise.all([
+        patch(alice, aliceId, change),
+        patch(mira, miraId, change),
+      ]);
+      expect([person.status, agent.status].sort(), JSON.stringify(change)).toEqual([200, 409]);
+      expect(await errorOf(person.status === 409 ? person : agent)).toBe("person.last_admin");
+      const [left, gone] = person.status === 409 ? [alice, miraId] : [mira, aliceId];
+      expect((await patch(left, gone, back)).status).toBe(200);
+      alice = await h.signIn("alice");
+      mira = await h.signIn("carol");
+    }
+  });
+
+  it("is supervised by its manager, a member, and has another named by an administrator it makes", async () => {
+    expect((await patch(alice, aliceId, { role: "member" })).status).toBe(200);
+    // Bob administers nothing, and is above it in the line: its stop is his to set and to lift.
+    expect(await supervisedBy(bob, miraId)).toBe(true);
+    for (const kind of ["stop", "restart"]) {
+      const said = await send(bob, "POST", agentPath("mira", "signals"), { kind });
+      expect(said.status, kind).toBe(201);
+    }
+    // With him gone nobody stands above it, and nobody but itself administers.
+    expect((await patch(mira, bobId, { status: "deactivated" })).status).toBe(200);
+    const alone = await readAs(restManagerSchema, mira, REST_ROUTES.meManager);
+    expect(alone.manager).toMatchObject({ id: bobId, status: "deactivated" });
+    expect(alone.administrators).toEqual([]);
+    const own = await patch(mira, miraId, { managerId: danaId });
+    expect(own.status).toBe(403);
+    // It is told the way: a member made an administrator names its manager, and may be a
+    // member again after.
+    expect(restErrorSchema.parse(await own.json()).error).toMatchObject({
+      code: "auth.forbidden",
+      message: expect.stringContaining("Where there is none, a member is made one first."),
+    });
     expect((await patch(mira, danaId, { role: "admin" })).status).toBe(200);
-    const unmade = await patch(mira, aliceId, { role: "member" });
-    expect(restPersonSchema.parse(await unmade.json())).toMatchObject({ role: "member" });
-    // Dana is the last now, and Alice is made one again.
-    const last = await patch(mira, danaId, { role: "member" });
-    expect(await errorOf(last)).toBe("person.last_admin");
-    expect((await patch(dana, aliceId, { role: "admin" })).status).toBe(200);
+    expect((await patch(dana, miraId, { managerId: danaId })).status).toBe(200);
+    expect((await patch(mira, danaId, { role: "member" })).status).toBe(200);
+    expect(await supervisedBy(dana, miraId)).toBe(true);
+    // As it was.
+    expect((await patch(mira, bobId, { status: "active" })).status).toBe(200);
+    expect((await patch(mira, aliceId, { role: "admin" })).status).toBe(200);
+    bob = await h.signIn("bob");
+    expect((await patch(alice, miraId, { managerId: bobId })).status).toBe(200);
   });
 
-  it("keeps the role through a conversion: an administrator made an agent account administers still", async () => {
+  it("keeps the role through a conversion: made an agent account, it administers still", async () => {
+    expect((await patch(alice, miraId, { role: "member" })).status).toBe(200);
     expect(
       (
         await sendAs(
@@ -272,42 +320,20 @@ describe("the person who administers (ADR-0180)", () => {
           alice,
           "POST",
           REST_ROUTES.agents,
-          account({ login: "dana", handle: "dara", name: "Dara", convert: true }),
+          account({
+            login: "alice",
+            handle: "ally",
+            name: "Ally",
+            managerId: danaId,
+            convert: true,
+          }),
           201,
         )
       ).person,
-    ).toMatchObject({
-      id: danaId,
-      kind: "agent",
-      role: "admin",
-    });
+    ).toMatchObject({ id: aliceId, kind: "agent", role: "admin" });
     // The session it holds is the account's, and an administrator's still.
-    expect(await personOf(dana)).toMatchObject({ kind: "agent", role: "admin" });
-    expect((await get(dana, projectPath("lab"))).status).toBe(200);
-  });
-
-  it("leaves the last administrator of all in, where no person administers any more", async () => {
-    // The organization takes its people out without asking the console: said here as it writes it.
-    const handle = drizzleOf(h.database);
-    await handle
-      .update(peopleTable)
-      .set({ status: "deactivated", deactivatedAt: new Date() })
-      .where(eq(peopleTable.id, aliceId));
-    try {
-      // Two accounts administer: one of them is unmade, the last is not.
-      const first = await patch(dana, miraId, { role: "member" });
-      expect(restPersonSchema.parse(await first.json())).toMatchObject({ role: "member" });
-      const last = await patch(dana, danaId, { role: "member" });
-      expect(last.status).toBe(409);
-      expect(await errorOf(last)).toBe("person.last_admin");
-      const out = await patch(dana, danaId, { status: "deactivated" });
-      expect(out.status).toBe(409);
-      expect(await errorOf(out)).toBe("person.last_admin");
-    } finally {
-      await handle
-        .update(peopleTable)
-        .set({ status: "active", deactivatedAt: null })
-        .where(eq(peopleTable.id, aliceId));
-    }
+    expect(await personOf(alice)).toMatchObject({ kind: "agent", role: "admin" });
+    expect((await get(alice, projectPath("lab"))).status).toBe(200);
+    await kept(alice, aliceId);
   });
 });

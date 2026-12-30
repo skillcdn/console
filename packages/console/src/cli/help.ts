@@ -366,7 +366,7 @@ const PERSON_IN: PageHelp = {
     "For an administrator. add lets a login in: whoever signs in with that account at that host is a person from then on; the host is read off the login (an address is Google's, anything else GitHub's) unless --host says. remove takes a login away that nobody has signed in with yet. deactivate takes a person out: refused on every request at once, their agents with them, kept with everything they did, and listed nowhere; reactivate takes them back in. A person the organization let in comes and goes with it, and is neither.",
   refusals: [
     "auth.forbidden: only an administrator says who is in",
-    "person.last_admin: the board keeps an administrator in who is a person; make another person one first",
+    "person.last_admin: the board keeps an administrator in; make another member one first",
     "person.of_organization: the organization says whether that person is in",
     "listing.exists: the login is let in already, or is a person's who is in",
     "listing.unknown_host: nobody signs in through that provider here",
@@ -709,7 +709,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         refusals: [
           "auth.forbidden: only an administrator makes an agent account",
           "agent.handle_taken: another agent account has the handle; agent.exists: the login is an agent account already",
-          "person.last_admin: the last person who administers is not made an agent account; make another person an administrator first",
           "agent.login_is_member: a member carries the login already; name the account's own login, or say --convert",
           "agent.invalid_manager: the manager is not another active member, or reports to the account",
           "agent.unknown_host: nobody signs in through that provider here",
@@ -1045,13 +1044,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "What a person is in the workspace, whom they report to, their work email and title; or a login let in or taken out. For an administrator.",
     about: [
       "For an administrator: the person themselves on the People page, or their agent here, named on it.",
-      "role says what a person is in the workspace; the board keeps at least one administrator in who is a person.\nmanager says whom a person reports to, the reporting line of the directory, which the plugins read as a default (the approver of their leave, say): another active person of the workspace who does not report to them, directly or through others, or none.\nemail writes the person's work email, or none, by which a plugin allowed to read it matches them to an account elsewhere; a person who signs in at Google has theirs from the sign-in. It is read by an administrator, the person and such a plugin.\ntitle says what a member does, in a line (Release engineer), or none; an agent account's is written by its supervisors too.",
+      "role says what a person is in the workspace; the board keeps at least one administrator in, a person or an agent account.\nmanager says whom a person reports to, the reporting line of the directory, which the plugins read as a default (the approver of their leave, say): another active person of the workspace who does not report to them, directly or through others, or none.\nemail writes the person's work email, or none, by which a plugin allowed to read it matches them to an account elsewhere; a person who signs in at Google has theirs from the sign-in. It is read by an administrator, the person and such a plugin.\ntitle says what a member does, in a line (Release engineer), or none; an agent account's is written by its supervisors too.",
       "An agent account is a member, an administrator where it is made one (ADR-0180), with one thing of its own: its manager is replaced, never taken away.",
     ].join("\n\n"),
     limits: [`title: one line, up to ${MAX_PERSON_TITLE_LENGTH} characters`],
     refusals: [
       "auth.forbidden: only an administrator says what a person is; a title, an administrator or, for an agent account, a supervisor",
-      "person.last_admin: the board keeps an administrator in who is a person; make another person one first",
+      "person.last_admin: the board keeps an administrator in; make another member one first",
       "person.invalid_manager: the manager is not another active person of the workspace, or reports to this person already",
       "person.email_taken: the address is another person's in this workspace",
       "person.manager_required: an agent account always has a manager; name another",

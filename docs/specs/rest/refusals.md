@@ -78,7 +78,7 @@ Below are those a project's board, its files and any route answers; those of one
 | 400 | `workspace.pack_connect_refused` | The console names no address for the organization's skills, the pack is on the console's machine, or the deployment refused to begin connecting, in its words. |
 | 429 | `connect.too_many` | Ten connections the person approved wait for their commands to claim them; try again in a few minutes ([ADR-0047](../../adr/sign-in.md)). Beginning a connection is never refused so. |
 | 503 | `skills.unavailable` | The SkillCDN deployment could not be reached to try a pack token against; try again later. |
-| 409 | `person.last_admin` | The change would leave the board without an administrator in who is a person ([ADR-0180](../../adr/agent-accounts.md)). |
+| 409 | `person.last_admin` | The change would leave the board without an administrator in ([ADR-0180](../../adr/agent-accounts.md)). |
 | 409 | `person.of_organization` | The organization the deployment names let the person in, and says whether they are in; an administrator lists their login to keep one who left ([ADR-0022](../../adr/workspace.md)). |
 | 409 | `listing.exists` | The login is let in already, or is one an active person signs in as. |
 | 409 | `run.over`, `run.task_closed` | The run has ended already; the task is done or dropped. A run open on a task is no refusal: a new run takes it over ([ADR-0020](../../adr/runs-and-reviews.md)). |

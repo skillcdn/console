@@ -910,6 +910,33 @@ describe("configuring, as the person", () => {
     expect(other.err()).not.toContain("Nobody supervises themselves");
   });
 
+  it("tells an administrator of what is not theirs to do of themselves who does it, and a member whose that is", async () => {
+    const mira = { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" };
+    const refusal =
+      "An agent account does not name its own manager: another administrator does. Where there is none, a member is made one first.";
+    const asked = async (role: "admin" | "member", message: string) => {
+      const { cli } = fakeConsole({
+        "GET /api/v1/me": { body: { ...ME, person: { ...mira, role }, agent: null } },
+        "GET /api/v1/people?login=acme-mira": peopleOf({ ...mira, role }),
+        "GET /api/v1/people?login=bob": peopleOf(BOB),
+        [`PATCH /api/v1/people/${mira.id}`]: refusalOf(403, "auth.forbidden", message),
+        [`POST /api/v1/people/${BOB.id}/erase`]: refusalOf(403, "auth.forbidden", message),
+      });
+      const said = await cli("person manager acme-mira bob", { exit: EXIT.failed });
+      const erased = await cli("person erase bob --for-good", { exit: EXIT.failed });
+      expect(erased.err()).toBe(said.err());
+      return said.err();
+    };
+    // The hint of every such refusal would say that it does not administer, which it does.
+    const own = await asked("admin", refusal);
+    expect(own).toContain(`auth.forbidden: ${refusal}`);
+    expect(own).toContain("console person role <member> <admin|member>");
+    expect(own).not.toContain("Hand the step to them");
+    const plain = await asked("member", "Only an administrator may do this.");
+    expect(plain).toContain("Hand the step to them");
+    expect(plain).not.toContain("console person role");
+  });
+
   describe("a wake of an agent account's own (ADR-0145)", () => {
     const NOW = Date.parse("2026-11-20T03:10:20.000Z");
     const kept = (over: Record<string, unknown> = {}) => ({

@@ -281,7 +281,7 @@ export const en = {
     "team.not_a_member": "The person is not in the team.",
     "person.invalid_manager":
       "A manager must be another active person, and not one of this person's own team.",
-    "person.last_admin": "The workspace needs at least one administrator who is a person.",
+    "person.last_admin": "The workspace needs at least one administrator.",
     "person.still_in": "They are still in. Deactivate them first, then erase.",
     "outsider.is_member": "That account is a member's. Erase the member instead.",
     "outsider.is_place": "That ID is a conversation's. Give the account ID of whoever wrote.",

@@ -71,7 +71,7 @@ import type { FileRoom } from "../room-for-bytes.js";
 import { SoManyAtOnce } from "../so-many-at-once.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
-import type { Access } from "./auth.js";
+import { type Access, anotherAdministratorRequired } from "./auth.js";
 import { tooManyStreams } from "./feed-refusals.js";
 import { takesForm } from "./form.js";
 import { imageTypeOf, type KeptPictureType, pictureResponse } from "./kept-pictures.js";
@@ -886,13 +886,7 @@ export function registerAgentTranscriptRest(
     }
     // Of another's: an account that administers seals nothing of what it did itself (ADR-0180).
     if (!sealsTranscriptOf(caller.person, found.agentId)) {
-      return c.json(
-        errorBody(
-          "auth.forbidden",
-          "An account seals nothing of its own transcript: another administrator does.",
-        ),
-        403,
-      );
+      return anotherAdministratorRequired(c, "An account seals nothing of its own transcript");
     }
     // An event past what an administrator reads through the console is sealed in the database
     // alone, as one of a month put away is (ADR-0230).

@@ -51,7 +51,7 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
-import { personAdministers } from "../db/queries/admins.js";
+import { anybodyAdministers } from "../db/queries/admins.js";
 import { boardName, listEverybody, pluginsEnabled } from "../db/queries/adoption.js";
 import { type FilesCounted, filesElsewhere } from "../db/queries/kept-files.js";
 import { resealAll } from "../db/queries/reseal.js";
@@ -904,9 +904,9 @@ async function takeOver(
     try {
       const board = await ensureWorkspace(database, { name: row.name, now, rename: true });
       listed = await listEverybody(database);
-      if (!(await personAdministers(database, board.id))) {
+      if (!(await anybodyAdministers(database, board.id))) {
         notes.push(
-          `no person administers it: admin grant <login> --workspace ${slug} gives it an administrator`,
+          `nobody administers it: admin grant <login> --workspace ${slug} gives it an administrator`,
         );
       }
       if (await pluginsEnabled(database)) {

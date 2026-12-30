@@ -148,7 +148,7 @@ export async function runAdmin(
         return { said: `${asked.login} administers nothing here`, refused: true };
       case "last":
         return {
-          said: `${asked.login} is the last person who administers the workspace: grant another first`,
+          said: `${asked.login} is the last who administers the workspace: grant another first`,
           refused: true,
         };
       case "ambiguous":
