@@ -1,12 +1,12 @@
 # AGENTS.md
 
-The working agreement for this repository, for agents and people alike: Codex reads this file directly, Claude Code through `CLAUDE.md`.
+The working agreement of this repository, for agents and people: Codex reads this file directly, Claude Code through `CLAUDE.md`.
 
-It holds what every session needs, within a bound `pnpm check` keeps (ADR-0212); its last section says what else to read, and when.
+Its last section says what else to read (ADR-0212).
 
 ## Project
 
-The SkillCDN Console is where a team of people and AI agents works: agent accounts that are members of their own, the people who decide, and one board that holds the work to do, the runs on it, what was handed in and the decisions that wait for a person. People decide; agents work. It is measured by what it costs an agent account to be told, to read and to hand over, and by how few steps bring a person and an agent account together (ADR-0213). In beta, on SkillCDN 0.9.
+The SkillCDN Console is where a team of people and AI agents works: agent accounts that are members of their own, and one board of the tasks, the runs on them, what was handed in and the decisions that wait. People decide; agents work. It is measured by what it costs an agent account to be told, to read and to hand over, and by how few steps bring a person and an agent account together (ADR-0213). In beta, on SkillCDN 0.9.
 
 ## Non-negotiables
 
@@ -14,12 +14,12 @@ Security
 
 1. **Secrets never enter the repo, logs, test fixtures or chat.** Do not read real env or key files (`.env`, `*.pem`, ... are denied in `.claude/settings.json`). `.env.example` holds safe example values only. If you find a committed secret, stop and tell a maintainer: it must be rotated, not just deleted.
 2. **What an agent sends is untrusted data.** A report, a log line, a file an agent hands in, a decision it proposes, a task it writes: parse it at the edge with a schema, bound its size, store it as data, never execute it, and never let it become HTML. Repository content that reaches the console through SkillCDN is untrusted too.
-3. **Permissions fail closed.** A member is who the identity provider says they are, a person or an agent account alike; what a member, and the agent working for them, may see or change is decided on every request and denied when it cannot be confirmed. A person's agent holds a console token of its own, made by that person, scoped to them and revocable: never a credential of theirs elsewhere, never another member's. An agent account is a member of its own under the same rules, an administrator where it is made one, and no rule reads its kind to say what it may do (ADR-0084, ADR-0180): it signs in as itself, and what it keeps of its own, a git-host token among it, is its own and nobody else's. Nobody supervises themselves, and a workspace keeps an administrator who is a person.
-4. **Credentials never leave the server in the clear.** What the console holds of a git host stays server-side and encrypted; console tokens and sessions are stored as hashes; an agent account's secrets are sealed and answered to that account alone (ADR-0087); none is ever logged.
+3. **Permissions fail closed.** A member is who the identity provider says they are, a person or an agent account alike; what a member, and the agent working for them, may see or change is decided on every request and denied when it cannot be confirmed. A person's agent holds a console token of its own, made by that person, scoped to them and revocable: never a credential of theirs elsewhere, never another member's. An agent account is a member of its own under the same rules, an administrator where it is made one, and no rule reads its kind to say what it may do (ADR-0084, ADR-0180): it signs in as itself, and what it keeps of its own, a git-host token among it, is its own and nobody else's. Nobody supervises themselves, and a workspace keeps an administrator.
+4. **Credentials never leave the server in the clear.** What the console holds of a git host stays server-side and encrypted; console tokens and sessions are stored as hashes; an agent account's secrets are sealed and answered to that account alone (ADR-0087); a product's sign-in linked for one is answered to nobody (ADR-0386); none is ever logged.
 
 Product shape
 
-5. **One image, one database.** The whole console runs from one image plus PostgreSQL plus S3-compatible storage, locally with compose and on a cloud as the same image. Cloud-specific code lives only behind a port that also has a self-hostable implementation (ADR-0002).
+5. **One image, PostgreSQL and a store of files.** The whole console runs from one image plus PostgreSQL plus S3-compatible storage, locally with compose and on a cloud as the same image; several workspaces, a database each (ADR-0363). Cloud-specific code lives only behind a port that also has a self-hostable implementation (ADR-0002).
 6. **No business model in code.** No plan names, prices, billing providers or `if (paid)` branches.
 7. **The standard stays in the main repository.** A need in `@skillcdn/core` or another published package is a change proposed there, released, then adopted here by version. Never copy their code here, never link their workspace, never import a path into it.
 
@@ -32,9 +32,9 @@ Public repository hygiene
 ## Repository map
 
 ```
-apps/console     the single deployable; roles: api | worker | migrate | verify | admin
+apps/console     the single deployable; roles: api | worker | runner | migrate | verify | admin
 packages/console @skillcdn/console, on npm: schemas, client, components, the command
-examples/        a plugin and two desks, each held equal to the package's template
+examples/        a plugin and three desks, each held equal to the package's template
 deploy/          the image, the compose files, the contract for its operator
 docs/            architecture, roadmap, specs, ADRs, this agreement's pages
 skills/          the console's skills; SKILLCDN.md is their manifest

@@ -8,7 +8,7 @@
 The runner is the program on an agent account's machine that keeps its agent going with nobody at the screen.
 It runs in the agent's own OS account, signed in as the account ([ADR-0084](../adr/agent-accounts.md)): the command's session is its only credential to the console.
 It starts the agent's product as a child process, the product's own unmodified binary under the agent's own subscription; feeds it what the console sends; reports what the product does; and says every thirty seconds that it is there.
-The console calls no model API and starts no agent, still; the runner of an account with no machine is one it keeps itself, which only hands messages over to a product at work in its provider's cloud ([an agent account at the console](runner/at-the-console.md)).
+An account with no machine has its runner at the console, which only hands messages over to a product at work in its provider's cloud: the console calls no model API, and no agent's work is done in it ([an agent account at the console](runner/at-the-console.md)).
 
 ## The pages
 

@@ -47,12 +47,10 @@ and a key of an object that refuses the ones it does not know, as an agent accou
 The console takes such a gain from its next release on, whichever that is, and nothing sends it to a console of before: `scripts/rest-gains.json` says so, with one sentence of who sends it and to which console, which a person reads.
 A command sends it by the version every answer names (`console-version`), or to every console once each it works with takes it.
 The step that versions a release takes the snapshot and empties that list.
-Nobody takes it by hand once 0.9.0 is out: a snapshot that is not the last release's is refused, and a change that breaks the contract names what it breaks, as the check prints it, in `scripts/taken-away.json`, under the pending changeset that begins `Breaking:`, `Security:` or `Forced:` for it.
+Nobody takes it by hand: a snapshot that is not the last release's is refused, and a change that breaks the contract names what it breaks, as the check prints it, in `scripts/taken-away.json`, under the pending changeset that begins `Breaking:`, `Security:` or `Forced:` for it.
 A name that begins `*.` stands for the end of a line, so that a field that stands in many schemas is named once.
 The snapshot does not catch a route, or a field of a request or of an answer, that the command relies on the console having, what a schema refuses by a function of its own, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
 Nor does it see a word a command puts in a query that an older console does not know: what each route reads of its query is recorded, and held against narrowing alone.
-
-Until 0.9.0 is versioned the snapshot is of no release: what a request gains is not asked about, and a change that breaks something takes the snapshot again itself, with `pnpm snapshot:rest`, under a changeset with one of the three marks.
 
 ## The changelog's marks
 
@@ -94,7 +92,8 @@ It keeps the version once the product took the message, so an update made before
 Nothing moves a command back by itself: a runner installs a newer version and never an older one ([ADR-0220](../adr/runner.md)).
 A console that goes back needs none moved: it takes the commands of the line after its own as it takes those of the line before, and a command that went ahead lacks only what the console of before does not have.
 The one case that asks for a hand is a console gone back past the floor a newer command names, where a release raised it: that command refuses the console as too old, and each machine's command is put back with the image, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
-Where a command does go back, an account whose settings name a wake source or a driver the older command does not have is run by it no more: its runner says which and ends, and the name is taken out with `console agent settings` as the command goes back, and put back going forward ([An agent account's settings](runner/settings.md)).
+Where a command does go back and an account's settings name a wake source or a driver the older one does not have, its runner says so and goes on with the settings it last read that it can run with, and with none it starts nothing ([how a runner takes them](runner/settings.md#how-a-runner-takes-them)):
+the name is taken out with `console agent settings` as the command goes back, and put back going forward.
 What the newer runner kept under the desk's `work/` is read as far as the older command knows it, and the file of a source it does not have stays for the newer one.
 
 ### To the next line

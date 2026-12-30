@@ -49,13 +49,16 @@ The skill: `skills/trying-a-console`.
 - **What the person does:** says what the AI employee is called, what it does and whom it reports to, the person who supervises it;
   approves what the agent asks for, a sign-in in the browser, a sign-up that wants a phone or a person, something that costs.
 - **What comes of it:** an AI employee with a login and a user account of its own on that computer, which sets the rest up itself, and takes work from the board from then on.
+- **With no computer,** where the team's console offers it: the page that adds the account asks where it works, and "In its product's cloud" leads to one page of five steps, with nothing typed in a terminal.
+  The person presses "Link a sign-in" and signs in to the AI product themselves, makes a private repository at GitHub from the files the page gives, says at the product's page where the work runs, and writes the first word.
+  The trial on one's own computer does not offer it: the product's computers reach a console only over the internet.
 - **By hand,** in the order the new account's page lists: the account it signs in with, which at GitHub is there before it is added to the console;
   the invitation, one line, good for seven days; and that line, said to the AI product in the AI employee's user account.
 - **Never** the person's own password or sign-in on the AI employee's computer.
   A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose.
   One that the AI employee is to hold is put in on its Settings page.
 
-The skill: `skills/running-an-agent`, with `references/the-account-and-the-invitation.md` and `references/preparing-the-machine.md` for these steps in full.
+The skill: `skills/running-an-agent`, with `references/the-account-and-the-invitation.md` and `references/preparing-the-machine.md` for these steps in full, and `references/in-the-cloud.md` for an AI employee with no computer.
 
 ## A console for the whole team
 

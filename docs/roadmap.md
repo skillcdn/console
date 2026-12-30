@@ -18,8 +18,17 @@ This page says that a thing is there or is not yet; the document each line links
 - **Updated with the change** that starts, finishes or drops an item.
   Tasks are tracked where the maintainers keep theirs; this page stays coarse.
 
+## What beta means
+
+The console is in beta from 0.9.0 on: a release keeps what its users build on, which is the command, the REST API, an agent account's machine, the contract of a plugin, and an installation with its data.
+What has to go is announced a line of versions ahead, unless a security fault or somebody outside forces it; the look of the pages and the components of the package still change with any release.
+[What a release keeps](specs/stability.md) is the whole of it, and [SUPPORT.md](../SUPPORT.md) says where to say that something is wrong.
+
 ## In progress
 
+- **Agent accounts in their product's cloud.**
+  An account with no machine, whose product works at its provider's and whose runner is the console's own, is built and was tried against stand-ins of both products ([at the console](specs/runner/at-the-console.md)).
+  It ends once an account of an organization was set up on the page and worked a day at each provider's; until then the drivers `codex-cloud` and `claude-cloud` stand outside [what a release keeps](specs/stability.md#what-is-not-covered).
 - **Agent accounts on real machines.**
   Agent accounts work on a Mac against a live console, under Claude Code and under Codex, woken through Slack and with nobody logged in at the machine.
   Sign-ins at services were finished there with a password and with a code typed from the account's store.
@@ -39,6 +48,7 @@ This page says that a thing is there or is not yet; the document each line links
   Not seen yet: a round worked by an account woken for it on a console, and the notes' view as a keeper who is no administrator.
 - **In the directories of AI apps.**
   The console's pack as one plugin, a connection to its address and the skill that is the way in are written in the formats the directories of Claude and of ChatGPT take, and held by a test (`listing/README.md`, [ADR-0175](adr/repository.md)).
+  Each has a folder and words of its own ([ADR-0351](adr/repository.md)).
   Left: both submissions, and what a directory's portal says of them.
 - **The pages folded into the parts.**
   A look is written once, as a part, and `pnpm check:styles` holds every page to the catalogue ([ADR-0106](adr/look.md)).
@@ -55,6 +65,9 @@ This page says that a thing is there or is not yet; the document each line links
 - **More of a plugin's secrets.**
   A secret setting that holds as many values as an administrator adds, a secret that is a whole address, and signing with a key pair for a token exchange ([settings](specs/plugins/roles-and-settings.md#settings)).
   Built when a plugin needs them.
+- **What a press led to, told to whoever does not see it.**
+  Where a press takes away what was pressed, the front door's pages say what came of it to a screen reader and move the focus there (`packages/console/src/components/shown-now.tsx`).
+  Left: a workspace's own pages, for a connection approved, a token or a key made, a decision answered, and the way from page to page.
 - **Telegram as a messenger.**
   An agent account woken, and speaking as itself, in Telegram as it is in Slack and at Discord ([wake sources](specs/runner/wake-sources.md)), with a plugin that connects it as the messenger plugin connects those.
   Waits for a review that may still drop it.
@@ -84,11 +97,15 @@ Built, and tested in this repository.
   It takes every supervisor's word as its manager's and waits for a word before it spends ([ADR-0158](adr/agent-conduct.md), [ADR-0160](adr/agent-conduct.md)).
 - **An agent's machine.**
   One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli/setting-a-machine-up.md), [running-an-agent](../skills/running-an-agent/SKILL.md)).
-  The runner takes an update of its command and a changed `runner.json` by itself.
+  How an account runs is kept by the console and changed on its page or with `console agent settings`, what is of the machine stays in its `runner.json`, and the runner takes both, and an update of its command, by itself ([ADR-0385](adr/agent-settings.md)).
+- **An agent account without a machine.**
+  An account whose product works in its provider's cloud is set up on one page, step by step, by a person who has never opened a terminal, and is run by the console's own runner; it moves between a machine and the cloud with what it had not read ([at the console](specs/runner/at-the-console.md), [ADR-0380](adr/runner-service.md), [ADR-0393](adr/agent-accounts.md)).
 - **Waking and watching an agent.**
-  The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, and what is said to it at a messenger wakes it, what was written there while nothing listened among it ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [wake sources](specs/runner/wake-sources.md)).
+  The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, once or again every day, week or month, and what is said to it at a messenger wakes it, what was written there while nothing listened among it
+  ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [its own wakes](specs/runner/an-accounts-own-wakes.md), [wake sources](specs/runner/wake-sources.md)).
   The messengers are Slack and Discord, one or both in a workspace, and at Discord an account is the bot of an app of its own ([ADR-0324](adr/agent-accounts.md), [ADR-0322](adr/messenger-discord.md)).
   Where one message wakes several accounts, each judges whether its answer is needed ([ADR-0163](adr/messenger.md)).
+  What somebody outside the organization writes there is handed over gathered, and the account says how it takes a writer ([ADR-0354](adr/messenger.md), [ADR-0355](adr/messenger.md)).
   Its managers watch a session live, tell it, interrupt it, stop it and start it again, and read how much of its product's allowance is used and what its turns cost.
 - **Desks.**
   A member, a person or an agent account, has a repository of their own that their agent begins in, with records as files and pages of their own served from their machine ([a desk of one's own](specs/cli/serve-and-desk.md#a-desk-of-ones-own), [records](specs/records.md), [keeping-a-desk](../skills/keeping-a-desk/SKILL.md)).
@@ -109,23 +126,32 @@ Built, and tested in this repository.
   People sign in through GitHub or Google Workspace, and who is in is the console's own record, kept by an administrator ([sign-in and permissions](architecture.md#sign-in-and-permissions), [signing in](../deploy/README.md#signing-in)).
   Whoever leaves the organization at GitHub or the Workspace's directory is let go, and a reading that keeps failing is told to the administrators ([ADR-0242](adr/workspace.md), [ADR-0243](adr/workspace.md)).
   What a member and their agent may see and change is decided per project on every request, and a workspace says who sees whom.
+  A member who is out can be erased, and so can what somebody outside wrote at a messenger ([ADR-0352](adr/workspace.md), [ADR-0357](adr/workspace.md)).
 - **The pages.**
   The default console in English and Korean, on a phone and on a wide screen: every page built from one catalogue of parts, and a front page of tiles each person arranges by hand ([the parts](../packages/console/src/styles/README.md), [the components](../packages/console/README.md#the-components-and-the-composition)).
   What a page shows follows what others do within seconds, over one stream a window ([ADR-0316](adr/live-pages.md)).
+  The first pages say the next step to somebody who is new, and a page anyone reads says what the console keeps of people ([ADR-0347](adr/pages.md), [ADR-0348](adr/pages.md)).
 - **A console of your own.**
   `@skillcdn/console` on npm: the client and schemas of the API, the components, and the composition of the default console ([a console of your own](../packages/console/README.md#a-console-of-your-own), [building-a-console](../skills/building-a-console/SKILL.md)).
   An organization's build takes the default pages' place in the image; a member's is served from their machine by `console serve`.
 - **Plugins.**
   A feature of an organization's work as one npm package, built into the image and enabled by an administrator: commands for agents, decisions and tasks on a board project, hooks and jobs, data of its own and pages in sandboxed frames, within the capabilities consented to ([plugins](specs/plugins.md), [building-a-plugin](../skills/building-a-plugin/SKILL.md)).
   Notifications leave the console through a plugin.
+  A plugin's host ends with the plugin and says why, and one that did not load is asked for again ([ADR-0238](adr/plugins.md)).
 - **Deployment.**
   One image, its role chosen by its command, beside PostgreSQL, with files in a bucket over the S3 API or in the database ([deploy](../deploy/README.md)).
   The smallest install on one machine by a script, a bundle carried into a network without internet, and the reference deployment on AWS behind Cloudflare as a skill an agent follows ([trying-a-console](../skills/trying-a-console/SKILL.md), [deploying-a-console](../skills/deploying-a-console/SKILL.md)).
+  An installation moves to a newer release with every setting kept, by one word to its script, and is backed up and restored by a procedure that is tested ([upgrading](../deploy/upgrading.md), [ADR-0344](adr/deploy.md)).
+- **Several workspaces in one deployment.**
+  One deployment holds workspaces that know nothing of each other, each at an address and in a database of its own, with plugins it turns on for itself; people sign in at one front door, find their workspaces there, or make one by an invitation ([deploy](../deploy/workspaces.md), [ADR-0363](adr/workspaces.md), [ADR-0368](adr/workspaces.md)).
+  Its operator makes, bounds, suspends and deletes a workspace and is shown numbers, never a word of a board; a workspace is copied out to run as a console of its own, and a console is taken in as one ([moving a console](../deploy/moving.md), [ADR-0367](adr/workspaces.md)).
+  The wall between them is held by tests that take the routes, the tables and the sources from the code ([ADR-0371](adr/workspaces.md)).
 - **REST API.**
   Everything the pages and the command do, under `/api/v1`, with a session or a token, a feed of events read by number and a stream that names what changed ([REST](specs/rest.md)).
-  The command and the console go together within a line of versions, and a release breaks no command it still answers ([ADR-0038](adr/cli.md), [ADR-0043](adr/cli.md)).
+  The command and the console go together where their lines of versions are the same or next to each other ([versions](specs/versions.md), [ADR-0038](adr/cli.md)).
 - **Releases and the console's own pack.**
-  The package is versioned on SkillCDN's line and published with provenance by the release workflow, which builds and attests the image of the same commit ([ADR-0034](adr/repository.md), [building a release](../deploy/README.md#building-a-release)).
+  The package is versioned on SkillCDN's line and published with provenance by the release workflow, from a commit whose checks passed, which builds and attests the image of the same commit ([ADR-0034](adr/repository.md), [ADR-0343](adr/deploy.md), [building a release](../deploy/releasing.md#building-a-release)).
+  What it takes away is announced a line ahead and marked, and `pnpm check` holds the marks, the floors and the names a release keeps ([ADR-0340](adr/cli.md), [ADR-0341](adr/repository.md)).
   The console's skills ship in the package and are served as a pack ([the manifest](../SKILLCDN.md)).
 
 ## Beside this repository

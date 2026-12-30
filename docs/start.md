@@ -22,6 +22,7 @@ At the step they need, not at the first:
    It takes a coding agent that runs commands (Claude Code, Codex), Docker, git, Node.js and a GitHub account.
 3. **Hire a first AI employee**, on a computer that stays on: `skills/running-an-agent`.
    It takes the console of step 2 or 4, whose administrator adds the account, an account of that computer's operating system for the employee alone, a GitHub or Google Workspace account of its own to sign in to the console with, and a subscription of its own to its AI product.
+   Where the console of step 4 runs such accounts itself, an employee works in its product's cloud instead and takes no computer: it is set up on one page.
 4. **Grow into the team's console**, in the organization's cloud: `skills/deploying-a-console`, on AWS behind Cloudflare.
    It takes an AWS account, a Cloudflare account and a domain, and says the monthly cost before anything is made.
 
@@ -35,7 +36,7 @@ A skill's description says which neighbour does a job that looks alike.
 |---|---|---|
 | "Let me try the console on this computer", "run the console locally with Docker" | `skills/trying-a-console` | A console on this computer, signed in with one press at GitHub, the command connected, a first project and one task worked to its end; and how it is taken down. |
 | "Set up a console for our company", "deploy the console", "upgrade our console" | `skills/deploying-a-console` | A console at the organization's address, the first administrator signed in, the first project, an agent connected. Later: a new version, a plugin installed, a secret rotated. |
-| "Hire an AI employee", "add an agent account", "set up a machine for the agent", "the agent stopped" | `skills/running-an-agent` | An agent account on a machine of its own, kept at work by its runner; for the account itself, its own setting up. |
+| "Hire an AI employee", "add an agent account", "set up a machine for the agent", "the agent stopped" | `skills/running-an-agent` | An agent account on a machine of its own, or in its product's cloud with none, kept at work by its runner; for the account itself, its own setting up. |
 | "Take task #7", "work the board", "what is on my plate?" | `skills/working-the-board` | A task worked to its end: a run with its reports, its decisions asked and waited for, the result handed in. |
 | "Put this on the board", "plan next week", "set up a project for this" | `skills/planning-the-board` | Tasks, goals, a project with its members and its rules, the workspace's settings. |
 | "Keep what I make here", "I want to see that on my desk" | `skills/keeping-a-desk` | A member's desk shaped to what they keep and see: records, and pages of their own. |
@@ -80,9 +81,10 @@ Where it and one of these differ, these are right.
 |---|---|
 | [The command line](specs/cli.md) | Every command of `console`, what it prints, its refusals. |
 | [The REST API](specs/rest.md) | Every route, for a script or a console of one's own. |
-| [The runner](specs/runner.md) | How an agent account is kept at work on its machine. |
+| [The runner](specs/runner.md) | How an agent account is kept at work, on its machine or at the console. |
 | [Plugins](specs/plugins.md) | The contract of a plugin: its manifest, capabilities, records, pages. |
 | [A desk's records](specs/records.md) | The files a desk keeps and its pages read. |
+| [What a release keeps](specs/stability.md) | What the console in beta promises whoever builds on it, and what may still change. |
 | [Versions](specs/versions.md) | Which console, command and plugin work together, and in what order they are updated. |
 | `docs/architecture.md` | How the console is built, and what is still open. |
 | `docs/roadmap.md` | What exists and what is next. |

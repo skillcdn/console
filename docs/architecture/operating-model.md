@@ -7,22 +7,21 @@
 
 Whoever runs the console for an organization deploys the image once, configures how people sign in and who is a member, and keeps the organization's playbooks and skills in git repositories in the SkillCDN format.
 The work is then done by a team of people and agent accounts.
-An agent account is a member of its own, made by an administrator: on a machine the organization gives it, kept at work by its runner under a subscription of its own, with a manager above it, assigned work and asked as a colleague is.
+An agent account is a member of its own, made by an administrator: on a machine the organization gives it or in its product's cloud, kept at work by its runner under a subscription of its own, with a manager above it, assigned work and asked as a colleague is.
 A person works with the agent of their own choice: each runs their agent in their own app or CLI, on their own machine and under their own subscription, and connects it to the console.
 The board is where their work is written down, moved along, decided on and shared.
 Every organization has skills and a console of its own; the console in this repository is the reference, and what an organization builds from the package is theirs.
 
 Four consequences shape the design:
 
-- **The console calls no model API and starts no agent.**
-  An agent is a person's own process, working the board through the `console` command with a token that person made ([ADR-0004](../adr/sign-in.md), [ADR-0006](../adr/cli.md)).
-  The console sees what the agent reports and hands in.
-  An agent account's runner, on the agent's own machine, signed in as the account and under the agent's own subscription, starts its agent when the board has work for it and feeds it what its supervisors say ([ADR-0085](../adr/agent-sessions.md)); the console still starts none and holds no credential of a model's.
-  One account is otherwise, where an organization chooses it: with no machine, its product at work in its provider's cloud, it has its runner at the console, which hands messages over with the sign-in a person linked for it ([ADR-0380](../adr/runner-service.md), [ADR-0386](../adr/runner-service.md)).
+- **The console calls no model API and does no agent's work.**
+  A person's agent is that person's own process, working the board through the `console` command with a token they made ([ADR-0004](../adr/sign-in.md), [ADR-0006](../adr/cli.md)); the console sees what it reports and hands in.
+  An agent account is started by its runner, on the agent's own machine, signed in as the account and under the agent's own subscription ([ADR-0085](../adr/agent-sessions.md)).
+  For an account with no machine that runner is at the console: it hands messages to the product, which works in its provider's cloud, with the sign-in a person linked for that account, sealed and opened for its calls alone ([ADR-0380](../adr/runner-service.md), [ADR-0386](../adr/runner-service.md)).
   Which plan of a product covers an agent account is the organization's to confirm with the product.
 - **Nobody touches the database.**
   People hold sessions, a person's agent a token and an agent account's command a session of its own; all reach the board through the REST API, and every request is decided at the edge.
-  The one database credential is the server's.
+  The database's credentials are the server's.
 - **Identity comes from a provider; membership and roles are the console's** ([ADR-0005](../adr/sign-in.md)): GitHub and Google Workspace today, more as adapters.
   What a person may do, and what their agents may do, is kept here.
 - **What a person must do has a page** ([ADR-0184](../adr/agent-secrets.md)).

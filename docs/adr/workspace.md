@@ -94,7 +94,6 @@ A project names its own skills address, or reads the organization's.
 Why: an organization runs several efforts at once, each with its own people, and a person's agent must be held to the same line as the person.
 Rejected: the project as a parameter of flat paths, where a route decides access from the item it finds, after finding it; roles at the workspace only, since a private project would need a second workspace; a read-only role, since a member who should not change a project is not in it;
 the project kept in the person's credentials file, where a file in the checkout is shared by everyone who works in it.
-Open: whether a second workspace is ever needed.
 Spec: [rest/projects.md](../specs/rest/projects.md), "A project"; [permissions.md](../architecture/permissions.md), "Sign-in and permissions".
 
 ## ADR-0045: A project is made by an administrator

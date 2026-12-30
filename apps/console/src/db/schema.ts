@@ -94,8 +94,8 @@ const literals = (values: readonly string[]): string =>
   values.map((value) => `'${value}'`).join(", ");
 
 /**
- * An organization's board. A deployment holds one, found by its key, until a need for several
- * appears (docs/architecture.md, open question 5); every row that belongs to a board names it.
+ * An organization's board. A database holds one, found by its key: a deployment of several
+ * workspaces has a database for each (ADR-0363). Every row that belongs to a board names it.
  */
 export const workspaces = pgTable(
   "workspaces",

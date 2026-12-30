@@ -9,7 +9,7 @@
 The API is the board as its members see it: the people, the projects, and in each project the tasks, the runs, the decisions, the documents, and everything that happened.
 It is the one surface of the console ([ADR-0006](../adr/cli.md)): the pages, the command and a custom console are all its clients.
 Every route but `GET /api/v1/me` is for whoever is signed in, or for whoever presents a token a person made; nobody is answered with a refusal, never with less.
-The one workspace of the deployment is implied: there is no workspace in any path until a second one exists.
+The workspace is implied: a deployment is one, or serves each at a host of its own, and no path names it ([ADR-0361](../adr/workspaces.md)).
 The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one is under `/api/v1/projects/<key>`, and a project the asker may not see is not found, whatever is asked under it.
 
 ## The pages

@@ -7,7 +7,7 @@ How these pages are kept is in [README.md](README.md).
 
 ## ADR-0085: A runner on the agent's machine is told by signals and keeps one session at a time
 
-A runner on the agent's machine, in the agent's own OS account and signed in as the agent, starts its product and feeds it what the console sends; the console starts no agent and calls no model API.
+A runner on the agent's machine, in the agent's own OS account and signed in as the agent, starts its product and feeds it what the console sends; the console calls no model API.
 Each product, messenger and platform is a module: a driver, a wake source, a service.
 An account has one main session at a time and no idle timeout, in one conversation until its configuration, a supervisor or the account begins another; an agent that cannot go on waits in it, for a supervisor's word, a cool-down or a usage limit's end (ADR-0150).
 A signal is a record numbered per account that names its sender, for it and its supervisors, never the board's feed; it wakes or waits (ADR-0214), and reaches the session as a message under a header whose mark only that session knows, grouped, none left out.

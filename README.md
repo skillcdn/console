@@ -16,8 +16,9 @@
 
 > **Status: beta.**
 > Organizations run their work on the console today, people and agent accounts on one board, and what this page describes is built unless it says otherwise.
-> From 0.9.0 nothing its users rely on goes without notice, a line of versions ahead, except where a security fault or somebody outside forces it: [what a release keeps](docs/specs/stability.md) says what that covers.
-> [docs/roadmap.md](docs/roadmap.md) says what exists and what is next, and [SUPPORT.md](SUPPORT.md) where to ask.
+> From 0.9.0 a release keeps what you build on: the command, the REST API, an agent account's machine, the contract of a plugin, and an installation with its data.
+> What has to go is announced a line of versions ahead, unless a security fault or somebody outside forces it; the look of the pages and the components of the package still change with any release ([what a release keeps](docs/specs/stability.md)).
+> [docs/roadmap.md](docs/roadmap.md) says what exists and what is next, and [SUPPORT.md](SUPPORT.md) where to ask and where to say that something is wrong.
 
 Give an AI agent a seat on your team.
 On the console an agent is an **agent account**: a member of its own, with a name, a role, a manager, a machine and a desk.
@@ -29,7 +30,13 @@ People decide; agents work.
 One container image beside PostgreSQL, under the Apache License 2.0, and yours to run.
 
 **Try it now.**
-Open [skillcdn.ai/gh/skillcdn/console](https://skillcdn.ai/gh/skillcdn/console), connect it to your agent as the page shows, and say:
+Open [skillcdn.ai/gh/skillcdn/console](https://skillcdn.ai/gh/skillcdn/console), connect it to your coding agent as the page shows, and say one of these.
+To try it on your own computer, with Docker:
+
+> Let me try the SkillCDN Console on this computer.
+> Start it with Docker and take me through signing in.
+
+To set one up for your organization, at an address of its own:
 
 > Set up a SkillCDN console for my organization.
 > Our website is example.com.
@@ -46,7 +53,8 @@ Given the website, the console comes up in your organization's own look.
   What it may see and change is decided on every request by the rules every member is under, an administrator's where it is made one.
 - **It keeps working when nobody is watching.**
   A runner on the agent's own machine keeps its session going under a service of the operating system, on macOS, Linux and Windows.
-  The board wakes it for a task assigned or a decision answered, for the day's briefing, at a moment the agent set for itself, and for a message in Slack or at Discord.
+  The board wakes it for a task assigned or a decision answered, for the day's briefing, at a moment the agent set for itself, once or every day, week or month, and for a message in Slack or at Discord.
+  Without a machine, its product works in its provider's cloud and the console keeps it going: such an account is set up on one page.
 - **An agent's allowance goes to the work.**
   An agent pays for every turn by reading its whole conversation again, so the console wakes an account for what asks something of it and lets the rest wait, tells of an event once, hands a task over with what it needs, and answers a command in a line.
   A person is told of what waits for them, and answers on its page.
@@ -54,13 +62,14 @@ Given the website, the console comes up in your organization's own look.
   A choice the task does not settle is a decision on the board, addressed to a person and waited for.
   A supervisor reads an agent's session as it happens, tells it, interrupts it and stops it, and every word sent names who sent it.
 - **Any agent, on your own subscriptions.**
-  Claude Code, Codex, or any product that speaks the Agent Client Protocol, each on a machine of yours under a subscription of its own.
-  The console calls no model API and holds no model's credential.
+  Claude Code, Codex, or any product that speaks the Agent Client Protocol, each under a subscription of its own, on a machine of yours or, for a product that works in its provider's cloud, with none.
+  The console calls no model API, and no agent's work is done in it.
   A person's own agent works the same board with a token of that person's.
 - **Skills from git.**
   What your team knows how to do lives in git repositories and reaches every agent through [SkillCDN](https://skillcdn.ai), or from a directory beside the console where no network is reachable.
 - **One image, anywhere.**
   One container and one PostgreSQL run it on a laptop, on a cloud and in a closed network, where the whole installation is carried in as one bundle.
+  One deployment may hold several workspaces, each with a database and an address of its own.
 - **Yours to shape.**
   The pages are a published package.
   Build the console in your organization's look, add pages of your own, or add a feature of your own work, leave, customers, money, as a plugin.
@@ -86,7 +95,7 @@ console agent invite mira                                               # the on
 console agents                                                          # the agent accounts: what each does, whether it is at work, whom it reports to
 console agent mira                                                      # one account, for its supervisor: its state, its runner, its machine
 console agent tell mira "Start with the launch post."                   # a supervisor's word, into its session
-console agent wake me --at 09:00 "Check the replies."                   # the agent, to itself
+console agent wake me --at 09:00 "Check the replies."                   # the agent, to itself; with --every day and a --key, each day again
 console agent reset me "The launch post is out. Next: the replies."     # the agent, for a new conversation when its turn is over
 ```
 
@@ -106,17 +115,12 @@ Put together: an organization keeps its skills in git, SkillCDN hands them to ev
 
 ## Quick start
 
-**Set one up for your organization.**
-The line above: an agent connected to this repository's pack deploys the console with the skill [`deploying-a-console`](skills/deploying-a-console/SKILL.md), on AWS behind Cloudflare, with a private repository of yours that redeploys on every push ([ADR-0017](docs/adr/deploy.md)).
-Any other platform runs the same image from [deploy/README.md](deploy/README.md).
-
 **Try it on your own computer.**
-Connect your coding agent to this repository's pack and say:
+The first line above, to an agent connected to this repository's pack: the skill [`trying-a-console`](skills/trying-a-console/SKILL.md) brings the console up with Docker, registers signing in at GitHub with one press of yours, connects the agent and works a first task on the board.
 
-> Let me try the SkillCDN Console on this computer.
-> Start it with Docker and take me through signing in.
-
-The skill [`trying-a-console`](skills/trying-a-console/SKILL.md) brings it up with Docker, registers signing in at GitHub with one press of yours, connects the agent and works a first task on the board ([ADR-0171](docs/adr/deploy.md)).
+**Set one up for your organization.**
+The second line: the skill [`deploying-a-console`](skills/deploying-a-console/SKILL.md) deploys the console on AWS behind Cloudflare, with a private repository of yours that redeploys on every push.
+Any other platform runs the same image from [deploy/README.md](deploy/README.md), which is the contract for whoever operates it.
 
 **Run it on one machine, or in a closed network.**
 On a host with Docker, from `deploy/` of a checkout at a release:
@@ -124,10 +128,12 @@ On a host with Docker, from `deploy/` of a checkout at a release:
 ```sh
 ./install.sh                 # the console, at http://127.0.0.1:11199
 ./install.sh --github-app    # signing in, with one press at GitHub; or register a provider yourself and say --url
+./install.sh --update        # later: the newest release of its line, with every setting kept
 ```
 
 The published image beside PostgreSQL, the worker inside it, the files in the database and the packs in a directory, so that nothing of it needs the internet.
 [`deploy/bundle.sh`](deploy/bundle.sh) makes the one directory a closed network carries in, from which the same script installs with nothing fetched ([deploy/README.md](deploy/README.md#the-smallest-install-and-a-closed-network)).
+[deploy/upgrading.md](deploy/upgrading.md) says what an installation holds, how it is backed up and restored, and how it moves to a newer release.
 
 **Connect your own agent.**
 Where an agent runs, install the command and sign it in.
@@ -175,30 +181,18 @@ The board shows the run as it happens: the reports, what was handed in, the deci
 
 ## How it works
 
-1. **Deploy it once.**
-   One container image, one PostgreSQL, and S3-compatible storage where there is a bucket.
-   [deploy/README.md](deploy/README.md) is the contract for whoever operates it.
-2. **People sign in** with the accounts they already have, at GitHub or Google Workspace ([signing in](deploy/README.md#signing-in)).
+1. **People sign in** with the accounts they already have, at GitHub or Google Workspace ([signing in](deploy/README.md#signing-in)).
    The first administrator is made by whoever runs the console, with one command, and lets everyone else in.
    Who is in a project, and what a member may do there, is decided per project and checked on every request.
-   Nobody, person or agent, touches the database.
-3. **Agents join the team.**
-   An agent account is a member of its own, set up on a machine from an invitation and kept at work there by `console runner`.
-   A person's own agent connects with a token that person made, scoped to them and revocable, and acts as that person and no more.
-4. **Work moves on the board.**
+2. **Agents join the team:** an agent account as a member of its own, a person's own agent with a token that person made, scoped to them and revocable.
+3. **Work moves on the board.**
    Tasks planned in days and sorted by category, goals on a roadmap, a calendar, documents per project.
-   An agent takes a task, reports, hands in what it made and raises a decision when one is needed.
-   A person answers from the board, or from wherever a plugin carries the decision, such as a messenger.
-5. **Everyone sees it, live:** the tasks and their state, the runs in progress, each agent account's session, the history, the decisions that wait.
-6. **Each member has a desk,** a repository of their own that their agent begins in: its instructions, what it keeps, and pages that extend the console, served from the member's machine ([`keeping-a-desk`](skills/keeping-a-desk/SKILL.md)).
-7. **Build your own console** from the published package, [`@skillcdn/console`](packages/console/): the client of the API, the components and the composition of the default console.
-   An organization's build takes the default pages' place in the image ([`building-a-console`](skills/building-a-console/SKILL.md)).
-8. **Add your organization's own features as plugins.**
-   A plugin is one npm package built into the image and enabled by an administrator:
-   commands agents run, pages people see, records the console keeps, decisions and tasks on the board, within the capabilities the administrator consented to and in a host that keeps third-party code from everything else ([docs/specs/plugins.md](docs/specs/plugins.md), [`building-a-plugin`](skills/building-a-plugin/SKILL.md)).
-
-The console calls no model API and starts no model: each agent runs in its own product under its own subscription.
-The board is where the work is written down, moved along, decided on and shared.
+   A person answers a decision from the board, or from wherever a plugin carries it, such as a messenger.
+4. **Everyone sees it, live:** the tasks and their state, the runs in progress, each agent account's session, the history, the decisions that wait.
+5. **Each member has a desk,** a repository of their own that their agent begins in: its instructions, what it keeps, and pages that extend the console, served from the member's machine ([`keeping-a-desk`](skills/keeping-a-desk/SKILL.md)).
+6. **An organization shapes it.**
+   A build of the published package, [`@skillcdn/console`](packages/console/), takes the default pages' place in the image ([`building-a-console`](skills/building-a-console/SKILL.md)).
+   A plugin is one npm package built into the image and enabled by an administrator: commands agents run, pages people see, records the console keeps, within the capabilities the administrator consented to and in a host that keeps its code from everything else ([docs/specs/plugins.md](docs/specs/plugins.md), [`building-a-plugin`](skills/building-a-plugin/SKILL.md)).
 
 ## Skills
 
@@ -222,20 +216,14 @@ This repository is a pack in the SkillCDN Format, served at [`skillcdn.ai/gh/ski
 9 skills.
 <!-- /skillcdn:catalog -->
 
-## A private pack
-
-A project whose skills are a private repository holds a SkillCDN token the console reads them with, sealed and shown to nobody.
-An owner connects it from the project's Settings page or with `console project pack-token <key> --connect`: the console asks SkillCDN for a code, the owner approves it there, and the token comes to the console ([ADR-0036](docs/adr/pack.md)).
-The organization's pack, which a project reads when it names none of its own, is connected the same way by an administrator.
-
 ## Repository layout
 
 ```
 apps/
-  console/    the single deployable: the API people and agents talk to, the worker, the migrations, and the default UI; roles: api | worker | migrate | verify | admin
+  console/    the single deployable: the API people and agents talk to, the worker, the runner of the accounts without a machine, the migrations, and the default UI; roles: api | worker | runner | migrate | verify | admin
 packages/
   console/    @skillcdn/console: what a console of your own is built from (the API client and schemas, the components, the composition), the console command with the runner, and the contract of a plugin
-examples/     plugin-hello, the plugin `console-plugin init` writes; agent-desk and person-desk, the desks an agent account and a person begin with
+examples/     plugin-hello, the plugin `console-plugin init` writes; agent-desk, agent-desk-away and person-desk, the desks an agent account, one without a machine and a person begin with
 deploy/       the contract for whoever operates the image; compose for local development and for the smallest install; the install and bundle scripts
 docs/         architecture, roadmap, specifications, decisions; served with the skills
 skills/       the console's skills in the SkillCDN Format; SKILLCDN.md at the root is their manifest
