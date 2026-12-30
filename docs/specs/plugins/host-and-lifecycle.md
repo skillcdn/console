@@ -67,6 +67,9 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
 - A host that was up for ten seconds is started again at once, whatever ended it, and a call that comes meanwhile waits for it.
   One that ended sooner, or did not start, is let be first, for a second and twice as long after each in a row, thirty seconds at most; until then its plugin's calls are `plugin.unavailable`.
   Every other plugin and the console answer on.
+- A module that did not load leaves no host, and is asked for again once a minute is over: by the next call into the plugin, which waits for it as long as for a place, by the look for hooks and jobs, and by whoever lists the plugins, one attempt for all of them.
+  Once it loads the plugin is what it was, with nothing restarted: its problem is gone, its board is told so (`plugin.recovered`), the events that came meanwhile are delivered in their order and the jobs that were due run.
+  Until then the log says once that they wait (`the hooks and jobs of a plugin wait until its module loads`).
 - The `migrate` role spawns the hosts to run upgrades and stops them.
   `WORKER_IN_PROCESS` means one set of hosts.
   Each host is a Node process of about 49 MiB beside its plugin's thread (Node 24, under the permission model).
@@ -77,7 +80,7 @@ Where a deployment holds several workspaces ([ADR-0372](../../adr/workspaces.md)
 What differs is how the hosts are kept:
 
 - `PLUGINS_DIR` is the deployment's, read once a process, with what each server module declares, in a host that is handed nothing of any workspace and is ended after.
-  A module that did not load is tried again after a minute.
+  A module that did not load is read again once a minute is over, for the first workspace that asks.
 - A host is one plugin's in one workspace, started by the first call into it, a command, a query, an endpoint, a hook or a job, and ended with that workspace's connections, when nobody uses it.
   Where the `api` does the worker's work, a plugin's hooks and jobs have a host beside the one its commands are answered from.
 - A process has at most `WORKSPACES_PLUGIN_HOSTS_AT_MOST` hosts up at once, every workspace's together, and one workspace at most half of them, two at least.
@@ -95,7 +98,7 @@ What differs is how the hosts are kept:
 - `migrate` runs each workspace's plugin migrations and `upgrades` after its own schema, with the line `plugin upgrades applied` for each, and its last line sums them up (`pluginUpgrades`, with the plugins left behind by workspace).
   A plugin that fails is left behind in that workspace alone.
   Where they could not be run at all, the migrations' lock held by another run among it, the workspace is one of those left behind and the role ends with `1`.
-- The failure of a plugin that is enabled is told on a workspace's board once a process, however often the workspace is opened.
+- The failure of a plugin that is enabled is told on a workspace's board once a process, however often the workspace is opened, and that it works again once.
 
 ## Environment
 

@@ -290,6 +290,8 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       return feed.event.pluginPurged(plugin);
     case "plugin.failed":
       return feed.event.pluginFailed(plugin, data.problem ?? feed.something);
+    case "plugin.recovered":
+      return feed.event.pluginRecovered(plugin);
     default:
       // A kind of a console newer than this page.
       return feed.event.unknown(event.kind);

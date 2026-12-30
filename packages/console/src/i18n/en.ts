@@ -2179,6 +2179,7 @@ export const en = {
       pluginNotified: (plugin: string, notice: Readonly<Record<string, string>>) =>
         `told members of a notice of the plugin ${plugin}: ${notice.en ?? ""}`,
       pluginPurged: (plugin: string) => `purged the plugin ${plugin}: everything it kept is gone`,
+      pluginRecovered: (plugin: string) => `the plugin ${plugin} works again`,
       pluginFailed: (plugin: string, problem: string) => `the plugin ${plugin} failed: ${problem}`,
       /** An event of a kind this page has no words for: the console is newer. */
       unknown: (kind: string) => `did something this page has no words for yet: ${kind}`,

@@ -113,6 +113,8 @@ export function kiosksOf(
     readonly packages?: Parameters<typeof writePluginsDir>[1];
     readonly hostsAtMost?: number;
     readonly environment?: Readonly<Record<string, string>>;
+    /** How long a module that did not load is not asked for again, in place of a minute. */
+    readonly failedForMs?: number;
   } = {},
 ): Kiosks {
   const deployment = workspacesOf(env.TEST_DATABASE_URL, slugs);
@@ -159,6 +161,7 @@ export function kiosksOf(
         plugins: {
           hostEntry: HOST_ENTRY,
           startMs: HOST_START_MS,
+          failedForMs: more.failedForMs,
           outbound,
           scheduleEveryMs: JOBS_EVERY_MS,
         },

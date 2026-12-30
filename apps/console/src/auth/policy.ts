@@ -318,10 +318,14 @@ export function readsWorkspaceEvents(asker: PersonRecord, settings: AccessSettin
 
 /**
  * The kinds of event that are the console's own word of a plugin and name nobody: that
- * something of it failed, with the console's reason, and that its records were brought to a
- * version. Every other kind a plugin leaves in no project says who did something, and what.
+ * something of it failed, with the console's reason, that it works again, and that its records were
+ * brought to a version. Every other kind a plugin leaves in no project says who did something, and what.
  */
-const SAID_OF_A_PLUGIN: readonly EventKind[] = ["plugin.failed", "plugin.upgraded"];
+const SAID_OF_A_PLUGIN: readonly EventKind[] = [
+  "plugin.failed",
+  "plugin.recovered",
+  "plugin.upgraded",
+];
 
 /**
  * On an `events` row a plugin caused: whether `person` reads it among that plugin's events

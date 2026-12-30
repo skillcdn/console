@@ -16,6 +16,7 @@ import type { OutboundOptions } from "./outbound.js";
 import { allowedReadRoots, HOST_ENTRY } from "./paths.js";
 import type { HostPlugin, LoadReply } from "./protocol.js";
 import type { PluginRoles } from "./sql-roles.js";
+import { Told } from "./told.js";
 
 /**
  * What a process that serves several workspaces hands each of them for its plugins (ADR-0372):
@@ -89,12 +90,9 @@ export function hostPluginOf(plugin: InstalledPlugin, memoryMb: number): HostPlu
 /** How long a module's description waits for a place: whoever asks waits behind the plugins at work. */
 const PLACE_FOR_READING_MS = 60_000;
 /** How long a module that did not load is taken for one that does not, before it is tried again. */
-const FAILED_FOR_MS = 60_000;
+export const FAILED_FOR_MS = 60_000;
 /** Whose the hosts are that read what a module declares: the process's own, and no workspace's. */
 const OWN = "";
-
-/** How many workspaces' failures are remembered as told, before the oldest are forgotten and told again. */
-const TOLD_AT_MOST = 10_000;
 
 export interface PluginCatalogueOptions {
   readonly plugins: Pick<Config["plugins"], "dir" | "hostEnv" | "memoryMb">;
@@ -113,11 +111,12 @@ export class PluginCatalogue {
   readonly room: HostRoom;
   readonly entry: string;
   readonly startMs: number | undefined;
+  readonly failedForMs: number;
+  /** What the workspaces were told of plugins of theirs that failed. */
+  readonly told = new Told();
   private readonly options: PluginCatalogueOptions;
   /** What each module declares, by the plugin's key: read once, and again only where it failed. */
   private readonly read = new Map<string, Promise<LoadReply>>();
-  /** What each workspace was last told of a plugin of its that failed. */
-  private readonly told = new Map<string, string>();
   /** The hosts that read a module now. */
   private readonly reading = new Set<PluginHost>();
   private closed = false;
@@ -128,6 +127,7 @@ export class PluginCatalogue {
     this.room = new HostRoom(options.hostsAtMost);
     this.entry = options.entry ?? HOST_ENTRY;
     this.startMs = options.startMs;
+    this.failedForMs = options.failedForMs ?? FAILED_FOR_MS;
   }
 
   /** What a plugin's server module declares, or why it does not load: the same answer for every workspace. */
@@ -155,10 +155,7 @@ export class PluginCatalogue {
         );
         // A host may not have come up in its time where the process had much to do: what is
         // asked of the plugin once this has passed is not answered by that.
-        setTimeout(
-          () => this.read.delete(plugin.key),
-          this.options.failedForMs ?? FAILED_FOR_MS,
-        ).unref();
+        setTimeout(() => this.read.delete(plugin.key), this.failedForMs).unref();
       }
     });
     return reading;
@@ -174,27 +171,6 @@ export class PluginCatalogue {
         this.described(hostPluginOf(plugin, this.options.plugins.memoryMb)),
       ),
     );
-  }
-
-  /**
-   * Whether a workspace is told for the first time in this process that a plugin enabled there
-   * failed as it did. A console's process takes stock of its plugins once, as it starts; one that
-   * serves several takes stock of a workspace's each time it is used, and tells it no more often.
-   */
-  firstTold(holder: string, key: string, problem: string): boolean {
-    const what = `${holder} ${key}`;
-    if (this.told.get(what) === problem) {
-      return false;
-    }
-    this.told.delete(what);
-    this.told.set(what, problem);
-    for (const oldest of this.told.keys()) {
-      if (this.told.size <= TOLD_AT_MOST) {
-        break;
-      }
-      this.told.delete(oldest);
-    }
-    return true;
   }
 
   /** Ends the hosts that read a module still; those of a workspace are its unit's to end. */

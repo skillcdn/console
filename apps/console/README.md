@@ -205,7 +205,8 @@ src/
                  hooks: both streams from a cursor per plugin under a lock of its own, each no
                  further than its settled end, a few plugins
                  at once by the pool's size, at least once, retries with backoff, then a
-                 plugin.failed event), retention.ts (the hourly sweep of what is past a
+                 plugin.failed event), told.ts (what a
+                 board was told of a plugin that failed), retention.ts (the hourly sweep of what is past a
                  collection's retention), scheduler.ts (the jobs: every and at in
                  the workspace's zone, a lock per job, a failure told once an hour); the queries are
                  db/queries/plugins.ts and db/queries/plugin-board.ts, the routes

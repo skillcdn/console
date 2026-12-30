@@ -278,6 +278,7 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     "플러그인 leave의 알림을 구성원에게 알렸습니다: 계정 연결하기",
   ],
   ["plugin.failed", { problem: "no manifest" }, "the plugin leave failed: no manifest"],
+  ["plugin.recovered", {}, "the plugin leave works again", "플러그인 leave가 다시 작동합니다"],
   ["plugin.purged", {}, "purged the plugin leave: everything it kept is gone"],
 ];
 

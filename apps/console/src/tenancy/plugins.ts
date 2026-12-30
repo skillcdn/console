@@ -36,6 +36,8 @@ export interface WorkspacesPluginsOptions {
   readonly hostEntry?: string | undefined;
   /** How long a host gets to start (`PluginHostOptions.startMs`): a test's. */
   readonly startMs?: number | undefined;
+  /** How long a module that did not load is not asked for again (`PluginCatalogueOptions.failedForMs`): a test's. */
+  readonly failedForMs?: number | undefined;
   /** What the plugins' outbound requests go by; the system's resolver and https unless a test says otherwise. */
   readonly outbound?: SharedPlugins["outbound"];
   /** How often the jobs of a workspace in use are looked at (`SharedPlugins.scheduleEveryMs`): a test's. */
@@ -61,6 +63,7 @@ export async function openWorkspacesPlugins(
     logger,
     entry: options.hostEntry,
     startMs: options.startMs,
+    failedForMs: options.failedForMs,
   });
   return {
     catalogue,

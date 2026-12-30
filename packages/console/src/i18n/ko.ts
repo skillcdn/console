@@ -2019,6 +2019,7 @@ export const ko: Messages = {
       pluginNotified: (plugin, notice) =>
         `플러그인 ${plugin}의 알림을 구성원에게 알렸습니다: ${notice.ko ?? notice.en ?? ""}`,
       pluginPurged: (plugin) => `플러그인 ${asObject(plugin)} 완전히 지웠습니다`,
+      pluginRecovered: (plugin) => `플러그인 ${asSubject(plugin)} 다시 작동합니다`,
       pluginFailed: (plugin, problem) => `플러그인 ${asSubject(plugin)} 실패했습니다: ${problem}`,
       unknown: (kind) => `이 화면이 아직 모르는 일을 했습니다: ${kind}`,
     },

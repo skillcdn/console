@@ -42,6 +42,7 @@ const PLUGINS_FOR_ALL: readonly EventKind[] = [
   "plugin.enabled",
   "plugin.disabled",
   "plugin.upgraded",
+  "plugin.recovered",
   // Members were told of a notice, whoever joined among them: it is on the front page of whom it is for.
   "plugin.notified",
 ];

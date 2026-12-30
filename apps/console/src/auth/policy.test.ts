@@ -124,7 +124,13 @@ describe("the policy", () => {
     expect(asMember.sql).toContain(
       `when "events"."project_id" is null then ("events"."actor_id" = $1::uuid or ("events"."actor_id" is null and "events"."kind" in ($2, $3)))`,
     );
-    expect(asMember.params).toEqual([member.id, "plugin.failed", "plugin.upgraded", member.id]);
+    expect(asMember.params).toEqual([
+      member.id,
+      "plugin.failed",
+      "plugin.recovered",
+      "plugin.upgraded",
+      member.id,
+    ]);
     // Whom a plugin acts for is held to a member's standing here too (ADR-0072).
     expect(render(pluginEventReadableBy(asActedFor(admin))).sql).toBe(asMember.sql);
   });

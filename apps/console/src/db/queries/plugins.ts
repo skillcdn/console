@@ -535,6 +535,29 @@ export async function recordPluginFailure(
   });
 }
 
+/** A plugin its board was told had failed works again: whoever read the one reads this after it. */
+export async function recordPluginRecovery(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly key: string;
+    readonly projectId?: string | undefined;
+    readonly now: Date;
+  },
+): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
+    await recordEvent(tx, {
+      workspaceId: input.workspaceId,
+      projectId: input.projectId,
+      kind: "plugin.recovered",
+      actor: undefined,
+      plugin: input.key,
+      data: { key: input.key },
+      now: input.now,
+    });
+  });
+}
+
 /** Every command a plugin ran leaves an event: who, which, with what, and how it ended. */
 export async function recordPluginCommand(
   database: Database,

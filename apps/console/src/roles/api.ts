@@ -1190,10 +1190,11 @@ export async function buildPlugins(
         ? undefined
         : new Outbound({ clock: systemClock, logger, ...shared.outbound }),
     publicUrl: config.auth?.publicUrl,
-    firstTold:
+    failedForMs: shared?.catalogue.failedForMs,
+    told:
       shared === undefined
         ? undefined
-        : (key, problem) => shared.catalogue.firstTold(shared.holder, key, problem),
+        : { by: shared.catalogue.told, as: (key) => `${shared.holder} ${key}` },
   });
   holder.current = plugins;
   return { plugins, host, image };

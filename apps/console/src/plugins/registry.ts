@@ -154,6 +154,7 @@ import {
   readSecret,
   recordPluginCommand,
   recordPluginFailure,
+  recordPluginRecovery,
   removeGrant,
   removeKeyedSecret,
   removeSecret,
@@ -184,11 +185,13 @@ import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
 import { PluginBoard } from "./board.js";
-import type { Discovery } from "./discovery.js";
+import { FAILED_FOR_MS, hostPluginOf } from "./catalogue.js";
+import type { Discovery, InstalledPlugin } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
 import { carriesConsoleCredential } from "./endpoint-headers.js";
 import { type FrameHolds, frameHoldsOf } from "./frame-holds.js";
 import type { ContextCall, PluginHost } from "./host.js";
+import { HOST_PLACE_WAIT_MS } from "./host-room.js";
 import {
   isForMember,
   NOTICE_EVENTS_A_PASS,
@@ -204,6 +207,7 @@ import { type SweepTarget, sweepCollections } from "./retention.js";
 import { mayUse, namesAnyone, rolesHeld } from "./roles.js";
 import { failsRepeatedly, type JobTarget } from "./scheduler.js";
 import { MigrationsWaitRefusal, type PluginSqlService } from "./sql.js";
+import { Told } from "./told.js";
 import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
 
 /** How often a process tries again the plugins whose migrations another run's lock kept from it. */
@@ -217,8 +221,14 @@ interface Entry {
   readonly dir: string | undefined;
   readonly manifest: PluginManifest | undefined;
   description: PluginDescription | undefined;
-  /** Why the plugin cannot run: the package did not read, or the module did not load. */
+  /** Why the plugin cannot run, or not as it says: the package did not read, or its two halves differ. */
   problems: string[];
+  /** Why the module did not load, and when it is asked for again; nothing once it did. */
+  notLoaded?: { readonly said: readonly string[]; readonly againAt: number } | undefined;
+  /** The attempt under way for a module that did not load, which all who ask meanwhile wait for. */
+  loading?: Promise<void> | undefined;
+  /** Whether the log says that the hooks and jobs of a module that did not load wait. */
+  waitingSaid?: boolean | undefined;
   /**
    * Why its schema is not what it must be, until provisioning goes through; `waits` where only
    * the migrations' lock was in the way, and the process tries again by itself.
@@ -301,10 +311,11 @@ const saidToAll = (notice: PluginNotice, install: PluginInstallRecord): ItemsFor
   notice.to === "named" ? new Map() : itemsOf(install.notices, notice.key);
 
 /** Everything the registry has to say against a plugin. */
-const problemsOf = (entry: Entry): string[] =>
-  entry.schemaProblem === undefined
-    ? entry.problems
-    : [...entry.problems, entry.schemaProblem.said];
+const problemsOf = (entry: Entry): string[] => [
+  ...entry.problems,
+  ...(entry.notLoaded?.said ?? []),
+  ...(entry.schemaProblem === undefined ? [] : [entry.schemaProblem.said]),
+];
 
 /** Refuses what would run a plugin's code in a workspace that is suspended (ADR-0361). */
 export class PluginsSuspendedError extends Error {
@@ -362,13 +373,15 @@ export interface PluginsOptions {
   readonly webhooksPerMinute?: number | undefined;
   /** How often the plugins whose migrations wait for another run's lock are tried again; half a minute unless a test says otherwise. */
   readonly schemaRetryMs?: number | undefined;
+  /** How long a module that did not load is not asked for again; a minute unless a test says otherwise. */
+  readonly failedForMs?: number | undefined;
   /**
-   * Whether a workspace is told now, in an event of its board, that a plugin enabled there
-   * failed, where the process serves several and takes stock of a workspace's plugins each time
-   * it is used (ADR-0372): it is not told each time, and the log's lines on the plugins' code are
-   * the process's own. Left out, a start says and tells everything, once a process.
+   * What the workspace's board was told of its plugins, and by which name each is remembered,
+   * where the process serves several and takes stock of a workspace's plugins each time it is
+   * used (ADR-0372): it is not told each time, and the log's lines on the plugins' code are the
+   * process's own. Left out, a start says and tells everything, once a process.
    */
-  readonly firstTold?: ((key: string, problem: string) => boolean) | undefined;
+  readonly told?: { readonly by: Told; readonly as: (key: string) => string } | undefined;
   /**
    * The console's public origin (`PUBLIC_URL`), which a plugin's server reads as
    * `ctx.console.workspace().url` and in `ctx.endpoints.url(name)`, to register a callback with a
@@ -707,9 +720,12 @@ export class Plugins {
   private readonly board: PluginBoard;
   /** The plugins' outbound requests (ctx.fetch). */
   private readonly outbound: Outbound;
+  /** What the board was told of the plugins that failed. */
+  private readonly told: { readonly by: Told; readonly as: (key: string) => string };
 
   constructor(options: PluginsOptions) {
     this.options = options;
+    this.told = options.told ?? { by: new Told(), as: (key) => key };
     this.webhooks = createRateLimiter({
       perMinute: options.webhooksPerMinute ?? PLUGIN_WEBHOOKS_PER_MINUTE,
       clock: options.clock,
@@ -771,7 +787,7 @@ export class Plugins {
         description: undefined,
         problems: [...failed.problems],
       });
-      if (this.options.firstTold === undefined) {
+      if (this.options.told === undefined) {
         logger.warn({ plugin: failed.key, problems: failed.problems }, "a plugin failed to read");
       }
     }
@@ -790,31 +806,7 @@ export class Plugins {
         entry.problems.push("the console has no plugin host");
         continue;
       }
-      const reply = await host.load({
-        key: plugin.key,
-        server: join(plugin.dir, plugin.manifest.server),
-        version: plugin.version,
-        memoryMb: this.options.memoryMb,
-      });
-      if (reply.ok) {
-        entry.description = reply.description;
-        if (reply.description.pluginApi !== plugin.manifest.pluginApi) {
-          entry.problems.push(
-            `the server module was built against plugin API ${reply.description.pluginApi}; the manifest says ${plugin.manifest.pluginApi}`,
-          );
-        }
-        if (this.options.firstTold === undefined) {
-          logger.info({ plugin: plugin.key, version: plugin.version }, "plugin loaded");
-        }
-      } else {
-        entry.problems.push(`the server module did not load: ${reply.error}`, ...reply.problems);
-        if (this.options.firstTold === undefined) {
-          logger.warn(
-            { plugin: plugin.key, error: reply.error, problems: reply.problems },
-            "a plugin failed to load",
-          );
-        }
-      }
+      await this.load(entry, plugin, host);
     }
     if (this.options.suspended === true) {
       return;
@@ -860,22 +852,135 @@ export class Plugins {
         // Every boot brings the schema and its role to what they must be; one not there is made.
         await this.bringSchema(entry as Entry & { manifest: PluginManifest });
       }
-      const problem = problemsOf(entry).join("; ");
-      if (
-        problem !== "" &&
-        install.state === "enabled" &&
-        (this.options.firstTold?.(install.key, problem) ?? true)
-      ) {
-        await recordPluginFailure(this.options.database, {
-          workspaceId: workspace.id,
-          key: install.key,
-          projectId: install.boardProjectId,
-          problem,
-          now,
-        });
+      if (install.state === "enabled") {
+        await this.tell(workspace.id, entry, install);
       }
     }
     this.retrySchemasLater();
+  }
+
+  /** Has the host load a plugin's module, and keeps what it declares, or why it did not load. */
+  private async load(entry: Entry, plugin: InstalledPlugin, host: PluginHost): Promise<void> {
+    const { logger, memoryMb } = this.options;
+    const { key, version, manifest } = plugin;
+    const reply = await host.load(hostPluginOf(plugin, memoryMb));
+    if (reply.ok) {
+      entry.notLoaded = undefined;
+      entry.waitingSaid = undefined;
+      entry.description = reply.description;
+      if (reply.description.pluginApi !== manifest.pluginApi) {
+        entry.problems.push(
+          `the server module was built against plugin API ${reply.description.pluginApi}; the manifest says ${manifest.pluginApi}`,
+        );
+      }
+      if (this.options.told === undefined) {
+        logger.info({ plugin: key, version }, "plugin loaded");
+      }
+      return;
+    }
+    entry.notLoaded = {
+      said: [`the server module did not load: ${reply.error}`, ...reply.problems],
+      againAt: Date.now() + (this.options.failedForMs ?? FAILED_FOR_MS),
+    };
+    if (this.options.told === undefined && !this.stopped) {
+      logger.warn(
+        { plugin: key, error: reply.error, problems: reply.problems },
+        "a plugin failed to load",
+      );
+    }
+  }
+
+  /**
+   * Asks again for a module that did not load, once its minute is over: one attempt for all who
+   * ask at that moment, whose end is answered, and nothing where there is nothing to wait for. A
+   * host may only have been late on a machine that had much to do, and this console's plugins
+   * are not taken stock of again for as long as it is in use.
+   */
+  private loadedAgain(entry: Entry): Promise<void> | undefined {
+    const { host, discovery, logger } = this.options;
+    if (entry.loading !== undefined) {
+      return entry.loading;
+    }
+    const plugin = discovery.plugins.find((one) => one.key === entry.key);
+    if (
+      this.stopped ||
+      host === undefined ||
+      plugin === undefined ||
+      entry.notLoaded === undefined ||
+      Date.now() < entry.notLoaded.againAt
+    ) {
+      return undefined;
+    }
+    entry.loading = this.load(entry, plugin, host)
+      .then(() => {
+        if (this.stopped || this.options.suspended === true) {
+          return;
+        }
+        // The end of these waits for what is written of it, and never for a module.
+        const telling = this.tellOf(entry);
+        this.retrying = Promise.allSettled([this.retrying, telling]).then(() => undefined);
+        return telling;
+      })
+      .catch((error: unknown) => {
+        logger.warn({ err: error, plugin: entry.key }, "what became of a plugin was not told");
+      })
+      .finally(() => {
+        entry.loading = undefined;
+      });
+    return entry.loading;
+  }
+
+  private async tellOf(entry: Entry): Promise<void> {
+    const workspace = await this.options.workspace();
+    const install = await this.installOf(workspace.id, entry.key);
+    if (install?.state === "enabled") {
+      await this.tell(workspace.id, entry, install);
+    }
+  }
+
+  /** Tells the board of an enabled plugin what it has not been told: what is wrong with it, or that nothing is any more. */
+  private async tell(
+    workspaceId: string,
+    entry: Entry,
+    install: PluginInstallRecord,
+  ): Promise<void> {
+    const said = {
+      workspaceId,
+      key: entry.key,
+      projectId: install.boardProjectId,
+      now: this.options.clock.now(),
+    };
+    const what = this.told.as(entry.key);
+    const problem = problemsOf(entry).join("; ");
+    if (problem === "") {
+      if (this.told.by.over(what)) {
+        await recordPluginRecovery(this.options.database, said);
+      }
+    } else if (this.told.by.first(what, problem)) {
+      await recordPluginFailure(this.options.database, { ...said, problem });
+    }
+  }
+
+  /**
+   * Whether a plugin that is on runs its hooks and jobs. One whose module did not load is asked
+   * for again, which nobody waits for here: what is due stays due, events and jobs alike, and the
+   * log says once that they wait.
+   */
+  private runsUnasked(entry: Entry): boolean {
+    if (entry.description !== undefined) {
+      return true;
+    }
+    if (entry.notLoaded !== undefined) {
+      void this.loadedAgain(entry);
+      if (entry.waitingSaid !== true) {
+        entry.waitingSaid = true;
+        this.options.logger.warn(
+          { plugin: entry.key },
+          "the hooks and jobs of a plugin wait until its module loads",
+        );
+      }
+    }
+    return false;
   }
 
   /** Provisions the schema of a plugin that is enabled; what keeps it from that is its problem until it goes through. */
@@ -931,7 +1036,7 @@ export class Plugins {
   }
 
   private async retrySchemas(): Promise<void> {
-    const { database, logger } = this.options;
+    const { logger } = this.options;
     const workspace = await this.options.workspace();
     for (const entry of this.entries.values()) {
       if (this.stopped || entry.schemaProblem?.waits !== true) {
@@ -944,18 +1049,10 @@ export class Plugins {
         continue;
       }
       await this.bringSchema(entry as Entry & { manifest: PluginManifest });
-      const problem = entry.schemaProblem;
-      if (problem === undefined) {
+      if (entry.schemaProblem === undefined) {
         logger.info({ plugin: entry.key }, "the plugin's schema was provisioned at a later try");
-      } else if (!problem.waits) {
-        await recordPluginFailure(database, {
-          workspaceId: workspace.id,
-          key: entry.key,
-          projectId: install.boardProjectId,
-          problem: problem.said,
-          now: this.options.clock.now(),
-        });
       }
+      await this.tell(workspace.id, entry, install);
     }
   }
 
@@ -1608,6 +1705,8 @@ export class Plugins {
       if (!admin && install?.state !== "enabled") {
         continue;
       }
+      // Whoever looks at a plugin whose module did not load may be the only one who asks for it.
+      void this.loadedAgain(entry);
       items.push(await this.restOf(entry, install, person, jobs.get(entry.key) ?? []));
     }
     return { items, sql: this.sqlAvailable };
@@ -1711,6 +1810,7 @@ export class Plugins {
       return undefined;
     }
     const jobs = await readJobs(this.options.database, workspace.id, key);
+    void this.loadedAgain(entry);
     const listing = await this.restOf(entry, install, person, jobs);
     return {
       ...listing,
@@ -1779,6 +1879,21 @@ export class Plugins {
     return settings.timeZone === null;
   }
 
+  /** The plugin, able to run, its module asked for once more where it did not load and its minute is over. */
+  private async loadedFor(
+    key: string,
+  ): Promise<Entry & { manifest: PluginManifest; description: PluginDescription }> {
+    const attempt = this.loadedAgain(this.entryOf(key));
+    if (attempt !== undefined) {
+      // As long as a call waits for a place among the hosts; the attempt goes on beside it.
+      const enough = Promise.withResolvers<void>();
+      const timer = setTimeout(enough.resolve, HOST_PLACE_WAIT_MS);
+      await Promise.race([attempt, enough.promise]);
+      clearTimeout(timer);
+    }
+    return this.runnable(key);
+  }
+
   /** The plugin, able to run: read, loaded, and with the key given. */
   private runnable(
     key: string,
@@ -1787,7 +1902,7 @@ export class Plugins {
     if (entry.manifest === undefined || entry.description === undefined) {
       throw new PluginRefusal(
         "plugin.unavailable",
-        `the plugin cannot run: ${entry.problems.join("; ")}`,
+        `the plugin cannot run: ${problemsOf(entry).join("; ")}`,
       );
     }
     return entry as Entry & { manifest: PluginManifest; description: PluginDescription };
@@ -1926,7 +2041,7 @@ export class Plugins {
     input: RestPluginEnableInput,
     by: Administrator,
   ): Promise<RestPluginDetail> {
-    const entry = this.runnable(key);
+    const entry = await this.loadedFor(key);
     const { manifest } = entry;
     const workspace = await this.options.workspace();
     const database = this.options.database;
@@ -2094,6 +2209,8 @@ export class Plugins {
         );
       }
     }
+    // Whatever its board was told before is over with this.
+    this.told.by.over(this.told.as(key));
     this.options.logger.info({ person: by.person.id, plugin: key }, "plugin enabled");
     const detail = await this.get(key, by.person);
     if (detail === undefined) {
@@ -2151,6 +2268,7 @@ export class Plugins {
       actor: by.actor,
       now: this.options.clock.now(),
     });
+    this.told.by.over(this.told.as(key));
     this.options.logger.info({ person: by.person.id, plugin: key }, "plugin disabled");
     const detail = await this.get(key, by.person);
     if (detail === undefined) {
@@ -2482,7 +2600,7 @@ export class Plugins {
     sent: Readonly<Record<string, unknown>>,
     by: Invoker,
   ): Promise<Invocation> {
-    const entry = this.runnable(key);
+    const entry = await this.loadedFor(key);
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
@@ -2636,7 +2754,7 @@ export class Plugins {
         "the first word names the command or the query",
       );
     }
-    const entry = this.runnable(key);
+    const entry = await this.loadedFor(key);
     const commands = entry.description.commands;
     const queries = entry.description.queries;
     const found = Object.hasOwn(commands, name)
@@ -2766,7 +2884,7 @@ export class Plugins {
     request: EndpointRequest,
     by: Invoker | undefined,
   ): Promise<EndpointResponse> {
-    const entry = this.runnable(key);
+    const entry = await this.loadedFor(key);
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
@@ -3474,7 +3592,7 @@ export class Plugins {
     entry: Entry & { manifest: PluginManifest; description: PluginDescription };
     install: PluginInstallRecord;
   }> {
-    const entry = this.runnable(key);
+    const entry = await this.loadedFor(key);
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
@@ -3848,7 +3966,7 @@ export class Plugins {
         `the plugin has not been given the capability plugins:${other}`,
       );
     }
-    const callee = this.runnable(other);
+    const callee = await this.loadedFor(other);
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, other);
     if (install?.state !== "enabled") {
@@ -3972,7 +4090,12 @@ export class Plugins {
     const targets: DispatchTarget[] = [];
     for (const install of await this.installsOf(workspace.id)) {
       const entry = this.entries.get(install.key);
-      if (install.state !== "enabled" || entry?.description === undefined) {
+      if (
+        install.state !== "enabled" ||
+        entry === undefined ||
+        !this.runsUnasked(entry) ||
+        entry.description === undefined
+      ) {
         continue;
       }
       targets.push({
@@ -3994,8 +4117,10 @@ export class Plugins {
       const entry = this.entries.get(install.key);
       if (
         install.state !== "enabled" ||
-        entry?.description === undefined ||
-        !install.consent.includes("jobs")
+        entry === undefined ||
+        !install.consent.includes("jobs") ||
+        !this.runsUnasked(entry) ||
+        entry.description === undefined
       ) {
         continue;
       }
