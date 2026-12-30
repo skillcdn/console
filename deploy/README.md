@@ -752,7 +752,7 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
 ```
 
 - **The figures**, each a whole number from 1, hold for the workspace as a whole:
-  `pointsPerMinute`, what its requests cost together, a read 1, a write 5 and the few routes that cost a process far more 20 (a file handed in, a plugin's records read out, everything of one kind at once); `burst`, how many points may come at once after a pause, a minute's where it is left out;
+  `pointsPerMinute`, what its requests cost together, a read 1, a write 5 and the few routes that cost a process far more 20 (a file handed in, whichever way, a plugin's records read out, everything of one kind at once); `burst`, how many points may come at once after a pause, a minute's where it is left out;
   `atOnce`, the requests being answered at the same moment; `busyMsPerMinute`, the milliseconds its answers take together, waiting for the database among them.
 - **Each credential** of the workspace, a session, a token or the command's own session, is held to figures of its own beside the workspace's, under `credential`: the same names, or half of the workspace's where nothing is said.
 - **Whoever presents no credential the console knows** is held to a credential's figures by the address they ask from, and so is everybody at what is asked before sign-in: the start and the return of a sign-in, a front door's ticket, a connection begun or claimed, and a setup's or an invitation's code.

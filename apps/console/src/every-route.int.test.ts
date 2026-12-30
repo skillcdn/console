@@ -18,10 +18,13 @@ import {
   BY_THE_METHOD_ASKED,
   FILES,
   HEAVY,
+  LONG_TEXTS,
   placed,
+  placedWhole,
   routeName,
   PROBES as UNCOUNTED,
   WAITING,
+  WITH_FILES,
 } from "./http/points.js";
 import { declaredBy } from "./http/query.js";
 import { eventsDeclaredBy } from "./http/stream.js";
@@ -66,6 +69,8 @@ const BY_A_RUNNER = [
   `POST ${REST_ROUTES.agents}/me/sessions/:id/files: 403 agent.own_command`,
   `POST ${REST_ROUTES.agents}/me/sessions/:id/end: 403 agent.own_command`,
 ];
+/** The most a request of the API's own words is read: what reads more says what that costs. */
+const MAX_WORDS_BYTES = 256 * 1024;
 /** The writes that say everything by their path. */
 const READ_NO_BODY = [
   `POST ${AUTH_ROUTES.logout}`,
@@ -216,6 +221,14 @@ describe("the surface of the API", () => {
   });
 });
 
+/** A write whose body says it is this long, by nobody: refused before it is asked who asks. */
+const claiming = (method: string, path: string, type: string, bytes: number) =>
+  h.request(path, {
+    method,
+    headers: { "content-type": type, "content-length": String(bytes) },
+    body: "{}",
+  });
+
 describe("what a request costs of what a workspace's limits let through (ADR-0366)", () => {
   it("is said of every route: a read or a write by its method, or a place in the one file that names the rest", () => {
     // A route that takes every method, or one that stands before the routes, is in no class by
@@ -224,12 +237,37 @@ describe("what a request costs of what a workspace's limits let through (ADR-036
     expect(h.app.routes.filter((route) => !placed(route)).map(routeName)).toEqual([]);
   });
 
+  it("is said in that file of every route that takes a form, or reads more of a body than the API's own words", async () => {
+    // By its method alone such a route is a write like any other, and what it costs this process
+    // is more: whoever adds one says there what it costs, or this fails.
+    const forms = h.app.routes.filter(({ handler }) => formDeclaredBy(handler) !== undefined);
+    expect(forms.length).toBeGreaterThan(5);
+    const long: { readonly method: string; readonly path: string }[] = [];
+    for (const { method, path } of writes()) {
+      if (method === "DELETE" || READ_NO_BODY.includes(`${method} ${path}`)) {
+        continue;
+      }
+      const answer = await claiming(method, pathOf(path), "application/json", MAX_WORDS_BYTES + 1);
+      if (answer.status !== 413) {
+        long.push({ method, path });
+      }
+    }
+    expect(long.length).toBeGreaterThan(2);
+    const unplaced = [...forms, ...long].filter((route) => !placedWhole(route)).map(routeName);
+    expect([...new Set(unplaced)]).toEqual([]);
+    // And none is named there for a body it no longer reads.
+    const whole = new Set([...forms, ...long].map(routeName));
+    expect([...WITH_FILES, ...LONG_TEXTS].filter((name) => !whole.has(name))).toEqual([]);
+  });
+
   it("names only routes there are, in the lists of that file", () => {
     const registered = new Set(h.app.routes.map(routeName));
     const named = [
       ...UNCOUNTED,
       ...BY_THE_METHOD_ASKED,
       ...HEAVY,
+      ...WITH_FILES,
+      ...LONG_TEXTS,
       ...FILES,
       ...WAITING,
       ...BEFORE_SIGN_IN,
@@ -293,14 +331,6 @@ describe("a request made for one person on another's session (ADR-0334)", () => 
 });
 
 describe("how large a body a route reads", () => {
-  /** A write whose body says it is this long, by nobody: refused before it is asked who asks. */
-  const claiming = (method: string, path: string, type: string, bytes: number) =>
-    h.request(path, {
-      method,
-      headers: { "content-type": type, "content-length": String(bytes) },
-      body: "{}",
-    });
-
   it("is bounded, on every route that reads one", async () => {
     const unbounded: string[] = [];
     for (const { method, path } of writes()) {
@@ -342,7 +372,7 @@ describe("how large a body a route reads", () => {
     ["a plugin's command", "POST", pluginPath("vault", "invoke")],
     ["a plugin's settings", "PATCH", pluginPath("vault", "settings")],
   ])("is a few fields and a text for %s, not a file's worth", async (_, method, path) => {
-    const over = await claiming(method, path, "application/json", 256 * 1024 + 1);
+    const over = await claiming(method, path, "application/json", MAX_WORDS_BYTES + 1);
     expect(over.status).toBe(413);
     expect(await errorOf(over)).toBe("request.too_large");
   });

@@ -104,7 +104,7 @@ import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
 import { tooManyStreams } from "./feed-refusals.js";
-import { type SentForm, takesForm } from "./form.js";
+import { carriesForm, type SentForm, takesForm } from "./form.js";
 import {
   downloadResponse,
   type KeptPictureType,
@@ -958,7 +958,7 @@ export function registerAgentRunnerRest(
       let json: unknown;
       let form: SentForm<"signal" | "file"> | undefined;
       try {
-        if ((c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
+        if (carriesForm(c.req.header("content-type"))) {
           form = await SIGNAL_FORM.read(c);
           if (form === undefined) {
             return invalid(c, "The request body is not readable.");

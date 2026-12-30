@@ -8,6 +8,7 @@ import type { Clock } from "../ports/clock.js";
 import { errorBody } from "./app.js";
 import type { Access, Credential } from "./auth.js";
 import { networkOf } from "./client-address.js";
+import { carriesForm } from "./form.js";
 import { type Asked, answering, askedOf } from "./points.js";
 import type { AppEnv } from "./request-context.js";
 
@@ -348,7 +349,9 @@ export type PresentedSession = (cookieHeader: string | undefined) => string | un
  */
 export function protecting(protection: Protection, session: PresentedSession | undefined) {
   return createMiddleware<AppEnv>(async (c, next) => {
-    const asked = askedOf(c.req.method, answering(matchedRoutes(c)));
+    const asked = askedOf(c.req.method, answering(matchedRoutes(c)), {
+      form: carriesForm(c.req.header("content-type")),
+    });
     if (asked === undefined) {
       return next();
     }

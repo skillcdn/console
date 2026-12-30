@@ -46,5 +46,9 @@ export function takesForm<const Parts extends FormParts>(
   };
 }
 
+/** Whether a request says its body is a form of parts, by its content type. */
+export const carriesForm = (contentType: string | undefined): boolean =>
+  (contentType ?? "").toLowerCase().startsWith("multipart/form-data");
+
 /** What a handler registered on a route declares of a form, for the record; nothing for one that declares none. */
 export const formDeclaredBy = (handler: object): FormParts | undefined => DECLARED.get(handler);

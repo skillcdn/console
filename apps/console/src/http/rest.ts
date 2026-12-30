@@ -348,7 +348,7 @@ import {
   signInRequired,
 } from "./auth.js";
 import { feedUnsettled, tooManyStreams } from "./feed-refusals.js";
-import { type SentForm, takesForm } from "./form.js";
+import { carriesForm, type SentForm, takesForm } from "./form.js";
 import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import type { PictureCache } from "./pictures.js";
@@ -505,8 +505,7 @@ const DECISION_FORM = takesForm({ decision: "needed", file: "several" });
 /** What a window is told of what changed (`live-feed.ts`). */
 const CHANGES_STREAM = tells("hello", "changed", "beat", "end");
 /** Whether a request carries a form, with files in it, rather than JSON. */
-const isForm = (c: Context<AppEnv>): boolean =>
-  (c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data");
+const isForm = (c: Context<AppEnv>): boolean => carriesForm(c.req.header("content-type"));
 /** A task's number in a path: what people say out loud, where the pages say the id. */
 const TASK_NUMBER = /^[1-9]\d{0,8}$/;
 /** A project's key in a path, as the package's schema has it; anything else is not found. */

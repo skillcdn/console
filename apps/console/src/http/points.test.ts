@@ -30,6 +30,32 @@ describe("what a request costs", () => {
     expect(askedOf("GET", { method: "GET", path: "/api/v1/plugins/:key/export" })?.cost).toBe(20);
   });
 
+  it("is that of the bytes, whichever route a file is handed in by", () => {
+    for (const path of [
+      "/api/v1/projects/:key/runs/:id/files",
+      "/api/v1/projects/:key/docs/:path/files",
+      "/api/v1/projects/:key/icon",
+      "/api/v1/projects/:key/tasks/:id/comments",
+      "/api/v1/projects/:key/decisions",
+      "/api/v1/agents/:handle/signals",
+      "/api/v1/agents/me/sessions/:id/files",
+      "/api/v1/plugins/:key/files",
+    ]) {
+      expect(askedOf("POST", { method: "POST", path }, { form: true })?.cost, path).toBe(20);
+    }
+    // Words alone are a write, where a route takes them with files or without.
+    for (const path of [
+      "/api/v1/projects/:key/tasks/:id/comments",
+      "/api/v1/agents/:handle/signals",
+    ]) {
+      expect(askedOf("POST", { method: "POST", path })?.cost, path).toBe(5);
+    }
+    // And a form sent where none is taken costs what the route does.
+    expect(
+      askedOf("POST", { method: "POST", path: "/api/v1/projects" }, { form: true })?.cost,
+    ).toBe(5);
+  });
+
   it("is said by the method asked where a route takes every one, or none answers", () => {
     const endpoint = { method: "ALL", path: "/api/v1/plugins/:key/x/:name" };
     expect(classOf(endpoint)).toBeUndefined();

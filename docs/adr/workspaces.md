@@ -84,7 +84,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "What a workspace may hold"; [
 ## ADR-0366: What a workspace may take of a process is counted in points, in flight and in time, where its set says so
 
 Where a set names `protect`, each `api` process counts a workspace's requests, and each credential's beside them: points a minute with a burst, requests in flight, and milliseconds of answering; a set that names none builds no counter.
-A read costs 1, a write 5 and a heavy route 20; the heavy ones are named in one file, which a test holds against every route there is.
+A read costs 1, a write 5 and a heavy route 20; a test fails for a route that takes a form or a long body and is not placed in `points.ts`.
 Whoever presents no credential the console knows, and everybody before sign-in, is counted by address and never against the workspace: a stranger takes nothing from its members.
 One too many is refused before its route runs, `429 request.limited` with the seconds to wait, which a runner keeps to; the refusals of a minute are one line of the log.
 The bounds on one kind of thing, a body or a stream, stay on every console.
