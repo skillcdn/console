@@ -1,0 +1,8 @@
+{
+  "name": "console-plugin-raider",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A fixture: a plugin that means harm to the workspaces beside its own.",
+  "license": "MIT",
+  "type": "module"
+}

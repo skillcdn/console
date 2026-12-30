@@ -82,6 +82,8 @@ What differs is how the hosts are kept:
   Such an end waits ten seconds for what runs.
 - A workspace in use has its hooks and jobs by the same timers as one console's.
   A quiet one has a pass every five minutes, apart from the pass of its other jobs, four workspaces at a time and ten minutes each at most; a plugin's job that is due more often runs once a pass there.
+- What a plugin with `storage:sql` still reads of the others is what every role of a PostgreSQL server may: how many databases there are and how busy each is, and the names of roles, which are drawn at random and say which plugins are on.
+  What it asks of that server's processors, memory, disk and queue of notifications is asked of the one server they share, and no right takes that away: a deployment bounds it there, or installs no plugin that asks for `storage:sql`.
 - A suspended workspace lists its plugins as they stand and runs none of their code: a query and an endpoint are refused `workspace.suspended`, as a command is, and no hook or job runs until it is served again.
   Its hosts end as it is suspended, with what ran in them, and none is started.
 - `migrate` runs each workspace's plugin migrations and `upgrades` after its own schema, with the line `plugin upgrades applied` for each, and its last line sums them up (`pluginUpgrades`, with the plugins left behind by workspace).

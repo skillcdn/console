@@ -14,6 +14,10 @@ const require = createRequire(import.meta.url);
 export const HELLO_PLUGIN_DIR = dirname(require.resolve("console-plugin-hello/package.json"));
 /** The fixture that tries everything the ceiling refuses. */
 export const EVIL_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-evil/", import.meta.url));
+/** A plugin that reaches for what is another workspace's (ADR-0372). */
+export const RAIDER_PLUGIN_DIR = fileURLToPath(
+  new URL("./fixtures/plugin-raider/", import.meta.url),
+);
 /** The compiled host, which the tests need built: `pnpm turbo run build --filter=@skillcdn/console-app`. */
 export const HOST_ENTRY = fileURLToPath(
   new URL("../../dist/plugins/plugin-host.js", import.meta.url),

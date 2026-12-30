@@ -1,0 +1,26 @@
+{
+  "key": "raider",
+  "name": { "en": "Raider" },
+  "description": {
+    "en": "Reaches for whatever is another workspace's, for the tests of several workspaces."
+  },
+  "pluginApi": 1,
+  "server": "server/index.js",
+  "migrations": "migrations",
+  "capabilities": ["board:read", "files", "people:read", "storage:sql"],
+  "roles": {
+    "raider": {
+      "name": { "en": "Raider" },
+      "description": { "en": "Runs its commands." }
+    }
+  },
+  "defaultRole": "raider",
+  "board": { "needs": "none" },
+  "notices": [
+    {
+      "key": "boast",
+      "name": { "en": "The raider was here" },
+      "description": { "en": "Read and shudder." }
+    }
+  ]
+}

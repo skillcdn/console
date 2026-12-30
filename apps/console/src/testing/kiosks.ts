@@ -102,12 +102,18 @@ export interface Kiosks {
 
 /**
  * A deployment with a kiosk in each workspace of these short names, served as `options` say. `env`
- * is the test's own environment, which names the server it runs at.
+ * is the test's own environment, which names the server it runs at; `more` what is in the
+ * deployment beside the kiosk, for whoever tests a second plugin, and the room there is for hosts.
  */
 export function kiosksOf(
   env: Readonly<Record<string, string | undefined>>,
   slugs: readonly string[],
   options: ServeOptions = {},
+  more: {
+    readonly packages?: Parameters<typeof writePluginsDir>[1];
+    readonly hostsAtMost?: number;
+    readonly environment?: Readonly<Record<string, string>>;
+  } = {},
 ): Kiosks {
   const deployment = workspacesOf(env.TEST_DATABASE_URL, slugs);
   const kiosks = new Map<string, Kiosk>();
@@ -141,10 +147,11 @@ export function kiosksOf(
   const environment = (): Record<string, string> => ({
     ...hostEnvironment(env),
     PLUGINS_DIR: root ?? "",
-    WORKSPACES_PLUGIN_HOSTS_AT_MOST: String(HOSTS_AT_MOST),
+    WORKSPACES_PLUGIN_HOSTS_AT_MOST: String(more.hostsAtMost ?? HOSTS_AT_MOST),
     SHUTDOWN_GRACE_SECONDS: "5",
+    ...more.environment,
   });
-  const serve: Kiosks["serve"] = async (more = {}) => {
+  const serve: Kiosks["serve"] = async (over = {}) => {
     serving = await serveWorkspaces(
       deployment.configWith({ ...environment(), WORKER_IN_PROCESS: "true" }),
       {
@@ -155,7 +162,7 @@ export function kiosksOf(
           outbound,
           scheduleEveryMs: JOBS_EVERY_MS,
         },
-        ...more,
+        ...over,
       },
     );
     await vi.waitFor(
@@ -200,6 +207,7 @@ export function kiosksOf(
   beforeAll(async () => {
     root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugins-")), [
       { name: "console-plugin-kiosk", dir: KIOSK_PLUGIN_DIR },
+      ...(more.packages ?? []),
     ]);
     for (const row of deployment.workspaces) {
       kiosks.set(row.slug, {
