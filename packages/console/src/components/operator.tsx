@@ -56,7 +56,7 @@ const BOUND_OF: Readonly<Record<WorkspaceBound, string>> = {
 /** How a workspace stands, in a badge; an active one needs none. */
 export function StandingBadge(props: { readonly workspace: OperatorWorkspace }) {
   const words = useFrontWords();
-  const { state, making, removing } = props.workspace;
+  const { state, making, takingIn, removing } = props.workspace;
   if (state === "active") {
     return null;
   }
@@ -64,7 +64,7 @@ export function StandingBadge(props: { readonly workspace: OperatorWorkspace }) 
     <Badge tone="danger">{words.list.stopped}</Badge>
   ) : (
     <Badge tone={state === "suspended" ? "warning" : "accent"} live={state !== "suspended"}>
-      {words.state[state]}
+      {takingIn === null ? words.state[state] : words.one.takingIn.title}
     </Badge>
   );
 }

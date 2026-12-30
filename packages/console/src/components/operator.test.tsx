@@ -88,7 +88,8 @@ describe("the workspaces of a deployment", () => {
     expect(removed(false)).not.toContain(list.stopped);
     // One that is taken in at the server stopped at nothing a page could go on with.
     const taken = rows(workspaceOf({ state: "making", takingIn: "admin workspace adopt acme" }));
-    expect(taken).toContain(state.making);
+    expect(taken).toContain(frontEn.one.takingIn.title);
+    expect(taken).not.toContain(state.making);
     expect(taken).not.toContain(list.stopped);
   });
 });
