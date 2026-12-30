@@ -208,6 +208,8 @@ export function MakingSteps(props: {
     /** What stopped it, in the server's words, for an operator alone. */
     readonly why?: string | null | undefined;
   };
+  /** What each step is called to whoever watches; to an operator, what it is at the server. */
+  readonly steps?: Readonly<Record<string, string>> | undefined;
   /** What whoever watches does where it stopped, beside the button that goes on. */
   readonly stopped?: string | undefined;
   /** The button that asks for the making again. */
@@ -233,7 +235,7 @@ export function MakingSteps(props: {
               {index < at ? "✓" : index + 1}
             </span>
             <div className="sc-step-what">
-              <p className="sc-step-title">{own(words.steps, step) ?? step}</p>
+              <p className="sc-step-title">{own(props.steps ?? words.steps, step) ?? step}</p>
               {index === at && making.stopped && (
                 <Callout tone="danger" title={words.stopped} action={props.goOn}>
                   {making.why !== null && making.why !== undefined && <p>{making.why}</p>}

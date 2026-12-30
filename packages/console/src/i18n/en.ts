@@ -428,7 +428,7 @@ export const en = {
     "invitation.unknown": "This invitation is over, was used, or is for another account.",
     "visitor.required": "Sign in to continue.",
     "operator.required": "Sign in as an operator to continue.",
-    "sign_in.expired": "This sign-in is over. Go back to your workspace and sign in again.",
+    "sign_in.expired": "The sign-in took too long or was finished in another browser. Try again.",
     "token.too_many": "You have as many tokens as you can hold. Remove one first.",
     "workspace.administrator_refused":
       "They could not be named from here. An administrator of the workspace can do it on its People page.",
@@ -437,7 +437,7 @@ export const en = {
     "workspace.end_of_nothing": "An end needs a limit of the workspace's own.",
     "workspace.end_past": "That day is over. Choose a later one.",
     "workspace.host_front": "That is this deployment's own address. Choose another.",
-    "workspace.host_invalid": "An address is one name, as team.example.com, without a port.",
+    "workspace.host_invalid": "Give one address, as team.example.com, without a port.",
     "workspace.host_needed": "Give the workspace an address.",
     "workspace.host_taken": "Another workspace has that address.",
     "workspace.keeper_not_found": "Nobody who is in has that id: the skills are kept by a member.",
@@ -732,7 +732,7 @@ export const en = {
       body: "Signing in is not configured on this console. Whoever runs it sets it up as deploy/README.md describes.",
     },
     failure: {
-      denied: "The provider did not confirm the sign-in: you said no, or it did.",
+      denied: "The sign-in was cancelled or not allowed. Try again.",
       expired: "The sign-in took too long or was finished in another browser. Try again.",
       failed: "The sign-in did not complete. Try again in a moment.",
       full: "The workspace is full, and nobody new can come in. Ask an administrator of it to make room for you.",

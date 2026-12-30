@@ -13,7 +13,7 @@ export const frontKo: FrontWords = {
 
   root: {
     title: "워크스페이스",
-    lead: "워크스페이스마다 주소가 따로 있습니다. 로그인해 내 워크스페이스를 찾거나, 그 주소를 바로 여세요.",
+    lead: "워크스페이스마다 주소가 따로 있습니다. 로그인하면 내 워크스페이스가 나옵니다. 주소를 알면 바로 열어도 됩니다.",
     mine: "내 워크스페이스",
     operate: "워크스페이스 관리",
   },
@@ -21,23 +21,23 @@ export const frontKo: FrontWords = {
   away: {
     nowhere: {
       title: "이 주소에는 워크스페이스가 없습니다",
-      body: "주소가 잘못되었거나, 아직 준비되지 않았거나, 없어진 워크스페이스일 수 있습니다. 주소를 알려 준 사람에게 물어보세요.",
+      body: "주소가 잘못되었거나, 워크스페이스가 아직 준비되지 않았거나 삭제되었을 수 있습니다. 주소를 알려 준 사람에게 물어보세요.",
     },
     shortly: {
       title: "지금은 이 워크스페이스를 열 수 없습니다",
-      body: "열 수 있게 되면 이 페이지에서 저절로 열립니다. 몇 분이 지나도 열리지 않으면 워크스페이스의 관리자에게 알려 주세요.",
+      body: "열 수 있게 되면 이 페이지에서 저절로 열립니다. 몇 분이 지나도 열리지 않으면 워크스페이스 관리자에게 알려 주세요.",
     },
   },
 
   mine: {
     title: "내 워크스페이스",
-    signIn: "로그인하면 내 계정이 들어 있는 워크스페이스가 나옵니다.",
+    signIn: "로그인하면 내가 구성원인 워크스페이스가 나옵니다.",
     as: (login) => `${asWay(login)} 로그인했습니다.`,
     none: {
       title: "아직 워크스페이스가 없습니다",
       body: "다른 사람이 나를 추가한 워크스페이스는 그 주소에서 한 번 로그인하면 여기에 나옵니다.",
     },
-    suspended: "중지됨",
+    suspended: "정지됨",
     another: "다른 계정으로 로그인",
   },
 
@@ -46,13 +46,13 @@ export const frontKo: FrontWords = {
     signIn: "워크스페이스를 만들 수 있는 초대를 받았습니다. 로그인하면 관리자가 됩니다.",
     lead: (login) => `${login} 계정이 관리자가 됩니다.`,
     noCode: {
-      title: "링크가 온전하지 않습니다",
-      body: "초대에 있는 링크를 끝까지 복사해 다시 여세요.",
+      title: "링크가 끝까지 복사되지 않았습니다",
+      body: "초대에 있는 링크를 처음부터 끝까지 복사해 다시 여세요.",
     },
     unknown: {
       title: "쓸 수 없는 초대입니다",
       body: (login) =>
-        `끝났거나, 이미 썼거나, ${login} 말고 다른 계정에게 보낸 초대입니다. 초대한 사람에게 새 링크를 요청하세요.`,
+        `기간이 끝났거나, 이미 썼거나, ${login} 말고 다른 계정에 보낸 초대입니다. 초대한 사람에게 새 링크를 요청하세요.`,
     },
     name: "이름",
     nameHint: "구성원이 모든 페이지에서 보는 이름입니다.",
@@ -61,28 +61,35 @@ export const frontKo: FrontWords = {
     labelMakes: (host) => `워크스페이스 주소는 ${host}입니다. 나중에 바꿀 수 없습니다.`,
     labelWrong: "영문 소문자, 숫자, 하이픈만 쓰고, 글자나 숫자로 시작하고 끝나야 합니다.",
     submit: "워크스페이스 만들기",
+    steps: {
+      role: "준비 시작",
+      database: "저장 공간 준비",
+      schema: "기본 내용 만들기",
+      administrator: "관리자로 등록",
+      separation: "마지막 확인",
+    },
     stopped:
       "지금까지 만든 것은 그대로 있습니다. 이어서 만드세요. 다시 멈추면 초대한 사람에게 알려 주세요.",
     ready: {
       title: (name) => `${name} 준비가 끝났습니다`,
-      body: "워크스페이스에 로그인한 뒤, 사람 페이지에서 다른 사람을 추가하세요.",
+      body: "워크스페이스에 로그인한 뒤, 사람들 페이지에서 다른 사람을 추가하세요.",
       open: "워크스페이스 열기",
     },
   },
 
   signIn: {
     title: "운영자",
-    lead: "로그인하면 이 배포의 워크스페이스를 관리할 수 있습니다.",
+    lead: "로그인하면 이 콘솔의 워크스페이스를 관리할 수 있습니다.",
     with: (provider) => `${asWay(provider)} 로그인`,
     going: (provider) => `${asWay(provider)} 가는 중…`,
     none: "로그인할 방법이 아직 설정되지 않았습니다.",
     failure: {
-      denied: "제공자가 로그인을 확인해 주지 않았습니다.",
-      expired: "끝난 로그인입니다. 시작한 곳으로 돌아가 다시 로그인하세요.",
+      denied: "로그인을 취소했거나 허용하지 않았습니다. 다시 시도하세요.",
+      expired: "로그인에 너무 오래 걸렸거나 다른 브라우저에서 끝났습니다. 다시 시도하세요.",
       failed: "로그인이 끝나지 않았습니다. 잠시 뒤 다시 시도하세요.",
       full: "워크스페이스 인원이 다 차서 새로 들어올 수 없습니다.",
-      refused: "이 계정은 이 배포의 운영자가 아닙니다.",
-      suspended: "중지된 워크스페이스라 새로 들어올 수 없습니다.",
+      refused: "이 계정은 이 콘솔의 운영자가 아닙니다.",
+      suspended: "정지된 워크스페이스라 새로 들어올 수 없습니다.",
     },
   },
 
@@ -91,8 +98,8 @@ export const frontKo: FrontWords = {
   state: {
     making: "만드는 중",
     active: "사용 중",
-    suspended: "중지됨",
-    deleting: "지우는 중",
+    suspended: "정지됨",
+    deleting: "삭제하는 중",
   },
 
   list: {
@@ -133,7 +140,7 @@ export const frontKo: FrontWords = {
     },
     served: {
       served: "",
-      keys: "열리지 않습니다. 이 워크스페이스의 키가 배포가 가진 것과 다른 시크릿으로 잠겨 있습니다.",
+      keys: "열리지 않습니다. 이 워크스페이스의 키는 이 콘솔의 것이 아닌 시크릿으로 잠겨 있습니다.",
       unreachable: "열리지 않습니다. 데이터베이스에 연결할 수 없습니다.",
       separation: "열리지 않습니다. 데이터베이스가 다른 워크스페이스와 분리되어 있지 않습니다.",
       schema: "열리지 않습니다. 데이터베이스가 이 콘솔보다 새 버전입니다.",
@@ -171,9 +178,9 @@ export const frontKo: FrontWords = {
     limits: {
       title: "한도",
       set: "한도 묶음",
-      setHint: "묶음은 배포 설정에서 이름을 붙입니다.",
+      setHint: "묶음은 이 콘솔의 서버 설정에서 정합니다.",
       setDefault: "default",
-      unknownSet: (set) => `${set}, 배포 설정에 더는 없는 묶음`,
+      unknownSet: (set) => `${set}, 서버 설정에 더는 없는 묶음`,
       own: "따로 준 한도",
       ownHint: "적은 항목은 묶음의 한도 대신 적용됩니다.",
       bounds: {
@@ -211,7 +218,7 @@ export const frontKo: FrontWords = {
       count: "건수",
       kinds: {
         runs_failed: "실패한 실행",
-        runs_abandoned: "끝맺지 못한 실행",
+        runs_abandoned: "중단된 실행",
         agents_model_refused: "모델이 거절한 에이전트 계정",
         agents_sign_in: "제품에서 로그아웃된 에이전트 계정",
         agents_start: "제품이 시작되지 않는 에이전트 계정",
@@ -226,7 +233,7 @@ export const frontKo: FrontWords = {
     administrator: {
       title: "관리자 지정",
       body: "들어갈 수 있는 관리자가 없을 때 씁니다. 지정된 사람은 다음에 로그인하면 관리자가 됩니다.",
-      login: "깃 호스트의 로그인 또는 Google 주소",
+      login: "깃 호스트의 로그인 아이디 또는 Google 이메일 주소",
       submit: "지정하기",
       done: (login) => `${asSubject(login)} 다음에 로그인하면 관리자가 됩니다.`,
     },
@@ -241,7 +248,7 @@ export const frontKo: FrontWords = {
 
     host: {
       title: "주소 바꾸기",
-      body: "새 이름이 이 배포를 가리키도록 먼저 설정하세요. 이전 주소는 더 이상 열리지 않고, 모두 새 주소에서 다시 로그인합니다. 에이전트 계정도 새 주소로 다시 설정합니다.",
+      body: "새 주소가 이 콘솔로 연결되도록 DNS를 먼저 설정하세요. 이전 주소는 더 이상 열리지 않고, 모두 새 주소에서 다시 로그인합니다. 에이전트 계정도 새 주소로 다시 설정해야 합니다.",
       host: "새 주소",
       submit: "주소 바꾸기",
       done: "주소를 바꿨습니다.",
@@ -249,27 +256,27 @@ export const frontKo: FrontWords = {
 
     standing: {
       suspend: {
-        title: "중지하기",
+        title: "정지하기",
         body: "구성원은 읽을 수만 있고 아무것도 바꿀 수 없습니다. 에이전트도 멈춥니다.",
-        submit: "워크스페이스 중지",
+        submit: "워크스페이스 정지",
       },
       resume: {
-        title: "중지된 워크스페이스입니다",
+        title: "정지된 워크스페이스입니다",
         body: "구성원은 읽을 수만 있고 아무것도 바꿀 수 없습니다. 에이전트도 멈춰 있습니다.",
         submit: "다시 열기",
       },
     },
 
     removal: {
-      title: "지우기",
+      title: "삭제하기",
       body: "안에 있는 모든 것이 파일까지 영영 사라집니다. 되돌릴 수 없습니다.",
       confirm: (slug) => `계속하려면 ${asObject(slug)} 입력하세요`,
-      submit: "워크스페이스 지우기",
-      going: "지우는 중",
+      submit: "워크스페이스 삭제",
+      going: "삭제하는 중",
       goingBody: "이제 아무도 열 수 없습니다. 이 페이지를 닫아도 계속 진행됩니다.",
-      stopped: "지우다가 여기서 멈췄습니다",
-      stoppedBody: "멈춘 까닭을 먼저 해결하고 이어서 지우면 남은 것도 사라집니다.",
-      goOn: "이어서 지우기",
+      stopped: "삭제하다가 여기서 멈췄습니다",
+      stoppedBody: "멈춘 원인을 먼저 고친 뒤 이어서 삭제하면 남은 것도 사라집니다.",
+      goOn: "이어서 삭제하기",
     },
 
     record: { title: "그동안 한 일", all: "전체 기록" },
@@ -285,10 +292,11 @@ export const frontKo: FrontWords = {
     host: "주소",
     hostHint: (host) => `비워 두면 ${asObject(host)} 씁니다.`,
     hostHintUnnamed: "비워 두면 짧은 이름으로 만듭니다.",
-    hostHintAlone: "team.example.com처럼 이름 하나를 적습니다. 이 배포로 연결되어야 합니다.",
+    hostHintAlone:
+      "team.example.com처럼 포트 없이 주소 하나를 적습니다. 이 콘솔로 연결되는 주소여야 합니다.",
     administrator: "첫 관리자",
     administratorHint:
-      "깃 호스트의 로그인 또는 Google 주소입니다. 이 사람이 로그인해 다른 사람을 추가합니다.",
+      "깃 호스트의 로그인 아이디 또는 Google 이메일 주소입니다. 이 사람이 로그인해 다른 사람을 추가합니다.",
     submit: "워크스페이스 만들기",
   },
 
@@ -300,12 +308,13 @@ export const frontKo: FrontWords = {
       body: "먼저 WORKSPACE_HOST_PATTERN을 설정하세요. 초대로 만든 워크스페이스의 주소는 이 값으로 정해집니다.",
     },
     new: "새 초대",
-    login: "이 계정만 쓰기",
-    loginHint: "깃 호스트의 로그인 또는 Google 주소입니다. 비워 두면 링크를 받은 누구나 씁니다.",
+    login: "받는 사람 계정(선택)",
+    loginHint:
+      "깃 호스트의 로그인 아이디 또는 Google 이메일 주소입니다. 비워 두면 링크를 받은 누구나 쓸 수 있습니다.",
     note: "메모(선택)",
     noteHint:
       "어느 팀이나 채널에 보내는 링크인지 적어 두면 나중에 구별하기 쉽습니다. 운영자만 봅니다.",
-    days: "열어 둘 날수",
+    days: "링크 유효 기간(일)",
     daysWrong: (atMost) => `1부터 ${atMost}까지의 정수를 적으세요.`,
     submit: "링크 만들기",
     made: {
@@ -321,7 +330,7 @@ export const frontKo: FrontWords = {
     takeBack: "초대 취소",
     takeBackOf: (which, madeAt) => `초대 취소: ${which}, 만든 때 ${madeAt}`,
     standing: {
-      open: "열림",
+      open: "사용 전",
       begun: "만드는 중",
       used: "사용함",
       over: "만료됨",
@@ -331,7 +340,7 @@ export const frontKo: FrontWords = {
 
   record: {
     title: "기록",
-    lead: "운영자가 이 페이지와 서버에서 한 일입니다. 기록은 지워지거나 바뀌지 않습니다.",
+    lead: "운영자가 이 페이지와 서버에서 한 일과 초대로 만들어진 워크스페이스입니다. 기록은 지워지거나 바뀌지 않습니다.",
     of: (name) => `${name}의 기록만 보여 줍니다.`,
     none: "아직 기록이 없습니다.",
     onServer: "서버에서",
@@ -366,13 +375,13 @@ export const frontKo: FrontWords = {
       "workspace limits": "한도 변경",
       "workspace name": "이름 변경",
       "workspace host": "주소 변경",
-      "workspace suspend": "중지",
+      "workspace suspend": "정지",
       "workspace resume": "다시 열기",
-      "workspace delete": "지우기",
+      "workspace delete": "삭제",
       "workspace export": "내보내기",
       "workspace adopt": "기존 콘솔 가져오기",
       "workspace rotate": "시크릿 교체",
-      "workspace rotate forget": "이전 시크릿 지우기",
+      "workspace rotate forget": "이전 시크릿 삭제",
       "workspace reseal": "키 다시 잠그기",
       "admin grant": "관리자 지정",
       "admin revoke": "관리자 권한 해제",

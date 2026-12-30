@@ -259,7 +259,7 @@ export const ko: Messages = {
     "secret.not_found": "이 계정에 그런 이름의 시크릿이 없습니다.",
     "secret.too_many": "한 계정이 가질 수 있는 만큼의 시크릿이 이미 있습니다.",
     "secret.too_large": "시크릿 값은 8KiB까지입니다.",
-    "secret.unreadable": "이 배포의 키로 값을 열 수 없습니다. 값을 가진 사람이 다시 넣어야 합니다.",
+    "secret.unreadable": "이 콘솔의 키로 값을 열 수 없습니다. 값을 가진 사람이 다시 넣어야 합니다.",
     "secret.own_session":
       "시크릿 저장소는 계정 자신이 로그인해서 읽습니다. 계정이 만든 토큰으로는 읽을 수 없습니다.",
     "secret.exists":
@@ -293,9 +293,9 @@ export const ko: Messages = {
     "transcript.unknown_file": "이벤트가 그 세션에 올리지 않은 사진을 가리킵니다.",
     "agent.not_found": "에이전트 계정을 찾을 수 없습니다.",
     "agent.handle_taken": "이미 다른 에이전트 계정이 쓰는 핸들입니다.",
-    "agent.exists": "이미 에이전트 계정인 로그인입니다.",
+    "agent.exists": "이미 에이전트 계정이 쓰는 로그인 아이디입니다.",
     "agent.login_is_member":
-      "이미 멤버가 쓰는 로그인입니다. 바뀐 것은 없습니다. 에이전트가 쓸 계정의 로그인을 적거나, 이 멤버를 에이전트 계정으로 바꾼다고 표시하세요.",
+      "이미 멤버가 쓰는 로그인 아이디입니다. 바뀐 것은 없습니다. 에이전트가 쓸 계정의 로그인 아이디를 적거나, 이 멤버를 에이전트 계정으로 바꾼다고 표시하세요.",
     "agent.invalid_manager":
       "매니저는 활성 상태인 다른 구성원이어야 하고, 이 계정에게 보고하는 구성원은 될 수 없습니다.",
     "agent.unknown_host": "이 콘솔에서는 그 제공자로 로그인하지 않습니다.",
@@ -362,39 +362,39 @@ export const ko: Messages = {
       "영문 소문자, 숫자, 하이픈만 쓰고, 글자나 숫자로 시작하고 끝나야 합니다.",
     "invitation.label_taken": "이미 쓰는 주소입니다. 다른 주소를 고르세요.",
     "invitation.name_invalid": "이름은 1~100자입니다.",
-    "invitation.no_address": "이 배포에는 새 워크스페이스의 주소가 아직 설정되지 않았습니다.",
+    "invitation.no_address": "이 콘솔에는 새 워크스페이스의 주소가 아직 설정되지 않았습니다.",
     "invitation.no_room":
       "지금은 워크스페이스를 더 만들 자리가 없습니다. 초대한 사람에게 알려 주세요.",
     "invitation.not_now": "지금은 워크스페이스를 만들지 못했습니다. 1분 뒤 다시 시도하세요.",
     "invitation.too_many": "초대를 너무 많이 시도했습니다. 1분 뒤 다시 시도하세요.",
-    "invitation.unknown": "끝났거나, 이미 썼거나, 다른 계정에게 보낸 초대입니다.",
+    "invitation.unknown": "기간이 끝났거나, 이미 썼거나, 다른 계정에 보낸 초대입니다.",
     "visitor.required": "계속하려면 로그인하세요.",
     "operator.required": "계속하려면 운영자로 로그인하세요.",
-    "sign_in.expired": "끝난 로그인입니다. 워크스페이스로 돌아가 다시 로그인하세요.",
+    "sign_in.expired": "로그인에 너무 오래 걸렸거나 다른 브라우저에서 끝났습니다. 다시 시도하세요.",
     "token.too_many": "만들 수 있는 토큰 수를 다 채웠습니다. 먼저 하나를 삭제하세요.",
     "workspace.administrator_refused":
-      "여기서는 지정하지 못했습니다. 그 워크스페이스의 관리자가 사람 페이지에서 지정할 수 있습니다.",
+      "여기서는 지정하지 못했습니다. 그 워크스페이스의 관리자가 사람들 페이지에서 지정할 수 있습니다.",
     "workspace.bound_invalid": "한도는 0 이상의 정수여야 합니다.",
-    "workspace.changed_meanwhile": "그사이 바뀌었습니다. 다시 확인한 뒤 하세요.",
+    "workspace.changed_meanwhile": "그사이 바뀌었습니다. 확인한 뒤 다시 하세요.",
     "workspace.end_of_nothing": "끝나는 날을 정하려면 따로 준 한도가 있어야 합니다.",
     "workspace.end_past": "이미 지난 날입니다. 이후의 날을 고르세요.",
-    "workspace.host_front": "이 배포가 쓰는 주소입니다. 다른 주소를 적으세요.",
-    "workspace.host_invalid": "주소는 team.example.com처럼 이름 하나이고, 포트는 적지 않습니다.",
+    "workspace.host_front": "이 콘솔이 쓰는 주소입니다. 다른 주소를 적으세요.",
+    "workspace.host_invalid": "team.example.com처럼 포트 없이 주소 하나를 적으세요.",
     "workspace.host_needed": "워크스페이스의 주소를 적으세요.",
     "workspace.host_taken": "다른 워크스페이스가 쓰는 주소입니다.",
     "workspace.keeper_not_found":
       "그 id의 구성원이 없습니다. 스킬 담당자는 구성원 가운데 한 명입니다.",
-    "workspace.login_invalid": "깃 호스트의 로그인이나 Google의 이메일 주소 전체를 적으세요.",
-    "workspace.not_confirmed": "지우려면 짧은 이름을 입력하세요.",
-    "workspace.not_deleted": "아무것도 지우지 않았습니다. 이유는 배포의 로그에 있습니다.",
+    "workspace.login_invalid": "깃 호스트의 로그인 아이디나 Google 이메일 주소 전체를 적으세요.",
+    "workspace.not_confirmed": "삭제하려면 짧은 이름을 입력하세요.",
+    "workspace.not_deleted": "아무것도 삭제하지 않았습니다. 이유는 이 콘솔의 로그에 있습니다.",
     "workspace.not_made":
-      "워크스페이스를 만들기 시작하지 못했습니다. 이유는 배포의 로그에 있습니다.",
+      "워크스페이스를 만들기 시작하지 못했습니다. 이유는 이 콘솔의 로그에 있습니다.",
     "workspace.not_served": "열리지 않는 워크스페이스는 바꿀 수 없습니다.",
     "workspace.pack_connect_refused": "SkillCDN이 연결을 거부했습니다.",
     "workspace.identity_unavailable":
       "이 콘솔에서는 그 서비스로 로그인할 수 없습니다. 로그인 서비스는 이 콘솔의 로그인 수단 중 하나여야 합니다.",
     "workspace.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
-    "workspace.set_unknown": "배포 설정에 그런 한도 묶음이 없습니다.",
+    "workspace.set_unknown": "이 콘솔의 서버 설정에 그런 한도 묶음이 없습니다.",
     "workspace.slug_invalid":
       "짧은 이름은 영문 소문자, 숫자, 하이픈으로 40자까지이고, 글자나 숫자로 시작하고 끝나야 합니다.",
     "workspace.slug_taken": "다른 워크스페이스가 쓰는 짧은 이름입니다.",
@@ -545,7 +545,7 @@ export const ko: Messages = {
     },
     frameUnavailable: "지금은 표시할 수 없습니다.",
     capability: {
-      files: { name: "파일", opens: "레코드에 파일을 붙입니다. 배포가 허용한 용량까지." },
+      files: { name: "파일", opens: "레코드에 파일을 붙입니다. 콘솔이 허용한 용량까지." },
       "people:read": { name: "사람 읽기", opens: "보는 사람이 볼 수 있는 사람들을 읽습니다." },
       "people:read:all": {
         name: "모든 사람 읽기",
@@ -649,7 +649,7 @@ export const ko: Messages = {
       body: "이 콘솔에는 로그인이 설정되어 있지 않습니다. 운영자가 deploy/README.md에 따라 설정합니다.",
     },
     failure: {
-      denied: "제공자가 로그인을 확인하지 않았습니다. 직접 거절했거나, 제공자가 거절했습니다.",
+      denied: "로그인을 취소했거나 허용하지 않았습니다. 다시 시도하세요.",
       expired: "로그인에 너무 오래 걸렸거나 다른 브라우저에서 끝났습니다. 다시 시도하세요.",
       failed: "로그인이 끝나지 않았습니다. 잠시 후 다시 시도하세요.",
       full: "워크스페이스 인원이 다 차서 새로 들어올 수 없습니다. 관리자에게 자리를 마련해 달라고 요청하세요.",
@@ -711,7 +711,8 @@ export const ko: Messages = {
       addByLoginAria: "로그인으로 멤버 추가",
       login: "로그인",
       addByLogin: "로그인으로 추가",
-      lookupHint: "목록에 보이지 않는 사람: 깃 호스트의 로그인이나 주소를 정확히 적습니다.",
+      lookupHint:
+        "목록에 보이지 않는 사람: 깃 호스트의 로그인 아이디나 이메일 주소를 정확히 적습니다.",
       nobodyCalled: (login) => `워크스페이스에 ${login}이라는 사람이 없습니다.`,
       empty: {
         title: "목록에 아무도 없습니다",
@@ -1875,7 +1876,7 @@ export const ko: Messages = {
     personField: {
       title: "직함",
       name: "이름",
-      login: "로그인 이름",
+      login: "로그인 아이디",
       avatar: "아바타",
       kind: "계정 종류",
       account: "메신저 계정",
@@ -3756,9 +3757,9 @@ export const ko: Messages = {
               `${provider}에서 로그인할 계정을 적습니다. 계정은 아직 없어도 됩니다. 머신을 설정하기 전에만 있으면 됩니다.`,
           },
           gh: {
-            label: "GitHub 로그인 이름",
+            label: "GitHub 로그인 아이디",
             example: "acme-mira",
-            invalid: "GitHub 로그인 이름은 영문, 숫자, 하이픈으로 39자까지입니다.",
+            invalid: "GitHub 로그인 아이디는 영문, 숫자, 하이픈으로 39자까지입니다.",
             named: (login, provider) =>
               `${provider}의 ${login} 계정으로 로그인합니다. 그곳에 이미 있고 조직이 가진 계정이어야 합니다. 아직 아무도 쓰지 않는 이름이면 먼저 가입한 사람이 이 계정으로 들어옵니다.`,
             unnamed: (provider) =>

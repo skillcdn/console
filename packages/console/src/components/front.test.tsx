@@ -84,6 +84,7 @@ describe("a workspace made by an invitation", () => {
     const html = drawn(
       <MakingSteps
         making={{ step: "database", stopped: true }}
+        steps={frontEn.invited.steps}
         stopped={frontEn.invited.stopped}
         goOn={<button type="button">go on</button>}
       />,
@@ -91,6 +92,8 @@ describe("a workspace made by an invitation", () => {
     expect(html).toContain(frontEn.invited.stopped);
     expect(html).toContain("go on</button>");
     expect(html).not.toContain(frontEn.one.making.stoppedBody);
+    expect(html).toContain(frontEn.invited.steps.database);
+    expect(html).not.toContain(frontEn.one.making.steps.database);
   });
 });
 

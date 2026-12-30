@@ -817,6 +817,7 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
             {error !== undefined && <Callout tone="danger">{error}</Callout>}
             <MakingSteps
               making={made.making}
+              steps={words.steps}
               stopped={words.stopped}
               goOn={
                 <Button variant="primary" disabled={busy} onClick={() => make({})}>

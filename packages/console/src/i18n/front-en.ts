@@ -69,6 +69,14 @@ export const frontEn = {
     labelMakes: (host: string) => `Your workspace is at ${host}. You cannot change it later.`,
     labelWrong: "Lowercase letters, digits and hyphens, with a letter or a digit first and last.",
     submit: "Make the workspace",
+    /** The steps of its making, to whoever makes it, who can do nothing with what each is at the server. */
+    steps: {
+      role: "Getting ready",
+      database: "Room for its data",
+      schema: "Its first contents",
+      administrator: "You, as its administrator",
+      separation: "A last check",
+    } as Readonly<Record<string, string>>,
     stopped:
       "Nothing made so far is lost. Go on with it. If it stops again, tell whoever invited you.",
     ready: {
@@ -85,8 +93,8 @@ export const frontEn = {
     going: (provider: string) => `Going to ${provider}…`,
     none: "No way to sign in is set up here.",
     failure: {
-      denied: "The provider did not confirm the sign-in.",
-      expired: "This sign-in is over. Go back to where you began, and sign in again.",
+      denied: "The sign-in was cancelled or not allowed. Try again.",
+      expired: "The sign-in took too long or was finished in another browser. Try again.",
       failed: "The sign-in did not complete. Try again in a moment.",
       full: "This workspace is full, and nobody new can come in.",
       refused: "This account is not an operator of this deployment.",
@@ -248,7 +256,7 @@ export const frontEn = {
 
     host: {
       title: "Change its address",
-      body: "Point the new name at this deployment first. The old address stops answering, and everybody signs in again at the new one. Agent accounts are set up again at the new one too.",
+      body: "Point the new address at this deployment first. The old address stops answering, and everybody signs in again at the new one. Agent accounts are set up again at the new one too.",
       host: "New address",
       submit: "Change the address",
       done: "The address is changed.",
@@ -293,7 +301,8 @@ export const frontEn = {
     host: "Address",
     hostHint: (host: string) => `Left empty, it is ${host}.`,
     hostHintUnnamed: "Left empty, it is made of the short name.",
-    hostHintAlone: "One name, as team.example.com. It has to lead to this deployment.",
+    hostHintAlone:
+      "One address, as team.example.com, without a port. It has to lead to this deployment.",
     administrator: "First administrator",
     administratorHint:
       "A login at the git host, or an address at Google. They sign in, and let the others in.",
@@ -341,7 +350,7 @@ export const frontEn = {
 
   record: {
     title: "Record",
-    lead: "What operators did, from these pages and on the server. It is only ever added to.",
+    lead: "What operators did, from these pages and on the server, and what was made by invitation. It is only ever added to.",
     of: (name: string) => `Of ${name} alone.`,
     none: "Nothing is recorded yet.",
     onServer: "On the server",
