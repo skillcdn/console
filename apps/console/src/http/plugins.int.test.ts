@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import process from "node:process";
 import {
   pluginPath,
@@ -10,7 +11,7 @@ import {
 } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
-import { apiOf } from "../testing/api.js";
+import { apiOf, errorOf } from "../testing/api.js";
 import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import { EVIL_PLUGIN_DIR, HELLO_PLUGIN_DIR } from "../testing/plugins.js";
 
@@ -207,6 +208,12 @@ describe("the plugins' routes", () => {
       });
       expect(refused.status, plugin).toBe(400);
     }
+    // To an id that is no member's: refused as a member who was erased is (ADR-0352).
+    const nobody = await send(admin, "POST", pluginPath("hello", "grants"), {
+      role: "greeter",
+      person: randomUUID(),
+    });
+    expect([nobody.status, await errorOf(nobody)]).toEqual([400, "plugin.invalid_args"]);
     const bobId = await idOf(member);
     // To a team (ADR-0073), by its key (ADR-0074): whoever is in it holds the role, as the
     // membership stands.
