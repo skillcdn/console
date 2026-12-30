@@ -607,6 +607,77 @@ describe.concurrent("the runner", () => {
     );
   });
 
+  it("hands a picture in again that was one request too many, when the console said, and remembers nothing of it", async ({
+    setup,
+  }) => {
+    let asked = 0;
+    const { console, product, log } = setup({
+      before: (at) => {
+        const upload = at.client.uploadTranscriptFile;
+        at.client.uploadTranscriptFile = async (id, file) => {
+          asked += 1;
+          if (asked === 1) {
+            throw new ApiError(429, "request.limited", "Too many requests.", undefined, 0.05);
+          }
+          return upload(id, file);
+        };
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the transcript", () => console.events().length === 1);
+    expect(asked).toBe(2);
+    expect(console.uploads).toHaveLength(1);
+    expect(console.kept.values().next().value?.[0]).toHaveProperty("files");
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([]);
+  });
+
+  it("gives a picture its whole time once the console may be asked again, and lets go of one it never may", async ({
+    setup,
+  }) => {
+    // What the runner asks through waits for the moment the console named (`askingAgain`): here
+    // the console named one just as the picture was on its way, later than a picture's time.
+    for (const goesOn of [true, false]) {
+      let named: number | undefined;
+      let asked = 0;
+      const { console, product, log } = setup({
+        pictureMs: 60,
+        askAgainAt: () => named,
+        before: (at) => {
+          const upload = at.client.uploadTranscriptFile;
+          at.client.uploadTranscriptFile = async (id, file, signal) => {
+            asked += 1;
+            if (asked > 1) {
+              return upload(id, file);
+            }
+            named = goesOn ? Date.now() + 150 : named;
+            return new Promise((_, reject) => {
+              signal?.addEventListener("abort", () => reject(new Error("given up")), {
+                once: true,
+              });
+            });
+          };
+        },
+      });
+      console.signal({ text: "Look at this.", attachments: [PICTURE] });
+      const session = await sessionOf(product);
+      await until("the message", () => session.sent.length === 1);
+      await until("the transcript", () => console.events().length === 1);
+      const kept = console.kept.values().next().value?.[0];
+      if (goesOn) {
+        expect(asked).toBe(2);
+        expect(Date.now()).toBeGreaterThanOrEqual(named ?? Number.POSITIVE_INFINITY);
+        expect(kept).toHaveProperty("files");
+      } else {
+        // The console named nothing: the picture's time is over as ever.
+        expect(asked).toBe(1);
+        expect(kept).not.toHaveProperty("files");
+        expect(log.join("\n")).toContain("the console did not take it within 0.06 seconds");
+      }
+    }
+  });
+
   // Refused as a request, or as a picture it cannot read to its end (ADR-0281): either is so of
   // the same bytes whenever they are sent. An answer that is not the console's says nothing of
   // the picture; and one that never reached the console is tried so often, and no more.

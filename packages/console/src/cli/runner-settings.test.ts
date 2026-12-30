@@ -319,6 +319,15 @@ describe("what a runner runs with of its account's settings (ADR-0385)", () => {
     }
   });
 
+  it("runs by what it last read where asking was one request too many just then", async () => {
+    const read = await readRunnerSettings({
+      client: refusing(new ApiError(429, "request.limited", "Too many requests.", undefined, 45)),
+      file: fileOf({ driver: "codex" }),
+      kept: keptFile('{"revision":3,"settings":{"driver":"acp"}}'),
+    });
+    expect(read).toMatchObject({ from: "kept" });
+  });
+
   it("does not go on where the console refuses: a refusal is no reason to run by a file", async () => {
     for (const error of [
       new ApiError(401, "auth.required", "Sign in."),

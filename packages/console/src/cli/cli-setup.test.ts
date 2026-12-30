@@ -1163,6 +1163,46 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     ).toBe(true);
   });
 
+  it("goes on where any request of it was one too many just then: a code and a sign-in are used once (ADR-0366)", async () => {
+    const limited: Answer = {
+      ...refusalOf(429, "request.limited", "Too many requests in a short time."),
+      headers: { "retry-after": "30", "console-version": "0.9.0" },
+    };
+    const once = (answer: Answer | Answer[]): Answer[] => [limited, ...[answer].flat()];
+    const { calls, cli } = consoleOf({
+      "GET /api/v1/setup/ABCD-EFGH": once({ body: SETUP }),
+      "POST /api/v1/connect": once({
+        status: 201,
+        body: { ...CONNECTION, code: "WXYZ-2345", url: PAGE },
+      }),
+      "POST /api/v1/connect/claim": once({
+        body: { status: "signed_in", session: SESSION, secret: "cns_a_handed" },
+      }),
+      "GET /api/v1/me": once({ body: MIRA }),
+      "GET /api/v1/agents/mira": once([{ body: AGENT }, { body: HEARD }]),
+      "GET /api/v1/agents/me/settings": once({ body: NO_SETTINGS }),
+    });
+    const at = fakeMachine();
+    const store = memoryStore();
+    let now = Date.parse(WHEN) - 600_000;
+    const run = await cli(LINE, {
+      machine: at.machine,
+      store: store.store,
+      hostname: "mac-mini",
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+    });
+    expect(run.out()).toContain("Signed in as @mira");
+    expect(store.kept()?.logins).toMatchObject([{ token: "cns_a_handed", self: true }]);
+    expect(at.files.has("/Users/mira/desk/AGENTS.md")).toBe(true);
+    // One connection, approved once: its page was never opened a second time.
+    expect(at.opened).toEqual([PAGE]);
+    expect(calls.filter((call) => call.key === "POST /api/v1/connect/claim")).toHaveLength(2);
+    expect(run.err()).toContain("going on in 30 seconds.");
+  });
+
   it("gives up a sign-in that is not the account's, and sets nothing up", async () => {
     // A person at the browser said that the command is them.
     const person = { ...ME, agent: null, session: { kind: "command", name: "console as mira" } };

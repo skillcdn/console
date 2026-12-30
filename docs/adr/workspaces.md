@@ -87,7 +87,7 @@ Where a set names `protect`, each `api` process counts a workspace's requests, a
 A read costs 1, a write 5 and a heavy route 20; a test fails for a route that takes a form or a long body and is not placed in `points.ts`.
 Whoever presents no credential the console knows, and everybody before sign-in, is counted by address, each by itself, and never against the workspace.
 Nobody without a sign-in, and no single credential, takes the answering away from the others: a credential has less than the workspace, its debt leaves the others a part, and whose it is is known for a day.
-One too many is refused before its route runs, `429 request.limited` with the seconds to wait, which a runner keeps to; the refusals of a minute are one line of the log.
+One too many is refused before its route runs, `429 request.limited` with the seconds to wait, and says nothing of what was asked: whoever goes on asks it again then.
 The bounds on one kind of thing, a body or a stream, stay on every console.
 Why: a database of its own keeps a workspace out of another's rows, not out of its process's time; a count in memory costs no query.
 Rejected: one meter for all addresses past a number, which whoever holds many empties; a counter the processes share, a service more to run; a bound on requests alone, by which an upload is a read.

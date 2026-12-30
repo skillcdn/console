@@ -150,23 +150,25 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
       if (stopping) {
         return { stopped: true };
       }
+      const asking = noSooner(place.fetch, {
+        now: () => clock.now().getTime(),
+        // Let go of as the run is asked to end: nothing holds back the last it has to say.
+        sleep: (ms) =>
+          sleep(ms, undefined, { signal: ending.signal }).then(
+            () => undefined,
+            () => undefined,
+          ),
+      });
       const client = createClient({
         baseUrl: place.origin,
         token: secret,
-        fetch: noSooner(place.fetch, {
-          now: () => clock.now().getTime(),
-          // Let go of as the run is asked to end: nothing holds back the last it has to say.
-          sleep: (ms) =>
-            sleep(ms, undefined, { signal: ending.signal }).then(
-              () => undefined,
-              () => undefined,
-            ),
-        }),
+        fetch: asking.fetch,
         // Not as the command: that is held to the versions a console takes (ADR-0025), and this is
         // the console itself.
         userAgent: `${APP_NAME}-runner/${APP_VERSION}`,
       });
-      return await keep(client, begun.state, begun.kept);
+      const askAgainAt = () => asking.named(place.origin);
+      return await keep(client, askAgainAt, begun.state, begun.kept);
     } finally {
       clearInterval(extending);
       await endHosted(database, {
@@ -183,6 +185,7 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
 
   const keep = async (
     client: ConsoleClient,
+    askAgainAt: () => number | undefined,
     stateFirst: Record<string, unknown> | undefined,
     keptFirst: Readonly<Record<string, readonly (readonly [string, string])[]>>,
   ): Promise<HostedEnd> => {
@@ -226,6 +229,7 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
           cloud: config.cloud,
         }),
         config,
+        askAgainAt,
         cwd: "/",
         account: personId,
         machine: HOSTED_MACHINE,

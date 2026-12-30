@@ -331,7 +331,7 @@ import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
-import { keepingRetryAfter } from "./retry-after.js";
+import { askingAgain, keepingRetryAfter, wasOneTooMany } from "./retry-after.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
 import { onceAtMachine, readRunnerSettings, runsAtConsole } from "./runner-settings.js";
@@ -479,6 +479,13 @@ export interface CliIo {
   readonly installedVersion?: (() => Promise<string | undefined>) | undefined;
   /** The console's version as its last answer said it (ADR-0025); the command sets it for itself. */
   readonly consoleVersion?: (() => string | undefined) | undefined;
+  /**
+   * The `fetch` of whoever goes on after a refusal (`patiently`): what the console refused as
+   * one request too many is asked again when the console said. Set by the run itself.
+   */
+  readonly fetchPatiently?: FetchLike | undefined;
+  /** The moment a console last said to ask it nothing before (ADR-0366), over or not. Set by the run itself. */
+  readonly askAgainAt?: ((address: string) => number | undefined) | undefined;
   /**
    * The changelog the package carries, as it stands on this machine, with where it is: what a
    * runner started after an update reads for what the update asks of an agent account
@@ -1286,6 +1293,27 @@ function theTwo(positionals: readonly string[], ask: string): readonly [string, 
 }
 
 /**
+ * What a command is handed that goes on after a refusal, since it waits for somebody or is part
+ * of the way through: one request too many in a short time ends none of that, and is asked again
+ * when the console said. A command that asks once says when to try again and ends.
+ */
+const patiently = (io: CliIo): CliIo =>
+  io.fetchPatiently === undefined ? io : { ...io, fetch: io.fetchPatiently };
+
+/**
+ * What the console answered, or nothing where it could not: for what a command says without it.
+ * A request that was one too many is no such answer, and the command ends on it, saying when to
+ * try again, rather than say what is not so.
+ */
+const answeredOrNothing = <T>(asked: Promise<T>): Promise<T | undefined> =>
+  asked.catch((error: unknown) => {
+    if (wasOneTooMany(error)) {
+      throw error;
+    }
+    return undefined;
+  });
+
+/**
  * The decision once answered, or as it stands when the wait is over. Each request asks the
  * console to hold it for a while, so the answer arrives as soon as a person gives it.
  */
@@ -1307,10 +1335,20 @@ async function waitForAnswer(
     if (current.answer !== null || left <= 0) {
       return current;
     }
-    current = await project.awaitDecision(
-      current.id,
-      Math.max(1, Math.min(Math.ceil(left / 1000), WAIT_STEP_SECONDS)),
-    );
+    try {
+      current = await project.awaitDecision(
+        current.id,
+        Math.max(1, Math.min(Math.ceil(left / 1000), WAIT_STEP_SECONDS)),
+      );
+    } catch (error) {
+      if (!wasOneTooMany(error)) {
+        throw error;
+      }
+      // Nothing of the decision: it is asked again when the console said, or is said to wait
+      // still where the wait is over before then.
+      await io.sleep(Math.min(left, Math.max(WAIT_PAUSE_MS, (error.retryAfter ?? 0) * 1000)));
+      continue;
+    }
     if (current.answer === null) {
       await io.sleep(WAIT_PAUSE_MS);
     }
@@ -1417,7 +1455,8 @@ async function keep(
   /** Where the words go: nowhere, for a command that says its own. */
   say: (text: string) => void = io.stdout,
 ): Promise<number> {
-  const me = await clientOf(io, url, token).me();
+  // A connection answers its token once: one request too many just then must not lose it.
+  const me = await clientOf(patiently(io), url, token).me();
   const person = me.person;
   if (person === null) {
     throw failed(
@@ -1445,7 +1484,7 @@ async function keep(
   const keeping = fitting(withoutPending(next, url, io.now()), url);
   const replaced = loginsAt(credentials, url).find((login) => login.account === person.login);
   if (replaced !== undefined && replaced.token !== token) {
-    await clientOf(io, url, replaced.token)
+    await clientOf(patiently(io), url, replaced.token)
       .giveUpToken()
       .catch(() => undefined);
   }
@@ -1621,14 +1660,21 @@ const login: Command = async (args, io) => {
     // the two calls; one begun now, after the breath the console asked for, as before.
     let first = resumed;
     let gone = false;
+    let pause = pending.interval * 1000;
     for (;;) {
       if (!first) {
-        if (bounded && io.now() + pending.interval * 1000 > deadline) {
+        if (bounded && io.now() + pause > deadline) {
+          if (pause > pending.interval * 1000) {
+            // Held back for longer than the call has: it takes its time all the same, so that
+            // whoever runs it again asks no sooner than the console said.
+            await io.sleep(Math.max(0, deadline - io.now()));
+          }
           break;
         }
-        await io.sleep(pending.interval * 1000);
+        await io.sleep(pause);
       }
       first = false;
+      pause = pending.interval * 1000;
       let claim: RestClaim;
       try {
         claim = await client.claimConnection(pending.secret);
@@ -1636,6 +1682,12 @@ const login: Command = async (args, io) => {
         if (error instanceof ApiError && error.code === "connect.not_found") {
           gone = true;
           break;
+        }
+        if (wasOneTooMany(error)) {
+          // Nothing of the connection: its person may have approved it, and it is claimed when
+          // the console said.
+          pause = Math.max(pause, (error.retryAfter ?? 0) * 1000);
+          continue;
         }
         throw error;
       }
@@ -1737,7 +1789,7 @@ const logout: Command = async (args, io) => {
   // (ADR-0044) is told so too: the token is theirs again when they are back in.
   let outcome: "gone" | "kept" | "left" = "gone";
   try {
-    await clientOf(io, url, login.token).giveUpToken();
+    await clientOf(patiently(io), url, login.token).giveUpToken();
   } catch (error) {
     if (
       error instanceof ApiError &&
@@ -6359,7 +6411,8 @@ const runner: Command = async (args, io) => {
   if (host === undefined) {
     throw failed("A runner cannot be started here.");
   }
-  const session = await open(io, values);
+  // It goes on after every refusal, and so asks again what was one too many when the console said.
+  const session = await open(patiently(io), values);
   const me = await session.client.me();
   if (me.person === null) {
     throw failed("The console does not know this sign-in. Sign in again: console login --self");
@@ -6671,6 +6724,7 @@ const runner: Command = async (args, io) => {
       // is newer than this command, the agent is told once (ADR-0182). A runner whose own
       // version is not known has nothing to hold it against.
       consoleVersion: io.version === undefined ? undefined : io.consoleVersion,
+      askAgainAt: () => io.askAgainAt?.(session.url),
       // The package's own changelog, for what an update asks of the account (ADR-0187): a
       // runner whose own version is not known has no stretch of versions to read it for.
       changelog: io.version === undefined ? undefined : io.changelog,
@@ -6947,9 +7001,7 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
   // two handles and the domain (ADR-0089).
   // A console that does not say its workspace's services names no login: one is asked for.
   const asked =
-    text(values, "login") === undefined
-      ? await session.client.me().catch(() => undefined)
-      : undefined;
+    text(values, "login") === undefined ? await answeredOrNothing(session.client.me()) : undefined;
   const derived = asked === undefined ? undefined : agentLoginOf(asked.workspace, handle);
   const login = text(values, "login") ?? derived?.login;
   if (login === undefined) {
@@ -7028,7 +7080,7 @@ async function secretValue(io: CliIo, values: Values, prompt: string): Promise<s
  */
 const gitHostFor = async (client: ConsoleClient, name: string): Promise<string | undefined> =>
   name === GIT_TOKEN_SECRET
-    ? ((await client.me().catch(() => undefined))?.workspace.services?.git?.kind ?? undefined)
+    ? ((await answeredOrNothing(client.me()))?.workspace.services?.git?.kind ?? undefined)
     : undefined;
 
 const SECRET_FLAGS: OptionSpec = {
@@ -10172,7 +10224,9 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
 // guide the code opens, which is asked of the console the line names without a sign-in, since
 // the command is signed in nowhere there yet; then signs the command in as the account, settles
 // the desk and the service that keeps the runner running, and says how the runner stands.
-const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> => {
+const agentSetup = async (args: readonly string[], asked: CliIo): Promise<number> => {
+  // A setup is not begun again for one request too many: its code and its sign-in are used once.
+  const io = patiently(asked);
   const { values } = parse(args, SETUP_FLAGS, false);
   if (on(values, "refresh")) {
     return agentRefresh(values, io);
@@ -11116,7 +11170,7 @@ const workspace: Command = async (args, io) => {
       );
     }
     const way = wayOf(values);
-    const session = await open(io, values);
+    const session = await open(way === "connect" ? patiently(io) : io, values);
     const { client } = session;
     return packToken(
       io,
@@ -11318,7 +11372,8 @@ const person: Command = async (args, io) => {
           "Removing is for good: what the console keeps of what that account wrote to the agent accounts goes, and what members wrote stays. Say so: console person erase --writer <source>:<account> --for-good",
         );
       }
-      const session = await open(io, values);
+      // Read a part at a time, for as long as it takes.
+      const session = await open(patiently(io), values);
       const removed = await eraseWhole(session.client, { source, writer }, (line) =>
         io.stderr(`${line}\n`),
       );
@@ -11532,7 +11587,7 @@ const projectPackToken: Command = async (args, io) => {
     "Say which project: console project pack-token <key> --connect, --stdin or --remove",
   );
   const way = wayOf(values);
-  const session = await open(io, values);
+  const session = await open(way === "connect" ? patiently(io) : io, values);
   const project = session.client.project(key);
   return packToken(
     io,
@@ -12196,22 +12251,39 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   // them off the answers it gets anyway, and asks nothing more (ADR-0025).
   const seen: ConsoleSeen = {};
   // A console that refused a request as one too many said when to ask again (ADR-0366): this
-  // run asks it nothing sooner, so that a runner, which goes on after a refusal, waits that long
-  // and no shorter. `serve` carries the pages' own requests, which are answered as they come.
+  // run asks it nothing sooner. Whoever goes on after a refusal asks again then (`patiently`),
+  // and a wait is said once. `serve` carries the pages' own requests, which are answered as they
+  // come.
   const kept = keepingRetryAfter({ now: io.now, sleep: io.sleep });
-  const watched: CliIo = {
-    ...io,
-    consoleVersion: () => seen.version,
-    fetch: async (input, init) => {
-      const held = name === "serve" ? undefined : kept.before(input, init?.signal);
-      if (held !== undefined) {
-        await held;
-      }
-      const response = await io.fetch(input, init);
-      const noting = kept.after(input, response);
-      if (noting !== undefined) {
-        await noting;
-      }
+  let saidUntil = Number.NEGATIVE_INFINITY;
+  const sayWait = (moment: number | undefined): void => {
+    const now = io.now();
+    if (moment !== undefined && moment > now && now >= saidUntil) {
+      saidUntil = moment;
+      const seconds = Math.ceil((moment - now) / 1000);
+      io.stderr(
+        `The console lets only so many requests through in a minute: going on in ${seconds} ${seconds === 1 ? "second" : "seconds"}.\n`,
+      );
+    }
+  };
+  const asOne: FetchLike = async (input, init) => {
+    const held = name === "serve" ? undefined : kept.before(input, init?.signal);
+    if (held !== undefined) {
+      sayWait(kept.named(input));
+      await held;
+    }
+    const response = await io.fetch(input, init);
+    const noting = kept.after(input, response);
+    if (noting !== undefined) {
+      await noting;
+    }
+    return response;
+  };
+  const asOften = askingAgain((input, init) => io.fetch(input, init), kept, sayWait);
+  const seeing =
+    (ask: FetchLike): FetchLike =>
+    async (input, init) => {
+      const response = await ask(input, init);
       seen.version = response.headers.get(VERSION_HEADER) ?? seen.version;
       seen.range = response.headers.get(CLIENT_RANGE_HEADER) ?? seen.range;
       if (!response.ok) {
@@ -12225,7 +12297,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         (name === "serve" || response.status === 426 ? undefined : consoleRefusal(io, seen)) ??
         response
       );
-    },
+    };
+  const watched: CliIo = {
+    ...io,
+    consoleVersion: () => seen.version,
+    fetch: seeing(asOne),
+    fetchPatiently: seeing(asOften),
+    askAgainAt: (address) => kept.named(address),
   };
   try {
     if (name === "--version" || name === "-v" || name === "version") {

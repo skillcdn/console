@@ -1,11 +1,14 @@
-import { retryAfterOf } from "../client.js";
+import { ApiError, type FetchLike, retryAfterOf } from "../client.js";
 import { VERSION_HEADER } from "../compat.js";
 import { restErrorSchema } from "../schemas.js";
 
 // What a run of the command keeps of a console that refused a request as one too many (`429`
 // with `retry-after`, ADR-0366): the moment the console named. Until then this run asks that
-// console nothing more. A command that asks once says when to try again and ends; a runner goes
-// on after a refusal, and whatever its own pauses are, it waits that long and no shorter.
+// console nothing more. A command that asks once says when to try again and ends. Whoever goes
+// on after a refusal, a runner, a setup, a wait for a person, waits that long and no shorter, and
+// asks again what was refused (`askingAgain`): nothing was done of it, and it says nothing of
+// what was asked. To take it for an answer loses what the answer would have said: a sign-in its
+// person has just approved, a picture, the files of a message.
 //
 // Only that refusal is kept, by its code (`request.limited`) on an answer that says the console's
 // version, as every answer of its API does. A bound on one kind of request, such as the wakes an
@@ -17,6 +20,13 @@ const LIMITED = "request.limited";
 
 /** How often a wait is looked at again before it is let go: a clock that stands still ends no run. */
 const ROUNDS_AT_MOST = 100;
+
+/** How often the same request is asked again, each time when the console said, before its refusal is said. */
+const ASKED_AGAIN_AT_MOST = 20;
+
+/** Whether what went wrong is that refusal: one request too many just then, and nothing of what was asked. */
+export const wasOneTooMany = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === LIMITED;
 
 export interface RetryAfterClock {
   readonly now: () => number;
@@ -32,8 +42,12 @@ export interface RetryAfterClock {
 export interface KeptRetryAfter {
   /** Waits until the console at this address may be asked again; nothing where none said to wait. */
   before(address: string, signal?: AbortSignal | null | undefined): Promise<void> | undefined;
-  /** Keeps what a refusal of the console says of when to ask again; the answer is left to be read. */
-  after(address: string, answer: Response): Promise<void> | undefined;
+  /** Whether a moment this console named is still to come. */
+  holds(address: string): boolean;
+  /** Keeps what a refusal of the console says of when to ask again, and whether the answer was one; it is left to be read. */
+  after(address: string, answer: Response): Promise<boolean> | undefined;
+  /** The moment the console at this address last named, over or not; nothing where it never named one. */
+  named(address: string): number | undefined;
 }
 
 /** Ends when the signal does; `forget` takes what listens for it off again. */
@@ -59,8 +73,9 @@ const originOf = (address: string): string | undefined => {
 };
 
 export function keepingRetryAfter(clock: RetryAfterClock): KeptRetryAfter {
-  /** The moment each console named, by its origin. */
+  /** The moment each console named, by its origin: while it is to come, and the last one whenever it was. */
   const until = new Map<string, number>();
+  const last = new Map<string, number>();
 
   const waited = async (origin: string, signal: AbortSignal | null | undefined): Promise<void> => {
     for (let round = 0; round < ROUNDS_AT_MOST; round += 1) {
@@ -82,11 +97,15 @@ export function keepingRetryAfter(clock: RetryAfterClock): KeptRetryAfter {
     }
   };
 
-  const noted = async (origin: string, seconds: number, copy: Response): Promise<void> => {
+  const noted = async (origin: string, seconds: number, copy: Response): Promise<boolean> => {
     const said = restErrorSchema.safeParse(await copy.json().catch(() => undefined));
-    if (said.success && said.data.error.code === LIMITED) {
-      until.set(origin, Math.max(until.get(origin) ?? 0, clock.now() + seconds * 1000));
+    if (!said.success || said.data.error.code !== LIMITED) {
+      return false;
     }
+    const moment = Math.max(until.get(origin) ?? 0, clock.now() + seconds * 1000);
+    until.set(origin, moment);
+    last.set(origin, moment);
+    return true;
   };
 
   return {
@@ -105,5 +124,47 @@ export function keepingRetryAfter(clock: RetryAfterClock): KeptRetryAfter {
         ? undefined
         : noted(origin, seconds, answer.clone());
     },
+    holds(address) {
+      const origin = originOf(address);
+      return origin !== undefined && until.has(origin);
+    },
+    named(address) {
+      const origin = originOf(address);
+      return origin === undefined ? undefined : last.get(origin);
+    },
+  };
+}
+
+/**
+ * A `fetch` for whoever goes on after a refusal: it asks the console nothing sooner than the
+ * console said, and asks again, then, what was refused as one too many. The wait ends with the
+ * signal of whoever asked, and a console that refuses the same request time after time is
+ * believed in the end: the refusal is answered.
+ */
+export function askingAgain(
+  ask: FetchLike,
+  kept: KeptRetryAfter,
+  /** Told the moment a request that was refused is asked again. */
+  onWait?: ((moment: number | undefined) => void) | undefined,
+): FetchLike {
+  return async (input, init) => {
+    for (let tries = 0; ; tries += 1) {
+      const held = kept.before(input, init?.signal);
+      if (held !== undefined) {
+        await held;
+      }
+      const answer = await ask(input, init);
+      if ((await kept.after(input, answer)) !== true || tries >= ASKED_AGAIN_AT_MOST) {
+        return answer;
+      }
+      onWait?.(kept.named(input));
+      await kept.before(input, init?.signal);
+      if (kept.holds(input)) {
+        // The wait was ended before its time, by the signal or by whoever keeps the clock.
+        return answer;
+      }
+      // Let go of, unread: the same is asked again.
+      await answer.body?.cancel().catch(() => undefined);
+    }
   };
 }

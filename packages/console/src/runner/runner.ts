@@ -175,6 +175,8 @@ export const BATCH_MS = 1000;
 export const PICTURE_MS = 60_000;
 /** How many times a picture is sent that did not reach a console which answers everything else. */
 const PICTURE_TRIES = 3;
+/** How often a picture is handed in again after a wait the console asked for, before it is let go. */
+const PICTURE_HELD_BACK_AT_MOST = 20;
 /** How many pictures the console did not take the runner remembers, the oldest forgotten first. */
 const MAX_PICTURES_NOT_TAKEN = 256;
 /** How long what arrives by itself waits after the agent could not go on: at first, and at most, twice as long after each try that ends the same way. */
@@ -484,6 +486,12 @@ export interface RunnerOptions {
         version: string,
       ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly why: string }>)
     | undefined;
+  /**
+   * The moment the console last said to ask it nothing before (ADR-0366), whether it is over or
+   * not; nothing where it never said one. Every request waits for it (`askingAgain`), and what the
+   * runner gives a time of its own is given that time from then on. Left out, none is known.
+   */
+  readonly askAgainAt?: (() => number | undefined) | undefined;
   /**
    * The console's version, as its last answer said it (ADR-0025); nothing where none said one.
    * Left out, the runner says nothing to its agent of a newer command (ADR-0182).
@@ -1815,7 +1823,9 @@ export function createRunner(options: RunnerOptions): Runner {
    * nothing where it is let go, with a line that says why in the console's own words where it
    * gave any. It waits as long as the runner waits for a picture and no longer. A picture the
    * console did not take as it is, is not sent again. One that did not reach a console which
-   * is away is thrown back, and goes with the next batch.
+   * is away is thrown back, and goes with the next batch. One request too many in a short time
+   * (`request.limited`) says nothing of the picture: it is handed in when the console said, and
+   * that wait is no part of the time a picture has.
    */
   const handIn = async (target: OpenSession, picture: Picture): Promise<string | undefined> => {
     const about = `a picture of session ${target.id}`;
@@ -1832,20 +1842,41 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     const ended = "the session ended before the console took it";
     const within = `within ${timing.pictureMs / 1000} seconds`;
+    let heldBack = 0;
     for (let tries = 1; ; tries += 1) {
       if (target.cut === true) {
         return lost(ended);
       }
       const given = new AbortController();
+      target.uploading = given;
+      // The console said when to ask it again: the picture's own time begins then.
+      const named = options.askAgainAt?.();
+      if (named !== undefined && named > options.now()) {
+        await pause(named - options.now(), given.signal);
+      }
       let late = false;
       const timer = setTimeout(() => {
         late = true;
         given.abort();
       }, timing.pictureMs);
-      target.uploading = given;
       try {
         return (await client.uploadTranscriptFile(target.id, picture, given.signal)).id;
       } catch (error) {
+        const limited = error instanceof ApiError && error.code === "request.limited";
+        if (
+          (limited || (late && options.askAgainAt?.() !== named)) &&
+          heldBack < PICTURE_HELD_BACK_AT_MOST
+        ) {
+          // Refused as one too many, or the time went by in a wait the console asked for
+          // meanwhile: no word on the picture, which goes again and has its whole time.
+          clearTimeout(timer);
+          heldBack += 1;
+          tries -= 1;
+          if (limited && error.retryAfter !== undefined && options.askAgainAt === undefined) {
+            await pause(error.retryAfter * 1000, given.signal);
+          }
+          continue;
+        }
         if (late) {
           remember(picture, within);
           return lost(`the console did not take it ${within}`);
@@ -1883,7 +1914,10 @@ export function createRunner(options: RunnerOptions): Runner {
         // The console's own refusal. What it says of the request, or of the picture's bytes
         // that it cannot read to their end (ADR-0281), is so of the picture whenever it is
         // sent; what it says of the session or of the minute is not.
-        if (error.code.startsWith("request.") || error.code === "file.unreadable_picture") {
+        if (
+          (error.code.startsWith("request.") && !limited) ||
+          error.code === "file.unreadable_picture"
+        ) {
           remember(picture, error.code);
         }
         return lost(

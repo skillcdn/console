@@ -1,6 +1,7 @@
 import { type AgentSettings, restAgentSettingsSchema } from "../agent-settings.js";
 import { ApiError, type ConsoleClient } from "../client.js";
 import { movedKeysOf, movedSettingsOf, type RunnerConfig } from "../runner/config.js";
+import { wasOneTooMany } from "./retry-after.js";
 
 // What a runner runs with of its account's settings (ADR-0385, docs/specs/runner/settings.md):
 // the console keeps them, and the runner asks for them as it starts and whenever the console
@@ -110,10 +111,13 @@ const keptOf = (text: string | undefined): SettingsAt | undefined => {
     : undefined;
 };
 
-/** Whether the console could not be asked at all: no answer, one that is none, or its own failure. */
+/** Whether the console could not be asked at all: no answer, one that is none, its own failure, or one request too many just then. */
 const unasked = (error: unknown): boolean =>
   error instanceof ApiError &&
-  (error.status === 0 || error.status >= 500 || error.code === "invalid_response");
+  (error.status === 0 ||
+    error.status >= 500 ||
+    error.code === "invalid_response" ||
+    wasOneTooMany(error));
 
 const names = (keys: readonly string[]): string => keys.join(", ");
 

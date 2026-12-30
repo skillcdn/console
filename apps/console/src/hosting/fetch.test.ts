@@ -46,7 +46,7 @@ describe("a fetch that never leaves the process", () => {
     await expect(ask("https://console.test/", { signal: listening.signal })).rejects.toThrow();
   });
 
-  it("asks nothing sooner than the console said, where it refused one too many", async () => {
+  it("asks nothing sooner than the console said, where it refused one too many, and asks that again then", async () => {
     let at = 1000;
     const asked: number[] = [];
     const answers = [
@@ -57,7 +57,7 @@ describe("a fetch that never leaves the process", () => {
       Response.json("first"),
       Response.json("second"),
     ];
-    const ask = noSooner(
+    const { fetch: ask, named } = noSooner(
       inProcessFetch(async () => {
         asked.push(at);
         return answers.shift() ?? Response.error();
@@ -69,12 +69,15 @@ describe("a fetch that never leaves the process", () => {
         },
       },
     );
-    const refused = await ask("https://console.test/api/v1/x");
-    // The refusal is the asker's to read, as any answer is.
-    expect(await refused.json()).toMatchObject({ error: { code: "request.limited" } });
-    expect(await (await ask("https://console.test/api/v1/y")).json()).toBe("first");
-    expect(await (await ask("https://console.test/api/v1/z")).json()).toBe("second");
-    expect(asked).toEqual([1000, 8000, 8000]);
+    expect(named("https://console.test")).toBeUndefined();
+    // Two at once: what was refused is asked again, and the other waits as long.
+    const answered = await Promise.all(
+      ["x", "y"].map(async (name) => (await ask(`https://console.test/api/v1/${name}`)).json()),
+    );
+    expect(answered.sort()).toEqual(["first", "second"]);
+    expect(asked).toEqual([1000, 1000, 8000]);
+    // Known after it is over, for what the runner counts by the clock while it waits.
+    expect(named("https://console.test")).toBe(8000);
   });
 
   it("knows when an answer is over: read whole, let go of, failed, or with no body", async () => {

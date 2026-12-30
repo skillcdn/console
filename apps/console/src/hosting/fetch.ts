@@ -1,5 +1,6 @@
 import type { FetchLike } from "@skillcdn/console/api";
 import {
+  askingAgain,
   keepingRetryAfter,
   type RetryAfterClock,
   type RunnerOptions,
@@ -34,17 +35,17 @@ export function inProcessFetch(handle: (request: Request) => Promise<Response>):
 
 /**
  * The same `fetch` for one run of an account, which asks the console nothing sooner than the
- * console said: what an account asks here is counted where its workspace's set names `protect`
- * (ADR-0366), as what a machine's runner asks is, and a run goes on after a refusal.
+ * console said, and asks again then: what an account asks here is counted where its workspace's
+ * set names `protect` (ADR-0366), as what a machine's runner asks is, and a run goes on after a
+ * refusal. `named` is the moment the console last said to wait until, for what the runner counts
+ * by the clock while it waits.
  */
-export function noSooner(ask: FetchLike, clock: RetryAfterClock): FetchLike {
+export function noSooner(
+  ask: FetchLike,
+  clock: RetryAfterClock,
+): { readonly fetch: FetchLike; readonly named: (address: string) => number | undefined } {
   const kept = keepingRetryAfter(clock);
-  return async (input, init) => {
-    await kept.before(input, init?.signal);
-    const response = await ask(input, init);
-    await kept.after(input, response);
-    return response;
-  };
+  return { fetch: askingAgain(ask, kept), named: (address) => kept.named(address) };
 }
 
 /**

@@ -3,7 +3,12 @@
 // against a console. The command's `console runner` is made of the same.
 
 // What a runner keeps to of a console that said when to ask again (ADR-0366), for a host's `fetch`.
-export { keepingRetryAfter, type RetryAfterClock } from "./cli/retry-after.js";
+export {
+  askingAgain,
+  type KeptRetryAfter,
+  keepingRetryAfter,
+  type RetryAfterClock,
+} from "./cli/retry-after.js";
 // What a runner keeps between two runs, read back as data: for a host that keeps it itself.
 export { keptBySourceOf, runnerStateOf } from "./cli/runner-files.js";
 export { acpMode, createAcpDriver } from "./runner/acp.js";

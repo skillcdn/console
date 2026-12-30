@@ -644,6 +644,8 @@ export interface Over {
   installAgainMs?: number;
   /** The console's version as its last answer said it; a runner that is told none where left out. */
   consoleVersion?: () => string | undefined;
+  /** The moment the console last said to ask it nothing before (ADR-0366); a runner that knows of none where left out. */
+  askAgainAt?: () => number | undefined;
   /** The version of the package the runner runs from; 0.5.0 where left out. */
   version?: string;
   /** What keeps the runner, as it was found when it started (ADR-0292); nothing said where left out. */
@@ -731,6 +733,7 @@ function start(over: Over) {
     updateCommand: over.updateCommand,
     install: over.install,
     consoleVersion: over.consoleVersion,
+    askAgainAt: over.askAgainAt,
     reconfigured: over.reconfigured,
     now: over.now ?? (() => Date.now()),
     booted: over.booted,

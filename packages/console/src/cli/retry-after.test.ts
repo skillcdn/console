@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepingRetryAfter } from "./retry-after.js";
+import { askingAgain, keepingRetryAfter } from "./retry-after.js";
 
 // What a run of the command keeps of a console that said when to ask again (ADR-0366), by a
 // clock the test moves.
@@ -38,6 +38,94 @@ function clockOf(early?: number) {
     },
   };
 }
+
+describe("whoever goes on after a refusal", () => {
+  const answered = (body = "{}") => new Response(body, { headers: { "console-version": "0.9.0" } });
+
+  it("asks the same again when the console said, and is answered what was asked", async () => {
+    const clock = clockOf();
+    const asked: (readonly [string, RequestInit | undefined])[] = [];
+    const answers = [limited("7"), limited("3"), answered('{"id":"1"}')];
+    const waits: (number | undefined)[] = [];
+    const ask = askingAgain(
+      async (input, init) => {
+        asked.push([input, init]);
+        return answers.shift() ?? answered();
+      },
+      keepingRetryAfter(clock),
+      (moment) => waits.push(moment),
+    );
+    const init = { method: "POST", body: "a picture" };
+    expect(await (await ask(CONSOLE, init)).json()).toEqual({ id: "1" });
+    expect(asked).toEqual([
+      [CONSOLE, init],
+      [CONSOLE, init],
+      [CONSOLE, init],
+    ]);
+    expect(clock.slept).toEqual([7000, 3000]);
+    // Whoever says it is told until when, each time before the wait.
+    expect(waits).toEqual([8000, 11_000]);
+  });
+
+  it("answers any other refusal as it came, and asks nothing twice for it", async () => {
+    const clock = clockOf();
+    let asked = 0;
+    const kept = keepingRetryAfter(clock);
+    for (const refusal of [
+      limited("7", "0.9.0", "signal.too_many"),
+      limited("7", null),
+      limited(undefined),
+      limited("7", "0.9.0", "request.invalid", 400),
+    ]) {
+      const ask = askingAgain(async () => {
+        asked += 1;
+        return refusal;
+      }, kept);
+      expect(await ask(CONSOLE)).toBe(refusal);
+    }
+    expect(asked).toBe(4);
+    expect(clock.slept).toEqual([]);
+  });
+
+  it("believes a console that refuses the same request time after time", async () => {
+    const clock = clockOf();
+    let asked = 0;
+    const ask = askingAgain(async () => {
+      asked += 1;
+      return limited("2");
+    }, keepingRetryAfter(clock));
+    expect((await ask(CONSOLE)).status).toBe(429);
+    // Once, and twenty times again.
+    expect(asked).toBe(21);
+  });
+
+  it("ends the wait with the signal of whoever asked, and answers the refusal", async () => {
+    const given = new AbortController();
+    let asked = 0;
+    const kept = keepingRetryAfter({ now: () => 1000, sleep: () => new Promise(() => undefined) });
+    const ask = askingAgain(async () => {
+      asked += 1;
+      return limited("60");
+    }, kept);
+    const waiting = ask(CONSOLE, { signal: given.signal });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    given.abort();
+    expect((await waiting).status).toBe(429);
+    expect(asked).toBe(1);
+  });
+
+  it("knows the moment the console last named after it is over, for what is given a time of its own", async () => {
+    const clock = clockOf();
+    const kept = keepingRetryAfter(clock);
+    expect(kept.named(CONSOLE)).toBeUndefined();
+    await kept.after(CONSOLE, limited("7"));
+    expect(kept.holds(CONSOLE)).toBe(true);
+    await kept.before(CONSOLE);
+    expect(kept.holds(CONSOLE)).toBe(false);
+    expect(kept.named("https://console.test/another")).toBe(8000);
+    expect(kept.named("https://elsewhere.test/")).toBeUndefined();
+  });
+});
 
 describe("what a console said of when to ask again", () => {
   it("is waited for before the next request to that console, and not a moment less", async () => {
