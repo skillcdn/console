@@ -39,7 +39,7 @@ An earlier install may be there though its folder was deleted, where it was not 
 The script says which folder it is of, and three ways on; the person chooses:
 
 - **Going on with that one:** its own script, in its folder, and nothing of this one's.
-- **A second one beside it:** the line with `--name console-2 --port 11299`.
+- **A second one beside it:** the line it prints with `--name` and `--port`, which names what is free here: `--name console-2 --port 11299` for the first.
   The name is said this once, and the port is then the one of every later address.
 - **Giving that one up:** the `docker compose -p skillcdn-console down -v` it prints, which deletes that board with everything on it: on their word alone.
   Then step 2 is run again.

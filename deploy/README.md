@@ -293,9 +293,11 @@ It writes `deploy/.env` with a database password of its own making, readable by 
 It takes no secret as an argument and prints none.
 
 Docker knows the installation by a name and not by its folder: `skillcdn-console`, the project of `compose.yaml`, in every checkout alike.
-Where the host has an installation of that name already, whose database the settings beside this script do not open, the script stops before it pulls, writes or starts anything: compose would put this folder's containers in the place of that one's, on its database, and neither would run.
-It names the folder the other one is of, and three ways on: that folder's own script; a second console, `deploy/install.sh --name console-2 --port 11299`; or that one given up, with the command that deletes its containers and its database.
-A folder that was moved goes on where it is, since its settings open the database.
+Where the host has an installation of that name already, another folder's, whose database this folder's password does not open, the script stops before it pulls, writes or starts anything: compose would put this folder's containers in the place of that one's, on its database, and neither would run.
+It names the folder the other one is of, and three ways on: that folder's own script; a second console, under a name and a port that are free on the host, such as `deploy/install.sh --name console-2 --port 11299`; or that one given up, with the command that deletes its containers and its database.
+`restore.sh` asks the same first, and names no way to give a board up.
+The password is the one compose would use, the shell's before the file's: a folder that was moved goes on where it is, and so does an installation made by hand, whose containers are this folder's own whether or not its password is told here.
+Where the script writes the first settings of one made by hand, it keeps that password in them.
 The name is said once: it is kept in the settings as `COMPOSE_PROJECT_NAME`, by which `docker compose` goes in that folder too, and an installation keeps the one it first ran under.
 In one browser, two consoles at `127.0.0.1` share the session cookie whatever their ports are, so signing in at one signs that browser out of the other.
 

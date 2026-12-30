@@ -245,20 +245,43 @@ containers() {
   docker ps -aq "${only[@]}" 2>/dev/null || true
 }
 
-# Whether the settings beside this script are those the database of a name was made with: "yes"
-# where their password opens it, or, where it does not run, where its container was made with
-# it; "no" where it is refused, or there is none; nothing where neither can be told. A database
-# keeps the password of its first start, so this holds where the folder was moved, and where
-# another folder's containers took the place of this one's. The password goes in the
-# environment, and is no argument.
+# The folder the containers of a name were made from: this one where any of them was, by however
+# its path is spelled, a link or a drive's letter, else another's, or nothing where docker does
+# not say.
+folder_of() {
+  local id one other=""
+  for id in $(containers "$1"); do
+    one=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null | tr -d '\r' || true)
+    [ -n "$one" ] || continue
+    if [ "$one" -ef "$here" ]; then
+      other=$here
+      break
+    fi
+    other=${other:-$one}
+  done
+  printf '%s\n' "$other"
+}
+
+# The password compose would hand the database from here, or nothing where it cannot be told. It
+# is asked of compose: the shell's goes before the file's, as in the installation made by hand,
+# and a line of the file may have quotes or a comment. What compose prints doubles each $, and a
+# value with a backslash is one no address of a database holds as it is.
+password_here() {
+  (cd "$here" && docker compose config --format json postgres </dev/null 2>/dev/null) | tr -d '\r' |
+    sed -nE 's/^.*"POSTGRES_PASSWORD": *"(([^"\\]|\\.)*)".*$/\1/p' | head -n 1 |
+    sed -e 's/\$\$/$/g' -e 's/\\u0026/\&/g' -e 's/\\u003c/</g' -e 's/\\u003e/>/g' -e '/\\/d' || true
+}
+
+# Whether this folder's password is the one the database of a name was made with: "yes" where it
+# opens it, or, where the database does not run, where its container was made with it; "no"
+# where it is refused; nothing where neither can be told. A database keeps the password of its
+# first start, so this holds where the folder was moved, and where another folder's containers
+# took the place of this one's. The password goes in the environment, and is no argument.
 these_settings_open() {
   local box said
   local -x PGPASSWORD
-  PGPASSWORD=$(setting POSTGRES_PASSWORD)
-  if [ -z "$PGPASSWORD" ]; then
-    echo no
-    return 0
-  fi
+  PGPASSWORD=$(password_here)
+  [ -n "$PGPASSWORD" ] || return 0
   box=$(containers "$1" postgres | head -n 1 || true)
   [ -n "$box" ] || return 0
   # By the container's own address: on its loopback PostgreSQL asks for no password.
@@ -268,50 +291,68 @@ these_settings_open() {
   fi
   case "$said" in
     *"password authentication failed"*) echo no ;;
-    *)
-      if docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$box" 2>/dev/null | tr -d '\r' | grep -xF "POSTGRES_PASSWORD=$PGPASSWORD" >/dev/null; then
-        echo yes
-      fi
-      ;;
+    *) [ "$(password_of "$box")" != "$PGPASSWORD" ] || echo yes ;;
   esac
+}
+
+# The password a container of the database was made with, or nothing.
+password_of() {
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^POSTGRES_PASSWORD=//p' | head -n 1 || true
+}
+
+# The number of a second console that is free here: docker has nothing of the name console-<number>,
+# and no container that runs publishes the port that goes with it, 11299 with 2.
+free_number() {
+  local number=2
+  while [ "$number" -lt 100 ] && [ -n "$(
+    containers "console-$number"
+    docker volume ls -q --filter "label=com.docker.compose.project=console-$number" 2>/dev/null
+    docker ps -q --filter "publish=$((11099 + number * 100))" 2>/dev/null
+  )" ]; do
+    number=$((number + 1))
+  done
+  echo "$number"
 }
 
 # Stops where docker has another installation of this one's name on this host (ADR-0171): compose
 # would put this folder's containers in the place of that one's, on its database, which these
 # settings do not open, and neither console would run. Before anything is pulled, written or
-# started.
+# started. What cannot be told stops nothing: an installation made by hand keeps its password
+# where only its operator knows.
 not_anothers() {
-  local project=$1 folder="" volume opens id one line others="" i
+  local project=$1 folder volume="" line others="" i number
   [ -n "$project" ] || return 0
-  opens=$(these_settings_open "$project")
-  [ "$opens" != yes ] || return 0
-  for id in $(containers "$project"); do
-    one=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null | tr -d '\r' || true)
-    # The same folder by another spelling, a link or a drive's letter, is this one.
-    if [ -n "$one" ] && ! [ "$one" -ef "$here" ]; then
-      folder=$one
-      break
-    fi
-  done
-  volume=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.volume=postgres-data 2>/dev/null | head -n 1 || true)
+  [ "$(these_settings_open "$project")" != yes ] || return 0
+  folder=$(folder_of "$project")
+  [ "$folder" != "$here" ] || return 0
   if [ -n "$folder" ]; then
     line="docker has a console called $project on this host already, and it is another folder's: $folder"
-  elif [ -n "$volume" ] && [ "$opens" = no ]; then
-    line="docker has the database of a console called $project on this host already ($volume), and this folder does not hold the settings it was made with, whose password alone opens it"
   else
-    return 0
+    # Its containers are gone and its database is not: a first run, which would make a password
+    # of its own, does not open it.
+    if ! $whose && [ ! -f "$env_file" ] && [ -z "${POSTGRES_PASSWORD:-}" ]; then
+      volume=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.volume=postgres-data 2>/dev/null | head -n 1 || true)
+    fi
+    [ -n "$volume" ] || return 0
+    line="docker has the database of a console called $project on this host already ($volume), and this folder has no settings: its password, which alone opens it, is in neither a .env beside this script nor the environment"
   fi
-  # What this run was told goes on being said, but for the name and the port of before, and for
-  # what only looks, as restore.sh asks it.
-  for ((i = 0; i < ${#rest[@]}; i += 1)); do
-    case "${rest[i]}" in
-      --name | --port) i=$((i + 1)) ;;
-      --whose) ;;
-      *) others="$others $(printf '%q' "${rest[i]}")" ;;
-    esac
-  done
+  number=$(free_number)
   {
     echo "install: $line"
+    # restore.sh, which asks this first, came to bring a board back: it is told of no way to give
+    # one up.
+    if $whose; then
+      echo "  Nothing was changed. A restore from here would put the backup in the place of that console's board."
+      if [ -f "$folder/restore.sh" ]; then
+        echo "  To restore that one's board, run the script of its own folder, with the backup:"
+        echo "    bash $(printf '%q' "$folder/restore.sh")"
+      else
+        echo "  To restore that one's board, run restore.sh in the folder it was made in, or put that folder's .env beside this script and run this again."
+      fi
+      echo "  To restore into a second console beside it, make that one here first, with a name and a port of its own, and run this again:"
+      echo "    $me --name console-$number --port $((11099 + number * 100))"
+      exit 1
+    fi
     echo "  Nothing was changed. Begun from here, this console would take the place of that one on its database, and neither would run."
     if [ -n "$folder" ] && [ -f "$folder/install.sh" ]; then
       echo "  To go on with that one, run its own script:"
@@ -319,8 +360,15 @@ not_anothers() {
     else
       echo "  To go on with that one, run the script of the folder it was made in, or put that folder's .env beside this script and run this again."
     fi
+    # What this run was told goes on being said, but for the name and the port of before.
+    for ((i = 0; i < ${#rest[@]}; i += 1)); do
+      case "${rest[i]}" in
+        --name | --port) i=$((i + 1)) ;;
+        *) others="$others $(printf '%q' "${rest[i]}")" ;;
+      esac
+    done
     echo "  To have a second console beside it, give this one a name and a port of its own:"
-    echo "    $me$others --name console-2 --port 11299"
+    echo "    $me$others --name console-$number --port $((11099 + number * 100))"
     echo "  To give that one up: this deletes its containers and its database, with everything on its board, and nothing brings it back:"
     echo "    docker compose -p $project down -v"
   } >&2
@@ -329,8 +377,10 @@ not_anothers() {
 
 if [ -n "$name" ] && [ "$name" != "$named_here" ]; then
   # A name is an installation's from its first start: under another, compose would begin an
-  # empty database, and what is on the board would seem gone.
-  if [ -n "$(setting CONSOLE_IMAGE)" ] && ! grep -qxF "$not_yet" "$env_file" && [ "$(these_settings_open "$named_here")" != no ]; then
+  # empty database, and what is on the board would seem gone. One made by hand is told by its
+  # containers, since no run of this script wrote its settings.
+  if [ "$(these_settings_open "$named_here")" != no ] &&
+    { { [ -n "$(setting CONSOLE_IMAGE)" ] && ! grep -qxF "$not_yet" "$env_file"; } || [ "$(folder_of "$named_here")" = "$here" ]; }; then
     fail "the console of this folder is called $named_here, and keeps that name: a second console is made in a folder of its own, with --name there. Nothing was changed"
   fi
   export COMPOSE_PROJECT_NAME=$name
@@ -776,6 +826,21 @@ if $verify && ! $offline; then
   echo "the release workflow of $source_repo built it (checked with $verified)"
 fi
 
+# The password of a first settings file. Where compose has one already it is kept, since it is the
+# database's: the shell's, else the one this folder's own database was made with by hand. Else
+# one is made here.
+first_password() {
+  local made=${POSTGRES_PASSWORD:-}
+  if [ -z "$made" ] && [ "$(folder_of "$named_here")" = "$here" ]; then
+    made=$(password_of "$(containers "$named_here" postgres | head -n 1)")
+  fi
+  case "$made" in
+    "") secret ;;
+    *[!0-9a-zA-Z._~-]*) printf "'%s'" "$(printf '%s' "$made" | sed "s/'/\\\\'/g")" ;;
+    *) printf '%s' "$made" ;;
+  esac
+}
+
 # The settings file: made once, readable by its owner alone, and never replaced.
 umask 077
 if [ ! -f "$env_file" ]; then
@@ -794,7 +859,7 @@ if [ ! -f "$env_file" ]; then
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
 EOF
-  set_setting POSTGRES_PASSWORD "$(secret)"
+  set_setting POSTGRES_PASSWORD "$(first_password)"
 else
   echo "keeping the settings of $env_file"
   [ -n "$(setting POSTGRES_PASSWORD)" ] || fail "$env_file sets no POSTGRES_PASSWORD; set one, or move the file away to have one made"

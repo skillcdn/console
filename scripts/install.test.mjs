@@ -64,9 +64,10 @@ after(() => rmSync(root, { recursive: true, force: true }));
 
 // A docker that starts nothing. It writes each call down, answers a pull with a digest made of
 // the name, remembers which release each digest is, and says of an image, and of the console's
-// container, the release its label names, as the images of the releases do. It has an
-// installation of the name in RIG_TAKEN already where one is said: its containers are of the
-// folder RIG_FOLDER, and its database does with a password what RIG_DATABASE says.
+// container, the release its label names, as the images of the releases do. It has installations
+// of the names in RIG_TAKEN already where some are said: their containers are of the folder
+// RIG_FOLDER, and their database opens with RIG_OPENS_WITH, or does with a password what
+// RIG_DATABASE says. Of the password it says what compose does: the shell's, then the file's.
 const DOCKER = `#!/usr/bin/env bash
 echo "docker $*" >>"$RIG_LOG"
 version_of() {
@@ -76,6 +77,9 @@ version_of() {
     *:*) tag=\${ref##*:}; case "$tag" in *[!0-9.]*) echo "\${RIG_MEANS:-}" ;; *) echo "$tag" ;; esac ;;
   esac
 }
+name=$(printf '%s ' "$*" | sed -n 's/.*project=\\([^ ]*\\) .*/\\1/p')
+taken=
+case " \${RIG_TAKEN:-} " in *" $name "*) taken=$name ;; esac
 case "$1 \${2:-}" in
   "pull "*)
     digest=sha256:$(printf '%064x' "$(printf '%s' "$2" | cksum | cut -d' ' -f1)")
@@ -101,9 +105,15 @@ case "$1 \${2:-}" in
       *Health*) echo "\${RIG_HEALTH:-healthy}" ;;
       *) [ -n "\${RIG_NO_LABEL:-}" ] || echo "\${RIG_RUNS:-}" ;;
     esac ;;
-  "ps -aq") [ -z "\${RIG_FOLDER:-}" ] || case " $* " in *"project=\$RIG_TAKEN "*) echo box ;; esac ;;
-  "volume ls") [ -z "\${RIG_TAKEN:-}" ] || case " $* " in *"project=\$RIG_TAKEN "*) echo "\${RIG_TAKEN}_postgres-data" ;; esac ;;
+  "ps -aq") [ -z "$taken" ] || [ -z "\${RIG_FOLDER:-}" ] || echo box ;;
+  "ps -q") case " \${RIG_PORTS:-} " in *" \${4#publish=} "*) echo box ;; esac ;;
+  "volume ls") [ -z "$taken" ] || echo "\${taken}_postgres-data" ;;
+  "compose config")
+    line=$(sed -nE 's/^(export )?POSTGRES_PASSWORD *= *//p' .env 2>/dev/null | tail -n 1 | sed -E "s/ +#.*$//; s/^(['\\"])(.*)['\\"]$/\\2/")
+    [ -n "\${POSTGRES_PASSWORD:-$line}" ] || { echo "required variable POSTGRES_PASSWORD is missing a value" >&2; exit 1; }
+    printf '{\n  "services": {\n        "POSTGRES_PASSWORD": "%s",\n' "$(printf '%s' "\${POSTGRES_PASSWORD:-$line}" | sed 's/\\$/$$/g; s/&/\\\\u0026/g')" ;;
   "exec -e")
+    [ -z "\${RIG_OPENS_WITH:-}" ] || { [ "$PGPASSWORD" = "$RIG_OPENS_WITH" ] && RIG_DATABASE=opens || RIG_DATABASE=refuses; }
     case "\${RIG_DATABASE:-}" in
       opens) echo 1 ;;
       refuses) echo 'psql: error: FATAL:  password authentication failed for user "console"' >&2; exit 2 ;;
@@ -885,7 +895,9 @@ describe("install.sh, beside another installation on the host", { concurrency: 8
     assert.equal(stopped.status, 1, stopped.said);
     assert.equal(existsSync(`${folder}/deploy/.env`) ? settingsOf(folder) : null, had);
     for (const what of ["pull", "build", "load", "run", "compose"]) {
-      const calls = asked(folder, what).filter((line) => line !== "docker compose version");
+      const calls = asked(folder, what).filter(
+        (line) => !/^docker compose (version|config --format json postgres)$/.test(line),
+      );
       assert.deepEqual(calls, [], what);
     }
     return stopped.said.trim().split("\n");
@@ -924,10 +936,10 @@ describe("install.sh, beside another installation on the host", { concurrency: 8
     assert.match(gone[0], /another folder's: \S+\/deleted\/deploy$/);
     assert.doesNotMatch(gone.join("\n"), /deleted\/deploy\/install\.sh/);
     assert.match(gone.join("\n"), /put that folder's \.env beside this script/);
-    // The volume alone, after the containers were taken away: its password is in no file here.
+    // The volume alone, after the containers were taken away: its password is nowhere here.
     const volume = await refused(installed("volume", "0.9.0", null), []);
     assert.match(volume[0], new RegExp(`the database of a console called ${NAME} .*postgres-data`));
-    assert.match(volume[0], /does not hold the settings it was made with/);
+    assert.match(volume[0], /this folder has no settings: its password, .* is in neither/);
     // Settings that were written for another database open this one as little.
     const settled = await refused(installed("settled", "0.9.0"), [], {
       RIG_FOLDER: `${root}/deleted/deploy`,
@@ -995,27 +1007,134 @@ describe("install.sh, beside another installation on the host", { concurrency: 8
     assert.equal(started(folder).length, 2);
   });
 
-  test("a restore is made on no other folder's board, and says the same ways on", async () => {
-    const folder = installed("restoring", "0.9.0");
+  /** An installation with restore.sh and a backup beside its script. */
+  function restoring(name, image) {
+    const folder = installed(name, "0.9.0", image);
     copyFileSync(join(SCRIPT, "../restore.sh"), `${folder}/deploy/restore.sh`);
     mkdirSync(`${folder}/deploy/backup`);
     for (const file of ["console-backup.dump", "console-backup-roles.sql"]) {
       writeFileSync(`${folder}/deploy/backup/${file}`, "rows\n");
     }
+    return folder;
+  }
+
+  test("a restore is made on no other folder's board, and is told of no way to give a board up", async () => {
+    const first = `${restoring("first of two")}/deploy`;
+    const folder = restoring("restoring");
     const stopped = await shell(folder, ["./restore.sh", "backup"], {
       RIG_TAKEN: NAME,
-      RIG_FOLDER: `${root}/first/deploy`,
+      RIG_FOLDER: first,
       RIG_DATABASE: "refuses",
     });
     assert.equal(stopped.status, 1, stopped.said);
     assert.match(stopped.said, /^install: docker has a console called skillcdn-console/);
     assert.match(stopped.said, /^restore: nothing was changed$/m);
     // The way to a second console installs one: it is no line that only looks, as this asked.
-    assert.match(stopped.said, /^ {4}\S*install\.sh --name console-2 --port 11299$/m);
+    assert.deepEqual(
+      stopped.said.split("\n").filter((line) => line.startsWith("    ")),
+      [
+        `    bash ${first.replaceAll(" ", "\\ ")}/restore.sh`,
+        `    ${/\S*install\.sh(?= --name)/.exec(stopped.said)?.[0]} --name console-2 --port 11299`,
+      ],
+    );
+    assert.doesNotMatch(stopped.said, /down -v|give that one up|deletes/);
     // The one call to its database is the one that was refused.
     assert.deepEqual(
-      asked(folder, "").filter((line) => /^docker (compose (?!version)|exec -i)/.test(line)),
+      asked(folder, "").filter((line) => /^docker (compose (?!version|config)|exec -i)/.test(line)),
       [],
+    );
+  });
+
+  test("an installation made by hand is its folder's own: its password is the shell's, before the file's", async () => {
+    const password = "by-hand";
+    // As README.md makes one: no settings but what signing in needs, or none at all, and the
+    // password exported. Its folder is where docker knows it, or was moved since.
+    for (const [name, where] of [
+      ["by hand", "by hand"],
+      ["by hand moved", "elsewhere"],
+    ]) {
+      const folder = restoring(name, null);
+      const its = {
+        RIG_TAKEN: NAME,
+        RIG_FOLDER: `${root}/${where}/deploy`,
+        RIG_OPENS_WITH: password,
+        POSTGRES_PASSWORD: password,
+      };
+      const restored = await shell(folder, ["./restore.sh", "backup"], its);
+      assert.doesNotMatch(restored.said, /^install:/m);
+      assert.equal(asked(folder, "compose ps").length > 0, true, "the restore went on");
+      // And the script takes it over with the password its database has.
+      const taken = await run(folder, [], its);
+      assert.equal(taken.status, 0, taken.said);
+      assert.match(settingsOf(folder), /^POSTGRES_PASSWORD=by-hand$/m);
+    }
+    // The shell's goes before the file's, both ways.
+    const both = installed("both", "0.9.0");
+    const another = { RIG_TAKEN: NAME, RIG_FOLDER: `${root}/elsewhere/deploy` };
+    const shells = { ...another, POSTGRES_PASSWORD: password };
+    assert.equal((await run(both, ["--whose"], { ...shells, RIG_OPENS_WITH: password })).status, 0);
+    assert.equal((await run(both, ["--whose"], { ...shells, RIG_OPENS_WITH: "rig" })).status, 1);
+  });
+
+  test("the password of the settings is read as compose reads it", async () => {
+    const folder = installed("read", "0.9.0");
+    for (const [line, password] of [
+      ['POSTGRES_PASSWORD="quoted"', "quoted"],
+      ["POSTGRES_PASSWORD='quoted'", "quoted"],
+      ["POSTGRES_PASSWORD=bare # and why", "bare"],
+      ["export POSTGRES_PASSWORD=bare", "bare"],
+      ["POSTGRES_PASSWORD = bare", "bare"],
+      ["POSTGRES_PASSWORD='a$b&c'", "a$b&c"],
+    ]) {
+      writeFileSync(`${folder}/deploy/.env`, `${line}\nCONSOLE_IMAGE=${REGISTRY}:0.9.0\n`);
+      const looked = await run(folder, ["--whose"], {
+        RIG_TAKEN: NAME,
+        RIG_FOLDER: `${root}/elsewhere/deploy`,
+        RIG_OPENS_WITH: password,
+      });
+      assert.deepEqual(looked, { status: 0, said: "" }, line);
+    }
+  });
+
+  test("where the password cannot be told, the containers of this folder are its own, and stop nothing", async () => {
+    // Another shell than the one it was made in: nothing here knows the password.
+    const folder = restoring("another shell", null);
+    const its = { RIG_TAKEN: NAME, RIG_FOLDER: `${folder}/deploy`, RIG_PASSWORD: "by-hand" };
+    assert.deepEqual(await run(folder, ["--whose"], its), { status: 0, said: "" });
+    // It keeps the name its database is under, though no run of the script wrote its settings.
+    const renamed = await run(folder, ["--name", "console-2"], its);
+    assert.equal(renamed.status, 1, renamed.said);
+    assert.match(renamed.said, /is called skillcdn-console, and keeps that name/);
+    // And a first settings file takes the password its database was made with.
+    const taken = await run(folder, [], its);
+    assert.equal(taken.status, 0, taken.said);
+    assert.match(settingsOf(folder), /^POSTGRES_PASSWORD=by-hand$/m);
+    // Refused, as where a password was changed by hand, it is no other folder's all the same.
+    const refusing = { ...its, RIG_DATABASE: "refuses" };
+    assert.deepEqual(await run(folder, ["--whose"], refusing), { status: 0, said: "" });
+    // The volume alone: whose it is cannot be told, and a restore goes on to ask compose.
+    const volume = restoring("volume alone", null);
+    assert.deepEqual(await run(volume, ["--whose"], { RIG_TAKEN: NAME }), { status: 0, said: "" });
+  });
+
+  test("the second console it offers has a name and a port that are free", async () => {
+    const way = (said) => said.find((line) => line.includes("--name"));
+    const taken = {
+      RIG_TAKEN: `${NAME} console-2`,
+      RIG_FOLDER: `${root}/first/deploy`,
+      RIG_DATABASE: "refuses",
+    };
+    // Typed as it was printed for the one before, it is not printed again.
+    const third = installed("third", "0.9.0", null);
+    const args = ["--name", "console-2", "--port", "11299"];
+    assert.equal(
+      way(await refused(third, args, taken)),
+      "    ./install.sh --name console-3 --port 11399",
+    );
+    // A name that is free is no use where its port is not.
+    assert.equal(
+      way(await refused(third, [], { ...taken, RIG_PORTS: "11399" })),
+      "    ./install.sh --name console-4 --port 11499",
     );
   });
 
