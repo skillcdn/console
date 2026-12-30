@@ -12,7 +12,7 @@ import {
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { createDatabase, drizzleOf } from "./db/client.js";
 import { people } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
@@ -365,16 +365,31 @@ describe("an agent account's turns (ADR-0233)", () => {
     expect(whole.conversation).toMatchObject({ from: "compacted", sessions: 2 });
     // The last counted turn ended after the compaction: it says how large the conversation is.
     expect(whole.conversation?.last).toMatchObject({ read: 400, context: 200 });
-    // Every page from and before each turn's moment, a turn or two of it or all: as the whole
-    // read filtered, though it reads from the boundary before it and to the turn's end after it.
+    // Every page from and before each turn's moment that has a turn between them, a turn or two of
+    // it or all: as the whole read filtered, though it reads from the boundary before it and to
+    // the turn's end after it.
     const moments = [undefined, ...whole.items.map((turn) => turn.received)];
     // The pages of one `since` are read side by side: the test is of what each page holds, and
-    // read one after another its hundred and fifty reads took the whole of the test's time on a
-    // machine that was busy.
+    // read one after another they took the whole of the test's time on a machine that was busy.
+    // A third of the connections at the most are at pages of turns, so with the four of a test
+    // file they would stand in line: these have a few more.
+    const roomy = createDatabase({
+      connectionString: h.testDatabase.connectionString,
+      maxConnections: 12,
+      connectTimeoutMs: 60_000,
+    });
+    const reading = createHarness({ ...h.testDatabase, database: roomy }, OPTIONS);
+    onTestFinished(async () => {
+      await reading.close();
+      await roomy.close();
+    });
     const everyPage = async (all: typeof whole, limits: readonly number[]) => {
       for (const since of moments) {
+        const later = moments.filter(
+          (before) => since === undefined || before === undefined || before > since,
+        );
         await Promise.all(
-          moments.flatMap((before) =>
+          later.flatMap((before) =>
             limits.map(async (limit) => {
               const query = [
                 since === undefined ? "" : `since=${encodeURIComponent(since)}`,
@@ -383,7 +398,10 @@ describe("an agent account's turns (ADR-0233)", () => {
               ]
                 .filter((part) => part !== "")
                 .join("&");
-              const read = await turnsOf({ cookie: alice }, `?${query}`, PATH);
+              const answered = await reading.request(`${PATH}?${query}`, {
+                headers: { cookie: alice },
+              });
+              const read = restAgentTurnsSchema.parse(await answered.json());
               const asked = all.items.filter(
                 (turn) =>
                   (since === undefined || turn.received >= since) &&
