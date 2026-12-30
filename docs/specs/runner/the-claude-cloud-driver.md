@@ -76,6 +76,7 @@ The call ends when the session took the message, and the turn then runs where no
   One of another session of the account's ends no turn here and leaves no word of its own: it is left out, and the record says so once (`report_elsewhere`).
   One that does not read as a report is said once as a line of an unknown kind and changes nothing; one heard a second time, by its key, is read once.
   An end is an end for the messages whose calls have answered, and says how many they are (`messages`, [The driver](the-driver.md)).
+  A message whose call was never begun, as the session was stopped while the call's folder was made, was sent to nobody and is counted by none: it is the runner's still.
   One that comes while a call has not answered is the end of the turn that is under way, and is said at once, whatever becomes of the call's message.
   Where no turn was under way as the call began, it is the message's own, of a turn that was over before the call was, or of a turn that nobody here began: it is said once the call answered, with the message counted where it was taken.
 - **With no report**, the driver waits ten minutes for the first word of a turn, and two hours after a report that did not end it, and then lets the turn go: the record says that nothing told its end (`turn_unheard`), a turn is over by that line for whoever reads the record, and the runner writes no word that it completed, with no count.

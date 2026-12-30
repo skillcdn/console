@@ -1,6 +1,7 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
 import { createClaudeCloudDriver } from "./claude-cloud.js";
+import type { Scratch } from "./registry.js";
 import type { RunnerState } from "./runner.js";
 import { CLAUDE_CLOUD_REFUSALS, claudeCloud } from "./testing/claude-cloud.js";
 import { type FakeConsole, it, type Made, MIRA, ownClock, TOKEN, until } from "./testing/runner.js";
@@ -23,6 +24,8 @@ function cloud(
   reportMs: readonly [number, number] = [600_000, 600_000],
   /** Where the sessions are: one more is made there for this driver. */
   world = claudeCloud(over),
+  /** Makes the folder of a call, where a test holds it back. */
+  scratch?: () => Promise<Scratch>,
 ) {
   const kept = world.session();
   const driver = createClaudeCloudDriver({
@@ -30,6 +33,7 @@ function cloud(
     cwd: "/home/mira/desk",
     ...(named ? { cloud: { session: kept.id } } : {}),
     timing: { reportMs },
+    scratch,
   });
   return {
     world,
@@ -206,6 +210,59 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     expect(text).not.toContain("Deploy it.");
     // One message reached the session: the first was not sent a second time.
     expect(kept.messages).toHaveLength(1);
+  });
+
+  it("keeps a signal whose call was never begun, as the runner stopped while its folder was made, whatever end it heard", async ({
+    setup,
+  }) => {
+    let folder: ((made: Scratch) => void) | undefined;
+    const { kept, driver, config, calls } = cloud(
+      {},
+      true,
+      undefined,
+      undefined,
+      () =>
+        new Promise((resolve) => {
+          folder = resolve;
+        }),
+    );
+    let stopped = false;
+    const made = setup({
+      ships: {
+        ...driver,
+        start: (options) => {
+          const session = driver.start(options);
+          return {
+            ...session,
+            stop: () => {
+              stopped = true;
+              return session.stop();
+            },
+          };
+        },
+      },
+      config,
+    });
+    made.console.signal({ text: "Deploy it." });
+    await until("the folder to be asked for", () => folder !== undefined);
+    // The report of a turn the session ran before: an end of nothing that was handed over here.
+    made.console.report(reported());
+    await until("the report's words", () => made.console.record().includes("assistant: Deployed."));
+    made.runner.stop();
+    await until("the driver to be told", () => stopped);
+    folder?.({
+      path: "/tmp/console-runner-a1",
+      write: async (name) => `/tmp/console-runner-a1/${name}`,
+      remove: async () => undefined,
+    });
+    await made.done;
+    // The session was sent nothing, so the signal is the runner's still: not delivered, and the
+    // record says that it is sent again. A runner started after hands it over.
+    expect(calls()).toEqual([]);
+    expect(kept.messages).toEqual([]);
+    expect(made.saved.at(-1)?.delivered ?? 0).toBe(0);
+    expect(made.console.lines("sent_again")).toHaveLength(1);
+    expect(made.console.lines("outcome_unknown")).toEqual([]);
   });
 
   it("keeps a signal the session did not take, says why in the product's words, and counts nothing", async ({

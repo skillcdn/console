@@ -118,6 +118,8 @@ type Outcome =
   | "taken"
   /** The session cannot go on, and said why. */
   | "ended"
+  /** The session was stopped before the call was begun: nothing was sent, and the messages are the runner's still. */
+  | "unsent"
   /** The session is being stopped. */
   | "stopped"
   /** Nothing says whether the product took the messages, or the limit stopped it: the session waits for the next. */
@@ -345,7 +347,7 @@ function sessionOf(
     }
     // Asked to stop meanwhile: nothing is started, and nothing was sent.
     if (stopping) {
-      return "stopped";
+      return "unsent";
     }
     let mine: Child;
     try {
@@ -477,7 +479,9 @@ function sessionOf(
         if (over) {
           break;
         }
-        answered += messages.length;
+        if (outcome !== "unsent") {
+          answered += messages.length;
+        }
         if (outcome === "taken") {
           // A turn runs with it there, or begins: its end is the session's to say.
           turn = true;

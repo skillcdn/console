@@ -748,6 +748,9 @@ describe("the claude-cloud driver", () => {
       });
       await made.session.send(message("Go."));
       await tick();
+      // The end of a turn the session ran before is heard meanwhile: it waits for the call.
+      made.session.told?.({ text: report() });
+      expect(made.count("turn_completed")).toBe(0);
       const stopped = made.session.stop();
       let removed = 0;
       folder({
@@ -761,9 +764,13 @@ describe("the claude-cloud driver", () => {
       await made.read;
       expect(made.calls()).toEqual([]);
       expect(made.there.messages).toEqual([]);
-      // Nothing was sent and nothing is in doubt: the message is the runner's still.
+      // Nothing was sent and nothing is in doubt: the message is the runner's still, and the
+      // end that was heard is an end for none.
       expect(made.count("outcome_unknown")).toBe(0);
       expect(made.count("taken")).toBe(0);
+      expect(made.events.filter((event) => event.type === "turn_completed")).toEqual([
+        { type: "turn_completed", tokens: undefined, messages: 0 },
+      ]);
       expect(removed).toBe(1);
     });
 
