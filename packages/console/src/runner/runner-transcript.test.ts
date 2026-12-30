@@ -633,6 +633,36 @@ describe.concurrent("the runner", () => {
     expect(log.filter((line) => line.includes("a picture of session"))).toEqual([]);
   });
 
+  it("counts no try of a picture that was one request too many: it has all three when the console is out of reach after", async ({
+    setup,
+  }) => {
+    const said = [
+      new ApiError(429, "request.limited", "Too many requests.", undefined, 0.02),
+      new ApiError(429, "request.limited", "Too many requests.", undefined, 0.02),
+      new ApiError(0, "network", "The console could not be reached."),
+      new ApiError(0, "network", "The console could not be reached."),
+    ];
+    const { console, product, log } = setup({
+      before: (at) => {
+        const upload = at.client.uploadTranscriptFile;
+        at.client.uploadTranscriptFile = async (id, file) => {
+          const next = said.shift();
+          if (next !== undefined) {
+            throw next;
+          }
+          return upload(id, file);
+        };
+      },
+    });
+    console.signal({ text: "Look at this.", attachments: [PICTURE] });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the transcript", () => console.events().length === 1);
+    expect(console.uploads).toHaveLength(1);
+    expect(console.kept.values().next().value?.[0]).toHaveProperty("files");
+    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([]);
+  });
+
   it("gives a picture its whole time once the console may be asked again, and lets go of one it never may", async ({
     setup,
   }) => {

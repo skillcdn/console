@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { EXIT } from "./cli.js";
-import { ANSWERED, CONNECTION, DECISION, ME, TOKEN, WHEN } from "./testing/board.js";
+import { ANSWERED, CONNECTION, DECISION, ME, PERSON, TOKEN, WHEN } from "./testing/board.js";
 import {
   type Answer,
+  accounts,
   cliAt,
   fakeConsole,
   IN,
   memoryStore,
+  NO_LISTENS,
+  NO_TURNS,
   ORIGIN,
   one,
   pageOf,
@@ -224,6 +227,98 @@ describe("a command that is part of the way through", () => {
     expect(h.out()).toContain("Connected.");
     expect(times(calls, claim)).toBe(3);
   });
+});
+
+describe("a command that leaves out what it is refused", () => {
+  const FORBIDDEN = refusalOf(403, "auth.forbidden", "Only a supervisor may.");
+  const LISTENS = "GET /api/v1/agents/mira/listens";
+  const WAKES = "GET /api/v1/agents/mira/wakes";
+  const TURNS = "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1";
+  const RUNS = `GET ${IN}/runs?open=true&mine=true&brief=true`;
+  const THEIRS = `GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`;
+  const [mira] = accounts("mira")["GET /api/v1/agents"].body.items;
+  const base = {
+    ...accounts("mira"),
+    "GET /api/v1/agents/mira": { body: { ...mira, supervised: true } },
+    [LISTENS]: NO_LISTENS,
+    [TURNS]: NO_TURNS,
+    "GET /api/v1/agents/mira/signals": { body: { items: [], more: false, delivered: 0 } },
+    [WAKES]: { body: { items: [] } },
+    "GET /api/v1/agents/me/listens": NO_LISTENS,
+    "GET /api/v1/agents/me": { body: { ...mira, supervised: false } },
+    "POST /api/v1/agents/mira/signals": FORBIDDEN,
+    "GET /api/v1/agents/mira/secrets": FORBIDDEN,
+    "GET /api/v1/me": { body: ME },
+    [RUNS]: pageOf(),
+    [THEIRS]: pageOf(),
+  };
+  // What each would say of the console's silence: that the account listens nowhere, that it has
+  // no conversation or no wake that comes again, that no signal is kept for later, and that a step
+  // or a run is not whose it is.
+  it.each([
+    ["agent mira", LISTENS],
+    ["agent mira", TURNS],
+    ["agent mira", WAKES],
+    ["agent signals mira", WAKES],
+    ["agent hear", "GET /api/v1/agents/me"],
+    ["agent wake mira", "GET /api/v1/me"],
+    ["agent secrets mira", "GET /api/v1/me"],
+    ["report Done", "GET /api/v1/me"],
+    ["report Done", THEIRS],
+  ])("ends %s where %s is not answered, and says why", async (line, key) => {
+    for (const [answer, code] of [
+      [LIMITED, "request.limited"],
+      [refusalOf(500, "internal", "Something went wrong."), "internal"],
+    ] as const) {
+      const { cli, calls } = fakeConsole({ ...base, [key]: answer });
+      const h = await cli(line, { exit: EXIT.failed });
+      expect(h.err(), code).toContain(code);
+      expect(h.out(), code).toBe("");
+      expect(calls.map((call) => call.key)).toContain(key);
+    }
+  });
+
+  it.each([
+    ["agent mira", LISTENS],
+    ["agent mira", TURNS],
+    ["agent mira", WAKES],
+    ["agent signals mira", WAKES],
+    ["agent hear", "GET /api/v1/agents/me"],
+  ])("goes on with %s where %s is refused to who asks", async (line, key) => {
+    const { cli } = fakeConsole({ ...base, [key]: FORBIDDEN });
+    const h = await cli(line);
+    expect(h.err()).toBe("");
+    expect(h.out()).not.toBe("");
+  });
+});
+
+describe("a sign-in in place of another", () => {
+  it.each([
+    [refusalOf(500, "internal", "Something failed."), "could not be given up at the console"],
+    [refusalOf(401, "auth.required", "Sign in first."), ""],
+    [{ status: 204 }, ""],
+  ])(
+    "says that the token it replaces stands at the console only where it does (%#)",
+    async (answer, said) => {
+      const memory = memoryStore(one(ORIGIN, "cns_t_before"));
+      const { calls, cli } = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "DELETE /api/v1/me/token": answer,
+      });
+      const h = await cli(`login --url ${ORIGIN} --token-stdin`, {
+        store: memory.store,
+        readStdin: async () => "cns_t_new\n",
+        ...clock().io,
+      });
+      expect(times(calls, "DELETE /api/v1/me/token")).toBe(1);
+      expect(memory.kept()?.logins).toMatchObject([{ token: "cns_t_new" }]);
+      if (said === "") {
+        expect(h.err()).toBe("");
+      } else {
+        expect(h.err()).toContain(said);
+      }
+    },
+  );
 });
 
 describe("a command that asks once", () => {

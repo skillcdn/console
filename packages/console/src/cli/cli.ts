@@ -348,7 +348,7 @@ import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
-import { askingAgain, keepingRetryAfter, wasOneTooMany } from "./retry-after.js";
+import { askingAgain, keepingRetryAfter, wasOneTooMany, wasUnanswered } from "./retry-after.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
 import { onceAtMachine, readRunnerSettings, runsAtConsole } from "./runner-settings.js";
@@ -1064,23 +1064,18 @@ async function currentRun(
 /**
  * The open runs of the project that are for the person the command acts as, whichever of their
  * agents began them: what a command on a run looks through when none was begun with its own
- * token. A courtesy before a refusal: where the console does not answer it, there are none.
+ * token. A courtesy before a refusal: where the console refuses to say, there are none.
  */
 async function openRunsOfThePerson(
   session: Session,
   project: ProjectClient,
 ): Promise<readonly RestRunBrief[]> {
-  try {
-    const { person } = await session.client.me();
-    return person === null
-      ? []
-      : (await project.runBriefs({ person: person.id, open: true })).items;
-  } catch (error) {
-    if (error instanceof ApiError) {
-      return [];
-    }
-    throw error;
-  }
+  const person = (await answeredOrNothing(session.client.me()))?.person ?? undefined;
+  const found =
+    person === undefined
+      ? undefined
+      : await answeredOrNothing(project.runBriefs({ person: person.id, open: true }));
+  return found?.items ?? [];
 }
 
 /** A Markdown body: from `--file`, from standard input for `-`, or as given. */
@@ -1387,13 +1382,14 @@ const patiently = (io: CliIo): CliIo =>
   io.fetchPatiently === undefined ? io : { ...io, fetch: io.fetchPatiently };
 
 /**
- * What the console answered, or nothing where it could not: for what a command says without it.
- * A request that was one too many is no such answer, and the command ends on it, saying when to
- * try again, rather than say what is not so.
+ * What the console answered, or nothing where it refused to: for what a command says without it.
+ * Where the console could not be asked, one request too many just then among it, the command ends
+ * on that, and says when to try again where it was told, rather than say what is not so: that an
+ * account listens nowhere, that nothing is kept for later, that a step is somebody else's.
  */
 const answeredOrNothing = <T>(asked: Promise<T>): Promise<T | undefined> =>
   asked.catch((error: unknown) => {
-    if (wasOneTooMany(error)) {
+    if (!(error instanceof ApiError) || wasUnanswered(error)) {
       throw error;
     }
     return undefined;
@@ -1574,7 +1570,16 @@ async function keep(
   if (replaced !== undefined && replaced.token !== token) {
     await clientOf(patiently(io), url, replaced.token)
       .giveUpToken()
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        // One the console refuses is good for nothing as it is.
+        if (wasUnanswered(error)) {
+          io.stderr(
+            replaced.self === true
+              ? "The sign-in kept here before could not be ended at the console: it stands among the account's sign-ins until it is ended there, or left unused.\n"
+              : "The token kept here before could not be given up at the console: a person removes it on the Agents page.\n",
+          );
+        }
+      });
   }
   const kept = await io.store.save(keeping);
   // A machine signed in to another console before goes on working at that one, and a command
@@ -7560,7 +7565,7 @@ const agentSecrets = async (args: readonly string[], io: CliIo): Promise<number>
     // An account that asks for its own secrets by the supervisor's command is told which
     // command is its own, where the console's refusal says only whose this one is.
     if (error instanceof ApiError && error.code === "auth.forbidden") {
-      const me = await session.client.me().catch(() => undefined);
+      const me = await answeredOrNothing(session.client.me());
       if (me?.person?.kind === "agent" && me.person.handle === handle) {
         throw failed(
           `auth.forbidden: console agent secrets is a supervisor's command, and you are @${handle} yourself. Your own store is read with ${lineToRun("console secrets")}, and one secret of it with ${lineToRun("console secret <name>")}.`,
@@ -8029,7 +8034,7 @@ async function supervising<T>(session: Session, handle: string, act: () => Promi
     if (!(error instanceof ApiError) || error.code !== "auth.forbidden") {
       throw error;
     }
-    const me = await session.client.me().catch(() => undefined);
+    const me = await answeredOrNothing(session.client.me());
     if (me?.person?.handle === handle) {
       throw failed(`auth.forbidden: ${nobodySupervisesThemselves()}`);
     }
@@ -8230,13 +8235,10 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
     ...(before === undefined ? {} : { before: Number(before) }),
   });
   // What the account keeps for later (ADR-0145) stands over the record's first page: it is no
-  // signal yet. Where it cannot be read, the record is printed without it.
+  // signal yet. Where the console refuses it to who asks, the record is printed without it.
   const kept =
     before === undefined
-      ? await session.client
-          .ownWakes(handle)
-          .then((wakes) => wakes.items)
-          .catch(() => [])
+      ? ((await answeredOrNothing(session.client.ownWakes(handle)))?.items ?? [])
       : [];
   const recorded = joined("console agent signals", found, kept.length === 0 ? {} : { kept });
   answer(io, session, recorded, () =>
@@ -9146,7 +9148,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
     const session = await openOwn(io, values);
     const [found, account] = await Promise.all([
       session.client.listens("me"),
-      session.client.agent("me").catch(() => undefined),
+      answeredOrNothing(session.client.agent("me")),
     ]);
     const counted = (account?.runner?.sources ?? []).flatMap((source) =>
       source.outside === undefined ? [] : [`${source.name}: ${formatOutside(source.outside)}`],
@@ -10266,7 +10268,7 @@ async function signInAsAccount(
       continue;
     }
     const client = clientOf(io, url, kept.token);
-    const me = await client.me().catch(() => undefined);
+    const me = await answeredOrNothing(client.me());
     if (me !== undefined && isAccount(me)) {
       // The default console here, as a sign-in below leaves it: what the account runs outside a
       // session of its runner goes to its own console too.
@@ -10318,9 +10320,13 @@ async function signInAsAccount(
   const client = clientOf(io, url, secret);
   const me = await client.me();
   if (!isAccount(me)) {
-    await client.giveUpToken().catch(() => undefined);
+    const over = await client.giveUpToken().then(
+      () => "That sign-in is given up",
+      () =>
+        "That sign-in could not be given up, and stands among their sign-ins until it is ended there",
+    );
     throw failed(
-      `The page said that this command is ${me.person?.login ?? "nobody"}, who is not @${handle}. That sign-in is given up, and nothing was set up. Sign out of the console in that browser, sign in as ${login}, and run the line again.`,
+      `The page said that this command is ${me.person?.login ?? "nobody"}, who is not @${handle}. ${over}, and nothing was set up. Sign out of the console in that browser, sign in as ${login}, and run the line again.`,
     );
   }
   await keep(io, url, secret, undefined, true, true, () => undefined);
@@ -10586,7 +10592,8 @@ const agentSetup = async (args: readonly string[], asked: CliIo): Promise<number
   if (me.person === null) {
     throw failed("The console does not know this sign-in any more. Run the line again.");
   }
-  const heardBefore = (await client.agent(handle).catch(() => undefined))?.state?.heardAt ?? null;
+  // When a runner of the account was heard last: what tells the one started here from it below.
+  const heardBefore = (await answeredOrNothing(client.agent(handle)))?.state?.heardAt ?? null;
   const desk = await settleDesk(
     io,
     machine,
@@ -11037,24 +11044,21 @@ const agent: Command = async (args, io) => {
     // And how it takes whom there (ADR-0355), which the same answer holds.
     // And its wakes that come again (ADR-0397), with how the last of each went.
     const reads = found.supervised || found.hours !== undefined;
-    const [said, conversation, wakes] = await Promise.all([
-      session.client
-        .listens(handle)
-        .then((kept) => ({ listens: kept.items, writers: kept.writers ?? [] }))
-        .catch(() => ({ listens: [], writers: [] })),
+    const [heard, turns, waking] = await Promise.all([
+      answeredOrNothing(session.client.listens(handle)),
       reads
-        ? session.client
-            .agentTurns(handle, { since: new Date(io.now()).toISOString(), limit: 1 })
-            .then((read) => read.conversation ?? undefined)
-            .catch(() => undefined)
+        ? answeredOrNothing(
+            session.client.agentTurns(handle, {
+              since: new Date(io.now()).toISOString(),
+              limit: 1,
+            }),
+          )
         : undefined,
-      reads
-        ? session.client
-            .ownWakes(handle)
-            .then((kept) => kept.items.filter((wake) => wake.every !== undefined))
-            .catch(() => [])
-        : [],
+      reads ? answeredOrNothing(session.client.ownWakes(handle)) : undefined,
     ]);
+    const said = { listens: heard?.items ?? [], writers: heard?.writers ?? [] };
+    const conversation = turns?.conversation ?? undefined;
+    const wakes = (waking?.items ?? []).filter((wake) => wake.every !== undefined);
     answer(
       io,
       session,

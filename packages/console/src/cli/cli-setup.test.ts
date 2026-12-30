@@ -1221,6 +1221,18 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(at.written).toEqual([]);
     expect(at.runs).toEqual([]);
 
+    // Where the console could not take it back, it is not said to be gone.
+    const stands = consoleOf({
+      "GET /api/v1/me": { body: person },
+      "DELETE /api/v1/me/token": refusalOf(500, "internal", "Something failed."),
+    });
+    const left = await stands.cli(LINE, {
+      machine: fakeMachine().machine,
+      store: memoryStore().store,
+      exit: EXIT.failed,
+    });
+    expect(left.err()).toContain("That sign-in could not be given up, and stands");
+
     // Nobody said anything in time: nothing is kept either.
     const late = consoleOf({
       "POST /api/v1/connect/claim": refusalOf(404, "connect.not_found", "No connection."),
@@ -1302,6 +1314,26 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     await consoleOf().cli(LINE, { machine: fakeMachine().machine, store: anew.store });
     expect(anew.kept()?.default).toBe(ORIGIN);
     expect(anew.kept()?.logins).toHaveLength(2);
+  });
+
+  it("ends where the console could not say who a kept sign-in is, or when a runner was heard last, and sets nothing up", async () => {
+    // Taken for no answer, the first would ask for a sign-in that is there, and the second would
+    // take what the runner before said for a word of the one started here.
+    for (const key of ["GET /api/v1/me", "GET /api/v1/agents/mira"]) {
+      const { calls, cli } = consoleOf({ [key]: refusalOf(500, "internal", "Something failed.") });
+      const at = fakeMachine();
+      const run = await cli(LINE, {
+        machine: at.machine,
+        store: memoryStore(KEPT).store,
+        exit: EXIT.failed,
+      });
+      expect(run.err(), key).toContain("internal: Something failed.");
+      expect(
+        calls.map((call) => call.key),
+        key,
+      ).not.toContain("POST /api/v1/connect");
+      expect(at.written, key).toEqual([]);
+    }
   });
 
   it("clones the desk an account pushed before, with its own token and never on a command line", async () => {

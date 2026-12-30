@@ -1,7 +1,7 @@
 import { type AgentSettings, restAgentSettingsSchema } from "../agent-settings.js";
-import { ApiError, type ConsoleClient } from "../client.js";
+import type { ConsoleClient } from "../client.js";
 import { movedKeysOf, movedSettingsOf, type RunnerConfig } from "../runner/config.js";
-import { wasOneTooMany } from "./retry-after.js";
+import { wasUnanswered } from "./retry-after.js";
 import { lineToRun } from "./to-run.js";
 
 // What a runner runs with of its account's settings (ADR-0385, docs/specs/runner/settings.md):
@@ -112,14 +112,6 @@ const keptOf = (text: string | undefined): SettingsAt | undefined => {
     : undefined;
 };
 
-/** Whether the console could not be asked at all: no answer, one that is none, its own failure, or one request too many just then. */
-const unasked = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  (error.status === 0 ||
-    error.status >= 500 ||
-    error.code === "invalid_response" ||
-    wasOneTooMany(error));
-
 const names = (keys: readonly string[]): string => keys.join(", ");
 
 export async function readRunnerSettings(input: {
@@ -196,7 +188,7 @@ export async function readRunnerSettings(input: {
       .catch(() => undefined);
     return { from: "console", settings: answer.settings, revision: answer.revision, said };
   } catch (error) {
-    if (!unasked(error)) {
+    if (!wasUnanswered(error)) {
       throw error;
     }
     const last = await lastRead(problemOf);

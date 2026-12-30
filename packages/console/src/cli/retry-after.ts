@@ -28,6 +28,18 @@ const ASKED_AGAIN_AT_MOST = 20;
 export const wasOneTooMany = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === LIMITED;
 
+/**
+ * Whether the console could not say at all what was asked: no answer, one that is none, its own
+ * failure, or one request too many just then. None of it is a word on what was asked, so none is
+ * taken for "there is none"; a refusal, a thing that is not there, is.
+ */
+export const wasUnanswered = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  (error.status === 0 ||
+    error.status >= 500 ||
+    error.code === "invalid_response" ||
+    wasOneTooMany(error));
+
 export interface RetryAfterClock {
   readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
