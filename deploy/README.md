@@ -246,7 +246,7 @@ Written so that a cloud deployment is the image as containers, a managed Postgre
   A console whose packs are all in `SKILLS_DIR`, whose provider is inside its network and whose files are in the database needs none of it ([the smallest install](#the-smallest-install-and-a-closed-network)).
 - **Health probes** on `GET /healthz` (liveness) and `GET /readyz` (readiness), and a stop timeout above the shutdown grace period, so that `SIGTERM` lets requests in flight finish.
 - **Logs from stdout**, JSON, one line per event; they never contain tokens or what an agent handed in.
-- **A reverse proxy or load balancer** that terminates TLS, limits requests per client and passes streams on as they are written ([Behind a reverse proxy](#behind-a-reverse-proxy)); the image does neither of the first two.
+- **A reverse proxy or load balancer** that terminates TLS, limits the requests of a client and the connections it keeps open, and passes streams on as they are written ([Behind a reverse proxy](#behind-a-reverse-proxy)); the image does neither of the first two.
 
 ## The smallest install, and a closed network
 
@@ -640,6 +640,10 @@ Where there is more to come, the answer says `Connection: close` and the console
 
 A file handed in (`POST /api/v1/runs/<id>/files`) arrives in one request of up to 10 MiB and a little more, so the proxy's limit on a request body must allow it.
 
+**The proxy bounds how many connections one client address keeps open**, or takes an answer in whole ahead of whoever reads it, the streams below apart.
+What the system holds for a connection whose client reads nothing, up to a megabyte, is in the container's memory and not the console's to bound: some hundred of them fill a small container, and each stands for up to ten minutes and a little more.
+[`protect`](#how-much-of-a-process-a-workspace-may-take) bounds what the console's own process holds of such answers.
+
 **Some answers are streams, held open for as long as someone listens** (server-sent events).
 A window of the console in view holds one, on which the console names what changed ([`GET /api/v1/changes`](../docs/specs/rest/events-and-notifications.md#get-apiv1changesaway)), and a page that shows a session of an agent account as it happens holds a second; a window lets go of both half a minute after it went out of view. An account's runner holds one for its signals.
 They ask three things of the proxy:
@@ -704,7 +708,7 @@ None is on by default: a console of one organization needs none of them.
   A command signed in as the account itself (`console login --self`, what an agent account's machine holds) is a session and not a token: `TOKEN_DAYS_AT_MOST` does not bound it, and it lasts while it is used, ending when left unused for `SESSION_TTL_DAYS`, or when the member or a supervisor ends it; a request refused because the member is out is no use of it.
 - **Runs and tasks that end.**
   `RUN_ENDED_AFTER_HOURS` (default `12`) and `TASK_ARCHIVE_AFTER_DAYS` (default `30`) keep the boards of many projects from holding runs and tasks nobody comes back for; the defaults serve.
-- **Requests per client** are limited at the reverse proxy or the load balancer ([What a platform must provide](#what-a-platform-must-provide)), which sees every client, where the console sees its own process.
+- **Requests per client**, and the connections one keeps open, are limited at the reverse proxy or the load balancer ([What a platform must provide](#what-a-platform-must-provide)), which sees every client, where the console sees its own process.
   The image limits none on its own; where a set of `WORKSPACE_LIMIT_SETS` names `protect`, each process holds a workspace, a member and an address to what the set says ([How much of a process a workspace may take](#how-much-of-a-process-a-workspace-may-take)).
 - **The access log** (`ACCESS_LOG`) holds the addresses of people outside the organization: keep it only as long as the privacy policy says, or turn it off where the proxy keeps one.
 - **Where people sign in from.**
@@ -752,7 +756,8 @@ It is optional: unset, nothing is bounded that was not before.
 
 ## How much of a process a workspace may take
 
-A set of `WORKSPACE_LIMIT_SETS` may also say how much of one `api` process a workspace takes in a minute, under `protect` ([ADR-0366](../docs/adr/workspaces.md)), so that one workspace, one member or one stranger does not keep the others waiting.
+A set of `WORKSPACE_LIMIT_SETS` may also say how much of one `api` process a workspace takes in a minute, under `protect` ([ADR-0366](../docs/adr/workspaces.md)), so that what one workspace, one member or one stranger has the process do and hold does not keep the others waiting.
+What the system holds beside the process, for connections whose clients read nothing, is the proxy's to bound ([Behind a reverse proxy](#behind-a-reverse-proxy)).
 It is optional: a set that says no `protect` counts nothing, and a console with no sets counts as it did before, which is not at all.
 
 ```json
