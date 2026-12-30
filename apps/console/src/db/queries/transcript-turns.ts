@@ -521,14 +521,14 @@ async function turnsAsked(
   // from there on, or its session's. None is under way where one ended just there.
   const beyond = page.before === undefined ? -1 : heardFrom(page.before);
   const newest = sessions[beyond];
-  const end: Place =
+  let end: Place =
     page.before === undefined || newest === undefined
       ? { index: sessions.length - 1, n: sessions.at(-1)?.events ?? 0 }
       : await placeOf(beyond, page.before);
   if (!isAfter(end, floor)) {
     return NONE;
   }
-  const until: Place =
+  let until: Place =
     newest === undefined || end.n === 0
       ? end
       : {
@@ -624,7 +624,9 @@ async function turnsAsked(
   // From the boundary that leaves the page and a turn more. The turns received in the oldest
   // moment read may have others of that moment before the boundary, which are on no other page:
   // they are shown where everything was read, and otherwise from a boundary further back, unless
-  // the page went through as many events as it may and has others to show.
+  // the page went through as many events as it may and has others to show. Where not one turn
+  // lies after a boundary, what is asked for ends there: events that begin none, or a turn's end
+  // said twice, are no reason to say that there is none, and a page that holds none is the last.
   let most = TURNS_EVENTS_A_PAGE;
   for (let turns = page.limit + 1; ; turns *= 4) {
     const { place, short } = await boundaryLeaving(turns, most);
@@ -640,6 +642,11 @@ async function turnsAsked(
       while (whole > 0 && momentOfTurn(whole - 1) === momentOfTurn(asked.length - 1)) {
         whole -= 1;
       }
+    }
+    if (asked.length === 0 && !isAt(place, floor)) {
+      end = place;
+      until = place;
+      continue;
     }
     let count = Math.min(page.limit, asked.length);
     while (count < asked.length && momentOfTurn(count) === momentOfTurn(count - 1)) {

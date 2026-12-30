@@ -96,6 +96,27 @@ const read = async (
     reach: daysAgo(30),
   });
 
+/** Every page of an account's turns since a moment, the newest first, each turn by its session's own number: read on from the oldest of the page before. */
+async function walked(
+  of: Session,
+  options: { readonly limit?: number; readonly since?: Date } = {},
+): Promise<number[][]> {
+  const pages: number[][] = [];
+  for (let before: Date | undefined, more = true; more; ) {
+    const page = await read(of.personId, {
+      since: options.since ?? of.startedAt,
+      before,
+      ...(options.limit === undefined ? {} : { limit: options.limit }),
+    });
+    pages.push(page.turns.map((turn) => turn.n));
+    before = page.turns.at(-1)?.received;
+    // A page that holds none has no moment to read on from: none says that there are more.
+    more = page.more && before !== undefined;
+    expect([page.more, before === undefined]).not.toEqual([true, true]);
+  }
+  return pages;
+}
+
 /** How many blocks of the transcript's tables and indexes the connection went through so far. */
 async function blocks(): Promise<number> {
   await run(sql`select pg_stat_force_next_flush()`);
@@ -276,6 +297,59 @@ describe("a page of turns that are not like others", () => {
         [1, events - 2],
       ],
     ]);
+  });
+
+  describe("whose newest events begin no turn", () => {
+    const GIANT = TURNS_EVENTS_A_PAGE + 5_000;
+    const at = (n: number) => sql.raw(String(n));
+
+    it("goes back over them to a turn that holds more than a page goes through", async () => {
+      // An ordinary turn, the giant one, and a word that begins none.
+      const some = await session(await account(), daysAgo(9), A_TURN + GIANT + 1, {
+        kind: sql`case when n in (1, ${at(A_TURN + 1)}) then 'wake' when n in (${at(A_TURN)}, ${at(A_TURN + GIANT)}, ${at(A_TURN + GIANT + 1)}) then 'status' else 'tool_call' end`,
+        data: sql`case when n in (${at(A_TURN)}, ${at(A_TURN + GIANT)}) then '{"turn":"completed"}' else '{}' end`,
+      });
+      expect((await walked(some)).flat()).toEqual([A_TURN + 1, 1]);
+    });
+
+    it("goes back over them in the middle of a walk, a turn a page", async () => {
+      const giant = A_TURN + 1;
+      const [third, fourth] = [giant + GIANT + 1, giant + GIANT + 1 + A_TURN];
+      const ends = sql`(${at(A_TURN)}, ${at(giant + GIANT - 1)}, ${at(fourth - 1)}, ${at(fourth + A_TURN - 1)})`;
+      const some = await session(await account(), daysAgo(9), fourth + A_TURN - 1, {
+        kind: sql`case when n in (1, ${at(giant)}, ${at(third)}, ${at(fourth)}) then 'wake' when n in ${ends} or n = ${at(giant + GIANT)} then 'status' else 'tool_call' end`,
+        data: sql`case when n in ${ends} then '{"turn":"completed"}' else '{}' end`,
+      });
+      expect(await walked(some, { limit: 1 })).toEqual([[fourth], [third], [giant], [1]]);
+    });
+
+    it("goes back over a session that has only begun to the turn the one before it stopped in", async () => {
+      const noor = await account();
+      const stopped = await session(noor, daysAgo(9), GIANT, {
+        kind: sql`case when n = 1 then 'wake' else 'tool_call' end`,
+        data: sql`'{}'`,
+      });
+      await session(noor, daysAgo(8), 1, { kind: sql`'status'`, data: sql`'{}'` });
+      expect(await walked(stopped)).toEqual([[1]]);
+    });
+
+    it("goes back over a turn's end said again and again", async () => {
+      const again = await session(await account(), daysAgo(8), 3 * 20, {
+        kind: sql`case (n - 1) % 20 when 0 then 'wake' when 1 then 'tool_call' when 2 then 'tool_result' else 'status' end`,
+        data: sql`case when (n - 1) % 20 > 2 then '{"turn":"completed","read":"5"}' else '{}' end`,
+      });
+      expect(await walked(again, { limit: 1 })).toEqual([[41], [21], [1]]);
+    });
+
+    it("says that there are none where the stretch holds none", async () => {
+      const quiet = await session(await account(), daysAgo(8), A_TURN + 50, {
+        kind: sql`case when n = 1 then 'wake' when n <= ${at(A_TURN - 1)} then 'tool_call' else 'status' end`,
+        data: sql`case when n >= ${at(A_TURN)} then '{"turn":"completed"}' else '{}' end`,
+      });
+      expect(
+        await read(quiet.personId, { since: momentOf(quiet, A_TURN + 10), limit: 1 }),
+      ).toMatchObject({ turns: [], more: false });
+    });
   });
 
   it("is full where the product said again and again that a turn completed, and none was under way", async () => {
