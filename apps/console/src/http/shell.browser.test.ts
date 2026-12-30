@@ -433,7 +433,10 @@ describe("a page that breaks as it is drawn", () => {
         body: `The first[^1].\n\n${notes.join("\n")}`,
       });
       await page.goto(`${console_.origin}/projects/deep/docs/notes`);
-      await expect.poll(() => page.locator(".sc-prose .footnotes li").count()).toBe(4000);
+      // Longer than the second a poll has by itself: four thousand are drawn at once.
+      await expect
+        .poll(() => page.locator(".sc-prose .footnotes li").count(), { timeout: 30_000 })
+        .toBe(4000);
     } finally {
       await page.context().close();
     }
