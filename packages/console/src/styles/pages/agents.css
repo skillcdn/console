@@ -1,4 +1,4 @@
-/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
+/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/agent-wakes.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
 
 /* An agent account's card (ADR-0084): a person's card, with how the account stands across from
    its name, where every card says it. Where the card leads to the account's page, the name's
@@ -1489,6 +1489,32 @@
 
 .sc-agent-job .sc-code {
   margin: 0;
+}
+
+/* What an account wakes itself for again (ADR-0397), in the rows a runner's jobs have: its words
+   are the account's own, with the breaks it wrote; under them when it comes, and at the end the
+   way to take it away. */
+.sc-agent-wake-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sc-agent-wake-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc-space-1) var(--sc-space-3);
+}
+
+.sc-agent-wake-foot > p {
+  margin: 0;
+}
+
+.sc-agent-wake-ways {
+  display: flex;
+  gap: var(--sc-space-2);
 }
 
 /* A secret seeded in one row: its name, its value and the way to seed it. An account held

@@ -64,6 +64,7 @@ import {
   workingOf,
 } from "./components/agent-page.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
+import { AgentWakeList } from "./components/agent-wakes.js";
 import { AgentPictureSave } from "./components/agents.js";
 import { useChanging } from "./components/changed.js";
 import { RECORD_PAGE_SIZE, restOf, useRun } from "./components/paged.js";
@@ -1168,6 +1169,38 @@ function AgentListens(props: {
 }
 
 /**
+ * What the account wakes itself for again and again (ADR-0397), read by its supervisors, who may
+ * take one away: the account keeps each itself, by its own command.
+ */
+function AgentWakes(props: { readonly client: ConsoleClient; readonly handle: string }) {
+  const words = useWords().agents.page.settings.wakes;
+  const { client, handle } = props;
+  const { busy, error, act } = useAction();
+  const read = useCallback(
+    (signal: AbortSignal) => client.ownWakes(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(keeperOf(client), read, { on: agentName(handle) });
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      <AgentWakeList
+        wakes={found.value?.items}
+        failed={found.failed !== undefined}
+        busy={busy}
+        onRemove={(key) =>
+          void act(async () => {
+            // One that is gone already is gone from the list too.
+            await client.cancelOwnWake(key, handle).finally(found.again);
+          })
+        }
+      />
+    </section>
+  );
+}
+
+/**
  * How the account runs, as the console keeps it (ADR-0385): read and changed by whoever
  * supervises it and by the account itself, each for the settings that are theirs to say.
  */
@@ -1500,6 +1533,7 @@ function AgentSettings(props: {
           </form>
           <p className="sc-field-hint">{page.settings.hours.intro}</p>
         </section>
+        <AgentWakes client={client} handle={handle} />
         <section className="sc-panel" aria-label={page.settings.elsewhere.title}>
           <h2 className="sc-section-title">{page.settings.elsewhere.title}</h2>
           <AgentElsewhereList

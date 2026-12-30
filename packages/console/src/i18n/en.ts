@@ -3750,6 +3750,42 @@ export const en = {
             either: "Conversation or thread",
           },
         },
+        // What the account wakes itself for again and again (ADR-0397). How a time went is what
+        // became of its turn, and no word on the work.
+        wakes: {
+          title: "Recurring work",
+          loading: "Reading its recurring work",
+          couldNotLoad: "Its recurring work could not be read.",
+          empty:
+            "None is kept. Ask the account for something every day, week or month: it keeps the time here itself.",
+          intro:
+            "In the workspace's time zone. The account keeps and changes these itself, and is told when one is removed here.",
+          every: {
+            hours: (hours: number) => (hours === 1 ? "every hour" : `every ${hours} hours`),
+            day: (at: string) => `every day at ${at}`,
+            weekday: (at: string) => `every weekday at ${at}`,
+            days: (days: readonly string[], at: string) => `every ${days.join(", ")} at ${at}`,
+            month: (day: number, at: string) =>
+              `day ${day} of every month${day > 28 ? ", or its last," : ""} at ${at}`,
+          },
+          notYet: "not yet",
+          hows: {
+            waiting: "waiting",
+            completed: "turn completed",
+            failed: "turn failed",
+            ended: "ended with its session",
+            under_way: "under way",
+          },
+          next: { before: "next ", after: "" },
+          last: { before: "last ", after: "" },
+          passed: (times: number) => `${times} skipped`,
+          since: { before: " since ", after: "" },
+          remove: "Remove",
+          removeAria: (name: string) => `Remove ${name}`,
+          removeConfirm: "Remove it",
+          removeWarning: "It does not come again, and its words are gone. The account is told.",
+          cancel: "Cancel",
+        },
         secrets: {
           title: "Secrets",
           intro:

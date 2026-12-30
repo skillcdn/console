@@ -83,6 +83,21 @@ const NELLS_WORDS = [
   "The week's figures are ready. Say on the task whether you want them by day.",
 ] as const;
 
+/** What Mira wakes herself for again and again (ADR-0397), in her own words. */
+const RECURRING = [
+  [
+    "morning-board",
+    "Send Dana three lines on what is to look at on the board today: what is due, what waits for a decision, what moved. As Dana asked on Monday.",
+    { days: ["monday", "tuesday", "wednesday", "thursday", "friday"], at: "09:00" },
+  ],
+  [
+    "week-in-product",
+    "Post in #product what was finished in the week before, two or three lines. As Alice asked at the planning.",
+    { days: ["monday"], at: "09:00" },
+  ],
+  ["mail", "Read the mail, answer what I can and put the rest on the board.", { hours: 4 }],
+] as const;
+
 /** The account an agent account signs in with at the fixture's git host. */
 const loginOf = (handle: Agent): string => `acme-${handle}`;
 
@@ -864,6 +879,17 @@ async function seedAgents(
       ],
     });
 
+    // What she wakes herself for again and again (ADR-0397), which her page shows: one of each
+    // morning, one of each week and one every few hours. `agePreviewAgents` says of them that
+    // they have come.
+    for (const [key, text, every] of RECURRING) {
+      await own.raiseOwnWake({
+        key,
+        text,
+        every: "days" in every ? { ...every, days: [...every.days] } : every,
+      });
+    }
+
     // A week of her turns before the session that was restarted (ADR-0236): the page of
     // where her turns went has days to show, two of them begun by another agent account's
     // word, which `agePreviewAgents` makes Nell's, and one by a wake of her own.
@@ -1079,6 +1105,27 @@ async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
       group by month, session_id
     ) as kept
     where kept.month = session.month and kept.session_id = session.id
+  `);
+  // Two of what Mira wakes herself for came before today: the last time of each was the turn a
+  // schedule of the week above began, whose end her page says.
+  await handle.execute(sql`
+    update agent_wakes as wake
+    set created_at = wake.created_at - interval '9 days',
+        raised = 1,
+        raised_at = took.received_at,
+        taken_session = took.session_id,
+        taken_n = took.n
+    from (
+      select event.session_id, event.n, event.received_at
+      from transcript.events as event
+      join transcript.sessions as session on session.id = event.session_id and session.month = event.month
+      where session.person_id = (select id from people where handle = 'mira')
+        and event.kind = 'wake' and event.data->>'source' = 'schedule'
+      order by event.received_at desc
+      limit 1
+    ) as took
+    where wake.person_id = (select id from people where handle = 'mira')
+      and wake.key in ('morning-board', 'mail')
   `);
   // And what each session's agent is at, folded again from the events as they now stand: the
   // console folds it as they come (ADR-0332), and they came all at once.

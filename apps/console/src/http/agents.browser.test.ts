@@ -215,3 +215,29 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await page.context().close();
   });
 });
+
+describe("the recurring work of an agent account (ADR-0397)", () => {
+  it("is on its settings as the account keeps it, and a supervisor takes one away in two presses", async () => {
+    for (const [key, text, every] of [
+      ["morning-board", "Send Hana three lines on the board.", { at: "09:00" }],
+      ["mail", "Read the mail.", { hours: 4 }],
+    ] as const) {
+      await says("POST", agentPath("me", "wakes"), { key, text, every });
+    }
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.goto(`${console_.origin}/agents/mira/settings`);
+    const kept = page.getByRole("region", { name: "Recurring work" });
+    await expect.poll(() => kept.getByRole("listitem").count(), { timeout: 15_000 }).toBe(2);
+    expect(await kept.textContent()).toContain("every day at 09:00");
+
+    await kept.getByRole("button", { name: "Remove mail" }).click();
+    // The first press asks, and takes nothing away.
+    await kept.getByRole("button", { name: "Cancel" }).click();
+    expect(await kept.getByRole("listitem").count()).toBe(2);
+    await kept.getByRole("button", { name: "Remove mail" }).click();
+    await kept.getByRole("button", { name: "Remove it" }).click();
+    await expect.poll(() => kept.getByRole("listitem").count(), { timeout: 15_000 }).toBe(1);
+    expect(await kept.textContent()).toContain("morning-board");
+    await page.context().close();
+  });
+});

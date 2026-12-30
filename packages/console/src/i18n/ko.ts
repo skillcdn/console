@@ -3439,6 +3439,39 @@ export const ko: Messages = {
             either: "대화 또는 스레드",
           },
         },
+        wakes: {
+          title: "반복 작업",
+          loading: "반복 작업을 불러오는 중",
+          couldNotLoad: "반복 작업을 불러오지 못했습니다.",
+          empty:
+            "등록된 반복 작업이 없습니다. 매일, 매주, 매월 할 일을 계정에 부탁하면 계정이 직접 등록합니다.",
+          intro:
+            "시간은 워크스페이스의 시간대 기준입니다. 계정이 직접 등록하고 바꾸며, 여기서 삭제하면 계정에 알립니다.",
+          every: {
+            hours: (hours) => `${hours}시간마다`,
+            day: (at) => `매일 ${at}`,
+            weekday: (at) => `평일 ${at}`,
+            days: (days, at) => `매주 ${days.join("·")} ${at}`,
+            month: (day, at) => `매월 ${day}일${day > 28 ? "(없으면 말일)" : ""} ${at}`,
+          },
+          notYet: "아직 없음",
+          hows: {
+            waiting: "대기 중",
+            completed: "턴 완료",
+            failed: "턴 실패",
+            ended: "세션과 함께 끝남",
+            under_way: "진행 중",
+          },
+          next: { before: "다음: ", after: "" },
+          last: { before: "지난번: ", after: "" },
+          passed: (times) => `${times}회 건너뜀`,
+          since: { before: "(", after: "부터)" },
+          remove: "삭제",
+          removeAria: (name) => `${name} 삭제`,
+          removeConfirm: "삭제 확인",
+          removeWarning: "더 이상 반복되지 않고 내용도 지워집니다. 계정에 알립니다.",
+          cancel: "취소",
+        },
         secrets: {
           title: "시크릿",
           intro:
