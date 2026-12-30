@@ -1,13 +1,20 @@
 import type { ReactElement } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { RestMention } from "../api.js";
 import { isDocumentPath } from "../documents.js";
 import { callEnd } from "../mentions.js";
 import { namesIn } from "../placed-files.js";
-import { hasVisibleCharacter } from "../text.js";
-import { HiddenMark, hiddenIn, hiddenWritten } from "./hidden.js";
-import { drawAsWritten, type TextNode } from "./markdown-written.js";
+import { firstOf, hasVisibleCharacter } from "../text.js";
+import { Boundary } from "./boundary.js";
+import { HiddenMark, hiddenIn, hiddenWritten, Shown } from "./hidden.js";
+import {
+  boundMarks,
+  boundNesting,
+  drawAsWritten,
+  opensDeep,
+  type TextNode,
+} from "./markdown-written.js";
 import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
 import { useRemotePictureSrc } from "./remote-pictures.js";
 import { personName } from "./ui.js";
@@ -60,6 +67,27 @@ export interface MarkdownProps {
   readonly mentions?: readonly RestMention[] | undefined;
   /** Where an agent account's page is, by its handle; left out, a name leads nowhere. */
   readonly agentHref?: ((handle: string) => string) | undefined;
+}
+
+/** How much of an address is said at the most: a picture within its own may have thousands of characters. */
+const MAX_SAID = 1000;
+
+/**
+ * What is said where the pointer rests on words whose address the page does not open: the title
+ * there may be, and the address, which a reader of the source reads and nothing else would show.
+ */
+function unopened(address: string, title: string | undefined): string | undefined {
+  if (address === "") {
+    return title;
+  }
+  let said = address;
+  try {
+    said = hiddenWritten(decodeURI(address));
+  } catch {
+    // Percents that spell no text: the address as it came.
+  }
+  const most = said.length > MAX_SAID ? `${firstOf(said, MAX_SAID)}…` : said;
+  return title === undefined ? most : `${title} (${most})`;
 }
 
 /** The address a link says and leads to, where it was made of one and of nothing else. */
@@ -202,11 +230,18 @@ export function useMarkdown(props: MarkdownProps): {
     props.picturesAsLinks === true
       ? hasVisibleCharacter(alt === "" ? url : alt)
       : files.has(url) || SAFE_IMAGE.test(url) || hasVisibleCharacter(alt);
+  const bound = (root: TextNode): void => boundNesting(root, props.source);
   const drawWritten = (root: TextNode): void => drawAsWritten(root, props.source, showsPicture);
-  // Called for its answer and not drawn as a component, since what is listed is known by it.
-  const text = ReactMarkdown({
+  const options: Options = {
     children: props.source,
-    remarkPlugins: [remarkGfm, () => findFiles, () => markNamed, () => drawWritten],
+    remarkPlugins: [
+      remarkGfm,
+      boundMarks,
+      () => bound,
+      () => findFiles,
+      () => markNamed,
+      () => drawWritten,
+    ],
     rehypePlugins: props.marksHidden === true ? [() => markHidden] : [],
     // Everything passes through here unchanged; the components below decide what a URL may do.
     urlTransform(url) {
@@ -273,18 +308,18 @@ export function useMarkdown(props: MarkdownProps): {
             </a>
           );
         }
-        return <span title={title}>{children}</span>;
+        return <span title={unopened(href, title)}>{children}</span>;
       },
       img({ src, alt, title }) {
+        const where = typeof src === "string" ? src : "";
         if (props.picturesAsLinks === true) {
-          const where = typeof src === "string" ? src : "";
           const words = alt === undefined || alt.length === 0 ? where : alt;
           return SAFE_PICTURE_LINK.test(where) ? (
             <a href={where} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
               {words}
             </a>
           ) : (
-            <span className="sc-prose-image-text" title={title}>
+            <span className="sc-prose-image-text" title={unopened(where, title)}>
               {words}
             </span>
           );
@@ -303,7 +338,7 @@ export function useMarkdown(props: MarkdownProps): {
           file?.src ?? (typeof src === "string" && SAFE_IMAGE.test(src) ? remote(src) : undefined);
         if (url === undefined) {
           return (
-            <span className="sc-prose-image-text" title={title}>
+            <span className="sc-prose-image-text" title={unopened(where, title)}>
               {alt ?? ""}
             </span>
           );
@@ -320,8 +355,30 @@ export function useMarkdown(props: MarkdownProps): {
         );
       },
     },
-  });
-  return { text: <div className="sc-prose">{text}</div>, shown };
+  };
+  // Nothing somebody wrote takes the page away from whoever opens it, or holds it up: a text
+  // nested too deep to be read as Markdown, or that what reads it gives up on, stands as its
+  // words, and so does one that throws later, as what was read of it is drawn.
+  const asWritten = (
+    <pre>{props.marksHidden === true ? <Shown text={props.source} /> : props.source}</pre>
+  );
+  let text: ReactElement | undefined;
+  try {
+    // Called for its answer and not drawn as a component, since what is listed is known by it.
+    text = opensDeep(props.source) ? undefined : ReactMarkdown(options);
+  } catch {
+    shown.clear();
+  }
+  return {
+    text: (
+      <div className="sc-prose">
+        <Boundary of={props.source} instead={asWritten}>
+          {text ?? asWritten}
+        </Boundary>
+      </div>
+    ),
+    shown,
+  };
 }
 
 export function Markdown(props: MarkdownProps) {

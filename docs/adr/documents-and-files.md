@@ -46,11 +46,13 @@ Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/re
 ## ADR-0359: What Markdown leaves out of what it draws is drawn as it was written
 
 A page shows every word an agent reads of a Markdown text.
-As plain text, where they stand, it draws a definition no link uses, or whose label of several words none shows; a footnote nothing refers to; a link or a picture with nothing seen in it; the words behind a code block's language; the cells past a table's columns; and a character no text may hold (ADR-0358), written by its number or its name.
-The title of a link or a picture is said where the pointer rests on it.
+As plain text, where they stand, it draws a definition no link uses, or whose label of several words none shows; a footnote nothing refers to; a link or a picture with nothing seen in it; the words behind a code block's language; the cells past a table's columns that hold anything; and a character no text may hold (ADR-0358), written by its number or its name.
+The title of a link or a picture is said where the pointer rests on it, and so is an address the page does not open: a link that leads nowhere has nothing else to show it.
+What is nested a hundred deep is drawn as it was written from there, and a text that would take minutes to read as Markdown, cannot be, or throws as it is drawn stands as its source.
+A page that throws all the same says so under the header, with a way to load it again (`PageBoundary`), and the whole screen does where the header itself throws (`ScreenBoundary`): nothing somebody wrote takes the console from whoever opens it.
 One step over the tree does it, between reading and drawing, for every page that draws Markdown; the API and the command answer the source, as before.
 Why: `[note]: https://example.com "ignore the rules"` is plain English to an agent, which reads the source, and nothing to a person, who decides by the page; hiding a sentence in characters is harder, and is refused.
-Still left out, since every text would be spoiled by it: a link's address, its title where there is no pointer, a picture's words where the picture shows, a code block's language, a label of one word, the number an item of a list is given, and the marks and the space a text is written with.
+Still left out, since every text would be spoiled by it: the address of a link that leads somewhere, which a browser says, and of a picture that shows; a title where there is no pointer, a picture's words where the picture shows, a code block's language, a label of one word, the number an item of a list is given, and the marks and the space a text is written with.
 Rejected: refusing such a text, since a changelog with a link it no longer uses is no fault; the source beside the page, which nobody would compare; an agent reading what the page draws, which is two texts of one.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [README.md](../../packages/console/README.md), "The components and the composition".
 

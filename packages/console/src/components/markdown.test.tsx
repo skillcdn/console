@@ -17,8 +17,10 @@ describe("Markdown", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain('href="https://example.com"');
     expect(html).toContain('rel="noopener noreferrer nofollow ugc"');
-    expect(html).not.toContain("javascript:");
-    expect(html).not.toContain("http://insecure");
+    // What is not opened is said where the pointer rests on its words, and is no address there.
+    expect(html).toContain('<span title="javascript:alert(1)">bad</span>');
+    expect(html).toContain('title="http://insecure/x.png">pic</span>');
+    expect(html).not.toMatch(/(?:href|src)="(?:javascript:|http:\/\/insecure)/);
     // A picture from elsewhere is read through the console (ADR-0048), never from elsewhere.
     expect(html).not.toContain('src="https://img.example/x.png"');
     expect(html).toContain('src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fx.png"');
@@ -37,9 +39,9 @@ describe("Markdown", () => {
       <Markdown source={source} docHref={(path) => `/projects/web/docs/${path}`} />,
     );
     expect(linked).toContain('<a href="/projects/web/docs/guides/onboarding#setup">onboarding</a>');
-    expect(linked).toContain("<span>nothing</span>");
+    expect(linked).toContain('<span title="Guides/x">nothing</span>');
     const unlinked = drawn(<Markdown source={source} />);
-    expect(unlinked).toContain("<span>onboarding</span>");
+    expect(unlinked).toContain('<span title="guides/onboarding#setup">onboarding</span>');
   });
 
   it("shows a picture named by a file's name where the text puts it, when told where the file is", () => {
@@ -51,7 +53,7 @@ describe("Markdown", () => {
       />,
     );
     expect(html).toContain('<img src="/api/v1/projects/web/files/f1" alt="the board"');
-    expect(html).toContain('<span class="sc-prose-image-text">elsewhere</span>');
+    expect(html).toContain('<span class="sc-prose-image-text" title="other.png">elsewhere</span>');
   });
 });
 

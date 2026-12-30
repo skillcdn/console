@@ -13,6 +13,7 @@ export interface TextNode {
   children?: readonly TextNode[];
   url?: string;
   alt?: string | null;
+  title?: string | null;
   /** Of a table, how each column is set: a cell past them is not drawn. */
   align?: readonly (string | null)[] | null;
   /** What a definition, a footnote, or what refers to one is known by, and as it was written. */
@@ -69,11 +70,11 @@ const UNSHOWN_ALL = new RegExp(UNSHOWN, "gu");
  * of what follows it.
  */
 const WRITTEN = new RegExp(
-  `\\\\[!-\\/:-@\\[-\`\\{-~]|&(?:#(\\d{1,7})|#[xX]([\\da-fA-F]{1,6})|([A-Za-z]{2,19}));|${UNSHOWN}`,
+  `\\\\[!-\\/:-@\\[-\`\\{-~]|&(?:#(\\d{1,7})|#[xX]([\\da-fA-F]{1,6})|([A-Za-z]{2,31}));|${UNSHOWN}`,
   "gu",
 );
 /** Whether any may stand in a source by its number or its name: a cheap first look. */
-const REFERS = /&(?:#|[A-Za-z]{2,19};)/;
+const REFERS = /&(?:#|[A-Za-z]{2,31};)/;
 
 /** What is not shown in a stretch of the source, in order: each character, and how it is written. */
 function* unshownIn(source: string): Generator<{ character: string; as: string }, undefined> {
@@ -109,11 +110,95 @@ function spelled(words: string, written: ReturnType<typeof unshownIn>): string {
   });
 }
 
+/** How deep a text is drawn as it is nested: fifty lists within each other, or a hundred quotes. */
+const MAX_NESTING = 100;
+const NESTED_BLOCKS: ReadonlySet<string | undefined> = new Set(["blockquote", "list"]);
+const NESTED_WORDS: ReadonlySet<string | undefined> = new Set([
+  "delete",
+  "emphasis",
+  "link",
+  "linkReference",
+  "strong",
+]);
+
+/** The marks a line begins with, each of which opens a quote or a list within the one before. */
+const OPENS_DEEP = new RegExp(
+  `^(?:[ \\t]*(?:>|(?:[-+*]|\\d{1,9}[.)])(?=[ \\t]))){${MAX_NESTING}}`,
+  "mu",
+);
+
+/**
+ * Whether a line of a text opens as many quotes and lists within each other as are drawn: asked
+ * before the text is read as Markdown, which takes a minute over the ten thousand a comment may
+ * hold, on the page of whoever opens it.
+ */
+export const opensDeep = (source: string): boolean => OPENS_DEEP.test(source);
+
+/** How many brackets, or stretches of stars, underlines and tildes, are read as marks in one paragraph. */
+const MAX_MARKS = 1000;
+
+/** What reads a stretch of Markdown, as far as it is asked here: once for each paragraph, heading or cell. */
+type Reads = (this: object, effects: unknown, ok: unknown, nok: () => undefined) => () => undefined;
+
+/**
+ * Gives a text up whose paragraph holds more marks than are read in a moment: each closing one is
+ * looked for among all before it, and a comment of nothing but `]` took half a minute, a document
+ * of them many, on the page of whoever opened it. A plugin of what reads Markdown: it is asked at
+ * each such mark before the mark is, counts it, and leaves it to be read.
+ */
+export function boundMarks(this: { data(): object }): void {
+  const counted = new WeakMap<object, number>();
+  const tokenize: Reads = function (_effects, _ok, nok) {
+    const count = (counted.get(this) ?? 0) + 1;
+    if (count > MAX_MARKS) {
+      throw new RangeError("a paragraph holds more marks than are read");
+    }
+    counted.set(this, count);
+    return nok;
+  };
+  const mark = { name: "countedMark", tokenize };
+  const data = this.data() as { micromarkExtensions?: unknown[] };
+  data.micromarkExtensions = [
+    ...(data.micromarkExtensions ?? []),
+    { text: Object.fromEntries([..."[]*_~"].map((sign) => [sign.charCodeAt(0), mark])) },
+  ];
+}
+
+/**
+ * Has what a text nests past `MAX_NESTING` drawn as it was written, as plain text. Goes down
+ * level by level and calls itself on none, so that every step after it may: what is nested
+ * thousands deep, a tree that calls itself does not get to the end of.
+ */
+export function boundNesting(root: TextNode, source: string): void {
+  let level: readonly TextNode[] = [root];
+  for (let depth = 1; level.length > 0; depth += 1) {
+    const next: TextNode[] = [];
+    for (const node of level) {
+      if (depth >= MAX_NESTING) {
+        node.children = node.children?.map((child) => {
+          const { type, position } = child;
+          const block = NESTED_BLOCKS.has(type);
+          if (position === undefined || !(block || NESTED_WORDS.has(type))) {
+            return child;
+          }
+          const value = source.slice(position.start.offset, position.end.offset);
+          const words: TextNode = { type: "text", value };
+          return block ? { type: "paragraph", children: [words] } : words;
+        });
+      }
+      for (const child of node.children ?? []) {
+        next.push(child);
+      }
+    }
+    level = next;
+  }
+}
+
 /**
  * Has the tree of a text draw what it would leave out: a definition nothing uses, or whose label
  * is several words no link shows; a footnote nothing refers to; a link or a picture with nothing
  * seen in it; the words behind the language of a block of code; the cells past the columns of a
- * table, in the last of them; and a character the console takes in no text, written by its number
+ * table that hold anything, in the last of them; and a character the console takes in no text, written by its number
  * or its name. Each as it was written, as plain text, where it stands. What else is left out is
  * what ADR-0359 lists.
  *
@@ -147,7 +232,10 @@ export function drawAsWritten(
       const past = cells[columns];
       if (last !== undefined && past !== undefined) {
         const rest = source.slice(from(past), upTo(cells.at(-1) ?? past));
-        last.children = [...(last.children ?? []), words(` ${rest}`)];
+        // One bar too many is a slip, and an empty cell tells nobody anything.
+        if (/[^\s|]/.test(rest)) {
+          last.children = [...(last.children ?? []), words(` ${rest}`)];
+        }
         row.children = cells.slice(0, columns);
       }
     }
@@ -175,17 +263,19 @@ export function drawAsWritten(
 
   /** The footnotes the text leads to, itself or by another it leads to. */
   const reached = new Set<TextNode>();
-  const follow = (node: TextNode): void => {
+  // By a list of what is still to be visited, since each of thousands may lead to the next.
+  const toVisit: TextNode[] = [root];
+  for (let node = toVisit.pop(); node !== undefined; node = toVisit.pop()) {
     const to = node.type === "footnoteReference" ? footnotes.get(idOf(node)) : undefined;
-    if (to !== undefined && !reached.has(to)) {
-      reached.add(to);
-      to.children?.forEach(follow);
+    const found = to !== undefined && !reached.has(to) ? to : undefined;
+    if (found !== undefined) {
+      reached.add(found);
     }
-    if (node.type !== "footnoteDefinition") {
-      node.children?.forEach(follow);
+    const within = node.type === "footnoteDefinition" ? undefined : node.children;
+    for (const next of [...(found?.children ?? []), ...(within ?? [])]) {
+      toVisit.push(next);
     }
-  };
-  follow(root);
+  }
 
   const isSeen = (node: TextNode): boolean => {
     if (node.type === "image" || node.type === "imageReference") {
@@ -226,8 +316,18 @@ export function drawAsWritten(
       begins = upTo(child);
       if (child.type === "text") {
         each(child, unshownIn(written(child)));
-      } else if (child.alt) {
-        child.alt = spelled(child.alt, unshownIn(written(child)));
+        continue;
+      }
+      // What a picture is called, and what stands after the words of a link: its title.
+      const last = child.children?.at(-1);
+      const by = unshownIn(
+        last?.position === undefined ? written(child) : source.slice(upTo(last), upTo(child)),
+      );
+      if (child.alt) {
+        child.alt = spelled(child.alt, by);
+      }
+      if (child.title) {
+        child.title = spelled(child.title, by);
       }
     }
   };

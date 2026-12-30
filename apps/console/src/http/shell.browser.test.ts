@@ -372,4 +372,70 @@ describe("a page that breaks as it is drawn", () => {
       await page.context().close();
     }
   });
+
+  it("is not a page whose text breaks as it is drawn: that text stands as it was written", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    try {
+      await page.addInitScript(`(() => {
+        const { set } = URLSearchParams.prototype;
+        URLSearchParams.prototype.set = function (name, value) {
+          if (value === "https://img.example/broken.png") {
+            throw new Error("no address can be made of it");
+          }
+          set.call(this, name, value);
+        };
+      })()`);
+      await sent(page, "POST", "/api/v1/projects", { key: "text", name: "Text" });
+      const { number } = (await sent(page, "POST", "/api/v1/projects/text/tasks", {
+        title: "Read what throws",
+        body: "The *body* stands.",
+      })) as { readonly number: number };
+      const written = "See *this*: ![a chart](https://img.example/broken.png)";
+      await sent(page, "POST", `/api/v1/projects/text/tasks/${number}/comments`, { body: written });
+      await page.goto(`${console_.origin}/projects/text/tasks/${number}`);
+      await page.locator(".sc-prose pre", { hasText: written }).waitFor();
+      expect(await page.locator(".sc-prose em", { hasText: "body" }).isVisible()).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it("is not a page somebody wrote a text on that nests thousands deep, nor one of notes that each lead on", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    try {
+      await sent(page, "POST", "/api/v1/projects", { key: "deep", name: "Deep" });
+      const notes = Array.from({ length: 4000 }, (_, at) => `[^${at + 1}]:[^${at + 2}]`);
+      const { number } = (await sent(page, "POST", "/api/v1/projects/deep/tasks", {
+        title: "Read what is deep",
+        body: "The body stands.",
+      })) as { readonly number: number };
+      const task = `/api/v1/projects/deep/tasks/${number}`;
+      const marks = `${"]".repeat(19_000)} of marks`;
+      for (const body of [`${">".repeat(2100)} deep`, `${">".repeat(19_000)} deeper`, marks]) {
+        await sent(page, "POST", `${task}/comments`, { body });
+      }
+      await page.goto(`${console_.origin}/projects/deep/tasks/${number}`);
+      await page
+        .getByText(/ deep$/)
+        .first()
+        .waitFor();
+      await page
+        .getByText(/ deeper$/)
+        .first()
+        .waitFor();
+      await page
+        .getByText(/ of marks$/)
+        .first()
+        .waitFor();
+      expect(await page.getByText("The body stands.").isVisible()).toBe(true);
+      await sent(page, "PUT", "/api/v1/projects/deep/docs/notes", {
+        title: "Notes",
+        body: `The first[^1].\n\n${notes.join("\n")}`,
+      });
+      await page.goto(`${console_.origin}/projects/deep/docs/notes`);
+      await expect.poll(() => page.locator(".sc-prose .footnotes li").count()).toBe(4000);
+    } finally {
+      await page.context().close();
+    }
+  });
 });

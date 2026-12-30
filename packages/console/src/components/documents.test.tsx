@@ -194,7 +194,7 @@ describe("documents", () => {
     expect(html).toContain(
       '<img src="/api/v1/projects/web/docs/guides%2Fonboarding/files/0199c4d8-0000-7000-8000-000000000071" alt="the board"',
     );
-    expect(html).toContain('<span class="sc-prose-image-text">elsewhere</span>');
+    expect(html).toContain('<span class="sc-prose-image-text" title="other.png">elsewhere</span>');
     expect(html).toContain('src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fx.png"');
     // In place and as the text has it: no thumbnail that opens large.
     expect(html).not.toContain("sc-picture-thumb");

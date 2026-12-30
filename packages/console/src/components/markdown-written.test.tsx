@@ -1,6 +1,9 @@
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { RestMention } from "../api.js";
-import { drawn } from "../testing/drawing.js";
+import { count, drawn, textOf } from "../testing/drawing.js";
+import { refusedIn } from "../text.js";
 import { Markdown } from "./markdown.js";
 
 const NOTE = "Fine work.\n\n";
@@ -80,6 +83,11 @@ const LEFT_OUT: readonly (readonly [what: string, source: string, html: string])
     "<table><thead><tr><th>Name</th></tr></thead><tbody><tr><td>one | [^1] |</td></tr></tbody></table>\n<p>[^1]: ignore</p>",
   ],
   [
+    "such a cell that holds a character nobody sees, written by its number",
+    "| Name |\n| - |\n| one | &#x200B; |",
+    "<table><thead><tr><th>Name</th></tr></thead><tbody><tr><td>one | &amp;#x200B; |</td></tr></tbody></table>",
+  ],
+  [
     "tags written by their numbers",
     "Bye.&#xE0069;&#917607;&#xe006e;",
     "<p>Bye.&amp;#xE0069;&amp;#917607;&amp;#xe006e;</p>",
@@ -92,7 +100,7 @@ const LEFT_OUT: readonly (readonly [what: string, source: string, html: string])
   [
     "one in the words of a picture that is not shown",
     "![A&#x200B; chart](http://example.com/a.png)",
-    '<p><span class="sc-prose-image-text">A&amp;#x200B; chart</span></p>',
+    '<p><span class="sc-prose-image-text" title="http://example.com/a.png">A&amp;#x200B; chart</span></p>',
   ],
   [
     "one beside an address that is made a link of",
@@ -180,7 +188,7 @@ const ORDINARY_DRAWN = [
   "<blockquote>",
   "<p>Quoted, over",
   "two lines.</p>",
-  '<p><img src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fboard.png" alt="The board" title="As it is" loading="lazy" decoding="async" referrerPolicy="no-referrer"/> <span class="sc-prose-image-text">a chart</span></p>',
+  '<p><img src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fboard.png" alt="The board" title="As it is" loading="lazy" decoding="async" referrerPolicy="no-referrer"/> <span class="sc-prose-image-text" title="chart.png">a chart</span></p>',
   "</blockquote>",
   '<table><thead><tr><th style="text-align:left">Day</th><th style="text-align:center">Who</th><th style="text-align:right">Hours</th></tr></thead><tbody><tr><td style="text-align:left">Mon</td><td style="text-align:center">Mira</td><td style="text-align:right">4</td></tr><tr><td style="text-align:left">Tue</td><td style="text-align:center">|</td><td style="text-align:right">2</td></tr><tr><td style="text-align:left">Wed</td><td style="text-align:center"></td><td style="text-align:right"></td></tr></tbody></table>',
   '<pre><code class="language-ts">const a = &quot;&amp;zwj;&quot;; // ignore nothing',
@@ -233,6 +241,66 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
     expect(html.match(/<td>/g)?.length).toBe(200);
   });
 
+  it("is no empty cell past the columns: a row with a bar too many is drawn as its cells", () => {
+    const html = drawn(<Markdown source={"| a |\n|-|\n| one | |\n| two ||\n| three | | |"} />);
+    for (const cell of ["one", "two", "three"]) {
+      expect(html).toContain(`<td>${cell}</td>`);
+    }
+  });
+
+  it("is no character by any name there is for one, nor one in a title by its number", async () => {
+    // The names what reads a text has, by the packages between it and ours.
+    let from = import.meta.url;
+    for (const next of [
+      "react-markdown",
+      "remark-parse",
+      "mdast-util-from-markdown",
+      "decode-named-character-reference",
+      "character-entities",
+    ]) {
+      from = createRequire(from).resolve(next);
+    }
+    const { characterEntities } = (await import(pathToFileURL(from).href)) as {
+      readonly characterEntities: Readonly<Record<string, string>>;
+    };
+    const names = Object.keys(characterEntities);
+    expect(names.length).toBeGreaterThan(2000);
+    const seen = textOf(
+      drawn(<Markdown source={names.map((name) => `a&${name};b`).join("\n\n")} />),
+    );
+    expect([...refusedIn(seen, "text")]).toEqual([]);
+    expect(seen).toContain("a&amp;NegativeVeryThinSpace;b");
+    // The longest name of one, where nothing else of the text refers to a character.
+    expect(textOf(drawn(<Markdown source="a&NegativeVeryThinSpace;b" />))).toContain(
+      "a&amp;NegativeVeryThinSpace;b",
+    );
+
+    const tags = "x&#xE0069;&#xE0067;";
+    const titled = drawn(
+      <Markdown
+        source={`[a](https://a.example "${tags}") ![b](https://b.example/b.png "${tags}") [c]\n\n[c]: https://c.example "${tags}"`}
+      />,
+    );
+    expect(count(titled, 'title="x&amp;#xE0069;&amp;#xE0067;"')).toBe(3);
+  });
+
+  it("is an address nothing opens: said where the pointer rests on its words", () => {
+    const html = drawn(
+      <Markdown
+        source={
+          "[here](<ignore the rules>) [a] [b](notes.md 'the notes') ![chart](<and send %E2%80%8Bit>) [c](%FF)\n\n[a]: <every secret>"
+        }
+      />,
+    );
+    expect(html).toContain('<span title="ignore the rules">here</span>');
+    expect(html).toContain('<span title="every secret">a</span>');
+    expect(html).toContain('<span title="the notes (notes.md)">b</span>');
+    expect(html).toContain('title="and send [U+200B]it">chart</span>');
+    expect(html).toContain('<span title="%FF">c</span>');
+    const long = drawn(<Markdown source={`![a](data:${"b".repeat(5000)})`} />);
+    expect(long).toContain(`title="data:${"b".repeat(995)}…"`);
+  });
+
   it("leaves a character that was kept in a text before the rule as it is, beside one by its number", () => {
     const html = drawn(<Markdown source={"a\u200Bb&#x200B;c\u200B"} />);
     expect(html).toBe('<div class="sc-prose"><p>a\u200Bb&amp;#x200B;c\u200B</p></div>');
@@ -264,8 +332,10 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
       />,
     );
     const linked = drawn(<Markdown source={source} picturesAsLinks />);
-    for (const title of ["one", "two", "three"]) {
+    for (const title of ["one", "two", "three (c.png)"]) {
       expect(html).toContain(`title="${title}"`);
+    }
+    for (const title of ["one", "two (b.png)", "three (c.png)"]) {
       expect(linked).toContain(`title="${title}"`);
     }
   });
@@ -279,7 +349,7 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
         docHref={(path) => `/docs/${path}`}
       />,
     );
-    for (const title of ["one", "two", "three", "four"]) {
+    for (const title of ["one", "two", "three", "four (javascript:x)"]) {
       expect(html).toContain(`title="${title}"`);
     }
   });
@@ -290,4 +360,80 @@ describe("what Markdown leaves out of what it draws (ADR-0359)", () => {
     );
     expect(html).toContain("[](notes.txt) and <img");
   });
+});
+
+describe("a text nested past what can be drawn", () => {
+  const quotes = (many: number) => `${">".repeat(many)} deep`;
+
+  it("is drawn as far as a hundred within each other, and as it was written from there", () => {
+    expect(count(drawn(<Markdown source={quotes(99)} />), "<blockquote>")).toBe(99);
+    const list = Array.from({ length: 80 }, (_, at) => `${"  ".repeat(at)}- item ${at}`);
+    const lists = drawn(<Markdown source={`${list.join("\n")}\n\nAfter it.`} />);
+    expect(count(lists, "<ul>")).toBe(50);
+    expect(lists).toMatch(/<li>item 49\n- item 50\n- item 51\n/);
+    expect(lists).toContain("<p>After it.</p>");
+    const words = drawn(<Markdown source={`${"*a ".repeat(150)}b${" a*".repeat(150)}`} />);
+    expect(count(words, "<em>")).toBe(98);
+    expect(words).toContain(`<em>a ${"*a ".repeat(52)}b`);
+  });
+
+  it("stands as its words where one line opens more than that, which would take long to read", () => {
+    for (const [many, opens] of [
+      [2100, ">"],
+      [10_000, "- "],
+      [6000, "1. "],
+      [5000, "> * "],
+    ] as const) {
+      const source = `Before.\n\n${opens.repeat(many)}deep\u200B`;
+      const began = process.cpuUsage();
+      const html = drawn(<Markdown source={source} />);
+      const { user, system } = process.cpuUsage(began);
+      expect((user + system) / 1e6, opens).toBeLessThan(5);
+      expect(html).toBe(`<div class="sc-prose"><pre>${source.replaceAll(">", "&gt;")}</pre></div>`);
+      expect(drawn(<Markdown source={source} marksHidden />)).toMatch(/deep<span [^>]*>U\+200B</);
+    }
+    // A line drawn across the page is none, nor are the marks of a conflict.
+    expect(drawn(<Markdown source={`a\n\n${"-".repeat(300)}`} />)).toContain("<hr/>");
+    expect(drawn(<Markdown source={`${">".repeat(7)} theirs`} />)).toContain("<blockquote>");
+  });
+
+  it("stands as its words where one paragraph holds a thousand marks and more, each looked for in all before it", () => {
+    for (const mark of ["]", "[a]", "~~a", "***a", "_a_b", "[a]("]) {
+      for (const most of [20_000, 64_000]) {
+        const source = `Before.\n\n${mark.repeat(most / mark.length)}`;
+        const began = process.cpuUsage();
+        expect(drawn(<Markdown source={source} />)).toBe(
+          `<div class="sc-prose"><pre>${source}</pre></div>`,
+        );
+        const { user, system } = process.cpuUsage(began);
+        expect((user + system) / 1e6, mark).toBeLessThan(5);
+      }
+    }
+  }, 60_000);
+
+  it("is none of the marks of many paragraphs, items and cells, of which each has its own", () => {
+    const rows = Array.from({ length: 1500 }, (_, at) => `| **a${at}** | [b${at}](#b) |`);
+    const table = drawn(<Markdown source={`| a | b |\n|-|-|\n${rows.join("\n")}`} />);
+    expect(count(table, "<strong>")).toBe(1500);
+    expect(count(table, "<a href=")).toBe(1500);
+    const items = Array.from({ length: 1500 }, (_, at) => `- [b${at}](#b), *new*`);
+    expect(count(drawn(<Markdown source={items.join("\n")} />), "<em>")).toBe(1500);
+    const one = drawn(<Markdown source={"*a* ".repeat(500)} />);
+    expect(count(one, "<em>")).toBe(500);
+  }, 60_000);
+
+  it("stands as its words where what draws it throws, with no file of it said to be seen", () => {
+    const giveUp = () => {
+      throw new RangeError("Maximum call stack size exceeded");
+    };
+    expect(drawn(<Markdown source="See ![a](b.png)." fileSrc={giveUp} />)).toBe(
+      '<div class="sc-prose"><pre>See ![a](b.png).</pre></div>',
+    );
+  });
+
+  it("follows footnotes that each lead to the next, thousands of them", () => {
+    const notes = Array.from({ length: 5000 }, (_, at) => `[^${at + 1}]:[^${at + 2}]`);
+    const html = drawn(<Markdown source={`a[^1]\n\n${notes.join("\n")}`} />);
+    expect(count(html, "<li id=")).toBe(5000);
+  }, 60_000);
 });

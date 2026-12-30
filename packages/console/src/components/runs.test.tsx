@@ -116,7 +116,7 @@ describe("runs", () => {
     expect(unlinked).toContain("report &lt;final&gt;.md");
     expect(unlinked).not.toContain("sc-picture-thumb");
     expect(unlinked).toContain("board.png");
-    expect(unlinked).toContain('<span class="sc-prose-image-text">after</span>');
+    expect(unlinked).toContain('<span class="sc-prose-image-text" title="board.png">after</span>');
   });
 });
 

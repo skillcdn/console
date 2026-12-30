@@ -92,8 +92,9 @@ Read the conventions below, then the page of the resource at hand.
 - A text said to be Markdown is answered as it was written, and the pages draw it as elements, never as HTML.
   What Markdown leaves out of what it draws they draw as it was written, as plain text where it stands ([ADR-0359](../adr/documents-and-files.md)):
   a definition nothing uses, or whose label is several words no link shows; a footnote nothing refers to; a link or a picture with nothing seen in it;
-  the words behind the language of a block of code, above the block; the cells of a row past the columns of its table, in the last of them; and a character the console takes in no text, written by its number or its name (`&#x200B;`, `&zwj;`).
-  A link and a picture say their title where the pointer rests on them.
+  the words behind the language of a block of code, above the block; the cells of a row past the columns of its table, where they hold anything, in the last of them; and a character the console takes in no text, written by its number or its name (`&#x200B;`, `&zwj;`).
+  A link and a picture say their title where the pointer rests on them, and one whose address the page does not open says the address there.
+  What is nested past a hundred deep, quotes, lists or marked words within each other, is drawn as it was written from there; a text one line of which opens a hundred quotes or lists, one paragraph of which holds more than a thousand brackets, stars, underlines and tildes, or that cannot be read as Markdown at all, stands as its source.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
   Every code and when it is answered is under [The refusals](rest/refusals.md), or beside its route where one subject alone answers it: an agent account with its runner, secrets and sessions, a team, a member's address and manager, the workspace's settings, a note on the pack.
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.

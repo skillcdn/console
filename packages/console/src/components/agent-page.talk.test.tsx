@@ -750,7 +750,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       // link that would run something leads nowhere.
       expect(seen).toContain('<li class="sc-talk-item sc-talk-said" data-n="2">');
       expect(seen).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-      expect(seen).toContain("<span>x</span>");
+      expect(seen).toContain('<span title="javascript:alert(1)">x</span>');
       expect(seen).not.toContain("<script>");
       expect(seen).not.toContain('href="javascript:');
       expect(seen).toMatch(
@@ -1310,13 +1310,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(
       '<a href="https://img.example/bare.png" target="_blank" rel="noopener noreferrer nofollow ugc">https://img.example/bare.png</a>',
     );
-    expect(seen).toContain('<span class="sc-prose-image-text">inline</span>');
+    expect(seen).toContain(
+      '<span class="sc-prose-image-text" title="data:image/png;base64,AAAA">inline</span>',
+    );
     expect(seen).not.toContain("/api/v1/pictures");
     // Raw HTML stays text, and a link that would run something leads nowhere.
     expect(seen).toContain("&lt;img src=");
     expect(seen).not.toContain('onerror="alert');
     expect(seen).not.toContain('href="javascript:');
-    expect(seen).toContain("<span>x</span>");
+    expect(seen).toContain('<span title="javascript:alert(1)">x</span>');
     // A text the row keeps the beginning of is rendered as far as it goes, with the way to the rest.
     expect(seen).toContain("The beginning of 88 KB.");
     expect(seen).toContain(">Read it whole<");
