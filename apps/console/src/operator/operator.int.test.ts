@@ -16,10 +16,13 @@ import {
   operatorWorkspacePath,
   operatorWorkspacesSchema,
 } from "@skillcdn/console/front-door/api";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readOperatorActs } from "../db/control/audit.js";
+import { controlDrizzleOf } from "../db/control/client.js";
 import { holdMakingLock } from "../db/control/making.js";
 import { findOperatorSession, signOperatorIn } from "../db/control/operators.js";
+import { operatorSessions, operators } from "../db/control/schema.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
@@ -245,6 +248,21 @@ describe("signing in as an operator", () => {
     expect(await admin("operator", "revoke", "bob")).toMatchObject({ refused: false });
     expect((await bob.get(OPERATOR_ROUTES.workspaces)).status).toBe(401);
     expect((await signIn("bob")).headers.location).toBe(REFUSED);
+    // Nor does a session open anything that is there beside a grant that is not: one written as
+    // the grant was being taken away.
+    const db = controlDrizzleOf(deployment.control);
+    const [revoked] = await db
+      .select({ id: operators.id })
+      .from(operators)
+      .where(eq(operators.login, "bob"));
+    const now = new Date();
+    await db.insert(operatorSessions).values({
+      operatorId: revoked?.id ?? "",
+      tokenHash: "e".repeat(64),
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
+    });
+    expect(await findOperatorSession(deployment.control, "e".repeat(64), now)).toBeUndefined();
     // And one who signs out is out, with the same cookie still in their hands.
     const again = await signIn("alice");
     const out = asOperator(cookieOf(again, COOKIE));

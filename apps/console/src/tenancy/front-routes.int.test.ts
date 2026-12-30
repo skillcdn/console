@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,8 +54,11 @@ const pagesAt = mkdtempSync(join(tmpdir(), "console-front-pages-"));
 writeFileSync(join(pagesAt, "index.html"), "<!doctype html><title>a workspace</title>");
 writeFileSync(join(pagesAt, "front.html"), "<!doctype html><title>the front door</title>");
 
+/** The deployment's secret before the one it has now, as while it is being replaced. */
+const secretBefore = randomBytes(36).toString("base64url");
 const deployment = deploymentOf(process.env.TEST_DATABASE_URL, {
   environment: {
+    AUTH_SECRET_PREVIOUS: secretBefore,
     WEB_ROOT: pagesAt,
     WORKSPACE_HOST_PATTERN: "{label}.console.example.com",
     WORKSPACE_LIMIT_SETS: JSON.stringify({ default: { people: 5 }, large: { people: 50 } }),
@@ -221,6 +225,25 @@ describe("somebody's workspaces, at the front door", () => {
       headers: { cookie: bob.cookie },
     });
     expect(own.text).toContain("<title>a workspace</title>");
+  });
+
+  it("are nobody's by a word of who they are that was sealed under the secret before this one", async () => {
+    // A secret is replaced where somebody else may have it: with it, anybody would be anybody.
+    const askedWith = (secret: string) => {
+      const visitors = new Visitors({
+        secrets: createSecrets(secret),
+        clock: { now: () => new Date() },
+        secure: true,
+      });
+      const cookie = visitors.begin({ provider: "gh", accountId: "1001", login: "Alice" });
+      return serving.ask(FRONT, FRONT_ROUTES.workspaces, {
+        headers: { cookie: cookie.split(";")[0] ?? "" },
+      });
+    };
+    expect((await askedWith(deployment.config.auth.secret)).status).toBe(200);
+    const before = await askedWith(secretBefore);
+    expect(before.status).toBe(401);
+    expect(codeOf(before)).toBe("visitor.required");
   });
 
   it("are the ones their account signs in to, each at its own address", async () => {
