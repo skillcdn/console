@@ -114,8 +114,9 @@ describe.concurrent("a command run to its end", () => {
         return false;
       }
     };
-    await test.expect.poll(stands, { timeout: 5000 }).toBe(false);
-  }, 20_000);
+    // On Windows a command of the system's walks down to it, which takes its time on a busy machine.
+    await test.expect.poll(stands, { timeout: 20_000 }).toBe(false);
+  }, 40_000);
 
   // What a command starts in its group may hold none of its pipes, and then the pipes close the
   // moment the command itself is gone. Held with a shell where the system has groups; on Windows

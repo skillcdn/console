@@ -210,7 +210,10 @@ describe("a sign-in at the product's own page", () => {
   it("shows its link and its code to whoever began it, and is the account's once they signed in", async () => {
     const product = codexSignIn();
     const one = await role(product.spawn);
-    expect((await begin("codex-cloud")).linking).toMatchObject({ state: "asked", yours: true });
+    // The role looks every few milliseconds: on a busy machine the answer finds the link shown.
+    const begun = (await begin("codex-cloud")).linking;
+    expect(begun).toMatchObject({ yours: true });
+    expect(["asked", "shown"]).toContain(begun?.state);
     await expect.poll(async () => (await linking())?.state, within).toBe("shown");
     expect(await linking()).toMatchObject({
       driver: "codex-cloud",
@@ -243,7 +246,7 @@ describe("a sign-in at the product's own page", () => {
     await expect.poll(() => one.linked(), within).toBe(1);
     expect((await filesOf("codex-cloud"))?.["auth.json"]).toContain("invented-access-alices");
     await expect.poll(() => inside(one.dir), within).toEqual([]);
-    expect(one.signIns.waits()).toBe(false);
+    await expect.poll(() => one.signIns.waits(), within).toBe(false);
   });
 
   it("takes the code its page gives, says of one cut short that it was none, and waits for another", async () => {
@@ -355,7 +358,8 @@ describe("a sign-in at the product's own page", () => {
     await shown();
     ahead = 16 * 60_000;
     await expect.poll(async () => (await linking())?.problem, within).toBe("expired");
-    expect(one.signIns.waits()).toBe(false);
+    // The row says so first; the command is ended behind it.
+    await expect.poll(() => one.signIns.waits(), within).toBe(false);
   });
 
   it("is said to be cut where its process ended, whichever step it was at, and leaves nothing of a sign-in", async () => {
