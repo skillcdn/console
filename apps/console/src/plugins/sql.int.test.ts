@@ -6,7 +6,7 @@ import process from "node:process";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "../db/client.js";
 import { buildIndexes } from "../db/indexes.js";
 import { settledEnd } from "../db/queries/event-order.js";
@@ -14,7 +14,7 @@ import { recordEvent } from "../db/queries/events.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { gatewayOf } from "../testing/gateway.js";
-import { CONSOLE_SCHEMAS, PluginSqlService, sqlNameOf } from "./sql.js";
+import { CONSOLE_SCHEMAS, type PluginSqlOptions, PluginSqlService, sqlNameOf } from "./sql.js";
 
 // A plugin's schema and role against a real database (docs/specs/plugins/records-and-sql.md,
 // "SQL"): made with rights on its own schema alone, its migrations applied as the role, its
@@ -48,6 +48,7 @@ const serviceOf = (
     readonly statementMs?: number;
     readonly migrationMs?: number;
     readonly connectionString?: string;
+    readonly came?: PluginSqlOptions["came"];
   } = {},
 ) =>
   new PluginSqlService({
@@ -486,6 +487,33 @@ describe("a plugin's schema", () => {
         message: expect.stringMatching(new RegExp(`^a result holds \\d+ ${what} at most$`)),
       });
       expect((await patient.query(tally, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
+    });
+
+    it("and says what was read of each, whether it arrived, was refused or was cut off", async () => {
+      const came: { key: string; bytes: number; rows?: number; values?: number }[] = [];
+      const counting = serviceOf({ came: (key, what) => came.push({ key, ...what }) });
+      const ask = async (rows: number): Promise<number> => {
+        came.length = 0;
+        const wide = `select n, n as m, n as o from generate_series(1, ${rows}) as n`;
+        await counting.query(tally, wide, []).catch(() => undefined);
+        await vi.waitFor(() => expect(came.length).toBeGreaterThan(0));
+        const [first] = came;
+        expect(first?.key).toBe(tally);
+        expect(first?.values).toBe(3 * (first?.rows ?? 0));
+        // Three numbers a row take more than twenty bytes, whoever counts them.
+        expect(first?.bytes).toBeGreaterThan(20 * (first?.rows ?? 0));
+        return first?.rows ?? 0;
+      };
+      try {
+        // One that comes in a single piece too, with what says that it is over.
+        expect(await ask(10)).toBe(10);
+        expect(await ask(5_000)).toBe(5_000);
+        expect(await ask(19_000)).toBe(19_000);
+        // Not by how far past the bound the last piece went.
+        expect(await ask(1_000_000)).toBeGreaterThan(20_000);
+      } finally {
+        await counting.stop();
+      }
     });
 
     it("of each statement by itself, however much those before it answered", async () => {

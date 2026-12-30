@@ -17,6 +17,7 @@ import { isPublicAddress } from "../adapters/https-pictures.js";
 import { readUpTo, sendPinned, systemResolve } from "../adapters/pinned-https.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import type { Came } from "./host-share.js";
 import {
   type Carried,
   FIXED_HEADERS,
@@ -126,6 +127,8 @@ export interface OutboundOptions {
   readonly resolve?: ((host: string) => Promise<readonly string[]>) | undefined;
   /** The transport; https when left out. */
   readonly send?: OutboundSend | undefined;
+  /** Told what was read of a service for a plugin, an answer refused for its length too. */
+  readonly came?: ((key: string, what: Came) => void) | undefined;
   /** The requests one plugin makes a minute; the package's bound when left out. */
   readonly perMinute?: number | undefined;
 }
@@ -355,8 +358,12 @@ export class Outbound {
         timeoutMs: PLUGIN_OUTBOUND_MS,
         maxBytes: MAX_PLUGIN_OUTBOUND_BYTES,
       });
+      this.options.came?.(key, { bytes: answer.bytes.byteLength });
     } catch (error) {
       if (error instanceof PluginRefusal) {
+        if (error.code === "plugin.too_many") {
+          this.options.came?.(key, { bytes: MAX_PLUGIN_OUTBOUND_BYTES });
+        }
         throw error;
       }
       this.options.logger.warn({ plugin: key, host, err: error }, "plugin outbound request failed");

@@ -24,7 +24,7 @@ import {
   sizeOfValue,
 } from "./frames.js";
 import { type HostRoom, type Lodger, NO_PLACE, WORK_ENDED } from "./host-room.js";
-import { HostShare } from "./host-share.js";
+import { type Came, HostShare } from "./host-share.js";
 import type {
   CallResult,
   FromHost,
@@ -148,10 +148,10 @@ export const HOST_GONE = "the plugin's host is gone";
 /** How long a host that is asked to end gets before it is killed. */
 const STOP_MS = 5_000;
 /**
- * How often the time an answer to a call on `ctx` takes to be written is counted: it was read of
- * the database and measured before, which takes twice as long again.
+ * The members of `ctx` whose answers are counted by what came as it was read, cut off and refused
+ * ones with them (`PluginHost.came`). What any other answers is read whole, and counted by its length.
  */
-const ANSWER_TIMES = 3;
+const COUNTED_AS_READ: ReadonlySet<string> = new Set(["sql", "fetch"]);
 /** How much of what a host writes to its own output is logged, in characters, per chunk. */
 const OUTPUT_CHARS_AT_MOST = 2_000;
 
@@ -219,8 +219,8 @@ interface RunningCall {
  */
 class HostProcess {
   private child: ChildProcess | undefined;
-  /** What the child may take of this process's time, and took. */
-  private share = new HostShare();
+  /** What the child may take of this process's time, and took, where the process serves other workspaces too. */
+  private share: HostShare | undefined;
   /** Whether the child has its module loaded, and neither ended nor said that it is leaving. */
   private up = false;
   private stopping = false;
@@ -299,11 +299,18 @@ class HostProcess {
           : log.warn({ plugin: key, host: stream }, text),
       );
     };
-    const share = new HostShare();
+    const share = onDemand === undefined ? undefined : new HostShare();
     this.share = share;
-    child.once("exit", () => share.end());
-    share.read(child.stdout, output("stdout"));
-    share.read(child.stderr, output("stderr"));
+    child.once("exit", () => share?.end());
+    const read = (pipe: Readable | null | undefined, take: (chunk: Buffer) => void) => {
+      if (share === undefined) {
+        pipe?.on("data", take);
+      } else {
+        share.read(pipe, take);
+      }
+    };
+    read(child.stdout, output("stdout"));
+    read(child.stderr, output("stderr"));
     // A pipe that breaks is the host's end, which its exit says.
     child.stdin?.on("error", () => undefined);
     const frames = child.stdio[3] as Readable | null | undefined;
@@ -320,7 +327,7 @@ class HostProcess {
       const reader = new FrameReader();
       // Once a host wrote what is no frame, nothing more of it is read: it is being ended.
       let broken = false;
-      share.read(frames, (chunk) => {
+      read(frames, (chunk) => {
         if (this.child !== child || broken) {
           return;
         }
@@ -504,23 +511,24 @@ class HostProcess {
    * frame over the bound, and whatever called it would find it dead, again at every retry. An
    * answer to a call on `ctx` is refused in its place, with a code the plugin reads; a call into
    * the plugin is not made. The line says the kind and the size, and nothing of the value.
+   * Answers how long it was, or came to at the least, and nothing where it is not made.
    */
-  private send(message: ToHost): boolean {
+  private send(message: ToHost): number {
     const stdin = this.child?.stdin;
     if (stdin === null || stdin === undefined || !stdin.writable) {
-      return false;
+      return 0;
     }
     const frame = frameWithin(message);
     if (frame !== undefined) {
       stdin.write(frame);
-      return true;
+      return frame.length;
     }
     this.side.options.logger.warn(
       { plugin: this.key, kind: message.t, atMost: FRAME_BYTES_AT_MOST },
       "a message to the plugin's host is over what a frame holds; it is not sent",
     );
     if (message.t !== "ctx-result") {
-      return false;
+      return 0;
     }
     stdin.write(
       encodeFrame({
@@ -533,7 +541,25 @@ class HostProcess {
         },
       }),
     );
-    return true;
+    return FRAME_BYTES_AT_MOST;
+  }
+
+  /** Answers a call on `ctx`, and counts what that took and what was read for it. */
+  private answer(member: string, message: ToHost): void {
+    const { share } = this;
+    if (share === undefined) {
+      this.send(message);
+      return;
+    }
+    const bytes = share.spend(() => this.send(message));
+    if (!COUNTED_AS_READ.has(member)) {
+      share.came({ bytes });
+    }
+  }
+
+  /** Counts what was read for the plugin while its host is up. */
+  came(what: Came): void {
+    this.share?.came(what);
   }
 
   /** Ends a call with its result; the answer to one that is over is dropped. */
@@ -613,13 +639,14 @@ class HostProcess {
           return;
         }
         const { share } = this;
+        share?.asked();
         this.side.context(
           key,
           entry,
           message,
-          (reply) => share.spend(() => this.send(reply), ANSWER_TIMES),
+          (reply) => this.answer(message.member, reply),
           () => this.calls.get(message.callId) === entry,
-          () => share.within(),
+          () => share?.within(),
         );
         return;
       }
@@ -696,7 +723,7 @@ class HostProcess {
         (startMs ?? 0) + LOAD_REPLY_MS,
       );
       this.loading = { resolve, timer };
-      if (!this.send({ t: "load", plugin: this.plugin, withinMs: startMs, strayMs })) {
+      if (this.send({ t: "load", plugin: this.plugin, withinMs: startMs, strayMs }) === 0) {
         clearTimeout(timer);
         this.loading = undefined;
         resolve({ ok: false, error: "the plugin's host is not there", problems: [] });
@@ -797,7 +824,7 @@ class HostProcess {
         resolve({ ok: false, error: TIMEOUT });
       }, call.timeoutMs + 5_000);
       this.calls.set(id, { call, startedAt: Date.now(), pending: { resolve, timer } });
-      if (!this.send({ t: "call", id, call })) {
+      if (this.send({ t: "call", id, call }) === 0) {
         clearTimeout(timer);
         this.calls.delete(id);
         resolve({ ok: false, error: UNAVAILABLE });
@@ -880,6 +907,14 @@ export class PluginHost {
    */
   start(): Promise<void> {
     return Promise.resolve();
+  }
+
+  /**
+   * Counts what was read for a plugin of its database or of a service, arrived or not, against
+   * what its host may take of the thread that serves every workspace.
+   */
+  came(plugin: string, what: Came): void {
+    this.hosts.get(plugin)?.came(what);
   }
 
   private log(plugin: string, write: (logger: Logger) => void): void {

@@ -45,6 +45,7 @@ import { type PluginImage, readPluginImage, type SharedPlugins } from "../plugin
 import { contextCallsAtOnceFor } from "../plugins/context-gate.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { PluginHost } from "../plugins/host.js";
+import type { Came } from "../plugins/host-share.js";
 import { NOTICES_AFTER_START_MS, NOTICES_INTERVAL_MS, PluginNotices } from "../plugins/notices.js";
 import { Outbound } from "../plugins/outbound.js";
 import { HOST_ENTRY } from "../plugins/paths.js";
@@ -1142,6 +1143,8 @@ export async function buildPlugins(
         ? Promise.reject(new Error("the plugins are not started"))
         : holder.current.contextHandler(call),
   });
+  // What is read for a plugin counts against its host's share, where it has one.
+  const came = (plugin: string, what: Came) => host.came(plugin, what);
   const plugins = new Plugins({
     database,
     workspace: workspaceResolver(
@@ -1182,13 +1185,11 @@ export async function buildPlugins(
             roles: shared?.roles,
             keepsFit: shared?.keepsFit,
             over: options.over,
+            came,
           }),
     clock: systemClock,
     logger,
-    outbound:
-      shared?.outbound === undefined
-        ? undefined
-        : new Outbound({ clock: systemClock, logger, ...shared.outbound }),
+    outbound: new Outbound({ clock: systemClock, logger, came, ...shared?.outbound }),
     publicUrl: config.auth?.publicUrl,
     failedForMs: shared?.catalogue.failedForMs,
     told:

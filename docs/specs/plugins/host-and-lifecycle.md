@@ -46,7 +46,6 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   Whose a host is stands in the machine's list of processes, `--plugin=<key>` at the end of its line and, where a deployment holds several workspaces, `--workspace=<id>` after it.
   With `LOG_LEVEL=debug` the log says each start and end of one, `the plugin's host is started` and `the plugin's host is gone`, with the process's number as `hostPid`.
   A message is the plugin's whose host it came from, whatever it names; what a host writes to its standard output and error is logged under its plugin, within its lines a minute.
-  Reading what a host writes, and writing it the answers of its calls on `ctx`, takes the one thread that serves everybody: past a fifth of its time, and a second at once, the host's pipes are left unread and its next call on `ctx` gets no turn until that is made up for, so that a host that pours waits by itself and nothing it wrote is lost.
   A plugin's directory is its real path, so a package linked into `PLUGINS_DIR` from a checkout, as it is while a plugin is written, is read where it is.
   No `--allow-fs-write`, `--allow-child-process`, `--allow-addons` or `--allow-wasi`.
 - The host loads its plugin's server module in a worker thread, with `resourceLimits` from `PLUGIN_MEMORY_MB_AT_MOST`, after hardening the thread:
@@ -90,6 +89,12 @@ What differs is how the hosts are kept:
   Past that the host that was called longest ago, of those in which nothing runs, is ended for the next; the plugin notices nothing but that its module is loaded again, as after any restart.
   A call that finds every host at work waits ten seconds at most, beside its own time, and is refused `plugin.unavailable`.
 - A host that ended by itself is started again by the next call, once it was let be where it ended soon.
+- What a host takes of the one thread that serves every workspace is counted.
+  Reading what it writes and writing it the answers of its calls on `ctx` counts by the clock.
+  What those calls read counts by what came, whether it arrived, was cut off or was refused: a millisecond for 110,000 bytes and one for 3,000 values, a row being two more, as measured with the database's driver.
+  Past a fifth of the thread's time, and a second at once, the host's pipes are left unread and its next call on `ctx` gets no turn until it has made up for what it took, a quarter of a second or so each time it goes on.
+  So a host that pours waits by itself, nothing it wrote is lost, and what a person asks of a plugin waits a moment behind what its job reads and not for all of it.
+  A console of one workspace counts none of this: whom its plugin keeps waiting is whoever installed it.
 - A hook or a job that found no place, or was cut off as the process ended its work for the workspace, has failed at nothing: no try is counted, no event says so, and the next pass runs it.
   Such an end waits ten seconds for what runs.
 - A workspace in use has its hooks and jobs by the same timers as one console's.

@@ -236,6 +236,43 @@ describe("where a plugin's request goes", () => {
   });
 });
 
+describe("what was read of a service for a plugin", () => {
+  it("is told by its bytes, of an answer refused for its length too", async () => {
+    const came: unknown[] = [];
+    const outbound = new Outbound({
+      clock: { now: () => new Date("2026-11-08T12:00:00.000Z") },
+      logger: pino({ level: "silent" }),
+      resolve: async () => ["93.184.216.34"],
+      send: async ({ url, maxBytes }) => {
+        if (url.pathname === "/long") {
+          throw new PluginRefusal("plugin.too_many", `the answer is over ${maxBytes} bytes`);
+        }
+        return { status: 200, headers: {}, bytes: encode("x".repeat(64)) };
+      },
+      came: (key, what) => came.push({ key, ...what }),
+    });
+    const none: SecretAccess = {
+      sealable: () => Promise.reject(new Error("no secret is named here")),
+      open: () => Promise.reject(new Error("no secret is named here")),
+      seal: () => Promise.reject(new Error("no secret is named here")),
+    };
+    const fetch = (path: string) =>
+      outbound.fetch(
+        "tally",
+        ["outbound:api.example.test"],
+        `https://api.example.test${path}`,
+        {},
+        none,
+      );
+    await fetch("/short");
+    await expect(fetch("/long")).rejects.toMatchObject({ code: "plugin.too_many" });
+    expect(came).toEqual([
+      { key: "tally", bytes: 64 },
+      { key: "tally", bytes: MAX_PLUGIN_OUTBOUND_BYTES },
+    ]);
+  });
+});
+
 describe("a plugin's request over https, to a server of the test's own", () => {
   const HOST = "api.example.test";
   let server: TlsServer;

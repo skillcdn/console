@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import type { PluginInfo } from "@skillcdn/console/plugin";
 import { pino } from "pino";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EVIL_PLUGIN_DIR,
   HELLO_PLUGIN_DIR,
@@ -16,6 +16,7 @@ import {
 import { hostPluginOf, openPluginCatalogue, type PluginCatalogue } from "./catalogue.js";
 import { HOST_GONE, HOST_STARTED, PluginHost } from "./host.js";
 import { hadNoTurn, NO_PLACE, WORK_ENDED } from "./host-room.js";
+import { HostShare } from "./host-share.js";
 import type { HostPlugin, PluginCall } from "./protocol.js";
 
 // The hosts of several workspaces in one process (ADR-0372): the plugins read once, a host
@@ -33,6 +34,8 @@ const said = (msg: string) => lines.filter((line) => line.msg === msg);
 
 let catalogue: PluginCatalogue;
 const hosts: PluginHost[] = [];
+/** How many calls on ctx the handlers were asked. */
+let asked = 0;
 
 const open = (hostsAtMost: number, failedForMs?: number): Promise<PluginCatalogue> =>
   openPluginCatalogue({
@@ -57,7 +60,10 @@ async function hostsOf(
     startMs: catalogue.startMs,
     restartMs: options.restartMs ?? 50,
     // Which workspace's handler answered is what a plugin reads back.
-    onContext: () => Promise.resolve(`signed by ${holder}`),
+    onContext: () => {
+      asked += 1;
+      return Promise.resolve(`signed by ${holder}`);
+    },
     onDemand: {
       room: catalogue.room,
       holder,
@@ -215,6 +221,61 @@ describe("the hosts of several workspaces", { timeout: 300_000 }, () => {
     expect(await evil(north, "ok")).toEqual({ ok: false, error: WORK_ENDED });
     expect(await evil(south, "ok")).toMatchObject({ ok: true });
     expect(catalogue.room.taken).toBe(1);
+  });
+
+  it("gives a plugin whose host took more than its share no further turn until that is made up for", async () => {
+    catalogue = await open(2);
+    const north = await hostsOf("north");
+    expect(await evil(north, "ok")).toMatchObject({ ok: true });
+    const { promise: within, resolve: pass } = Promise.withResolvers<void>();
+    const over = vi.spyOn(HostShare.prototype, "within").mockReturnValue(within);
+    const before = asked;
+    try {
+      const flood = north.call("evil", { ...command("evil", "flood"), payload: { count: 9 } });
+      await expect.poll(() => over.mock.calls.length, { timeout: 10_000 }).toBe(4);
+      // Answered, and none of the others asked in their place.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(asked - before).toBe(4);
+      over.mockRestore();
+      pass();
+      expect(await flood).toEqual({ ok: true, value: { text: "flooded", data: { ok: 9 } } });
+    } finally {
+      over.mockRestore();
+      pass();
+    }
+  });
+
+  it("counts what was read for a plugin against its host, and nothing of it against another's", async () => {
+    catalogue = await open(4);
+    const north = await hostsOf("north");
+    const south = await hostsOf("south");
+    expect(await evil(north, "ok")).toMatchObject({ ok: true });
+    expect(await evil(south, "ok")).toMatchObject({ ok: true });
+    // A second more than it may take at once, of which each is five of waiting.
+    north.came("evil", { bytes: 220_000_000 });
+    const began = performance.now();
+    const took = async (host: PluginHost) => {
+      expect(await evil(host, "secret")).toMatchObject({ ok: true });
+      return performance.now() - began;
+    };
+    const [held, free] = await Promise.all([took(north), took(south)]);
+    expect(held).toBeGreaterThan(4_500);
+    expect(free).toBeLessThan(4_500);
+  });
+
+  it("reads what a host said last though it was gone before anybody read it", async () => {
+    catalogue = await open(2);
+    const north = await hostsOf("north");
+    expect(await evil(north, "ok")).toMatchObject({ ok: true });
+    const timedOut = evil(north, "loop", 1_000);
+    // Nothing of it is read until long after its thread is ended, a second and a half from now.
+    north.came("evil", { bytes: 300_000_000 });
+    expect(await timedOut).toMatchObject({ ok: false, error: { code: "plugin.timeout" } });
+    await expect.poll(() => said("a plugin's thread ended, and its host with it")).toHaveLength(1);
+    expect(said("a plugin's thread ended, and its host with it")[0]).toMatchObject({
+      why: "time",
+      reason: "a call ran past its time",
+    });
   });
 
   it("leaves no process once stopped, of a plugin taken out or a host ended for another's just before either", async () => {

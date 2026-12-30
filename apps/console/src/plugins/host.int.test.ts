@@ -15,7 +15,7 @@ import {
   PluginRefusal,
 } from "@skillcdn/console/plugin";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   EVIL_PLUGIN_DIR,
   HELLO_PLUGIN_DIR,
@@ -26,7 +26,6 @@ import {
 import { discoverPlugins } from "./discovery.js";
 import { encodeFrame, FRAME_BYTES_AT_MOST } from "./frames.js";
 import { type ContextCall, HOST_GONE, HOST_STARTED, PluginHost, restartWait } from "./host.js";
-import { HostShare } from "./host-share.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
 import { THREAD_ENDED_EXIT, THREAD_ENDS } from "./protocol.js";
@@ -732,23 +731,12 @@ out.write(encodeFrame({ t: "ready" }));
     expect(holding.mostOf.get("victim")).toBeLessThanOrEqual(4);
   }, 40_000);
 
-  it("gives a plugin whose host took more than its share no further turn until that is made up for", async () => {
-    const { promise: within, resolve: pass } = Promise.withResolvers<void>();
-    const over = vi.spyOn(HostShare.prototype, "within").mockReturnValue(within);
-    const before = contextCalls.length;
-    try {
-      const flood = host.call("evil", callOf("command", "flood", { count: 9 }, 20_000));
-      await expect.poll(() => over.mock.calls.length, { timeout: 10_000 }).toBe(4);
-      // Answered, and none of the others asked in their place.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(contextCalls.length - before).toBe(4);
-      over.mockRestore();
-      pass();
-      expect(await flood).toEqual({ ok: true, value: { text: "flooded", data: { ok: 9 } } });
-    } finally {
-      over.mockRestore();
-      pass();
-    }
+  it("holds up no host of a console of one workspace, however much was read for it", async () => {
+    // A minute's worth and more, were it one of several.
+    host.came("evil", { bytes: 2_000_000_000 });
+    const began = performance.now();
+    expect(await evil("secret")).toMatchObject({ ok: true });
+    expect(performance.now() - began).toBeLessThan(5_000);
   }, 40_000);
 
   it("hands a plugin the longest answer the console promises whole, and refuses one no frame holds with the host left up (ADR-0266)", async () => {

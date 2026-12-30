@@ -15,9 +15,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A host's two pipes under its share, a tenth of the time and a hundred milliseconds at once. */
+/** A host's two pipes under its share: a tenth of the time, a hundred milliseconds at once and half of them made up for. */
 function hostOf() {
-  const share = new HostShare({ share: 0.1, atOnceMs: 100, now: () => now });
+  const share = new HostShare({ share: 0.1, atOnceMs: 100, madeUpMs: 50, now: () => now });
   const frames = new PassThrough();
   const output = new PassThrough();
   const taken: string[] = [];
@@ -61,11 +61,11 @@ describe("a host's share of the thread that serves everybody", () => {
     const host = hostOf();
     await host.says(host.frames, 60);
     await host.says(host.output, 50);
-    // A hundred and ten taken: sixty of them are made up for in six hundred.
+    // A hundred and five are owed: fifty-five of them are made up for in five hundred and fifty.
     await host.says(host.frames, 1);
     await host.says(host.output, 2);
     expect(host.taken).toEqual(["60", "50"]);
-    await host.passes(590);
+    await host.passes(540);
     expect(host.taken).toEqual(["60", "50"]);
     await host.passes(20);
     expect(host.taken.toSorted()).toEqual(["1", "2", "50", "60"]);
@@ -80,25 +80,75 @@ describe("a host's share of the thread that serves everybody", () => {
     expect(host.taken).toEqual(["110", "60"]);
   });
 
-  it("counts what was done for it elsewhere, and says when it is within its share again", async () => {
+  it("counts what was read for it elsewhere by what came, and says when it is within its share again", async () => {
     const host = hostOf();
-    host.share.spend(() => {
-      now += 30;
-    }, 3);
+    // Nineteen thousand rows of one number, and seven megabytes of one text: 19 and 64.
+    host.share.came({ bytes: 0, rows: 19_000, values: 19_000 });
+    host.share.came({ bytes: 7_000_000 });
     expect(host.share.within()).toBeUndefined();
-    host.share.spend(() => {
-      now += 10;
-    }, 3);
-    // A hundred and twenty taken, less what the first thirty made up for by themselves.
+    // As many rows of forty numbers are 266 beside their bytes: 299 to be made up for.
+    host.share.came({ bytes: 0, rows: 19_000, values: 760_000 });
     let again = false;
     void host.share.within()?.then(() => {
       again = true;
     });
-    await host.passes(600);
+    await host.passes(2_900);
     expect(again).toBe(false);
-    await host.passes(100);
+    await host.passes(200);
     expect(again).toBe(true);
     expect(host.share.within()).toBeUndefined();
+  });
+
+  it("counts what comes for it while it waits, and waits for that too", async () => {
+    const host = hostOf();
+    await host.says(host.frames, 110);
+    // Three more were on their way when it was stopped.
+    for (let turn = 0; turn < 3; turn += 1) {
+      host.share.came({ bytes: 110_000 * 30 });
+    }
+    await host.passes(1_000);
+    expect(host.share.within()).toBeDefined();
+    expect(host.frames.isPaused()).toBe(true);
+    await host.passes(600);
+    expect(host.share.within()).toBeUndefined();
+    expect(host.frames.isPaused()).toBe(false);
+  });
+
+  it("counts every call, one that reads nothing too", () => {
+    const { share } = hostOf();
+    for (let call = 0; call < 200; call += 1) {
+      share.asked();
+    }
+    expect(share.within()).toBeUndefined();
+    share.asked();
+    expect(share.within()).toBeDefined();
+  });
+
+  it("stops a host that reads page upon page for a moment at a time, and gives it a fifth of the thread", async () => {
+    const share = new HostShare({ now: () => now });
+    let longest = 0;
+    let stopped = 0;
+    let read = 0;
+    // Pages of a megabyte, eleven milliseconds each, asked one after another for a minute.
+    while (now < 60_000) {
+      share.came({ bytes: 1_210_000 });
+      read += 11;
+      now += 11;
+      const began = now;
+      while (share.within() !== undefined) {
+        now += 1;
+        vi.advanceTimersByTime(1);
+        // Whoever waits for it is told between two turns of the loop.
+        await Promise.resolve();
+      }
+      longest = Math.max(longest, now - began);
+      stopped += now > began ? 1 : 0;
+    }
+    // A quarter of a second, and what the page took by which it went over.
+    expect(longest).toBeLessThan(320);
+    expect(stopped).toBeGreaterThan(100);
+    expect(read / now).toBeGreaterThan(0.19);
+    expect(read / now).toBeLessThan(0.23);
   });
 
   it("waits for nothing of a host that is gone, and holds nobody up for it", async () => {

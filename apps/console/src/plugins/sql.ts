@@ -40,6 +40,7 @@ import {
 } from "../db/client.js";
 import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
+import type { Came } from "./host-share.js";
 import {
   metAnother,
   OwnPluginRoles,
@@ -115,6 +116,8 @@ export interface PluginSqlOptions {
    * which it is then not asked. Left out, every start brings each role to what it must be.
    */
   readonly keepsFit?: boolean | undefined;
+  /** Told what the driver read for a plugin, once a statement, whatever became of it. */
+  readonly came?: ((key: string, what: Came) => void) | undefined;
   /** How long an open transaction waits for its plugin; a minute unless a test says otherwise. */
   readonly transactionMs?: number | undefined;
   /** How long one migration of a plugin's may run; what a step of a plugin's life has unless a test says otherwise. */
@@ -150,8 +153,9 @@ function wordsOf(error: unknown): string {
  * Counts what comes on a connection of a plugin's role since the last statement was answered, and
  * ends the connection past {@link ANSWER_BYTES_AT_MOST} or {@link ANSWER_ROWS_AT_MOST}: whatever
  * waits on it is refused with that, and the server ends the statement as it finds nobody there.
+ * `came` is told of all of it, an answer that is cut off or refused after it too: it was read.
  */
-function boundAnswers(client: PoolClient): void {
+function boundAnswers(client: PoolClient, came: (what: Came) => void): void {
   // The driver's own connection, which its types do not name.
   const { connection } = client as unknown as {
     readonly connection: NodeJS.EventEmitter & { readonly stream: Socket };
@@ -159,25 +163,34 @@ function boundAnswers(client: PoolClient): void {
   const { stream } = connection;
   let bytes = 0;
   let rows = 0;
+  let values = 0;
+  const over = (): void => {
+    if (bytes > 0) {
+      came({ bytes, rows, values });
+    }
+    bytes = 0;
+    rows = 0;
+    values = 0;
+  };
   const end = (what: string): void => {
     stream.destroy(new AnswerWithoutEnd("plugin.too_many", `a result holds ${what} at most`));
   };
-  stream.on("data", (chunk: Buffer) => {
+  // Before the driver reads the piece, which may say that the statement is over: its bytes are that one's.
+  stream.prependListener("data", (chunk: Buffer) => {
     bytes += chunk.length;
     if (bytes > ANSWER_BYTES_AT_MOST) {
       end(`${RESULT_BYTES_AT_MOST} bytes`);
     }
   });
-  connection.on("dataRow", () => {
+  connection.on("dataRow", (row: { readonly fields: { readonly length: number } }) => {
     rows += 1;
+    values += row.fields.length;
     if (rows > ANSWER_ROWS_AT_MOST) {
       end(`${MAX_PLUGIN_SQL_ROWS} rows`);
     }
   });
-  connection.on("readyForQuery", () => {
-    bytes = 0;
-    rows = 0;
-  });
+  connection.on("readyForQuery", over);
+  stream.once("close", over);
 }
 
 export interface SqlResult {
@@ -719,7 +732,7 @@ export class PluginSqlService {
     // holds has nobody listening, and an event nobody hears ends the process.
     pool.on("connect", (client) => {
       client.on("error", () => {});
-      boundAnswers(client);
+      boundAnswers(client, (what) => this.options.came?.(key, what));
     });
     // Its sessions are ended by the console's own user, which holds what the role holds.
     const { close } = poolEnd(pool, { connectionString, ca, applicationName, over, role });
