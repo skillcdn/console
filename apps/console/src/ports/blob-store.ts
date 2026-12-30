@@ -31,6 +31,12 @@ export interface BlobShelf {
   readonly transcript: string;
 }
 
+/** A file as a store keeps it: under its hash, and on the shelf of a month where it is the transcript's. */
+export interface ShelvedFile {
+  readonly sha256: string;
+  readonly month: string | undefined;
+}
+
 const MONTH = /^[0-9]{4}-(?:0[1-9]|1[0-2])$/;
 
 /** Whether `value` is spelled as a month is, `2026-11`: what names a shelf, a table and a prefix. */

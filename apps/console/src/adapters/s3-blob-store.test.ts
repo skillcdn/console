@@ -399,8 +399,7 @@ describe("the blob store in a bucket", () => {
     ]) {
       expect(await store.get(name), name).toBeUndefined();
       expect(await store.get(name, shelf), name).toBeUndefined();
-      expect(await store.holds(name), name).toBe(false);
-      expect(await store.holds(name, shelf), name).toBe(false);
+
       await store.remove(name, shelf);
     }
     expect(bucket.requests).toEqual([]);

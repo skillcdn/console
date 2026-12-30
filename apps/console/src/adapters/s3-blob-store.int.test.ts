@@ -10,7 +10,7 @@ import {
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import type { BlobStore } from "../ports/blob-store.js";
+import type { BlobStore, ShelvedFile } from "../ports/blob-store.js";
 import { fixedCredentials } from "../ports/credentials.js";
 import { ensureBucket, sendSigned, type TestBucket, testBucket } from "../testing/bucket.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
@@ -64,16 +64,26 @@ describe("the blob store on a bucket with the S3 API", () => {
     expect(await store.get(sha256("never kept"))).toBeUndefined();
   });
 
-  it("says whether it holds bytes without reading them, each kept in its own place", async () => {
-    const store = storeOn();
+  it("says which files it keeps as a row names them, each in its own place, whatever its prefix", async () => {
     const file = new TextEncoder().encode("held\n");
-    const month = { transcript: "2026-10" };
-    expect(await store.holds(sha256(file))).toBe(false);
-    await store.put(file, new Date());
-    expect(await store.holds(sha256(file))).toBe(true);
-    expect(await store.holds(sha256(file), month)).toBe(false);
-    await store.put(file, new Date(), month);
-    expect(await store.holds(sha256(file), month)).toBe(true);
+    for (const keyPrefix of [`${prefix}w/held/`, `${prefix}transcript/2026-09/`]) {
+      const store = storeOn({ keyPrefix, listedAtOnce: 1 });
+      const named = async () => {
+        const pages: ShelvedFile[][] = [];
+        for await (const page of store.files()) {
+          pages.push([...page]);
+        }
+        return pages.flat();
+      };
+      expect(await named()).toEqual([]);
+      await store.put(file, new Date());
+      expect(await named()).toEqual([{ sha256: sha256(file), month: undefined }]);
+      await store.put(file, new Date(), { transcript: "2026-10" });
+      expect(await named()).toEqual([
+        { sha256: sha256(file), month: undefined },
+        { sha256: sha256(file), month: "2026-10" },
+      ]);
+    }
   });
 
   it("keeps a month of the transcript under a prefix of its own, and takes bytes off it (ADR-0086)", async () => {

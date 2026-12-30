@@ -1295,7 +1295,7 @@ describe("an adoption that is refused", () => {
       inBucket,
       single,
       { files: `${files}nowhere/` },
-      `1 of the 1 file looked for is not in the bucket ${at.bucket} under ${files}nowhere/: a file a run handed in (1). Say where the console's files are with --files, as its S3_KEY_PREFIX had it. Where these were lost before, say so with --missing 1, and they stay so`,
+      `1 of the 1 file the console names is not in the bucket ${at.bucket} under ${files}nowhere/: a file a run handed in (1). Say where the console's files are with --files, as its S3_KEY_PREFIX had it; where they lie in another bucket, copy it here first, each under that prefix and the rest of its key, as deploy/moving.md says. Only for what was lost before there is --missing 1: it stays lost`,
     );
     await refuses(
       inBucket,
@@ -1330,6 +1330,60 @@ describe("an adoption that is refused", () => {
       { files: `${files}before/` },
       `the files of elsewhere lie under ${files}before/: say where the console's own are with --files`,
     );
+  }, 240_000);
+
+  it("where any of its files are not in the bucket, the oldest as the newest, by how many they are", async () => {
+    const { bucket } = inBucket.config.blobs;
+    const prefix = `${files}older/`;
+    const blobs = createBucketStore(
+      { ...(bucket as NonNullable<typeof bucket>), keyPrefix: prefix },
+      { logger, userAgent: "console-test/0" },
+    );
+    await lend(inBucket, bucketOwner.role);
+    const { database, url } = await databaseOf(inBucket, "older", bucketOwner);
+    await migrateDatabase(url);
+    const single = { url, secret: secretOf() };
+    const of = await workOn({ connectionString: url, secret: single.secret, blobs });
+    const [handedIn = ""] = await keysUnder(at, prefix);
+    const older: { readonly key: string; readonly bytes: Uint8Array }[] = [];
+    for (let age = 0; age < 12; age += 1) {
+      const bytes = new TextEncoder().encode(`file ${age}`);
+      const { sha256 } = await blobs.put(bytes, new Date());
+      older.push({ key: `${prefix}${sha256}`, bytes });
+      await inDatabase(
+        inBucket,
+        database,
+        "set session_replication_role = replica",
+        `insert into comment_files (comment_id, file_name, file_size, content_type, sha256, created_at) values (gen_random_uuid(), 'a.txt', 1, 'text/plain', '${sha256}', now() - interval '${age} days')`,
+      );
+    }
+    const gone = older.slice(6);
+    for (const { key } of gone) {
+      expect((await sendSigned(at, "DELETE", key)).status).toBe(204);
+    }
+    const asked = { slug: "older", files: prefix };
+    const missing = `6 of the 13 files the console names are not in the bucket ${at.bucket} under ${prefix}: a comment's file (6).`;
+    await refuses(inBucket, single, asked, missing);
+    // Neither fewer nor more than there are.
+    for (const said of [5, 7]) {
+      await refuses(inBucket, single, { ...asked, missing: said }, missing);
+    }
+    // Said once: a run that goes on asks no more, and says what is so at its end.
+    const stopped = await adopt(inBucket, single, { ...asked, missing: 6 }, async (step) => {
+      if (step === "role") {
+        throw new Error("the process was killed");
+      }
+    });
+    expect(stopped.said).toContain("it stopped at its role: the process was killed");
+    // Copied to where they are looked for, each under its own key, they are found.
+    const [back, ...lost] = gone;
+    expect((await sendSigned(at, "PUT", back?.key ?? "", back?.bytes)).status).toBe(200);
+    const taken = await adopted(inBucket, single, { slug: "older" });
+    expect(taken.said).toContain(
+      `${lost.length} of the 13 files the console names are not in the bucket ${at.bucket} under ${prefix}: one copied there under its own key is found from then on`,
+    );
+    expect(await readOf(inBucket, "older", of)).toEqual(allOf(of));
+    expect(await keysUnder(at, prefix)).toContain(handedIn);
   }, 240_000);
 
   it("where the bucket lacks a file of any one kind it names, by what the file is, until what was lost before is said", async () => {
@@ -1407,7 +1461,7 @@ describe("an adoption that is refused", () => {
         inBucket,
         single,
         asked,
-        `1 of the ${lost.size} files looked for is not in the bucket ${at.bucket} under ${prefix}: ${what} (1). Say where`,
+        `1 of the ${lost.size} files the console names is not in the bucket ${at.bucket} under ${prefix}: ${what} (1). Say where`,
       );
       expect((await sendSigned(at, "PUT", key, bytes)).status, what).toBe(200);
     }
@@ -1420,20 +1474,20 @@ describe("an adoption that is refused", () => {
       inBucket,
       single,
       {},
-      `${lost.size - 1} of the ${lost.size} files looked for are not in`,
+      `${lost.size - 1} of the ${lost.size} files the console names are not in`,
     );
     expect((await sendSigned(at, "DELETE", there)).status).toBe(204);
     await refuses(
       inBucket,
       single,
       { ...asked, missing: 1 },
-      `every one of the ${lost.size} files looked for is in the bucket`,
+      `every one of the ${lost.size} files the console names is in the bucket`,
     );
     const [gone = { key: "" }] = lost.values();
     await sendSigned(at, "DELETE", gone.key);
     const taken = await adopted(inBucket, single, { slug: "kinds", ...asked, missing: 1 });
     expect(taken.said).toContain(
-      `1 of the ${lost.size} files looked for is not in the bucket ${at.bucket} under ${prefix}: one copied there under its own key is found from then on`,
+      `1 of the ${lost.size} files the console names is not in the bucket ${at.bucket} under ${prefix}: one copied there under its own key is found from then on`,
     );
     // Every kind is its own, and goes with it.
     expect(await takenAway(inBucket, "kinds")).toMatchObject({

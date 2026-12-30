@@ -7,6 +7,7 @@ import {
   BlobStoreError,
   isMonth,
   monthOfShelf,
+  type ShelvedFile,
   type StoredBlob,
 } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -81,15 +82,15 @@ export interface S3BlobStore extends BlobStore {
    */
   keys(): AsyncIterable<readonly string[]>;
 
+  /** What {@link keys} names, by what a row of the database names it, a page at a time. */
+  files(): AsyncIterable<readonly ShelvedFile[]>;
+
   /**
    * Takes away what {@link keys} names. One the bucket refuses to take away (a month held by a
    * lock of the bucket's own) is counted, and the rest go on. What a bucket keeps of an object
    * that is taken away, its older versions, is the bucket's own.
    */
   empty(): Promise<Emptied>;
-
-  /** Whether the bucket has an object under the hash: where the bytes were kept before it is not asked. */
-  holds(sha256: string, shelf?: BlobShelf): Promise<boolean>;
 
   /**
    * Asks the bucket whether it is there, for boot: `bucket_not_found` and `misplaced` are
@@ -394,6 +395,18 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
   return {
     keys: ownKeys,
 
+    async *files() {
+      for await (const own of ownKeys()) {
+        yield own.map((key) => {
+          const name = key.slice(options.keyPrefix.length);
+          return {
+            sha256: name.slice(name.lastIndexOf("/") + 1),
+            month: TRANSCRIPT_KEY.exec(name)?.[1],
+          };
+        });
+      }
+    },
+
     async empty() {
       let removed = 0;
       let refused = 0;
@@ -417,16 +430,6 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
         }
       }
       return { removed, refused, why };
-    },
-
-    async holds(sha256, shelf) {
-      const key = keyAsked(sha256, shelf);
-      if (key === undefined) {
-        return false;
-      }
-      const response = await request("HEAD", key, undefined, EMPTY_SHA256);
-      await response.body?.cancel();
-      return response.status !== 404;
     },
 
     async put(bytes, _now, shelf) {
