@@ -28,6 +28,14 @@ async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
       undefined,
     ),
   );
+  // Whoever presents a token is the member of its name.
+  app.use(async (c, next) => {
+    const presented = c.req.header("authorization");
+    if (presented !== undefined) {
+      c.set("member", presented);
+    }
+    await next();
+  });
   const read: (number | "cut off")[] = [];
   app.post("/refused", (c) => c.text("not signed in", 401));
   app.post("/read", async (c) => {
@@ -39,6 +47,7 @@ async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
     return c.text("read");
   });
   app.get("/next", (c) => c.text("next"));
+  app.onError((_error, c) => c.text("not served", 500));
   let server: RunningServer | undefined;
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
   try {
@@ -53,9 +62,12 @@ async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
     const { port } = server;
     await work({
       read,
-      ask: (method, path, bytes) =>
+      ask: (method, path, bytes, member) =>
         new Promise((resolve, reject) => {
-          const headers = bytes === undefined ? {} : { "content-length": bytes };
+          const headers = {
+            ...(bytes === undefined ? {} : { "content-length": bytes }),
+            ...(member === undefined ? {} : { authorization: `Bearer ${member}` }),
+          };
           const asked = request(
             { host: "127.0.0.1", port, path, method, agent, headers },
             (answer) => {
@@ -87,7 +99,8 @@ async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
 interface Asking {
   /** The bytes each reading of a body ended with. */
   readonly read: readonly (number | "cut off")[];
-  ask(method: string, path: string, bytes?: number): Promise<string>;
+  /** Asks for a path, or for an address as a proxy is asked for one, as the member it names. */
+  ask(method: string, path: string, bytes?: number, member?: string): Promise<string>;
   hangUpWithin(path: string, bytes: number): Promise<void>;
 }
 
@@ -109,5 +122,25 @@ it("lets go of what was in flight where the sender hangs up half way", async () 
     }
     expect(read).toEqual(Array(4).fill("cut off"));
     expect(await ask("GET", "/next")).toBe("200 next");
+  });
+});
+
+it("lets go of what was in flight where no request can be made of the address asked for", async () => {
+  await guarded(async ({ ask }) => {
+    // Three at once is all an address has, and all a member has; nine all of the workspace.
+    const address = "http://somebody:else@console.example/read";
+    for (let n = 0; n < 4; n += 1) {
+      expect(await ask("POST", address, 2)).toBe("500 not served");
+    }
+    expect(await ask("GET", "/next")).toBe("200 next");
+    for (const member of ["one", "two", "three"]) {
+      expect(await ask("GET", "/next", undefined, member)).toBe("200 next");
+      for (let n = 0; n < 4; n += 1) {
+        expect(await ask("POST", address, 2, member)).toBe("500 not served");
+      }
+      expect(await ask("GET", "/next", undefined, member)).toBe("200 next");
+    }
+    expect(await ask("GET", "/next", undefined, "four")).toBe("200 next");
+    expect(await ask("GET", "/next", undefined, "four")).toBe("200 next");
   });
 });

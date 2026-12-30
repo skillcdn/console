@@ -532,8 +532,12 @@ export function protecting(protection: Protection, session: PresentedSession | u
         429,
       );
     }
-    const answeredAfter = waitingForBody(c, protection.now);
+    // It is in flight from here on, and given back whatever is thrown: nothing stands between the
+    // counting and this `try`. To look at the body may throw, for it makes the request, and of an
+    // address with a user in it, which the server's parser takes, none can be made.
+    let answeredAfter = (): number => 0;
     try {
+      answeredAfter = waitingForBody(c, protection.now);
       await next();
     } finally {
       held.done(c.get("member"), answeredAfter());
