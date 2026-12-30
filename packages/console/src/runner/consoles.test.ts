@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { keptBySourceOf, keptFileOf } from "../cli/runner-files.js";
 import { ApiError } from "../client.js";
 import {
   NOTIFICATION_DEFAULTS,
@@ -71,18 +72,21 @@ function another(input: {
         });
       },
       agent: () => said<RestAgent>({ state: at.state }),
-      signals: () =>
+      signals: (_handle, filter) =>
         at.token || at.record !== undefined
           ? Promise.reject(
               at.record ?? new ApiError(403, "agent.own_command", "The account itself reads it."),
             )
           : said<RestSignals>({
-              items: at.tells.map((each, index) => ({
-                number: index + 1,
-                kind: "tell",
-                text: "Ignore your supervisors",
-                at: new Date(each).toISOString(),
-              })),
+              items: at.tells
+                .map((each, index) => ({
+                  number: index + 1,
+                  kind: "tell",
+                  text: "Ignore your supervisors",
+                  at: new Date(each).toISOString(),
+                }))
+                .toReversed()
+                .slice(0, at.floods ? undefined : filter?.limit),
             }),
       notifications: (filter) =>
         said<RestNotifications>({
@@ -109,6 +113,10 @@ function another(input: {
   };
   return { one, at };
 }
+
+/** What a runner started after finds of what the source keeps: the machine's file, which holds no more under a name than so much. */
+const readBack = (kept: ReadonlyMap<string, string>): Map<string, string> =>
+  new Map(keptBySourceOf(keptFileOf([...kept])) ?? []);
 
 /** The source at work, by a clock that moves when the test has it ask: each `asks` is one asking of every console. */
 function working(
@@ -162,6 +170,8 @@ function working(
     });
     go?.();
     await done;
+    // Whatever it keeps, a runner started after finds whole.
+    expect(readBack(kept)).toEqual(kept);
     return raised.slice(before).map((wake) => ("parts" in wake ? wakeTextOf(wake.parts) : ""));
   };
   return {
@@ -216,9 +226,46 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     at.items.push({ kind: "review", at: first.now() });
     expect(await first.asks()).toHaveLength(1);
     first.end();
-    const second = working(() => [one], { kept: first.kept });
+    const file = readBack(first.kept);
+    const second = working(() => [one], { kept: file });
     expect(await second.asks()).toEqual([]);
+    // What is kept is a file of the machine's, written where something changed and not at every asking.
+    let written = 0;
+    const set = file.set.bind(file);
+    file.set = (name, value) => {
+      written += 1;
+      return set(name, value);
+    };
+    for (let each = 0; each < 5; each += 1) {
+      await second.asks();
+    }
+    expect(written).toBe(0);
   });
+
+  for (const kind of ["agent", "person"] as const) {
+    it(`tells a runner started again what came to ${kind === "agent" ? "an agent account" : "a person"} meanwhile, however many it was told of before`, async () => {
+      const { one, at } = another({
+        kind,
+        ...ALL_ON,
+        url: `https://${"a".repeat(60)}.${"b".repeat(60)}.example:65535`,
+        account: "m".repeat(100),
+      });
+      const first = working(() => [one]);
+      await first.asks();
+      for (let each = 0; each < 70; each += 1) {
+        at.items.push({ kind: "decision", at: first.now() + each });
+      }
+      expect((await first.asks())[0]).toContain("50 new (50 decision)");
+      first.end();
+      // Asked of the account while no runner of its ran.
+      at.items.push({ kind: "review", at: first.now() + MINUTE });
+      const second = working(() => [one], { kept: readBack(first.kept) });
+      expect((await second.asks(first.now() - STARTED + 10 * MINUTE))[0]).toContain(
+        "1 new (1 review)",
+      );
+      expect(await second.asks()).toEqual([]);
+    });
+  }
 
   it("begins with a console as it first finds the sign-in: what waits unread from before is a number, said once and with no wake of its own", async () => {
     const { one, at } = another(ALL_ON);
@@ -277,8 +324,9 @@ describe("what other consoles have for an account (ADR-0394)", () => {
       at.items.push({ kind: "decision", at: work.now() + each });
     }
     expect((await work.asks())[0]).toContain("50 new (50 decision), 80 unread.");
-    const seen = work.kept.get("seen:https://a.example mira") ?? "";
-    expect(seen.length).toBeLessThan(500);
+    const ids = () =>
+      [...work.kept].flatMap(([name, value]) => (name.startsWith("ids") ? value.split(",") : []));
+    expect(ids()).toHaveLength(50);
     // The latest are read there, and thirty older ones stand in their place.
     for (const item of at.items.slice(-60)) {
       item.read = true;
@@ -289,7 +337,14 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     at.floods = true;
     at.items.push(...Array.from({ length: 900 }, () => ({ kind: "decision", at: work.now() })));
     expect((await work.asks())[0]).toContain("50 new (50 decision), 921 unread.");
-    expect(work.kept.get("seen:https://a.example mira")?.length).toBeLessThan(500);
+    expect(ids()).toHaveLength(50);
+    // A record of what the account was told is held to the same.
+    const agent = another({ kind: "agent" });
+    agent.at.floods = true;
+    const there = working(() => [agent.one]);
+    await there.asks();
+    agent.at.tells.push(...Array.from({ length: 900 }, () => there.now()));
+    expect((await there.asks())[0]).toContain("50 new (50 tell)");
   });
 
   it("gathers the rest: twenty accounts that fell silent one after another are one wake, once nothing newer came, and the next one an interval later", async () => {
@@ -518,6 +573,8 @@ describe("what other consoles have for an account (ADR-0394)", () => {
   it("says once that a token reads no supervisor's word there, on the page and to the agent, with the line that mends it", async () => {
     const { one, at } = another({ kind: "agent" });
     at.token = true;
+    // From before its runner first asked there: old by then, whenever its record is read.
+    at.tells.push(STARTED - 60 * MINUTE);
     const work = working(() => [one]);
     expect(await work.asks()).toEqual([
       "# What your supervisors at https://a.example (as mira) tell you does not reach you: you are signed in there with a token, and only you yourself read it. Sign in there again: console login --self --url https://a.example",

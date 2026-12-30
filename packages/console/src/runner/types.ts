@@ -897,7 +897,8 @@ export interface WakeHost {
    * the moments of what it brought the agent, of what waits to be handed over gathered
    * (ADR-0216), and of its own listening, which it writes about once a minute while a
    * connection stands (ADR-0325). Never a secret, and never a word of a message. One map for
-   * every run of a source in one runner.
+   * every run of a source in one runner. A name and what stands under it are two hundred
+   * characters each at the most: of a longer one the runner started after finds neither.
    */
   readonly kept: Map<string, string>;
   /**

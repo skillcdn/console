@@ -137,15 +137,37 @@ interface Seen {
   readonly ids: readonly string[];
 }
 
-const seenOf = (kept: string | undefined): Seen | undefined => {
-  const [, signal, since, ids] = /^(\d{1,16}) (\d{1,16}) ([\w,]*)$/.exec(kept ?? "") ?? [];
-  return ids === undefined
-    ? undefined
-    : { signal: Number(signal), since: Number(since), ids: ids.split(",") };
-};
-const seenAs = ({ signal, since, ids }: Seen): string => `${signal} ${since} ${ids.join(",")}`;
 /** A notification by the end of its id, which is drawn by chance: its beginning is a moment. */
 const markOf = (id: string): string => id.replace(/\W/g, "").slice(-8);
+
+/**
+ * How many of those ends stand under one name, and under how many names all that are looked at
+ * do: a runner started again finds nothing of a name that holds more than two hundred
+ * characters (`keptBySourceOf`), and would take a console it asked for one it never did.
+ */
+const IDS_A_NAME = 20;
+const IDS_NAMES = Array.from({ length: Math.ceil(LOOKED_AT / IDS_A_NAME) }, (_, at) => `ids${at}`);
+
+/** What is kept of a console as the agent was last told of it, by the name of the console; nothing where nothing that reads is. */
+function seenOf(kept: ReadonlyMap<string, string>, name: string): Seen | undefined {
+  const [, signal, since] = /^(\d{1,16}) (\d{1,16})$/.exec(kept.get(`seen:${name}`) ?? "") ?? [];
+  return since === undefined
+    ? undefined
+    : {
+        signal: Number(signal),
+        since: Number(since),
+        ids: IDS_NAMES.flatMap((each) => kept.get(`${each}:${name}`)?.split(",") ?? []),
+      };
+}
+
+/** The same as it is kept: what stands under each name, nothing where none is needed. */
+const seenAs = (name: string, { signal, since, ids }: Seen): readonly [string, string][] => [
+  [`seen:${name}`, `${signal} ${since}`],
+  ...IDS_NAMES.map((each, at): [string, string] => [
+    `${each}:${name}`,
+    ids.slice(at * IDS_A_NAME, (at + 1) * IDS_A_NAME).join(","),
+  ]),
+];
 
 /** What one console had for the account. */
 interface Found {
@@ -411,6 +433,16 @@ function passOf(
       kept.set(name, value);
     }
   };
+  /** Keeps what there was at a console once the agent has been told, or had nothing to be told of it. */
+  const keepSeen = ({ one, seen }: Found): void => {
+    for (const [name, value] of seenAs(nameOf(one), seen)) {
+      if (value === "") {
+        kept.delete(name);
+      } else {
+        keep(name, value);
+      }
+    }
+  };
   /** A moment that was kept; nothing where none was, or where it is still to come: the machine's clock was ahead as it was written. */
   const momentOf = (name: string): number => {
     const at = numberOf(kept.get(name));
@@ -466,7 +498,7 @@ function passOf(
     // What is kept of a console goes with the sign-in there.
     const names = new Set(all.map(nameOf));
     for (const name of [...kept.keys()]) {
-      const [, of] = /^(?:seen|first|agent|off|fault|since):(.*)$/s.exec(name) ?? [];
+      const [, of] = /^(?:seen|ids\d+|first|agent|off|fault|since):(.*)$/s.exec(name) ?? [];
       if (of !== undefined && !names.has(of)) {
         kept.delete(name);
       }
@@ -489,7 +521,7 @@ function passOf(
         said.push(standsAs(one, "off"));
         continue;
       }
-      const seen = seenOf(kept.get(`seen:${name}`));
+      const seen = seenOf(kept, name);
       if (seen === undefined && momentOf(`first:${name}`) === 0) {
         kept.set(`first:${name}`, `${now()}`);
       }
@@ -530,7 +562,7 @@ function passOf(
     const kinds = fresh.flatMap((each) => each.fresh.map(({ kind }) => kind));
     for (const each of found) {
       if (each.fresh.length === 0) {
-        keep(`seen:${nameOf(each.one)}`, seenAs(each.seen));
+        keepSeen(each);
       }
       if (each.fresh.length === 0 && each.unread === 0) {
         kept.delete(`first:${nameOf(each.one)}`);
@@ -543,8 +575,9 @@ function passOf(
         before = { of: "", since: 0 };
         kept.set("last", `${now()}`);
         kept.set("day", `${today()}:${told() + 1}`);
-        for (const { one, seen } of fresh) {
-          kept.set(`seen:${nameOf(one)}`, seenAs(seen));
+        for (const each of fresh) {
+          const { one } = each;
+          keepSeen(each);
           kept.set(`off:${nameOf(one)}`, "said");
           // With them went the number of all that is unread there.
           kept.delete(`first:${nameOf(one)}`);

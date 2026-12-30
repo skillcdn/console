@@ -30,6 +30,7 @@ Nothing is written there, and nothing is marked as read: the agent does that as 
 - **Nothing while the allowance is short**, a window its model draws on at 80% or more ([A usage limit](a-usage-limit.md)): it is told once that window began anew.
 - **What asks nothing waits** ([ADR-0214](../../adr/decisions-and-notifications.md)): where all that is new only informs, it is read with what wakes the agent next.
 - **Told once.** What there was as the agent was last told is kept for each console (`work/runner-kept-consoles.json`), over a runner started again: the ids of the latest fifty and the number of the latest signal.
+  The ids stand twenty under a name, since a runner started again finds nothing of a name that holds more than two hundred characters.
   What is not among them is new whatever its date, since a notification carries the moment of what it tells of and is made a while after.
 - **From the first contact on.** What waited unread before the runner first found the sign-in is said once, as a number, in a word that waits.
 
