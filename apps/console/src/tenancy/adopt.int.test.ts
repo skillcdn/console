@@ -521,6 +521,37 @@ describe("an adoption that stops at a step", () => {
     120_000,
   );
 
+  it("is finished under the name it was begun with, which a second name for the same database is told, whatever the first left of it", async () => {
+    const stopAt = (stop: AdoptionStep) => async (step: AdoptionStep) => {
+      if (step === stop) {
+        throw new Error("the process was killed");
+      }
+    };
+    for (const stop of ["role", "objects", "owner", "rights"] as const) {
+      const single = await copyOf(`twice_${stop}`);
+      const [one, two] = [`one-${stop}`, `two-${stop}`];
+      await adopt(inRows, single, { slug: one }, stopAt(stop));
+      expect(await adopt(inRows, single, { slug: two }), stop).toEqual({
+        refused: true,
+        said: `the database "${single.database}" is being taken in under another name: ${one} is half taken in, and served to nobody: finish it with admin workspace adopt ${one} --host ${one}.console.example.com${
+          stop === "role"
+            ? `, or give it up with admin workspace delete ${one} --confirm ${one}, which leaves the console as it was`
+            : ""
+        }`,
+      });
+      expect(await findWorkspaceRow(inRows.control, { slug: two }), stop).toBeUndefined();
+      await adopted(inRows, single, { slug: one });
+      await heldApart(inRows, one);
+    }
+    // Once it has its new name the old one is free: what stands under it now is another console.
+    const single = await copyOf("twice_name");
+    await adopt(inRows, single, { slug: "one-name" }, stopAt("name"));
+    await adopted(inRows, await copyOf("twice_name"), { slug: "two-name" });
+    await adopted(inRows, {}, { slug: "one-name" });
+    await heldApart(inRows, "two-name");
+    await heldApart(inRows, "one-name");
+  }, 240_000);
+
   it("takes back a role a killed run had lent, and asks for the address while the database is its former owner's", async () => {
     const single = await copyOf("lent");
     const half = await adopt(inRows, single, { slug: "lent" }, async (step) => {
@@ -696,7 +727,7 @@ describe("a half adoption whose console's database is gone", () => {
     expect(await adopt(inRows, single, { slug: "lost" })).toMatchObject({
       refused: true,
       said: expect.stringContaining(
-        `neither the database "${single.database}" it came with nor one of its own is at the server`,
+        `neither the database "${single.database}" it came with nor one of its own is at the server: where neither comes back, admin workspace delete lost --confirm lost gives the adoption up. Run the same words`,
       ),
     });
     expect(await say(inRows, "delete", "lost", "--confirm", "lost")).toEqual({

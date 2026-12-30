@@ -222,6 +222,10 @@ const roleIn = (session: Client, role: string | null): string =>
 export const roleNamedIn = (address: string): string =>
   new Client({ connectionString: address }).user ?? "";
 
+/** The database an address names, read as `roleNamedIn` reads the role. */
+export const databaseNamedIn = (address: string): string =>
+  new Client({ connectionString: address }).database ?? "";
+
 /**
  * Who a role of the control database's server is, read there before anything signs in as it;
  * nothing where the server has no such role.

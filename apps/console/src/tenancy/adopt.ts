@@ -23,6 +23,7 @@ import {
 } from "../db/control/making.js";
 import {
   atOwnServer,
+  databaseNamedIn,
   type FormerDatabase,
   type FormerSession,
   type FormerSigner,
@@ -226,6 +227,37 @@ export async function adoptionStands(
   return standing === "taken" || standing === "handed" ? "begun" : "untouched";
 }
 
+/**
+ * Refuses a database that another workspace is half taken in from: it is that one's to finish,
+ * whatever a run before left of it, and by no other name. One that has its new name already left
+ * the old one free, for whatever stands under it now.
+ */
+async function holdFree(
+  control: ControlDatabase,
+  database: string,
+  row: WorkspaceRow | undefined,
+): Promise<void> {
+  const [rows, databases] = [await listWorkspaceRows(control), await readDatabases(control)];
+  const other = rows.find(
+    (one) =>
+      one.id !== row?.id &&
+      one.state === "making" &&
+      one.adoptedFrom === database &&
+      !databases.has(one.databaseName),
+  );
+  if (other === undefined) {
+    return;
+  }
+  const untouched = (await adoptionStands(control, other)) === "untouched";
+  throw new Stopped(
+    `the database ${quoted(database)} is being taken in under another name: ${halfMade(other)}${
+      untouched
+        ? `, or give it up with admin workspace delete ${other.slug} --confirm ${other.slug}, which leaves the console as it was`
+        : ""
+    }`,
+  );
+}
+
 /** What was found of the console before anything was changed. */
 interface Found {
   readonly former: FormerDatabase;
@@ -294,6 +326,8 @@ async function takeIn(
         );
       }
       try {
+        // Asked of its name first: the role it was may open it no longer, once a run got that far.
+        await holdFree(control, databaseNamedIn(address), row);
         // Before the address is used at all: signing in is enough for what was left there to run.
         await holdPlain(control, server, roleNamedIn(address), row);
         session = await openFormer(address, {
@@ -494,6 +528,9 @@ async function look(
   const former = await session.read();
   if (former.name === server.database) {
     throw new Stopped(`the database ${called} is the deployment's control database`);
+  }
+  if (former.name !== databaseNamedIn(at.address)) {
+    await holdFree(control, former.name, row);
   }
   const rows = await listWorkspaceRows(control);
   const whose = rows.find((one) => one.databaseName === former.name);
@@ -784,7 +821,7 @@ async function takeOver(
     }
     if (stands === "gone") {
       throw new Stopped(
-        `neither the database ${quoted(adoptedFrom)} it came with nor one of its own is at the server`,
+        `neither the database ${quoted(adoptedFrom)} it came with nor one of its own is at the server: where neither comes back, admin workspace delete ${slug} --confirm ${slug} gives the adoption up`,
       );
     }
     await after("row");
