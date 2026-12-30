@@ -5,7 +5,7 @@ import { type PluginJobRecord, readJobs, writeJob } from "../db/queries/plugin-b
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { type EndedDuring, failureOf } from "./ended.js";
+import { type EndedDuring, failureOf, type PluginEnd } from "./ended.js";
 import { hadNoTurn } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
@@ -43,6 +43,8 @@ export interface Scheduling {
     problem: string,
     ended?: EndedDuring | undefined,
   ): Promise<void>;
+  /** Tells of an end that no event of a failure says. */
+  tellEnd(key: string, end: PluginEnd): void;
 }
 
 export interface PluginSchedulerOptions {
@@ -319,14 +321,16 @@ export class PluginScheduler {
       const eventDue =
         current.failedEventAt === undefined ||
         ranAt.getTime() - current.failedEventAt.getTime() >= FAILURE_EVENT_EVERY_MS;
+      const { words, ended } = failureOf(result.error, { kind: "job", name });
       if (eventDue) {
-        const { words, ended } = failureOf(result.error, { kind: "job", name });
         await this.options.plugins.recordFailure(
           target.key,
           target.boardProjectId,
           `the job ${name} failed (${result.error.code})${words}`,
           ended,
         );
+      } else if (ended !== undefined) {
+        this.options.plugins.tellEnd(target.key, ended.ended);
       }
       await writeJob(database, {
         workspaceId: workspace.id,

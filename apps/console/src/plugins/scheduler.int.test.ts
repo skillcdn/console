@@ -68,6 +68,7 @@ describe("the scheduler", () => {
           return { ok: true, value: null };
         },
         recordFailure: async () => {},
+        tellEnd: () => {},
       };
       const warnings: string[] = [];
       const logger = pino(
@@ -140,6 +141,7 @@ describe("the scheduler", () => {
           return { ok: true, value: null };
         },
         recordFailure: async () => {},
+        tellEnd: () => {},
       };
       let at = new Date("2026-11-16T09:00:00.000Z");
       const clock = { now: () => at };
@@ -190,6 +192,7 @@ describe("the scheduler", () => {
         return { ok: true, value: null };
       },
       recordFailure: async () => {},
+      tellEnd: () => {},
     };
     const scheduler = new PluginScheduler({
       database: testDatabase.database,
@@ -235,6 +238,7 @@ describe("the scheduler", () => {
       recordFailure: async (_key, _projectId, problem) => {
         failures.push(problem);
       },
+      tellEnd: () => {},
     };
     let at = new Date("2026-11-14T09:00:00.000Z");
     const scheduler = new PluginScheduler({
@@ -266,8 +270,9 @@ describe("the scheduler", () => {
     expect(failures).toEqual([]);
   });
 
-  it("tells of a job that ended with its plugin's thread why it was ended", async () => {
+  it("tells of a job that ended with its plugin's thread why it was ended, by an event of its own or, where none is due, as of any other end", async () => {
     const said: unknown[][] = [];
+    const told: unknown[][] = [];
     let at = new Date("2026-11-12T02:00:00.000Z");
     const scheduler = new PluginScheduler({
       database: testDatabase.database,
@@ -282,6 +287,9 @@ describe("the scheduler", () => {
         }),
         recordFailure: async (...failure) => {
           said.push(failure);
+        },
+        tellEnd: (...end) => {
+          told.push(end);
         },
       },
       clock: { now: () => at },
@@ -298,6 +306,12 @@ describe("the scheduler", () => {
         { ended: { why: "memory", memoryMb: 64 }, during: { kind: "job", name: "sync" } },
       ],
     ]);
+    expect(told).toEqual([]);
+    // Within the hour of that one, which might have said anything of the job.
+    at = new Date(at.getTime() + 5 * 60_000);
+    await scheduler.tick();
+    expect(said).toHaveLength(1);
+    expect(told).toEqual([["greedy", { why: "memory", memoryMb: 64 }]]);
   });
 
   it("keeps since when a job has failed, run after run, and forgets it when the job goes well (ADR-0128)", async () => {
@@ -314,6 +328,7 @@ describe("the scheduler", () => {
           ? { ok: true, value: null }
           : { ok: false, error: { code: "plugin.failed", message: "it failed" } },
       recordFailure: async () => {},
+      tellEnd: () => {},
     };
     let at = new Date("2026-11-10T02:00:00.000Z");
     const scheduler = new PluginScheduler({
@@ -379,6 +394,7 @@ describe("the scheduler", () => {
           ? { ok: true, value: null }
           : { ok: false, error: { code: "plugin.failed", message: "it failed" } },
       recordFailure: async () => {},
+      tellEnd: () => {},
     };
     let at = new Date("2026-11-12T02:00:00.000Z");
     const scheduler = new PluginScheduler({

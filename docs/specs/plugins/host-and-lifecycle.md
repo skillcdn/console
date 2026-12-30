@@ -69,7 +69,8 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   Before bytes end a thread it is told once to let go of what nobody holds, and what is there half a second later counts; past twice the 256 MiB it is ended at once.
   The host says which of these it was, and says it by its exit as well (64 and after, in the order of `THREAD_ENDS`), since what it wrote last may not have been read.
   Whoever made a call that ended with it is told which, in the console's words and never in the plugin's: `error.ended` beside the code, `{ "why": "memory", "memoryMb": 512 }`, `time` and `stray` with their `seconds`, or `itself`; of the memory the bound that was met, the heap's or that of all of it.
-  Whoever looks after the plugin reads it on the plugin's page, in a `plugin.failed` event with the same `ended`: that of the job or the hook that ended so, named in `during`, and one of its own where neither did, once an hour for each reason in a process.
+  Whoever looks after the plugin reads it on the plugin's page, in a `plugin.failed` event with the same `ended`: that of the job or the hook that failed so, named in `during`.
+  Where neither ran, a later try of the hook goes well, or the job told of a failure within the hour already, the event is one of its own, once an hour for each reason in a process.
   A stranger at a webhook's address is told that the plugin did not answer.
   The setting that bounds the memory stands in the log's line alone, `a plugin's thread ended, and its host with it`: whoever makes the plugin mends it, or whoever runs the deployment gives it more.
 - **A host ends with its thread, whatever ended that**, and the next one is a new process: a process keeps much of what its thread let go, which would count against the thread after it.

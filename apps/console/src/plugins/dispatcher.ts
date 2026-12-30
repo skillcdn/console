@@ -20,7 +20,7 @@ import { findProjectBrief } from "../db/queries/plugins.js";
 import type { WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { type EndedDuring, failureOf } from "./ended.js";
+import { type EndedDuring, failureOf, type PluginEnd } from "./ended.js";
 import { hadNoTurn } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
@@ -102,6 +102,8 @@ export interface Dispatching {
     problem: string,
     ended?: EndedDuring | undefined,
   ): Promise<void>;
+  /** Tells of an end that no event of a failure says. */
+  tellEnd(key: string, end: PluginEnd): void;
 }
 
 export interface PluginDispatcherOptions {
@@ -124,6 +126,8 @@ export class PluginDispatcher {
   private readonly lanes: number;
   private timer: ReturnType<typeof setInterval> | undefined;
   private running: Promise<void> = Promise.resolve();
+  /** How each plugin was ended at the tries of the event it is at: told once that is over, where no event of a failure says it. */
+  private readonly untold = new Map<string, readonly PluginEnd[]>();
 
   constructor(options: PluginDispatcherOptions) {
     this.options = options;
@@ -365,6 +369,14 @@ export class PluginDispatcher {
     return next;
   }
 
+  /** Tells how a plugin ended at the tries of an event that is over now, but for what the event of its failure said. */
+  private tellEnds(key: string): void {
+    for (const end of this.untold.get(key) ?? []) {
+      this.options.plugins.tellEnd(key, end);
+    }
+    this.untold.delete(key);
+  }
+
   /**
    * One delivery, with its retries: delivered, or skipped after the last try with a `plugin.failed`
    * event, both of which move the cursor on; or waiting for the next try, which leaves it.
@@ -388,6 +400,7 @@ export class PluginDispatcher {
     try {
       const ready = await payload();
       if (ready === undefined) {
+        this.tellEnds(target.key);
         return "delivered";
       }
       result = await this.options.plugins.runHook(target.key, hook, ready);
@@ -399,6 +412,7 @@ export class PluginDispatcher {
       };
     }
     if (result.ok) {
+      this.tellEnds(target.key);
       return "delivered";
     }
     if (hadNoTurn(result.error)) {
@@ -412,15 +426,19 @@ export class PluginDispatcher {
       { plugin: target.key, hook, what, attempts, code: result.error.code },
       "a plugin's hook failed",
     );
+    const { words, ended } = failureOf(result.error, { kind: "hook", name: hook });
     if (attempts >= retries) {
-      const { words, ended } = failureOf(result.error, { kind: "hook", name: hook });
       await this.options.plugins.recordFailure(
         target.key,
         projectId,
         `the hook ${hook} failed ${attempts} times on ${what} (${result.error.code}); the event was skipped${words}`,
         ended,
       );
+      this.tellEnds(target.key);
       return "delivered";
+    }
+    if (ended !== undefined) {
+      this.untold.set(target.key, [...(this.untold.get(target.key) ?? []), ended.ended]);
     }
     const now = clock.now();
     // A hook that was told to come back later by the service it called says so with

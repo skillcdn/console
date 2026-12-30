@@ -224,7 +224,7 @@ const END_EVENT_EVERY_MS = 60 * 60_000;
 /** How often a process looks for hosts of plugins that are off, whoever turned them off. */
 const OFF_LOOK_MS = 10_000;
 
-/** The kinds of a call whose own failure says why its plugin was ended. */
+/** The kinds of a call that has somebody here who says why its plugin was ended, or tells it on. */
 const SAID_BY_ITSELF: ReadonlySet<CallKind> = new Set([
   "hook",
   "job",
@@ -4314,6 +4314,10 @@ export class Plugins {
     problem: string,
     ended?: EndedDuring | undefined,
   ): Promise<void> {
+    if (ended !== undefined) {
+      // Told with it: no other event for the same reason is due for a while.
+      this.endsTold.set(`${key} ${ended.ended.why}`, this.options.clock.now().getTime());
+    }
     const workspace = await this.options.workspace();
     await recordPluginFailure(this.options.database, {
       workspaceId: workspace.id,
@@ -4327,16 +4331,22 @@ export class Plugins {
 
   /**
    * A plugin's thread was ended while `during` ran in it. Those who called are told by their
-   * refusals; whoever looks after the plugin by an event, once an hour for each reason. The event
-   * of a job or a hook that failed by it says it itself, and whoever turns a plugin on or off is
-   * told there.
+   * refusals; whoever looks after the plugin by an event. Where a job or a hook ran, that is for
+   * whoever ran it: its own event says it, or `tellEnd` where it writes none. Whoever turns a
+   * plugin on or off is told there.
    */
   threadEnded(key: string, end: PluginEnd, during: readonly Running[]): void {
+    if (!during.some(({ kind }) => SAID_BY_ITSELF.has(kind))) {
+      this.tellEnd(key, end);
+    }
+  }
+
+  /** Writes that a plugin was ended as an event, once an hour for each reason, whichever event told it last. */
+  tellEnd(key: string, end: PluginEnd): void {
     const { logger, clock } = this.options;
-    const told = during.some(({ kind }) => SAID_BY_ITSELF.has(kind));
     const now = clock.now().getTime();
     const last = this.endsTold.get(`${key} ${end.why}`);
-    if (told || this.stopped || (last !== undefined && now - last < END_EVENT_EVERY_MS)) {
+    if (this.stopped || (last !== undefined && now - last < END_EVENT_EVERY_MS)) {
       return;
     }
     this.endsTold.set(`${key} ${end.why}`, now);

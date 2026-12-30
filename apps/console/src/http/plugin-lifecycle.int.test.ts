@@ -5,12 +5,14 @@ import process from "node:process";
 import {
   agentPath,
   pluginPath,
+  projectPath,
   REST_ROUTES,
   restPluginsSchema,
   restWritersSchema,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { PluginDispatcher } from "../plugins/dispatcher.js";
 import type { Plugins } from "../plugins/registry.js";
 import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
@@ -127,6 +129,18 @@ const FALLS: Written = {
     commands: { fall: { kind: "command", about: "Falls.", args: {}, roles: null, run: ${FALL} } },`,
 };
 
+/** Ends its thread at the first event it hears, and hears it well at the next try, in a process that remembers nothing. */
+const TRIPS: Written = {
+  manifest: { capabilities: ["events:console"] },
+  server: `
+    collections: [${LINES}],
+    on: { "console:task.created": async (ctx) => {
+      const { items } = await ctx.records("lines").list();
+      await ctx.records("lines").create({ line: "try" });
+      if (items.length === 0) await (${FALL})();
+    } },`,
+};
+
 /** Works by itself too, by a hook and a job, says whose an account at a messenger is, and keeps a line as it is disabled. */
 const GROWS: Written = {
   manifest: { capabilities: ["events:console", "jobs", "people:accounts"] },
@@ -166,6 +180,7 @@ const h = pluginsOn(
         grows: GROWS,
         counts: COUNTS,
         falls: FALLS,
+        trips: TRIPS,
       });
     },
     // Short, for the plugin that hangs as it is turned off.
@@ -363,6 +378,66 @@ describe("a plugin that was ended", () => {
     ]);
     expect((await disabling("falls")).status).toBe(200);
   }, 90_000);
+
+  it("says it among its events where a hook ended with it whose next try goes well, and never beside an event that says it", async () => {
+    const { key: project } = await h.project(admin, { key: "trips-board", name: "Trips" });
+    await enable(admin, "trips", { consent: ["events:console"] });
+    const dispatcher = new PluginDispatcher({
+      database: h.database,
+      workspace: async () => h.workspace,
+      plugins: h.plugins,
+      clock: { now: () => new Date() },
+      logger: pino({ level: "silent" }),
+      // Tries are refused while its host is let be, which ended soon after it began.
+      retries: 1_000,
+      backoffMs: () => 0,
+    });
+    const failed = async () => {
+      const answer = await get(admin, `${pluginPath("trips", "events")}?kind=plugin.failed`);
+      return ((await answer.json()) as { items: { data: object }[] }).items.map(({ data }) => data);
+    };
+    await dispatcher.dispatch();
+    expect(
+      (await send(admin, "POST", projectPath(project, "tasks"), { title: "Draw the page" })).status,
+    ).toBe(201);
+    const tries = async () =>
+      (
+        (await (await get(member, pluginPath("trips", "records", "lines"))).json()) as {
+          items: unknown[];
+        }
+      ).items.length;
+    await dispatcher.dispatch();
+    expect([await tries(), await failed()]).toEqual([1, []]);
+    await vi.waitFor(
+      async () => {
+        await dispatcher.dispatch();
+        expect(await tries()).toBe(2);
+      },
+      { timeout: 60_000, interval: 250 },
+    );
+    const told = {
+      key: "trips",
+      problem: "the plugin was ended: it crashed or stopped by itself",
+      ended: { why: "itself" },
+    };
+    await vi.waitFor(async () => expect(await failed()).toEqual([told]), { timeout: 10_000 });
+
+    // A job's own event says why: no other does for that reason, and one for another does.
+    const time = { why: "time", seconds: 30 } as const;
+    const during = { kind: "job", name: "sweep" } as const;
+    await h.plugins.recordFailure("trips", undefined, "its job failed", { ended: time, during });
+    h.plugins.tellEnd("trips", time);
+    h.plugins.tellEnd("trips", { why: "stray", seconds: 30 });
+    await vi.waitFor(async () => expect((await failed()).length).toBeGreaterThan(2), {
+      timeout: 10_000,
+    });
+    expect(await failed()).toEqual([
+      expect.objectContaining({ ended: { why: "stray", seconds: 30 } }),
+      expect.objectContaining({ ended: time, during }),
+      told,
+    ]);
+    expect((await disabling("trips")).status).toBe(200);
+  }, 120_000);
 });
 
 describe("what a plugin does as it is enabled and disabled", () => {
