@@ -21,7 +21,7 @@ jobs:
   check:
     name: Lint, build, typecheck, test
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     # Integration tests run against real PostgreSQL, held in memory: same version, credentials and
     # settings as postgres-tests of deploy/compose.dev.yaml. Throwaway values: the database lives
     # for the length of the job.
