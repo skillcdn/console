@@ -174,6 +174,7 @@ describe("whoever writes to an account that is let go", () => {
     "POST /invitation": undefined,
     "DELETE /invitation": undefined,
     "POST /signals": { kind: "tell", text: "Are you there?" },
+    "DELETE /wakes/:key": undefined,
     "PUT /secrets/:name": { value: "nobody reads it" },
     "POST /secret-offers": { name: "mail.password", value: "nobody reads it", note: "For it." },
     "POST /secret-approvals": { name: "none", host: "one.example", within: "two.example" },

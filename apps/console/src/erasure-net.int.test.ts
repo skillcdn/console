@@ -561,6 +561,10 @@ async function supervises(
   await act("PATCH", at(), { accounts: { slack: `${handle}-there` } });
   await act("PATCH", at("settings"), { settings: { cloud: { repository: `${handle}/desk` } } });
   await act("POST", at("signals"), { kind: "tell", text: "Words." });
+  // One that the account set for itself, taken away by whoever supervises it.
+  const wake = { key: "weekly", at: tomorrow(), text: "Look." };
+  await pass(bearer(secret), "POST", agentPath("me", "wakes"), wake);
+  await act("DELETE", at("wakes", "weekly"));
   await act("POST", at("secret-offers"), { name: "mail.password", value: "v" });
   await act("PUT", at("secrets", "api.key"), { value: "v" });
   const page = { name: "api.key", host: "accounts.example", within: "example.com" };

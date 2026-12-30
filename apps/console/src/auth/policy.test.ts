@@ -117,12 +117,12 @@ describe("the policy", () => {
     expect(asMember.sql).toContain(
       `else exists (select 1 from "projects" where "projects"."id" = "events"."project_id" and ${render(
         projectVisibleTo(member),
-      ).sql.replace("$1", "$4")})`,
+      ).sql.replace("$1", "$5")})`,
     );
     // An event of no project: the asker's own doing, or one of the kinds that name nobody, and
     // then only where nobody is named; a kind not listed is not read.
     expect(asMember.sql).toContain(
-      `when "events"."project_id" is null then ("events"."actor_id" = $1::uuid or ("events"."actor_id" is null and "events"."kind" in ($2, $3)))`,
+      `when "events"."project_id" is null then ("events"."actor_id" = $1::uuid or ("events"."actor_id" is null and "events"."kind" in ($2, $3, $4)))`,
     );
     expect(asMember.params).toEqual([
       member.id,
