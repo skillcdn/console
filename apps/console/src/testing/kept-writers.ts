@@ -32,32 +32,88 @@ export function tablesKept(): readonly string[] {
   ].sort();
 }
 
+/** The tables of the console's own schemas, each by the name its module gives it. */
+function tablesOf(schema: string): readonly string[] {
+  const source = readFileSync(`${SOURCES}${schema}`, "utf8");
+  return [...source.matchAll(/^export const (\w+) = (?:pgTable|\w+\.table|\w+Named)\(/gm)].map(
+    (one) => one[1] ?? "",
+  );
+}
+
+/** The modules of the console, each by its path in `src`: neither a test nor what helps one. */
+export function modules(): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    readdirSync(SOURCES, { recursive: true, encoding: "utf8" })
+      .map((file) => file.replaceAll("\\", "/"))
+      .filter(
+        (file) => file.endsWith(".ts") && !file.includes(".test.") && !file.startsWith("testing/"),
+      )
+      .map((file) => [file, readFileSync(`${SOURCES}${file}`, "utf8")]),
+  );
+}
+
 /**
- * Every place that inserts into one of those tables, as `<file>: <function> <table>`: the
- * function, or the method of a class, the statement stands in.
+ * Every statement that inserts, as the function, or the method of a class, it stands in and what
+ * it inserts into, the way it is written there: `.insert(<this>)`, `insert into ${<this>}` or
+ * the SQL name after `insert into`.
  */
-export function writersOfKept(): readonly string[] {
-  const tables = tablesKept().join("|");
-  const inserted = new RegExp(`\\.insert\\((${tables})\\)|insert into \\$\\{(${tables})\\}`, "g");
+function inserts(
+  from: Readonly<Record<string, string>>,
+): readonly { readonly at: string; readonly into: string }[] {
+  // The name alone between the brackets, or else what begins there.
+  const inserted =
+    /\.insert\(\s*(?:(\w+)\s*,?\s*\)|([^\n)]*))|\binsert\s+into\s+(?:\$\{([^}]*)\}|([\w."]+))/gi;
   // What begins a function at the edge of a module, or a method two columns in.
   const begun =
     /^(?:export )?(?:async )?function\*? (\w+)|^(?:export )?const (\w+)\b|^ {2}(?:async )?\*?#?(\w+)(?:<[^>]*>)?\(/gm;
-  return readdirSync(SOURCES, { recursive: true, encoding: "utf8" })
-    .map((file) => file.replaceAll("\\", "/"))
-    .filter(
-      (file) => file.endsWith(".ts") && !file.includes(".test.") && !file.startsWith("testing/"),
-    )
-    .flatMap((file) => {
-      const text = readFileSync(`${SOURCES}${file}`, "utf8");
-      const functions = [...text.matchAll(begun)];
-      return [...text.matchAll(inserted)].map((one) => {
-        const within = functions.findLast((each) => each.index < one.index);
-        const name = within?.[1] ?? within?.[2] ?? within?.[3] ?? "the module";
-        return `${file}: ${name} ${one[1] ?? one[2]}`;
-      });
+  return Object.entries(from).flatMap(([file, text]) => {
+    const functions = [...text.matchAll(begun)];
+    return [...text.matchAll(inserted)].map((one) => {
+      const within = functions.findLast((each) => each.index < one.index);
+      const name = within?.[1] ?? within?.[2] ?? within?.[3] ?? "the module";
+      // A name in plain SQL is told from a table's of the schema by its quotes.
+      return { at: `${file}: ${name}`, into: one[1] ?? one[2] ?? one[3] ?? `"${one[4]}"` };
+    });
+  });
+}
+
+/**
+ * Every place that inserts into one of those tables, as `<file>: <function> <table>`. A second
+ * one in the same function is a place of its own, `... (2)`: it may ask nothing where the first
+ * does.
+ */
+export function writersOfKept(from = modules()): readonly string[] {
+  const kept = tablesKept();
+  const seen = new Map<string, number>();
+  return inserts(from)
+    .filter(({ into }) => kept.includes(into))
+    .map(({ at, into }) => {
+      const place = `${at} ${into}`;
+      const times = (seen.get(place) ?? 0) + 1;
+      seen.set(place, times);
+      return times === 1 ? place : `${place} (${times})`;
     })
     .sort();
 }
+
+/**
+ * Every place that inserts into something else than a table by the name the schema's module gives
+ * it: a value that holds one, a table by its SQL name. What such a one writes to, nothing here
+ * can tell, so it is written the other way, or named in `TOLD_APART`.
+ */
+export function writersUntold(from = modules()): readonly string[] {
+  const tables = [...tablesOf("db/schema.ts"), ...tablesOf("db/control/schema.ts")];
+  return inserts(from)
+    .filter(({ into }) => !tables.includes(into))
+    .map(({ at, into }) => `${at} ${into}`)
+    .sort();
+}
+
+/** Those of `writersUntold` that write to no table of the console's, and which they write to. */
+export const TOLD_APART: Readonly<Record<string, string>> = {
+  'plugins/sql.ts: applyMigrations "_migrations"':
+    "a plugin's own list of its migrations, in its schema",
+};
 
 /** A row that is bound to no member: a login that waits for whoever signs in with it. */
 const A_LOGIN = {
@@ -70,6 +126,10 @@ const LET_IN = { never: "the member being let in, whom the same transaction hold
  * How each of those places is held: `asked` is the name by which `erasure-names.int.test.ts` asks
  * it for a member who was erased after the write was decided, `never` why it can write nothing of
  * one. A new place fails `db/kept-writers.test.ts` until it stands here.
+ *
+ * It says how the place is held, and nothing of who calls it: `link`, `keepSecret`, `note` and
+ * `writeSignal` leave the asking, or a part of it, to whoever calls them in a transaction. A new
+ * caller of one is found by no test here: it asks `stillIn` and `notErased` as those before it.
  */
 export const HELD: Readonly<
   Record<string, { readonly asked: string } | { readonly never: string }>

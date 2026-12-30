@@ -896,6 +896,9 @@ describe("a request under way while its member is erased", () => {
           unlinkSignIn(h.database, { account: late, driver: "codex-cloud", by: other, now }),
         "linking begun": () =>
           beginLinking(h.database, { account: late, driver: "claude-cloud", by: other, now }),
+        // Kept for whoever begins it too: nothing but their own standing refuses it.
+        "linking begun by them": () =>
+          beginLinking(h.database, { account: other, driver: "claude-cloud", by: late, now }),
         "linking answered": () =>
           answerLinking(h.database, secrets, { account: late, by: other, code: "late", now }),
         "secret given": () =>
