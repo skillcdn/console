@@ -20,10 +20,9 @@ import { type RunningServer, startServer } from "./server.js";
 
 const MEBIBYTE = 1024 * 1024;
 const file = (bytes: number) => new Uint8Array(bytes).fill(120);
-// The bounds as deploy/README.md says them.
+/** The bytes as deploy/README.md says them. */
 const LET_GO_BYTES = 20 * MEBIBYTE;
-const LET_GO_MS = 2_000;
-/** More than both waits, ahead of an answer and behind it, on a machine that has other work. */
+/** More than both waits of two seconds, ahead of an answer and behind it, on a machine that has other work. */
 const LONG_MS = 15_000;
 
 let server: RunningServer;
@@ -137,8 +136,8 @@ describe.each(WAYS)("a request with a body %s", (_, post) => {
     "leaves its connection to the next where %s answers %i unread",
     async (path, status) => {
       await on(async (at) => {
-        // Once a little more than what the ways in hold on the way, and once as much as a route takes.
-        for (const bytes of [200_000, 10 * MEBIBYTE]) {
+        // What is all here by the answer, a little more than is held on the way in, and as much as a route takes.
+        for (const bytes of [2_000, 200_000, 10 * MEBIBYTE]) {
           const reply = await post(at, path, file(bytes));
           expect(reply.status).toBe(status);
           expect(reply.headers.connection).toBe("keep-alive");
@@ -295,11 +294,12 @@ describe("what is let go by of a body", () => {
       await on(async (at) => {
         asked = undefined;
         at.ask("POST", path, { "content-length": MEBIBYTE });
-        await at.send(file(200_000));
+        // Few enough that the server goes on reading, and so hears of the end.
+        await at.send(file(1_000));
         await expect.poll(() => asked).toBeDefined();
       });
-      // Had it been waited for, the answer would have said by now that the connection closes.
-      await sleep(LET_GO_MS + 500);
+      // Had the rest been waited for, the answer would say that the connection closes.
+      await expect.poll(() => asked?.outgoing.headersSent).toBe(true);
       expect(asked?.outgoing.hasHeader("connection")).toBe(false);
     },
   );
