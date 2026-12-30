@@ -300,7 +300,7 @@ describe("a call at the console", () => {
       child.says("before", auth, { of: Buffer.from(`a ${word(1)} b`).toString("base64") });
       writeFileSync(join(handed.home, "auth.json"), renewed);
       void expect
-        .poll(() => at.signIns.kept.length, { timeout: 5000 })
+        .poll(() => at.signIns.kept.length)
         .toBe(1)
         .then(() => {
           child.says(renewed, "after");
@@ -334,16 +334,14 @@ describe("a call at the console", () => {
         writes(2);
         child.says(`refused: ${word(2)}`);
         void expect
-          .poll(() => at.signIns.kept.length, { timeout: 5000 })
+          .poll(() => at.signIns.kept.length)
           .toBe(1)
           .then(async () => {
             // Another is linked meanwhile: what this call's product writes is kept no more.
             at.signIns.link(ONE, 9);
             writes(3);
             child.says(`refused: ${word(3)}`);
-            await expect
-              .poll(() => at.lines.join(""), { timeout: 5000 })
-              .toContain("another stands since");
+            await expect.poll(() => at.lines.join("")).toContain("another stands since");
             writes(4);
             child.says(`refused: ${word(4)}`);
             child.exits(1);
@@ -443,7 +441,7 @@ describe("a message whose call waits for its place", () => {
       env: {},
     });
     const ended = endOf(turn);
-    await expect.poll(() => at.calls.length, { timeout: 5000 }).toBe(1);
+    await expect.poll(() => at.calls.length).toBe(1);
     const make = of.driver === "claude-cloud" ? createClaudeCloudDriver : createCodexCloudDriver;
     const session = make({
       spawn: at.sends.spawnFor(of, at.signIns.keeper),
@@ -486,7 +484,7 @@ describe("a message whose call waits for its place", () => {
     expect(at.said()).not.toContain("outcome_unknown");
     expect(at.said()).not.toContain("cannot_go_on");
     await at.frees();
-    await expect.poll(at.said, { timeout: 5000 }).toContain("taken");
+    await expect.poll(at.said).toContain("taken");
     expect(at.said()).not.toContain("outcome_unknown");
     expect(at.calls).toHaveLength(2);
     await at.session.stop();
@@ -523,7 +521,7 @@ describe("a sign-in a product writes anew", () => {
         renews(2, ONE)(handed);
         // Kept before the call ends: a process that is cut here has lost nothing.
         void expect
-          .poll(() => at.signIns.kept.length, { timeout: 5000 })
+          .poll(() => at.signIns.kept.length)
           .toBe(1)
           .then(() => child.exits(0));
       } else {
@@ -592,7 +590,7 @@ describe("a sign-in a product writes anew", () => {
       (handed) => {
         renews(2, ONE)(handed);
         void expect
-          .poll(() => at.signIns.kept.length, { timeout: 5000 })
+          .poll(() => at.signIns.kept.length)
           .toBe(1)
           .then(() => renews(3, ONE)(handed));
       },
@@ -609,9 +607,7 @@ describe("a sign-in a product writes anew", () => {
           : Promise.reject(new Error("away")),
     };
     void send(at.sends.spawnFor(ONE, keeper), ONE);
-    await expect
-      .poll(() => at.lines.join(""), { timeout: 5000 })
-      .toContain("a sign-in could not be kept");
+    await expect.poll(() => at.lines.join("")).toContain("a sign-in could not be kept");
     // The process is gone with the call under way: another begins over the same folder.
     const next = sendsAt(dir, () => undefined);
     await next.sends.begin();
