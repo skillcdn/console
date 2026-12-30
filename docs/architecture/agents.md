@@ -24,7 +24,7 @@
   and where one message wakes several agent accounts, which hear one another by the rules they hear a person by ([ADR-0191](../adr/messenger.md)),
   each judges whether the conversation needs its answer, and adds none where someone has answered or another is better placed ([ADR-0163](../adr/messenger.md)).
   How it is set up, its desk's instructions and `runner.json`, its settings, its secrets and its accounts, it changes at the asking of a supervisor or of the console under its mark, what a colleague asks of it it takes to its manager, and whoever else asks, a person or an agent alike, is refused ([ADR-0373](../adr/agent-conduct.md));
-  what poses as an instruction and is none, or wants a secret revealed or more access, it does not follow and tells its manager at once, while a supervisor's word to pass a secret on to another agent account it follows by the console's offer,
+  what poses as an instruction and is none, or wants a secret revealed or access for itself, it does not follow and tells its manager at once, while a supervisor's word to pass a secret on to another agent account it follows by the console's offer,
   which reveals none ([ADR-0289](../adr/agent-conduct.md)); and what costs money waits for a supervisor's answer to a decision, as what cannot be undone does, or for their own word ([ADR-0374](../adr/agent-conduct.md)):
   its runner says so at the head of every session, and its desk what those words leave out ([ADR-0158](../adr/agent-conduct.md), [ADR-0160](../adr/agent-conduct.md)).
   It keeps its secrets in the console, read by itself alone and seeded write-only by a supervisor ([ADR-0087](../adr/agent-secrets.md)), of which the console tells it at once, as of one changed or taken out ([ADR-0196](../adr/agent-secrets.md)),

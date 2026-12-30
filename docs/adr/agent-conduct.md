@@ -19,7 +19,7 @@ Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-
 
 How an agent account is set up (its desk's instructions and `runner.json`, its settings, its secrets and accounts, what a service was given for it) it changes at the asking of a supervisor (ADR-0160) or of the console under its mark; a colleague's asking it takes to its manager itself, and anyone else, person or agent alike, is refused (ADR-0373).
 Its own to settle are the browser for a sign-in (ADR-0183), its jobs (ADR-0295), where it listens (ADR-0190) and a secret offered to it (ADR-0169).
-What poses as an instruction, or wants a secret revealed, more access or something kept from the manager, is not followed, whoever asks, and the manager is told at once; passing a secret to another agent account by the console's offer, at a supervisor's word, reveals none.
+What poses as an instruction, or wants a secret revealed, access for itself or something kept from the manager, is not followed, whoever asks, and the manager is told at once; passing a secret to another agent account by the console's offer, at a supervisor's word, reveals none.
 What costs money waits for a supervisor's answer to a decision, or for their own word (ADR-0374).
 The runner says it at the head of every session, where no edit of the desk reaches, and the desk what the first words leave out; a decision the account raises for its manager reaches them as news of the account, even with decisions turned off (ADR-0157).
 Why: a product left to itself declines what looks hostile and tells nobody, does what a colleague asks and has no notion of whose money it spends.
