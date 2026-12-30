@@ -15,6 +15,7 @@ import {
   Pane,
   StandingBadge,
 } from "./components/operator.js";
+import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
 import { Pager, ShowMore } from "./components/paged.js";
 import { type Brand, Ground, type NavItem, Shell } from "./components/shell.js";
 import { SignInPane, SignInWays } from "./components/sign-in.js";
@@ -653,15 +654,17 @@ function Pages(props: Drawn) {
         onNavigate={(href) => navigation.go(href)}
         onSignOut={() => void client.signOut().then(again, again)}
       >
-        {route.name === "operator" ? (
-          <WorkspacesPage {...page} search={location.search} />
-        ) : route.name === "new" ? (
-          <NewWorkspacePage key={location.search} {...page} search={location.search} />
-        ) : route.name === "record" ? (
-          <RecordPage key={location.search} {...page} search={location.search} />
-        ) : (
-          <WorkspacePage key={route.slug} {...page} slug={route.slug} />
-        )}
+        <PageBoundary address={address}>
+          {route.name === "operator" ? (
+            <WorkspacesPage {...page} search={location.search} />
+          ) : route.name === "new" ? (
+            <NewWorkspacePage key={location.search} {...page} search={location.search} />
+          ) : route.name === "record" ? (
+            <RecordPage key={location.search} {...page} search={location.search} />
+          ) : (
+            <WorkspacePage key={route.slug} {...page} slug={route.slug} />
+          )}
+        </PageBoundary>
       </Shell>
     );
   }
@@ -704,7 +707,9 @@ export function mountFrontDoorPages(
   const root: Root = createRoot(container);
   root.render(
     <StrictMode>
-      <FrontDoorApp brand={config.brand} client={client} keeper={keeper} nobody={nobody} />
+      <ScreenBoundary languages={DEFAULT_LANGUAGES}>
+        <FrontDoorApp brand={config.brand} client={client} keeper={keeper} nobody={nobody} />
+      </ScreenBoundary>
     </StrictMode>,
   );
   return () => root.unmount();

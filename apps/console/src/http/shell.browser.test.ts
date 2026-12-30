@@ -301,3 +301,75 @@ describe("a picture chosen for a project's mark", () => {
     }
   });
 });
+
+describe("a page that breaks as it is drawn", () => {
+  it("is said to be that under the header, the way on stays, and it is loaded again by a press", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    try {
+      await sent(page, "POST", "/api/v1/projects", { key: "broken", name: "Broken" });
+      const { number } = (await sent(page, "POST", "/api/v1/projects/broken/tasks", {
+        title: "Draw what throws",
+      })) as { readonly number: number };
+      const at = `/projects/broken/tasks/${number}`;
+      // Until it is mended nothing on a task's page can write a moment.
+      await page.addInitScript(`(() => {
+        const { toLocaleString } = Date.prototype;
+        Date.prototype.toLocaleString = function (...asked) {
+          if (/\\/tasks\\/\\d+$/.test(location.pathname) && sessionStorage.mended !== "yes") {
+            throw new Error("no moment can be written");
+          }
+          return toLocaleString.apply(this, asked);
+        };
+      })()`);
+      const said = page.getByRole("alert").filter({ hasText: "This page could not be shown" });
+      await page.goto(`${console_.origin}${at}`);
+      await said.waitFor();
+      expect(await page.locator("header.sc-header").isVisible()).toBe(true);
+      // Another page is drawn by a press in the header, with nothing loaded.
+      await page.locator('.sc-header a[href="/projects/broken"]').first().click();
+      await said.waitFor({ state: "detached" });
+      await page.getByText("Draw what throws").first().waitFor();
+      await page.goBack();
+      await said.waitFor();
+      await page.evaluate('sessionStorage.setItem("mended", "yes")');
+      await said.getByRole("button", { name: "Load it again" }).click();
+      await page.getByRole("heading", { name: "Draw what throws" }).waitFor();
+      expect(await said.count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it("is said alone where the header itself breaks, with the way to the front page and back", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    try {
+      await page.goto(`${console_.origin}/people`);
+      await page.locator("header.sc-header").waitFor();
+      // Until it is mended nothing here can be watched for its size, which the header's tabs are.
+      await page.addInitScript(`(() => {
+        const { ResizeObserver: Observer } = globalThis;
+        globalThis.ResizeObserver = class {
+          constructor(heard) {
+            if (sessionStorage.mended !== "yes") {
+              throw new Error("nothing can be watched");
+            }
+            return new Observer(heard);
+          }
+        };
+      })()`);
+      const said = page.getByRole("alert").filter({ hasText: "This page could not be shown" });
+      await page.goto(`${console_.origin}/agents`);
+      await said.waitFor();
+      expect(await page.locator("header").count()).toBe(0);
+      await said.getByRole("link", { name: "Go to the front page" }).click();
+      await page.waitForURL(`${console_.origin}/`);
+      await said.waitFor();
+      await page.evaluate('sessionStorage.setItem("mended", "yes")');
+      await said.getByRole("button", { name: "Load it again" }).click();
+      await page.locator("header.sc-header").waitFor();
+      expect(await said.count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+});

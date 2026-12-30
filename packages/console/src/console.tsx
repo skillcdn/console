@@ -97,6 +97,7 @@ import {
 } from "./components/my-decisions.js";
 import { NotificationSettings, NotificationsMenu } from "./components/notifications.js";
 import { PackTokenWays } from "./components/pack-token.js";
+import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf, ShowMore, useMoreWords } from "./components/paged.js";
 import {
   ErasedNote,
@@ -3653,6 +3654,11 @@ const uploadOf = (file: File): FileUpload => ({
   ...(file.type === "" ? {} : { contentType: file.type }),
 });
 
+/** What is asked for as it is drawn, so that what the asking throws is held by the boundary around it. */
+function Asked(props: { readonly render: () => ReactNode }) {
+  return props.render();
+}
+
 function NothingHere() {
   const words = useWords();
   return (
@@ -5285,6 +5291,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
   // biome-ignore lint/correctness/noComponentHookFactories: createConsole runs once, when a console is built, never during a render; App is that console's one root component, closing over its config.
   function App(props: { readonly initialPath?: string | undefined }) {
     const { location, visit, navigation } = useNavigation(props.initialPath);
+    const address = `${location.pathname}${location.search}`;
     useFollowLinks(navigation, isPage);
     const route = useMemo(
       () => matchRoute(location.pathname, location.search),
@@ -5575,15 +5582,21 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         return found === undefined ? (
           <NothingHere />
         ) : (
-          found.render({
-            data,
-            project,
-            client,
-            navigation,
-            search: location.search,
-            words,
-            language: pack.tag,
-          })
+          // Asked within the page's boundary, and not here, where what it throws is the screen's.
+          <Asked
+            key={`${level} ${key}`}
+            render={() =>
+              found.render({
+                data,
+                project,
+                client,
+                navigation,
+                search: location.search,
+                words,
+                language: pack.tag,
+              })
+            }
+          />
         );
       };
       let page: ReactNode;
@@ -5747,7 +5760,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
               </Callout>
             </div>
           )}
-          {page}
+          <PageBoundary address={address}>{page}</PageBoundary>
         </components.Shell>
       );
     }
@@ -5755,7 +5768,6 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
     // not only when the words change: a plugin's page may name the tab itself (the frame's
     // `title`), and that name must not outlive the page.
     const tab = tabTitle([here, data.project?.name, title]);
-    const address = `${location.pathname}${location.search}`;
     // biome-ignore lint/correctness/useExhaustiveDependencies: the address is why it is said again
     useEffect(() => {
       if (typeof document !== "undefined") {
@@ -5781,7 +5793,9 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
       const root: Root = createRoot(container);
       root.render(
         <StrictMode>
-          <App />
+          <ScreenBoundary languages={languages}>
+            <App />
+          </ScreenBoundary>
         </StrictMode>,
       );
       return () => root.unmount();

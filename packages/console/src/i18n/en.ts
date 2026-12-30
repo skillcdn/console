@@ -148,6 +148,13 @@ export const en = {
       body: "This page is still the version before. Save or copy what you are writing, then open the new one.",
       open: "Open the new version",
     },
+    /** Said in the place of a page that broke as it was drawn; `first` where nothing is left around it. */
+    notShown: {
+      title: "This page could not be shown",
+      body: "Something on it could not be drawn. What is kept has not changed. Load it again, and if this comes back, tell whoever runs this console.",
+      again: "Load it again",
+      first: "Go to the front page",
+    },
     nothingHere: {
       title: "There is nothing at this address",
       body: "The link may be wrong, or what it led to is gone.",
