@@ -51,7 +51,8 @@ The first is the tests' own, and so are the words of the third and the fifth: no
 Nothing but the product's own `"ok": true` of this call says that a message was taken: no other line it prints does, and a call that had said so before it was ended is taken.
 
 A call that does not end is ended: asked first (`SIGTERM`), made to two seconds after (`SIGKILL`), and waited for two seconds more and no longer, since a program that stands before the binary cannot pass the second on and may keep the call's pipes open.
-An interrupt, and a message to be read now, end a call that has not answered the same way, so that one that hangs holds nothing back: its message is then of the last row, and the next call takes what waited.
+An interrupt, and a message to be read now, end a call that runs and has not answered the same way, so that one that hangs holds nothing back: its message is then of the last row, and the next call takes what waited.
+A call that waits at the console for its process to begin is not ended by either: it keeps its place, and what came meanwhile is the next call's.
 
 ## A message that was not sent
 
@@ -82,7 +83,7 @@ The call ends when the session took the message, and the turn then runs where no
 - **With no report**, the driver waits ten minutes for the first word of a turn, and two hours after a report that did not end it, and then lets the turn go: the record says that nothing told its end (`turn_unheard`), a turn is over by that line for whoever reads the record, and the runner writes no word that it completed, with no count.
   A report that arrives after that is read all the same.
 - **Nothing here stops a turn.**
-  The driver says `steer` false: a message sent during a turn is the next call's, whatever its priority, and an interrupt ends nothing.
+  The driver says `steer` false: a message sent during a turn is the next call's, whatever its priority, and an interrupt ends no turn.
   It says so once a turn on the record (`turn_goes_on`).
   Whether the session puts a message it takes during a turn into that turn is the product's own, and was not seen.
 - **A session stopped in a call** ends the call as above; stopped in a turn, the turn goes on where the product works, and the record says that the rest of it is not seen.

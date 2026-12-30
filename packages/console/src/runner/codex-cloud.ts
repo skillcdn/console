@@ -1,5 +1,5 @@
 import { codexProbe, SIGN_IN, word } from "./codex.js";
-import { wait, waitFrom } from "./process.js";
+import { beganOf, wait, waitFrom } from "./process.js";
 import {
   conversationAnew,
   errorLine,
@@ -622,8 +622,34 @@ function sessionOf(
     return names;
   };
 
-  /** One call: the messages as one turn's words, read to its end. */
-  const call = async (messages: readonly DriverMessage[]): Promise<Outcome> => {
+  /**
+   * What a call carries together with what came since: the words of whoever stops for them first,
+   * as an interrupt's are read, then its own, then the rest.
+   */
+  const together = (
+    carried: readonly DriverMessage[],
+    more: readonly DriverMessage[],
+  ): DriverMessage[] => [
+    ...more.filter((message) => message.priority === "now"),
+    ...carried,
+    ...more.filter((message) => message.priority !== "now"),
+  ];
+
+  /** What waits and can go with a call whose words are not written yet: a picture is of its arguments, and what came after one stays behind it. */
+  const takeAlong = (): DriverMessage[] => {
+    const pictured = waiting.some((message) => message.images.length > 0);
+    const goes = (message: DriverMessage): boolean =>
+      message.images.length === 0 && (message.priority === "now" || !pictured);
+    const along = waiting.filter(goes);
+    waiting = waiting.filter((message) => !goes(message));
+    return along;
+  };
+
+  /**
+   * One call: the messages as one turn's words, read to its end. One that waits for its process
+   * to begin takes along what comes meanwhile, and `messages` grows by it.
+   */
+  const call = async (messages: DriverMessage[]): Promise<Outcome> => {
     try {
       await folderOf();
     } catch (error) {
@@ -637,15 +663,14 @@ function sessionOf(
     // where one cannot be, with none and in its other words: it never says of a picture that
     // it was shown where the product was not handed it.
     const pictures: string[] = [];
-    const words: string[] = [];
+    const unshown = new Set<DriverMessage>();
     for (const message of messages) {
       const names = await namesOf(message.images);
       if (names === undefined) {
         leaveOut(message.images);
-        words.push(message.unshown ?? message.text);
+        unshown.add(message);
       } else {
         pictures.push(...names);
-        words.push(message.text);
       }
     }
     // Asked to stop meanwhile: nothing is started, and nothing was sent.
@@ -672,9 +697,12 @@ function sessionOf(
     // A call that names no thread sent nothing, and is the driver's to end: once the time it
     // is given for that is over, counted from when its process began, or at an interrupt. One
     // that named its thread is left alone, whatever its turn takes.
+    // One that waits for its process to begin holds nothing back: ended, it would stand behind
+    // everybody who came since. It keeps its place, and takes along what it was stopped for.
     let gaveUp: "interrupt" | "time" | undefined;
+    const runsNow = beganOf(mine);
     const abandon = (why: "interrupt" | "time"): void => {
-      if (gaveUp === undefined && !turn.opened && child === mine) {
+      if (gaveUp === undefined && !turn.opened && child === mine && runsNow()) {
         gaveUp = why;
         void endCall(mine);
       }
@@ -685,7 +713,13 @@ function sessionOf(
         abandon("time");
       }
     });
+    if (mine.started !== undefined && (await mine.started) && !stopping) {
+      messages.splice(0, messages.length, ...together(messages, takeAlong()));
+    }
     // The words on its standard input, and nothing after them: the turn begins when it closes.
+    const words = messages.map((message) =>
+      unshown.has(message) ? (message.unshown ?? message.text) : message.text,
+    );
     await mine.write(words.join("\n\n")).catch(() => undefined);
     mine.end();
     try {
@@ -875,14 +909,8 @@ function sessionOf(
             !stopping
           ) {
             if (outcome === "interrupted") {
-              // Handed over again at once with what waits: the words of whoever stopped the
-              // call first, as an interrupt's are read, then what it carried, then the rest.
-              const more = waiting.splice(0);
-              messages = [
-                ...more.filter((message) => message.priority === "now"),
-                ...messages,
-                ...more.filter((message) => message.priority !== "now"),
-              ];
+              // Handed over again at once with what waits.
+              messages = together(messages, waiting.splice(0));
             }
             // After `anew`, once: the call that begins a thread names none to go on with. After
             // `unshown`, once for the pictures it carried: the call that follows carries none.
@@ -967,6 +995,7 @@ function sessionOf(
       if (message.priority === "now") {
         // A message to stop for, while a call names no thread yet: that call has sent nothing,
         // and is ended as at an interrupt. This message goes with what it carried, ahead of it.
+        // So it does with a call that waits to begin, which is not ended.
         giveUp?.("interrupt");
       }
       if (message.priority === "now" && child !== undefined && began && !goesOnSaid) {
@@ -986,7 +1015,7 @@ function sessionOf(
     },
     async interrupt() {
       // A call that named no thread yet has sent nothing: it is ended, the record says so,
-      // and what it carried is handed over again.
+      // and what it carried is handed over again. One that waits to begin keeps its place.
       giveUp?.("interrupt");
       if (child !== undefined && began && !goesOnSaid) {
         goesOnSaid = true;

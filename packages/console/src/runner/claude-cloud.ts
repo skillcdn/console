@@ -519,9 +519,9 @@ function sessionOf(
   };
 
   /**
-   * An interrupt, or a message to be read now. A call that has not answered is ended, so that
-   * one that hangs holds nothing back for longer: of its message nothing then tells. A turn is
-   * the session's own, and is not stopped.
+   * An interrupt, or a message to be read now. A call that runs and has not answered is ended,
+   * so that one that hangs holds nothing back for longer: of its message nothing then tells. One
+   * that waits to begin keeps its place. A turn is the session's own, and is not stopped.
    */
   const interrupted = (): void => {
     ends?.("interrupted");

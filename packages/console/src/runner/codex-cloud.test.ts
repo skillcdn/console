@@ -1156,6 +1156,58 @@ describe("the codex-cloud driver", () => {
       expect(count("cannot_go_on")).toBe(1);
     });
 
+    it("keeps the place of a call that waits for its process, whoever stops it, and takes along what came meanwhile, but for a picture and what came after one", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const begins = Promise.withResolvers<boolean>();
+      const { session, calls, count, lines } = started({
+        on: world,
+        host: {
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return args[0] === "exec" ? { ...child, started: begins.promise } : child;
+          },
+        },
+      });
+      await session.send(message("One."));
+      await until("the call", () => calls().length === 1);
+      await session.send(message("Two."));
+      await session.interrupt();
+      await session.send(message("Stop.", { priority: "now" }));
+      await settle();
+      expect(calls()).toHaveLength(1);
+      expect(calls()[0]?.child.killed).toEqual([]);
+      begins.resolve(true);
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls().map((call) => call.input)).toEqual(["Stop.\n\nOne.\n\nTwo."]);
+      expect(count("taken")).toBe(3);
+      expect(count("outcome_unknown")).toBe(0);
+      expect(lines()).not.toContain("call_interrupted");
+    });
+
+    it("leaves a picture for the next call where one waits for its process, and what came after it", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT], exists: () => true });
+      const begins = Promise.withResolvers<boolean>();
+      const { session, calls, count } = started({
+        on: world,
+        host: {
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return args[0] === "exec" ? { ...child, started: begins.promise } : child;
+          },
+        },
+      });
+      await session.send(message("One."));
+      await until("the call", () => calls().length === 1);
+      const picture: Picture = { name: "a.png", contentType: "image/png", bytes: PNG };
+      await session.send(message("See this.", { images: [picture] }));
+      await session.send(message("Three."));
+      await session.send(message("Stop.", { priority: "now" }));
+      begins.resolve(true);
+      await until("the turns' end", () => count("turn_completed") === 2);
+      expect(calls().map((call) => call.input)).toEqual(["Stop.\n\nOne.", "See this.\n\nThree."]);
+      expect(count("taken")).toBe(4);
+    });
+
     it("gives a call ten minutes to name its thread, and ends it then", async () => {
       const clock = clockOf();
       const world = codexCloud({ environments: [ENVIRONMENT] });
