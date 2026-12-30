@@ -1,5 +1,6 @@
 import { hostOfLogin } from "@skillcdn/console/api";
 import { systemClock } from "../adapters/system-clock.js";
+import { unofferedSaid } from "../auth/offered.js";
 import type { Config } from "../config/config.js";
 import { createDatabase, type DatabaseOptions } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
@@ -51,7 +52,13 @@ export function adminStep(
 export async function runAdmin(
   config: Config,
   args: readonly string[],
-  { over }: Pick<DatabaseOptions, "over"> = {},
+  {
+    over,
+    signIn = config.auth,
+  }: Pick<DatabaseOptions, "over"> & {
+    /** Where people sign in: a workspace's own configuration names no provider, since its deployment's front door signs in for it. */
+    readonly signIn?: Parameters<typeof unofferedSaid>[0];
+  } = {},
 ): Promise<AdminAnswer> {
   const asked = adminStep(args);
   if ("usage" in asked) {
@@ -112,6 +119,10 @@ export async function runAdmin(
     const host = hostOfLogin(asked.login);
     const input = { workspaceId: workspace.id, host, login: asked.login, now };
     if (asked.step === "grant") {
+      const nobodys = unofferedSaid(signIn, asked.login);
+      if (nobodys !== undefined) {
+        return { said: nobodys, refused: true };
+      }
       const outcome = await grantAdministrator(database, input);
       switch (outcome) {
         case "granted":

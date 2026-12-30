@@ -408,6 +408,10 @@ export const ko: Messages = {
     "workspace.host_taken": "다른 워크스페이스가 쓰는 주소입니다.",
     "workspace.keeper_not_found":
       "그 id의 구성원이 없습니다. 스킬 담당자는 구성원 가운데 한 명입니다.",
+    "workspace.login_git_host_only":
+      "이 콘솔에는 깃 호스트로만 로그인합니다. 그곳의 로그인 아이디를 적으세요.",
+    "workspace.login_google_only":
+      "이 콘솔에는 Google로만 로그인합니다. Google 이메일 주소를 적으세요.",
     "workspace.login_invalid": "깃 호스트의 로그인 아이디나 Google 이메일 주소 전체를 적으세요.",
     "workspace.not_confirmed": "삭제하려면 짧은 이름을 입력하세요.",
     "workspace.not_deleted": "아무것도 삭제하지 않았습니다. 이유는 이 콘솔의 로그에 있습니다.",

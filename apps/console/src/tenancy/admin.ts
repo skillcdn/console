@@ -1,6 +1,7 @@
 import { hasForbiddenCodePoint } from "@skillcdn/console/api";
 import * as z from "zod";
 import { systemClock } from "../adapters/system-clock.js";
+import { unofferedSaid } from "../auth/offered.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { boundTyped } from "../config/limit-sets.js";
 import { recordOperatorAct } from "../db/control/audit.js";
@@ -539,7 +540,7 @@ export async function runWorkspaceAdmin(
     }
     if (asked.step === "operator") {
       // Awaited here: the control database is closed once this answers.
-      return await runOperators({ control, now, origin: config.auth.publicUrl }, asked);
+      return await runOperators({ control, now, auth: config.auth }, asked);
     }
     if (asked.step === "members") {
       // Who administers one workspace, by a single console's own words over its database. The
@@ -548,7 +549,7 @@ export async function runWorkspaceAdmin(
       const answered: AdminAnswer =
         "said" in named
           ? { said: named.said, refused: true }
-          : await runAdmin(named.unit, asked.words);
+          : await runAdmin(named.unit, asked.words, { signIn: config.auth });
       await recordOperatorAct(control, {
         act: `admin ${asked.words[0]}`,
         workspaceId: "said" in named ? undefined : named.row.id,
@@ -559,6 +560,10 @@ export async function runWorkspaceAdmin(
       return answered;
     }
     const { step: _step, ...workspace } = asked;
+    const nobodys = unofferedSaid(config.auth, asked.administrator);
+    if (nobodys !== undefined) {
+      return { said: nobodys, refused: true };
+    }
     const made = await provisionWorkspace(
       { config, control, now, random: options.random, ships: options.ships },
       workspace,

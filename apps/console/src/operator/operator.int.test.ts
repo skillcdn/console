@@ -595,9 +595,38 @@ describe("what an operator changes", () => {
     expect(codeOf(await alice.post(path, { workspace, administrator: "not a login" }))).toBe(
       "workspace.login_invalid",
     );
+    expect(codeOf(await alice.post(path, { workspace, administrator: "grace@example.com" }))).toBe(
+      "workspace.login_git_host_only",
+    );
     expect((await alice.post(operatorWorkspacePath("nobody"), { administrator: "x" })).status).toBe(
       404,
     );
+  });
+
+  it("is at the server, too, nobody by a login at a provider people do not sign in through", async () => {
+    const said =
+      "grace@example.com is an address at Google, and people sign in at the git host alone here (GOOGLE_CLIENT_ID is not set): say a login there";
+    for (const words of [
+      ["grant", "grace@example.com", "--workspace", "acme"],
+      ["workspace", "new", "nobodys", "grace@example.com"],
+      ["operator", "grant", "grace@example.com"],
+    ]) {
+      expect(await admin(...words), words.join(" ")).toEqual({ said, refused: true });
+    }
+    expect((await alice.get(operatorWorkspacePath("nobodys"))).status).toBe(404);
+    expect(JSON.stringify(await admin("operator", "list"))).not.toContain("grace");
+    expect(JSON.stringify(await admin("list", "--workspace", "acme"))).not.toContain(
+      "grace@example.com",
+    );
+    // What was granted before the deployment stopped offering a provider can still be taken back.
+    for (const words of [
+      ["revoke", "grace@example.com", "--workspace", "acme"],
+      ["operator", "revoke", "grace@example.com"],
+    ]) {
+      expect(JSON.stringify(await admin(...words)), words.join(" ")).not.toContain(
+        "GOOGLE_CLIENT_ID",
+      );
+    }
   });
 
   it("is a new workspace, made while they watch, and its address", async () => {
@@ -606,6 +635,7 @@ describe("what an operator changes", () => {
       [{ slug: "Not A Slug" }, "workspace.slug_invalid"],
       [{ slug: "acme" }, "workspace.slug_taken"],
       [{ administrator: "a b" }, "workspace.login_invalid"],
+      [{ administrator: "bob@example.com" }, "workspace.login_git_host_only"],
       [{ host: "acme.console.example.com" }, "workspace.host_taken"],
       [{ host: FRONT }, "workspace.host_front"],
       [{ host: "203.0.113.7" }, "workspace.host_invalid"],

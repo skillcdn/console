@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import { systemClock } from "../adapters/system-clock.js";
+import { offeredBy } from "../auth/offered.js";
 import { createSecrets } from "../auth/secrets.js";
 import { ConfigError, type WorkspacesConfig } from "../config/config.js";
 import { SERVING_CONNECT_MS } from "../db/client.js";
@@ -239,6 +240,7 @@ async function serveUntil(
             ports,
             clock: systemClock,
             building: latestMigration()?.tag,
+            offered: options.providers?.map(({ key }) => key) ?? offeredBy(config.auth),
           }),
         );
       },

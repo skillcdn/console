@@ -473,6 +473,9 @@ export const en = {
     "workspace.host_needed": "Give the workspace an address.",
     "workspace.host_taken": "Another workspace has that address.",
     "workspace.keeper_not_found": "Nobody who is in has that id: the skills are kept by a member.",
+    "workspace.login_git_host_only":
+      "People sign in here at the git host alone. Give a login there.",
+    "workspace.login_google_only": "People sign in here with Google alone. Give an address there.",
     "workspace.login_invalid": "A login at the git host, or a whole email address at Google.",
     "workspace.not_confirmed": "Type its short name to delete it.",
     "workspace.not_deleted": "Nothing was deleted. The deployment's log says why.",

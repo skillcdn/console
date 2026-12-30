@@ -707,7 +707,7 @@ describe("a making that stops", () => {
     deployment.dropLater("database", name);
     await admin.query(`create database "${name}"`);
     const random = (bytes: number): Buffer => (bytes === 8 ? drawn : randomBytes(bytes));
-    const words = ["workspace", "new", "hooli", "grace@example.com", "--name", "Hooli"];
+    const words = ["workspace", "new", "hooli", "grace", "--name", "Hooli"];
     const stopped = await runWorkspaceAdmin(
       config,
       [...words, "--host", "hooli.console.example.com"],
@@ -778,7 +778,7 @@ describe("a making that stops", () => {
     );
     expect(whole).toEqual({
       refused: false,
-      said: "hooli is made whole, and answers at hooli-labs.console.example.com: grace@example.com is let in, and made its administrator at the first sign-in",
+      said: "hooli is made whole, and answers at hooli-labs.console.example.com: grace is let in, and made its administrator at the first sign-in",
     });
     const row = await findWorkspaceRow(control, { slug: "hooli" });
     expect(row).toMatchObject({

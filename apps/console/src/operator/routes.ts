@@ -1,4 +1,4 @@
-import { hostOfLogin, isLoginAt } from "@skillcdn/console/api";
+import { hostOfLogin, isLoginAt, type ProviderKey } from "@skillcdn/console/api";
 import {
   FRONT_PAGES,
   type OperatorAct,
@@ -22,6 +22,7 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
+import { unofferedAt } from "../auth/offered.js";
 import { hashToken, newToken } from "../auth/secrets.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { boundTyped, DEFAULT_LIMIT_SET, limitsOf } from "../config/limit-sets.js";
@@ -89,6 +90,8 @@ export interface OperatorRoutesOptions {
   readonly clock: Clock;
   /** The newest migration of the board's schema this build has, which a workspace is current at. */
   readonly building: string | undefined;
+  /** The providers people sign in through at this deployment. */
+  readonly offered: readonly ProviderKey[];
 }
 
 /** What the list of workspaces is asked with: words of a name or an address, and where it goes on from. */
@@ -147,7 +150,7 @@ const LIMITS_REFUSED: Readonly<Record<LimitsRefusal, RefusalCode>> = {
 };
 
 export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv> {
-  const { config, control, sessions, ports, clock, building } = options;
+  const { config, control, sessions, ports, clock, building, offered } = options;
   const { publicUrl } = config.auth;
   const front = frontDoorHostOf(publicUrl);
 
@@ -241,6 +244,28 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     refuse(c, "request.invalid", said);
   const changedMeanwhile = (c: Asked): Response =>
     refuse(c, "workspace.changed_meanwhile", "The workspace was changed meanwhile: read it again.");
+  /** Why a login is nobody's who could sign in here: how it is written, or the provider it is at; nothing where somebody may. */
+  const loginRefused = (c: Asked, login: string, invalidSaid: string): Response | undefined => {
+    if (!isLoginAt(hostOfLogin(login), login)) {
+      return refuse(c, "workspace.login_invalid", invalidSaid);
+    }
+    switch (unofferedAt(offered, login)) {
+      case "google":
+        return refuse(
+          c,
+          "workspace.login_git_host_only",
+          "People sign in at the git host alone here: name a login there.",
+        );
+      case "gh":
+        return refuse(
+          c,
+          "workspace.login_google_only",
+          "People sign in with Google alone here: name an address there.",
+        );
+      default:
+        return undefined;
+    }
+  };
   const anotherUnderWay = (c: Asked): Response =>
     refuse(
       c,
@@ -373,12 +398,13 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return invalid(c, nameProblem(name.error));
     }
     const administrator = asked.administrator.trim();
-    if (!isLoginAt(hostOfLogin(administrator), administrator)) {
-      return refuse(
-        c,
-        "workspace.login_invalid",
-        "An administrator is a login at the git host, or an address at Google.",
-      );
+    const nobodys = loginRefused(
+      c,
+      administrator,
+      "An administrator is a login at the git host, or an address at Google.",
+    );
+    if (nobodys !== undefined) {
+      return nobodys;
     }
     const typedHost = asked.host ?? config.control.hostPattern?.replace("{label}", slug.data);
     if (typedHost === undefined) {
@@ -639,12 +665,13 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return invalid(c, "An administrator is named with the workspace they are for.");
     }
     const login = body.data.administrator.trim();
-    if (!isLoginAt(hostOfLogin(login), login)) {
-      return refuse(
-        c,
-        "workspace.login_invalid",
-        "An administrator is a login at the git host, or an address at Google.",
-      );
+    const nobodys = loginRefused(
+      c,
+      login,
+      "An administrator is a login at the git host, or an address at Google.",
+    );
+    if (nobodys !== undefined) {
+      return nobodys;
     }
     if (row.id !== body.data.workspace) {
       return changedMeanwhile(c);
@@ -692,12 +719,16 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return refuse(c, "workspace.set_unknown", "The deployment names no such set of limits.");
     }
     const login = body.data.login?.trim();
-    if (login !== undefined && !isLoginAt(hostOfLogin(login), login)) {
-      return refuse(
-        c,
-        "workspace.login_invalid",
-        "An invitation is for a login at the git host, or an address at Google.",
-      );
+    const nobodys =
+      login === undefined
+        ? undefined
+        : loginRefused(
+            c,
+            login,
+            "An invitation is for a login at the git host, or an address at Google.",
+          );
+    if (nobodys !== undefined) {
+      return nobodys;
     }
     const note = noteSchema.safeParse(body.data.note ?? "");
     if (!note.success) {

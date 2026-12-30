@@ -345,6 +345,8 @@ describe("an invitation", () => {
     for (const [body, code] of [
       [{ set: "vast", days: 7 }, "workspace.set_unknown"],
       [{ set: "large", days: 7, login: "not a login" }, "workspace.login_invalid"],
+      // Nobody could open it: people sign in at the git host alone here.
+      [{ set: "large", days: 7, login: "bob@example.com" }, "workspace.login_git_host_only"],
       [{ set: "large", days: 0 }, "request.invalid"],
       [{ set: "large", days: 91 }, "request.invalid"],
       [{ set: "large", days: 7, note: "n".repeat(101) }, "request.invalid"],

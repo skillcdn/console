@@ -467,6 +467,7 @@ pnpm --filter @skillcdn/console-app start admin grant <login>      # a checkout,
 
 `<login>` is a login at the git host, or an address at Google, as the person signs in with it.
 One who has signed in is made an administrator at once; one nobody has signed in with is let in, and made an administrator at the first sign-in with that login, at the provider the login is of (an address is Google's, anything else the git host's).
+A login at a provider this console signs nobody in through is refused, since whoever has it could never sign in.
 `admin revoke <login>` makes an administrator a member again, or takes back a grant nobody used, and refuses to take away the last administrator, a person or an agent account; `admin list` says who administers and whose grant waits.
 Both refuse a login two members carry, as when one renamed at the host has not signed in since another took the name up: the People page changes that role.
 Every change is told to the board, as nobody's.
@@ -983,6 +984,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
 
 - **`admin operator grant <login>`** lets a login operate the deployment, one at the git host or an address at Google; **`admin operator revoke <login>`** takes it back and ends their sign-in at once, and **`admin operator list`** says who may.
   No page grants it.
+  Here, as wherever a login is named from a page or at the server, one at a provider the deployment signs nobody in through is refused.
   Grant a login its owner holds already: whoever first signs in with it is bound to the grant, and nobody after them who takes the login.
 - **Signing in** is at the front door, for twelve hours, and is no sign-in to any workspace: an operator is a member only where a workspace lists them.
 - **Looking:** each workspace with its address, how it stands, what it holds against its limits, how far its database is, the versions its agent accounts' runners run from, what goes wrong in it by kind and in numbers, and when it was last used.
