@@ -76,6 +76,11 @@ export function createMakings(options: {
         )
           .then(async (made) => {
             if (made.outcome === "refused") {
+              // The page answers that the log has why: what is said names things of the server's.
+              logger.warn(
+                { slug: asked.slug, step: made.step, said: made.said },
+                "a workspace was not begun",
+              );
               resolve({ refused: made.said, step: made.step });
             } else if (made.outcome === "failed") {
               logger.warn(

@@ -594,6 +594,10 @@ describe("what an operator changes", () => {
       administrator: "alice",
     });
     expect(codeOf(made)).toBe("workspace.not_made");
+    // The page says that the log has why, and the log has.
+    expect(serving.lines.map((line) => String(line.said))).toContainEqual(
+      expect.stringContaining("dogwood is half taken in"),
+    );
     const giveUp = async () => {
       const removal = operatorWorkspacePath("dogwood", "removal");
       const gone = await alice.post(removal, { confirm: "dogwood" });
