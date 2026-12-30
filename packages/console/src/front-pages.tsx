@@ -372,6 +372,9 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
   const standing = useAction();
   const removal = useAction();
   const [done, setDone] = useState<{ readonly of: string; readonly said: string }>();
+  /** What the last change said once it was done, for as long as none after it in its form failed. */
+  const saidOf = (form: string, error: string | undefined): string | undefined =>
+    done?.of === form && error === undefined ? done.said : undefined;
   const { again } = one;
   const making = one.value?.workspace.making ?? null;
   const removing = one.value?.workspace.removing ?? null;
@@ -458,7 +461,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                   sets={sets}
                   busy={limits.busy}
                   error={limits.error}
-                  saved={done?.of === "limits" && limits.error === undefined}
+                  saved={saidOf("limits", limits.error) !== undefined}
                   onSubmit={(asked) =>
                     void limits.act(
                       () => client.setLimits(slug, asked),
@@ -476,7 +479,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                   atMost={MAX_LOGIN_LENGTH}
                   busy={administrator.busy}
                   error={administrator.error}
-                  done={done?.of === "administrator" ? done.said : undefined}
+                  done={saidOf("administrator", administrator.error)}
                   onSubmit={(login) =>
                     void administrator.act(
                       () => client.nameAdministrator(slug, login),
@@ -495,7 +498,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                   atMost={100}
                   busy={name.busy}
                   error={name.error}
-                  done={done?.of === "name" ? done.said : undefined}
+                  done={saidOf("name", name.error)}
                   onSubmit={(typed) =>
                     void name.act(
                       () => client.setName(slug, typed),
@@ -514,7 +517,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                   atMost={253}
                   busy={host.busy}
                   error={host.error}
-                  done={done?.of === "host" ? done.said : undefined}
+                  done={saidOf("host", host.error)}
                   onSubmit={(typed) =>
                     void host.act(
                       () => client.setHost(slug, typed),
