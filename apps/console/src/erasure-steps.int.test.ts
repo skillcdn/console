@@ -6,12 +6,12 @@ import {
   restAgentSessionInputSchema,
   restErasedSchema,
 } from "@skillcdn/console/api";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import pino from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { drizzleOf } from "./db/client.js";
-import { sendSignal } from "./db/queries/agent-runners.js";
+import { calledInWords, sendSignal } from "./db/queries/agent-runners.js";
 import {
   ERASURE_SETTLES_MS,
   type ErasureSizes,
@@ -196,6 +196,13 @@ const peopleGoOn = async (login: string): Promise<void> => {
   expect(changed.status).toBe(200);
 };
 
+/** Makes a message one of before the console kept whom a message names beside it. */
+const asOfBefore = (personId: string, number: number) =>
+  db()
+    .update(agentSignals)
+    .set({ names: null })
+    .where(and(eq(agentSignals.personId, personId), eq(agentSignals.number, number)));
+
 describe("the steps of an erasure", () => {
   it(
     "read the feed and every table a window at a time, each window whole",
@@ -211,17 +218,21 @@ describe("the steps of an erasure", () => {
       if (account === undefined) {
         throw new Error("the account was not found");
       }
-      for (let at = 0; at < 5; at += 1) {
-        await sendSignal(h.database, {
+      // Five that say whom they name, and five of before the console kept it.
+      for (let at = 0; at < 10; at += 1) {
+        const { number } = await sendSignal(h.database, {
           ...told(at),
           account,
           by: undefined,
           source: "console",
           text: `@windowed-1 offers you a secret, the ${at}th.`,
-          names: [],
+          names: [calledInWords({ id, login: "windowed-1" })],
           set: undefined,
           now: clock.now(),
         });
+        if (at % 2 === 1) {
+          await asOfBefore(mira, number);
+        }
       }
       await db()
         .insert(packNotes)
@@ -262,7 +273,7 @@ describe("the steps of an erasure", () => {
         .orderBy(asc(agentSignals.number));
       expect(signals.filter((one) => one.text.includes("windowed-1"))).toEqual([]);
       expect(signals.filter((one) => one.text.startsWith(`${ERASED_LOGIN} offers`))).toHaveLength(
-        5,
+        10,
       );
       const notes = await db()
         .select({ agent: packNotes.agent })
@@ -364,6 +375,7 @@ describe("the steps of an erasure", () => {
         set: undefined,
         now: clock.now(),
       });
+      await asOfBefore(mira, signal.number);
       await db().insert(packNotes).values({
         workspaceId,
         body: "A note",

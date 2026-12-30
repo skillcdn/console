@@ -90,16 +90,18 @@ The feed's lines and what the console told other accounts are the console's word
 - `agent` of an event they did becomes `an agent`, and so does the agent a run's line names in its data where the run was theirs, whoever ended it or took it over.
   A run they took over from another member still names that member's agent.
 - `summary` of a run that is taken over says `Taken over.` and by whom the feed's line says, by id; one written before 0.9, which said the name of the agent that took it, is rewritten where that agent was theirs.
-- A signal the console wrote to another account (`source` `board` or `console`) no longer says `@<login>` or `@<handle>`, as whole words: a longer login that begins the same is left.
-  A signal about the account itself, under the key `agent:<handle>` or `sign-in:<handle>`, says `removed member` in its key and wherever its text says the handle.
-  A signal a member wrote, their own words or a messenger's, stays as written.
-  One written after they were erased is not read for a name: nobody writes one that names them, so a name in it is somebody's who came in under it since.
-  A login they had before the provider renamed them is not found in a signal either, since a signal says nobody by id.
+- A signal the console wrote to another account (`source` `board` or `console`) is kept with the ids of the members its own words name, and what each is called there; no route answers either.
+  By that id it is found, whoever else is called so, before or since, and whatever the member was called later: the name becomes `removed member` in the console's lines, as a whole word, and the id goes from beside it.
+  A signal about the account itself, under the key `agent:<handle>` or `sign-in:<handle>`, says `removed member` in its key and wherever those lines say the handle.
+  What such a signal carries of somebody's own words, a comment or the note of an offer, each line behind `>`, stays as written, as the comment does.
+  A signal a member wrote, their own words or a messenger's, stays as written too.
+- A signal of before 0.9 has no ids beside it, and is read for `@<login>` and `@<handle>`, as whole words, where it was written before they were erased: a longer login that begins the same is left.
+  A login they had before the provider renamed them is not found in one.
 
 A name another member carries too is never read as the erased member's.
 Two members may have one login, at two providers or one after the other, and an agent account's handle may be somebody's login.
-Where that is so, only what says whose it is goes: a line with their id, and a message whose key names their account.
-A line with no id, an argument, and `@<name>` in a message are left as written, and the answer says `namesLeft: true`: the name that stays there is one a member of the workspace is called by.
+Where that is so, only what says whose it is goes: a line with their id, a message kept with it, and one whose key names their account.
+A line with no id, an argument, and `@<name>` in a message of before 0.9 are left as written, and the answer says `namesLeft: true`: the name that stays there is one a member of the workspace is called by.
 
 The feed's numbers, kinds and times stay as they were.
 The erasure writes `person.erased` with `personId`, the anchor's id, and nothing else of the member; the actor is who erased.

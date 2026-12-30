@@ -378,7 +378,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
   "public.agent_signals": {
     // What a member sent, and what a wake source, the board or the account's own word raised.
     [SENDS]: ["kind", "by_id", "agent", "text", "set", "waits", "created_at"],
-    [TRANSCRIPT]: ["plugin", "source", "key"],
+    // And whom the console's own words in it name, which an erasure takes them out by.
+    [TRANSCRIPT]: ["plugin", "source", "key", "names"],
     [BARE]: ["person_id", "number"],
   },
   "transcript.sessions": {

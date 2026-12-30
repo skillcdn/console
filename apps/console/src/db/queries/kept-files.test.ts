@@ -61,6 +61,7 @@ const DOCUMENTS = new Set<string>([
   "public.agent_hosted.state",
   "public.agent_hosted.kept",
   "public.agent_signals.set",
+  "public.agent_signals.names",
   "public.agent_settings.settings",
   "transcript.sessions.product",
   "transcript.sessions.machine",

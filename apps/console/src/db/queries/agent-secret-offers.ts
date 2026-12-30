@@ -3,6 +3,7 @@ import { and, count, desc, eq, gt, inArray, lte, ne, notInArray, sql } from "dri
 import type { Secrets } from "../../auth/secrets.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSecretOffers, people } from "../schema.js";
+import { calledInWords } from "./agent-runners.js";
 import {
   keepSecret,
   lockStore,
@@ -419,11 +420,8 @@ export async function leaveSecretOffer(
   });
 }
 
-/** A member as a wake of the console's names them: by what they are found by, a login or a handle, never by a name they chose. */
-function known(person: PersonRecord): string {
-  const by = (person.kind === "agent" ? person.handle : undefined) ?? person.login;
-  return `@${by.replaceAll(/[\s[\]]+/g, "")}`;
-}
+/** A member as a wake of the console's names them. */
+const known = (person: PersonRecord): string => `@${calledInWords(person).as}`;
 
 /** Who changed something of an account's store, said as a supervisor of it, since nobody else does. */
 const supervisor = (by: PersonRecord): string =>

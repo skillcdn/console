@@ -11,7 +11,7 @@ import {
   restErasedSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
@@ -195,6 +195,10 @@ const MAY_SAY: Readonly<Record<string, string>> = {
   [`public.comments.body: ${ACCOUNT.login}`]: "the words of another member's comment",
   [`public.events.data.excerpt: ${PERSON.login}`]: "the beginning of that comment, quoted",
   [`public.events.data.excerpt: ${ACCOUNT.login}`]: "the beginning of that comment, quoted",
+  [`public.agent_signals.text: ${PERSON.login}`]:
+    "the words of that comment, as an agent account was handed them",
+  [`public.agent_signals.text: ${ACCOUNT.login}`]:
+    "the words of that comment, as an agent account was handed them",
   [`public.plugin_events.data.login: ${PERSON.login}`]:
     "what a plugin put in an event of its own, which goes with its age",
 };
@@ -940,6 +944,18 @@ describe("the erasure of whoever they wrote for", () => {
       await runJobs();
       const said = await columnsSaying(h.database, wordsOf(who));
       expect(said.filter((cell) => MAY_SAY[cell] === undefined)).toEqual([]);
+      // Of a message to an agent account that is somebody's words alone, which it carries behind
+      // `>`: a line of the console's own that says one was written with nobody in its `names`.
+      const lines = await db().execute<{ line: string }>(sql`
+        select line from agent_signals, unnest(string_to_array(text, chr(10))) as line
+        where source in ('board', 'console') and line not like '>%'`);
+      expect(
+        lines.rows
+          .map(({ line }) => line)
+          .filter((line) =>
+            wordsOf(who).some((word) => line.toLowerCase().includes(word.toLowerCase())),
+          ),
+      ).toEqual([]);
       // Each reason is of something: one that nothing meets any more is taken out.
       const own = Object.keys(MAY_SAY).filter((cell) =>
         wordsOf(who).some((word) => cell.endsWith(`: ${word}`)),

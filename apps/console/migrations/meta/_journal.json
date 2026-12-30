@@ -743,6 +743,13 @@
       "when": 1798597497732,
       "tag": "0105_environment_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798605231859,
+      "tag": "0106_signal_names",
+      "breakpoints": true
     }
   ]
 }

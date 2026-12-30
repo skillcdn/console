@@ -363,8 +363,7 @@ export class BoardWakes {
         source: "board",
         key: telling.key,
         text: telling.text,
-        // The account a telling is about is the one it calls by its handle.
-        names: telling.aboutId === undefined ? [] : [telling.aboutId],
+        names: telling.names,
         set: undefined,
         // News that asks nothing of the account begins no turn (ADR-0214).
         waits: telling.waits,

@@ -836,6 +836,12 @@ export const agentWakes = pgTable(
   ],
 );
 
+/** A member the console's own words of a signal call by name: whose name it is, and how it is written there. */
+export interface SignalName {
+  readonly id: string;
+  readonly as: string;
+}
+
 /**
  * A signal (ADR-0085): what the console sends an agent account's runner, numbered per account,
  * with who sent it and where it came from. The account's record of what its agent was told;
@@ -863,6 +869,13 @@ export const agentSignals = pgTable(
      * and the beginning of no turn by itself. Said by whoever raises the signal.
      */
     waits: boolean().notNull().default(false),
+    /**
+     * Whom the console's own words in it call by name (ADR-0352), so that whose name it is
+     * stands beside it, whoever carries it by the time a member is erased. Empty where they
+     * call nobody; null in a row of before it was kept. Read by the erasure alone: no route
+     * answers it.
+     */
+    names: jsonb().$type<readonly SignalName[]>(),
     createdAt: createdAt(),
   },
   (table) => [

@@ -8,14 +8,14 @@ import {
   restRunSchema,
   restTaskSchema,
 } from "@skillcdn/console/api";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
 import { makeInvitation } from "./db/queries/agent-invitations.js";
 import { keepReport } from "./db/queries/agent-reports.js";
-import { sendSignal } from "./db/queries/agent-runners.js";
+import { calledInWords, sendSignal } from "./db/queries/agent-runners.js";
 import { setSecret } from "./db/queries/agent-secrets.js";
 import { changeSettings } from "./db/queries/agent-settings.js";
 import { keepOwnWake } from "./db/queries/agent-wakes.js";
@@ -71,6 +71,9 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
     "acme-tardy",
     "acme-pia",
     "acme-ivo",
+    "acme-tess",
+    "acme-kit",
+    "acme-lou",
     "solo",
   ],
 });
@@ -120,6 +123,27 @@ const signalsTo = async (id: string) =>
     .from(agentSignals)
     .where(eq(agentSignals.personId, id))
     .orderBy(asc(agentSignals.number));
+/** Whom the last message to an account names, as it is kept beside it. */
+const namesOfLast = async (id: string) => {
+  const [last] = await db()
+    .select({ names: agentSignals.names })
+    .from(agentSignals)
+    .where(eq(agentSignals.personId, id))
+    .orderBy(desc(agentSignals.number))
+    .limit(1);
+  return last?.names;
+};
+/** Makes the last message to an account one of before the console kept whom a message names, or of a version before that runs beside. */
+const asOfBefore = async (id: string) => {
+  await db()
+    .update(agentSignals)
+    .set({ names: null })
+    .where(
+      sql`${agentSignals.personId} = ${id}::uuid and ${agentSignals.number} = (
+        select max(o.number) from ${agentSignals} as o where o.person_id = ${id}::uuid
+      )`,
+    );
+};
 const accountOf = async (id: string) => {
   const found = await findPerson(h.database, workspaceId, id);
   if (found === undefined) {
@@ -177,9 +201,16 @@ describe("a name another member carries too", () => {
       ).toHaveLength(1);
 
       expect((await erase(eliId)).namesLeft).toBe(true);
-      // `@dana` may be Dana's: the words stay, and so do a command's arguments.
-      expect(await signalsTo(mira)).toEqual(before);
+      // `@dana` may be Dana's in a command's arguments, which say nobody's id: they stay.
       expect(await argued()).toEqual({ person: "dana", many: ["@Dana", "bob"] });
+      // The console's own message says by id that it was theirs, whoever else is called so.
+      expect(await signalsTo(mira)).toEqual(
+        before.map((signal) => ({
+          ...signal,
+          text: signal.text.replace("@Dana,", `${ERASED_LOGIN},`),
+        })),
+      );
+      expect((await signalsTo(mira)).filter((signal) => /@dana/i.test(signal.text))).toEqual([]);
       // What says whose it is by id was theirs, and says nobody.
       const about = await db()
         .select({ data: events.data })
@@ -206,8 +237,8 @@ describe("a name another member carries too", () => {
       });
       expect(offered.status).toBe(201);
       // The console's own words of the account: their key says whose they are.
-      const tell = async (key: string, text: string) =>
-        sendSignal(h.database, {
+      const tell = async (key: string, text: string) => {
+        await sendSignal(h.database, {
           account: await accountOf(otis),
           kind: "tell",
           by: undefined,
@@ -218,6 +249,8 @@ describe("a name another member carries too", () => {
           set: undefined,
           now: clock.now(),
         });
+        await asOfBefore(otis);
+      };
       await tell(
         "agent:gus",
         "The agent account @gus, which reports to you, failed: read it with `console agent gus`.",
@@ -234,6 +267,7 @@ describe("a name another member carries too", () => {
 
       expect((await erase(account)).namesLeft).toBe(true);
       const told = await signalsTo(otis);
+      // The offer is the person's, which its message says by id.
       expect(told.filter((one) => /@gus\b.* offers you a secret/.test(one.text))).toHaveLength(1);
       expect(told.at(-1)).toMatchObject({
         key: `agent:${ERASED_LOGIN}`,
@@ -295,13 +329,13 @@ describe("a name another member carries too", () => {
     LONG,
   );
 
-  it("is whoever's came in under it since, where a message was written after they were erased", async () => {
+  it("is told apart by the id beside it, whoever has it by then and however soon", async () => {
     const reader = await accountOf(
       await makeAgent(alice, { login: "acme-pia", handle: "reader", name: "Reader" }),
     );
     const ivoId = await idOf(await h.signIn("acme-ivo"));
     const text = "@acme-ivo offers you a secret.";
-    const tell = async (names: readonly string[], now: Date) =>
+    const tell = async (personId: string, now: Date) =>
       sendSignal(h.database, {
         account: reader,
         kind: "tell",
@@ -309,12 +343,15 @@ describe("a name another member carries too", () => {
         source: "console",
         key: undefined,
         text,
-        names,
+        names: [calledInWords(await accountOf(personId))],
         set: undefined,
         now,
       });
     const now = clock.now();
-    await tell([ivoId], now);
+    await tell(ivoId, now);
+    // And one an older version wrote, which says of nobody whose name it is.
+    await tell(ivoId, now);
+    await asOfBefore(reader.id);
     await change(ivoId, { status: "deactivated" });
     // The first step alone, as where the worker takes the rest: they are erased, and whoever has
     // the login next comes in and offers the account a secret before the messages are read.
@@ -331,15 +368,75 @@ describe("a name another member carries too", () => {
     expect(listed.status, await listed.clone().text()).toBe(201);
     const laterId = await idOf(await h.signIn("acme-ivo"));
     expect(laterId).not.toBe(ivoId);
-    await tell([laterId], new Date(now.getTime() + 2 * 60_000));
+    // The moment after, by the console's own clock: no time tells the two apart.
+    await tell(laterId, new Date(now.getTime() + 1));
+    // By an older version that still runs beside: only its time says it is of after.
+    await tell(laterId, new Date(now.getTime() + 2 * 60_000));
+    await asOfBefore(reader.id);
     expect((await eraseWhole(ivoId)).namesLeft).toBe(false);
-    expect((await signalsTo(reader.id)).map((one) => one.text).slice(-2)).toEqual([
-      `${ERASED_LOGIN} offers you a secret.`,
-      text,
-    ]);
+    const gone = `${ERASED_LOGIN} offers you a secret.`;
+    const texts = async () => (await signalsTo(reader.id)).map((one) => one.text).slice(-4);
+    expect(await texts()).toEqual([gone, gone, text, text]);
+    // And theirs goes with them; the last says it is of a time that is still to come.
+    expect((await erase(laterId)).namesLeft).toBe(false);
+    expect(await texts()).toEqual([gone, gone, gone, text]);
   });
 
-  it("is answered as left where a message of the console's alone says it", async () => {
+  it("goes as it was called in the message, in the console's own lines and in no other", async () => {
+    const readerId = await makeAgent(alice, { login: "acme-kit", handle: "kit", name: "Kit" });
+    const tess = await h.signIn("acme-tess");
+    const tessId = await idOf(tess);
+    await change(tessId, { role: "admin" });
+    const offered = await send(tess, "POST", agentPath("kit", "secret-offers"), {
+      name: "mail.password",
+      value: "a value nobody reads",
+      note: "Ask @acme-tess where it is from.",
+    });
+    expect(offered.status, await offered.clone().text()).toBe(201);
+    const said = (await signalsTo(readerId)).at(-1)?.text ?? "";
+    expect(said).toMatch(/^# @acme-tess offers you a secret/);
+    expect(await namesOfLast(readerId)).toEqual([{ id: tessId, as: "acme-tess" }]);
+    // Whom the words name is the erasure's to know: no route answers it.
+    const listed = await send(alice, "GET", agentPath("kit", "signals"));
+    expect(listed.status).toBe(200);
+    const { items } = (await listed.json()) as { items: Record<string, unknown>[] };
+    expect(items.some((one) => one.text === said)).toBe(true);
+    expect(items.filter((one) => "names" in one)).toEqual([]);
+    // Their provider renamed them since: what the message calls them is what goes.
+    await db().update(people).set({ login: "tess-of-acme" }).where(eq(people.id, tessId));
+    expect((await erase(tessId)).namesLeft).toBe(false);
+    expect((await signalsTo(readerId)).at(-1)?.text).toBe(
+      said.replace("# @acme-tess offers", `# ${ERASED_LOGIN} offers`),
+    );
+    expect(said).toContain("> Ask @acme-tess where it is from.");
+    expect(await namesOfLast(readerId)).toEqual([]);
+  });
+
+  it("goes from a message about an account, and from its key, by the id beside it", async () => {
+    const readerId = await makeAgent(alice, { login: "acme-lou", handle: "lou", name: "Lou" });
+    const about = await accountOf(
+      await makeAgent(alice, { login: "acme-moe", handle: "moe-2", name: "Moe" }),
+    );
+    await sendSignal(h.database, {
+      account: await accountOf(readerId),
+      kind: "wake",
+      by: undefined,
+      source: "board",
+      key: "agent:moe-2",
+      text: "The agent account @moe-2 failed, not @moe-22 nor moe-2b. See: console agent moe-2",
+      names: [calledInWords(about), calledInWords(await accountOf(readerId))],
+      set: undefined,
+      now: clock.now(),
+    });
+    expect((await erase(about.id)).namesLeft).toBe(false);
+    expect((await signalsTo(readerId)).at(-1)).toMatchObject({
+      key: `agent:${ERASED_LOGIN}`,
+      text: `The agent account ${ERASED_LOGIN} failed, not @moe-22 nor moe-2b. See: console agent ${ERASED_LOGIN}`,
+    });
+    expect(await namesOfLast(readerId)).toEqual([{ id: readerId, as: "lou" }]);
+  });
+
+  it("is answered as left where a message of before alone says it", async () => {
     const namesake = await makeAgent(alice, { login: "solo", handle: "namesake", name: "Two" });
     const id = await makeAgent(alice, { login: "acme-solo", handle: "solo", name: "Solo" });
     const readerId = await makeAgent(alice, { login: "acme-late", handle: "late", name: "Late" });
@@ -351,10 +448,11 @@ describe("a name another member carries too", () => {
       source: "console",
       key: undefined,
       text,
-      names: [id],
+      names: [],
       set: undefined,
       now: clock.now(),
     });
+    await asOfBefore(readerId);
     expect((await erase(id)).namesLeft).toBe(true);
     expect((await signalsTo(readerId)).at(-1)?.text).toBe(text);
     // And of the one who is called so now, nobody else is: what it says goes, and none is left.
@@ -677,7 +775,7 @@ describe("a request under way while its member is erased", () => {
         by: undefined,
         source: "console",
         text: "@bob put a secret in your store.",
-        names: [bobId],
+        names: [{ id: bobId, as: "bob" }],
       }),
     ).rejects.toThrow(MemberOutError);
     // As is what they would have said themselves.

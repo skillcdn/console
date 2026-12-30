@@ -295,21 +295,26 @@ async function noteLeft(tx: Transaction, at: Erasure, found: SQL): Promise<void>
 /** The order of an account's signals from its beginning, before any. */
 const NO_SIGNAL = "00000000-0000-0000-0000-000000000000/0";
 
+/** What stands before a name that is a whole word, and what after: nothing of a name or of an address. */
+const BEFORE_NAME = "(^|[^[:alnum:]_.@-])";
+const AFTER_NAME = "(?![[:alnum:]_-]|\\.[[:alnum:]])";
+
 /**
- * What the console itself wrote to other accounts about the member (ADR-0352): a secret they
- * offered, put in a store or took out, a sign-in they approved, an account that reports to the
- * reader and failed or whose sign-in ends, what they did on the board. Those are the console's
- * words and no member's (a signal of the `board` or of the `console`, whoever's act it tells
- * of), so what they call the member by goes: `@login` and `@handle` as whole words in the text,
- * and for a message about the account itself, which its key says and which says the handle bare
- * too, the handle in the text and in the key. A signal a member wrote, their own or a
- * messenger's, is theirs and is left as written.
+ * What the console wrote to other accounts about the member before it kept beside a message whom
+ * the message names (`names` of a signal, by which `BATCHES` finds every one since), read for
+ * the names themselves (ADR-0352): a secret they offered, put in a store or took out, a sign-in
+ * they approved, an account that reports to the reader and failed or whose sign-in ends, what
+ * they did on the board. Those are the console's words and no member's (a signal of the `board`
+ * or of the `console`, whoever's act it tells of), so what they call the member by goes: `@login`
+ * and `@handle` as whole words in the text, and for a message about the account itself, which its
+ * key says and which says the handle bare too, the handle in the text and in the key. A signal a
+ * member wrote, their own or a messenger's, is theirs and is left as written.
  *
- * A name another member carries is not read as this one's: `@gus` may be either's, so it is left
- * as written and noted. A key is an account's whoever else is called so, since no two accounts
- * have one handle. And a name is theirs only in a message of before they were erased: whoever
- * writes one after asks first whether it names a member who was (`names` of a signal), so a name
- * in it is somebody's who came in under it since.
+ * Such a message says of nobody whose name it is. One another member carries is not read as this
+ * one's: `@gus` may be either's, so it is left as written and noted. A key is an account's whoever
+ * else is called so, since no two accounts have one handle. And a name is theirs only in a message
+ * of before they were erased: a version that kept no names and still ran beside asked first
+ * whether it named a member who was, so a name in a later one is somebody's who came in since.
  */
 async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes): Promise<Moved> {
   const from = at.reached ?? NO_SIGNAL;
@@ -327,13 +332,11 @@ async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes
   const upTo = edge === undefined ? undefined : `${edge.personId}/${edge.number}`;
   const here = sql`(s.person_id, s.number) > ${place(from)}
     ${upTo === undefined ? sql`` : sql`and (s.person_id, s.number) <= ${place(upTo)}`}
+    and s.names is null
     and s.source in ('board', 'console')
     and s.person_id in (select p.id from ${people} as p where p.workspace_id = ${at.workspaceId}::uuid)`;
-  // A whole word: nothing of a name or an address before it, and nothing of one after it.
-  const before = "(^|[^[:alnum:]_.@-])";
-  const after = "(?![[:alnum:]_-]|\\.[[:alnum:]])";
   const called = (names: readonly string[]): string =>
-    `${before}@(${names.map((name) => literally(spoken(name))).join("|")})${after}`;
+    `${BEFORE_NAME}@(${names.map((name) => literally(spoken(name))).join("|")})${AFTER_NAME}`;
   const says = (names: readonly string[]): SQL =>
     sql`(${sql.join(
       names.map((name) => sql`strpos(lower(s.text), lower(${`@${spoken(name)}`})) > 0`),
@@ -349,7 +352,7 @@ async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes
   const bare =
     at.handle === null
       ? sql`s.text`
-      : sql`regexp_replace(s.text, ${`${before}@?(${literally(spoken(at.handle))})${after}`}, ${put}, 'gi')`;
+      : sql`regexp_replace(s.text, ${`${BEFORE_NAME}@?(${literally(spoken(at.handle))})${AFTER_NAME}`}, ${put}, 'gi')`;
   const own = sql`case when ${keyed} then ${bare} else s.text end`;
   await tx.execute(sql`
     update ${agentSignals} as s set
@@ -646,6 +649,48 @@ const BATCHES: readonly Batch[] = [
             and o.mentions @> ${JSON.stringify([{ id: at.personId }])}::jsonb
           limit ${rows}
         )`);
+      return said.rowCount ?? 0;
+    },
+  },
+  // Whom a message of the console's names is kept beside it (`names` of a signal): what they are
+  // called there goes from the console's own lines, a handle that is what the message is about
+  // from its key too, and then the entry itself. By the id alone, so that a name somebody else
+  // carries, or carried since, is told apart; whatever is left when the hour is over goes with
+  // `labels_again`. The lines of it behind `>` are somebody's words, carried as they were
+  // written (ADR-0163), and stay as the comment or the note they are of does.
+  {
+    name: `${getTableName(agentSignals)}.names`,
+    take: async (tx, at, rows) => {
+      const about = sql`s.key in ('agent:' || n.called, 'sign-in:' || n.called)`;
+      const said = await tx.execute(sql`
+        update ${agentSignals} as s set
+          text = coalesce((
+            select string_agg(
+              case when line.said like '>%' then line.said else regexp_replace(
+                line.said,
+                ${BEFORE_NAME} || case when ${about} then '@?' else '@' end
+                  || regexp_replace(n.called, '([^[:alnum:]])', ${"\\\\\\1"}, 'g') || ${AFTER_NAME},
+                ${`\\1${ERASED_LOGIN}`}, 'gi'
+              ) end,
+              chr(10) order by line.place
+            )
+            from unnest(string_to_array(s.text, chr(10))) with ordinality as line(said, place)
+          ), ''),
+          key = case when ${about} then split_part(s.key, ':', 1) || ':' || ${ERASED_LOGIN} else s.key end,
+          names = (
+            select coalesce(jsonb_agg(one.value order by one.ordinality), '[]'::jsonb)
+            from jsonb_array_elements(s.names) with ordinality as one(value, ordinality)
+            where one.value ->> 'id' <> ${at.personId}
+          )
+        from (
+          select o.person_id, o.number, one.value ->> 'as' as called
+          from ${agentSignals} as o, jsonb_array_elements(o.names) as one(value)
+          where o.person_id in (select p.id from ${people} as p where p.workspace_id = ${at.workspaceId}::uuid)
+            and o.names @> ${JSON.stringify([{ id: at.personId }])}::jsonb
+            and one.value ->> 'id' = ${at.personId}
+          limit ${rows}
+        ) as n
+        where s.person_id = n.person_id and s.number = n.number`);
       return said.rowCount ?? 0;
     },
   },

@@ -1,0 +1,1 @@
+ALTER TABLE "agent_signals" ADD COLUMN "names" jsonb;

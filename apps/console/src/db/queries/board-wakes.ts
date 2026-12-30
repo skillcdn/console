@@ -23,9 +23,11 @@ import {
   people,
   projects,
   runs,
+  type SignalName,
   tasks,
   taskWorkers,
 } from "../schema.js";
+import { calledInWords } from "./agent-runners.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
@@ -73,6 +75,8 @@ export interface BoardTelling {
   readonly decisionId: string | undefined;
   /** The agent account it is about, for one of how an account stands. */
   readonly aboutId: string | undefined;
+  /** Whom its words call by name, for the signal to keep beside them (ADR-0352). */
+  readonly names: readonly SignalName[];
 }
 
 /** A line of the board inside a sentence of the console's: on one line, and bounded. */
@@ -335,7 +339,8 @@ function tellingsOf(
     readonly projectId?: string | undefined;
     readonly taskId?: string | undefined;
     readonly decisionId?: string | undefined;
-    readonly aboutId?: string | undefined;
+    /** The agent account it is about, which its words call by name. */
+    readonly about?: SignalName | undefined;
   },
 ): BoardTelling[] {
   const tellings: BoardTelling[] = [];
@@ -372,7 +377,8 @@ function tellingsOf(
       projectId: thing.projectId,
       taskId: thing.taskId,
       decisionId: thing.decisionId,
-      aboutId: thing.aboutId,
+      aboutId: thing.about?.id,
+      names: thing.about === undefined ? [] : [thing.about],
     });
   }
   return tellings;
@@ -921,7 +927,8 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   }
   const concerned = new Concerned();
   concerned.add([account.managerId], "agent");
-  const called = account.handle === null ? login : `@${account.handle}`;
+  const about = calledInWords({ ...account, login });
+  const called = `@${about.as}`;
   // A usage limit says in its own words which window it stands in and until when, where the
   // console knows (ADR-0232): a manager who reads the week where a few hours stand plans again.
   const limited = state === "failed" && event.data.detail === "usage_limit";
@@ -957,13 +964,13 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
               : cut
                 ? "was cut in the middle of its work each time its runner brought it back, by the end of its machine, its runner or its product. Its runner no longer brings it back by itself, and tries a message of yours at once"
                 : state;
-    return `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${account.handle ?? login}`;
+    return `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${about.as}`;
   };
   const members = await membersToTell(database, event.workspaceId, concerned.ids());
   // The window is the runner's word, by the name its product gave it: carried apart, and the
   // console's sentence says "that window" (ADR-0260, ADR-0272).
   return tellingsOf(event, members, concerned, new Map(), {
-    key: `agent:${account.handle ?? login}`,
+    key: `agent:${about.as}`,
     words: () =>
       !limited || window === undefined
         ? sentence(undefined)
@@ -978,7 +985,7 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
         asksNothing:
           state === "running" || (state === "failed" && event.data.detail === "usage_limit"),
       }),
-    aboutId: account.id,
+    about,
   });
 }
 
@@ -1022,23 +1029,24 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
   }
   const concerned = new Concerned();
   concerned.add([told], "agent");
-  const called = account.handle === null ? login : `@${account.handle}`;
+  const about = calledInWords({ ...account, login });
+  const called = `@${about.as}`;
   const by = detail === "secret" ? "by the day its secret carries" : "as its product says";
   const said =
     detail === "ended"
       ? `The sign-in you linked for the agent account ${called} has ended: what comes for it waits in order until one is linked again, on the account's page, under Settings.`
       : detail === "linked"
         ? `The sign-in you linked for the agent account ${called} ends ${until}. Link it again before then, on the account's page, under Settings, and it works on without a pause.`
-        : `The agent account ${called}, which reports to you, is signed in to its product until ${until} (${by}). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent ${account.handle ?? login}`;
+        : `The agent account ${called}, which reports to you, is signed in to its product until ${until} (${by}). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent ${about.as}`;
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),
     concerned,
     new Map(),
     {
-      key: `sign-in:${account.handle ?? login}`,
+      key: `sign-in:${about.as}`,
       words: () => said,
-      aboutId: account.id,
+      about,
     },
   );
 }

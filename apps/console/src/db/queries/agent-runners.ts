@@ -30,7 +30,7 @@ import {
 } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, type Drizzle, drizzleOf, type Transaction } from "../client.js";
-import type { RunnerLoadKept } from "../schema.js";
+import type { RunnerLoadKept, SignalName } from "../schema.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
 import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
@@ -716,6 +716,18 @@ export async function setAgentHours(
   });
 }
 
+/**
+ * A member as the console's own words call them: by what they are found by, a login or an agent
+ * account's handle, never by a name they chose, and with nothing in it that ends a word early.
+ * The words are written with `as`, and the signal is sent with the whole.
+ */
+export const calledInWords = (
+  person: Pick<PersonRecord, "id" | "login"> & { readonly handle?: string | null | undefined },
+): SignalName => ({
+  id: person.id,
+  as: (person.handle ?? person.login).replaceAll(/[\s[\]]+/g, ""),
+});
+
 /** What a signal is sent with. */
 export interface SignalInput {
   readonly account: PersonRecord;
@@ -726,10 +738,11 @@ export interface SignalInput {
   readonly key: string | undefined;
   readonly text: string;
   /**
-   * The members the console's own words call by a login or a handle, by id: none where the words
-   * are somebody else's. One erased since the words were put together (ADR-0352) refuses them.
+   * The members the console's own words call by a login or a handle, as `calledInWords` has
+   * them: none where the words are somebody else's. They are kept beside the words, by which an
+   * erasure finds them (ADR-0352), and one erased since the words were put together refuses them.
    */
-  readonly names: readonly string[];
+  readonly names: readonly SignalName[];
   /** For `set`: what to change, a field left out staying as it is, `null` for the product's own. */
   readonly set:
     | { model?: string | null | undefined; effort?: string | null | undefined }
@@ -799,7 +812,7 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
     await stillIn(tx, by.id);
   }
   for (const named of input.names) {
-    await notErased(tx, named);
+    await notErased(tx, named.id);
   }
   const before = await lockedRunner(tx, account.id, now);
   const next = before.nextSignal;
@@ -856,6 +869,7 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
     text: input.text,
     set: chosen ?? null,
     waits: input.waits === true && (kind === "wake" || kind === "tell"),
+    names: input.names,
     createdAt: now,
   });
   if (input.files !== undefined && input.files.length > 0) {

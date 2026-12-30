@@ -43,7 +43,7 @@ import * as z from "zod";
 import { type AccessSettings, personVisibleTo, supervises } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
-import { sendSignal } from "../db/queries/agent-runners.js";
+import { calledInWords, sendSignal } from "../db/queries/agent-runners.js";
 import {
   approveSecret,
   listSecretApprovals,
@@ -343,7 +343,7 @@ export function registerAgentSecretsRest(
         source: "console",
         key: told.key,
         text: told.text,
-        names: [told.by.id],
+        names: [calledInWords(told.by)],
         set: undefined,
         now,
       });
@@ -540,7 +540,7 @@ export function registerAgentSecretsRest(
         source: "console",
         key: `secret-offer:${offer.id}`,
         text: secretOfferWake(offer, found.caller.person),
-        names: [found.caller.person.id],
+        names: [calledInWords(found.caller.person)],
         set: undefined,
         now,
       });

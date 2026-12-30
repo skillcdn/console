@@ -671,7 +671,8 @@ Some tables need more than their row:
   Rows go with their account (`on delete cascade`).
 - `agent_signals`: `person_id` and `number`, counted per account from 1; the `kind` and the `source` (checked); who sent it (`by_id`, null for the console itself) with the `agent` and the `plugin` they acted through; a reference (`key`); the words (`text`); for a `set` the whole choice as JSON;
   and whether it `waits` ([ADR-0214](../../docs/adr/decisions-and-notifications.md)), said by whoever raised it of a `wake` or a `tell` and false of every other: it begins no turn, and its runner hands it over with what wakes the account next.
-  Append-only, and not an event of the feed: writing one notifies the `console_agents` channel with the account's id, which wakes that account's stream alone.
+  Whom the console's own words in it call by name is kept beside them (`names`, a list of each member's id and what they are called there; null in a row of before 0.9): the erasure finds them by it ([ADR-0352](../../docs/adr/workspace.md)), and no route answers it.
+  Append-only but for that erasure, and not an event of the feed: writing one notifies the `console_agents` channel with the account's id, which wakes that account's stream alone.
 - `agent_reports`: the account (`person_id`; rows go with it), the report's name (`key`), its words as JSON with the account's secrets out of them (`text`), when the account's runner was sent it (`sent_at`, null until then) and when it came (`created_at`).
   Written by the account's own command alone; a report of a name that is there changes nothing, and the latest 200 of an account are kept.
   Once the runner was sent one its `text` is emptied and its name stays; writing one notifies the `console_agents` channel as a signal does.
