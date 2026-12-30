@@ -19,6 +19,22 @@ const whole = { pointsPerMinute: 9000, burst: 9000, atOnce: 9, busyMsPerMinute: 
 const MEGABYTE = 1_000_000;
 /** More than a system takes of an answer nobody reads. */
 const LARGE = 64 * MEGABYTE;
+/** As much, in one write; or in many where the system takes one whole however long it is, as Windows does. */
+const largeFile = (): ArrayBuffer | ReadableStream<Uint8Array> => {
+  if (process.platform !== "win32") {
+    return new Uint8Array(LARGE).buffer;
+  }
+  let left = LARGE;
+  return new ReadableStream({
+    pull: (stream) => {
+      stream.enqueue(new Uint8Array(MEGABYTE));
+      left -= MEGABYTE;
+      if (left === 0) {
+        stream.close();
+      }
+    },
+  });
+};
 
 /** An app behind the counting, asked over one connection that is kept, and what its routes made of a body. */
 async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
@@ -52,7 +68,7 @@ async function guarded(work: (at: Asking) => Promise<void>): Promise<void> {
     return c.text("read");
   });
   app.get("/next", (c) => c.text("next"));
-  app.get("/file", (c) => c.body(new Uint8Array(LARGE).buffer));
+  app.get("/file", (c) => c.body(largeFile()));
   app.get("/events", (c) =>
     streamSSE(c, async (stream) => {
       const over = new Promise<void>((resolve) => stream.onAbort(resolve));
