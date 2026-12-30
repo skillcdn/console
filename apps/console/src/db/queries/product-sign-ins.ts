@@ -3,7 +3,7 @@ import type { HostedDriver, LinkProblem, SignInForm, SignInStanding } from "@ski
 import { HOSTED_DRIVERS, LINK_MINUTES } from "@skillcdn/console/api";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { supervisedBy } from "../../auth/policy.js";
+import { answersFor } from "../../auth/policy.js";
 import type { Secrets } from "../../auth/secrets.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -53,11 +53,7 @@ const linkers = alias(people, "linkers");
  * Whether whoever linked a sign-in may have it used still: a person who is in, and supervises
  * the account now. Read on `people` as the account's row, joined with `linkers`.
  */
-const stillLinked = and(
-  eq(linkers.kind, "person"),
-  eq(linkers.status, "active"),
-  supervisedBy({ id: linkers.id, role: linkers.role }),
-);
+const stillLinked = answersFor(linkers);
 
 /** A writing of a sign-in is told from every other by a number nobody counts: one linked anew after another was taken away is never taken for it. */
 const aWriting = (): number => randomInt(1, 2 ** 47);

@@ -4,6 +4,7 @@
 # that plugin's, and a code SkillCDN answered, which the console hands on inside an
 # answer about skills, is SkillCDN's.
 
+agent.environment_not_found 404
 agent.exists 409
 agent.handle_taken 409
 agent.invalid_manager 400
@@ -20,6 +21,7 @@ agent.sign_in_not_linked 404
 agent.sign_in_unread 400
 agent.stopped 409
 agent.too_many_accounts 409
+agent.too_many_environments 409
 agent.too_many_listens 409
 agent.too_many_reports 429
 agent.too_many_writers 409

@@ -449,6 +449,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `sign-ins.int.test.ts` holds each account of two workspaces to its own product's sign-in, whatever fails between, a renewal that races another among it, and what is told of an end;
   `linking.int.test.ts` a sign-in at a product's page, from the link to the files, `sign-in-files.test.ts` one brought as a file, and `src/http/product-sign-ins.int.test.ts` who may link one and what is answered of it.
   `src/roles/runner.int.test.ts` runs the role as the image does, and `src/tenancy/runner.int.test.ts` over the workspaces of a deployment.
+- `src/http/agent-environments.int.test.ts` covers the sign-ins of an agent account for the environments it works in ([ADR-0390](../../docs/adr/runner-service.md)): who makes and ends one, what it opens and until when, and that no list of sign-ins holds it.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;
   the keeper named by an administrator alone; a note closed once, and taken back by its author; the round's wake by a clock the test moves:
@@ -721,7 +722,8 @@ Some tables need more than their row:
   `signed_in_address`, `signed_in_country`, `signed_in_region` and `signed_in_city`, the same of where it signed in, null for a session begun before they were kept ([ADR-0241](../../docs/adr/sign-in.md));
   `signed_in_with`, the key of the provider its person signed in through (checked), null for a command's and for one begun before it was kept; `ended_at` and `ended_by` (`sign_out`, `ended`, `supervisor`, `expired`; checked), null each while it lives:
   a session that ended is kept for `SESSION_HISTORY_DAYS` as a past sign-in, says how it ended and holds no hash, and one that has not ended holds one (checked) ([ADR-0256](../../docs/adr/sign-in.md));
-  `made_for` (`runner`, `environment`; checked), null for one somebody signed in to: `runner` is the session of a run at the console ([ADR-0390](../../docs/adr/runner-service.md)), whose end only that run moves, which is in no list of sign-ins and goes with the run;
+  `made_for` (`runner`, `environment`; checked), null for one somebody signed in to: `runner` is the session of a run at the console ([ADR-0390](../../docs/adr/runner-service.md)), whose end only that run moves, which is in no list of sign-ins and goes with the run, and `environment` one a person made for a place away from every machine, which ends on its day and is in the list of those alone;
+  `made_by_id`, that person, set for such a one and no other (checked): it is good while they supervise the account, and the row goes with either;
   the person reads these of their own sessions, living and past, and ends any that lives (board #309).
   Rows go with their person (`on delete cascade`).
 - `connect_requests`: the `code` a person approves, the SHA-256 of the secret the command claims the token with (`secret_hash`), what the agent calls itself (`agent`), `client_address`, where the request came from as the trusted proxies resolve it (null when the console could not tell), by which the live requests are bounded,

@@ -36,6 +36,7 @@ const KEPT: Readonly<Record<string, string>> = {
   "config/limit-sets.ts BOUND_NAMES":
     "the names a bound may have, which are the source's own words",
   "transcript-turns.ts EARLIER": "a day before every other, which a sum begins at",
+  "db/queries/agent-environments.ts NEVER": "when a sign-in nobody used yet was last used",
   "version.ts IfStatement": "ends a process whose own manifest is not read",
   // A list a function makes for itself, by the name of another function: no module's.
   "jobs/briefings.ts named": "a list within a function, by the name of a function beside it",
@@ -87,6 +88,7 @@ const MAKES_A_CONSTANT = new Set([
   "and",
   "eq",
   "isNull",
+  "answersFor",
   "personColumns",
   "lastRunEndedOf",
   "storeOf",

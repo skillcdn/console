@@ -96,8 +96,8 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.member_directories": { rows: [CONNECTS] },
   // What a member who is being erased was called, until the console's own words are through.
   "public.erasures": { rows: [WHO, ACCOUNT] },
-  // Where they are signed in, and the agents they connected.
-  "public.sessions": { rows: [SIGN_INS, MACHINE] },
+  // Where they are signed in, where they signed an agent account in, and the agents they connected.
+  "public.sessions": { rows: [SIGN_INS, MACHINE, CONNECTS] },
   "public.tokens": { rows: [SIGN_INS, AGENTS] },
   "public.connect_requests": { rows: [AGENTS] },
   "public.sign_in_tickets": {
@@ -243,6 +243,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "token_hash",
       "made_for",
     ],
+    // Who signed an agent account in at an environment.
+    [CONNECTS]: ["made_by_id"],
     [ENDS]: ["expires_at"],
     [BARE]: ["id", "person_id", "created_at"],
   },

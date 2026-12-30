@@ -61,7 +61,7 @@ export function registerProductSignInsRest(
   dependencies: ProductSignInsRestDependencies,
 ): void {
   const { database, access, secrets, clock } = dependencies;
-  const { reading, supervising } = createAgentGuards(database, access);
+  const { reading, byHand } = createAgentGuards(database, access);
   const ALL = `${REST_ROUTES.agents}/:handle/product-sign-ins`;
   const LINKING = `${ALL}/linking`;
 
@@ -114,26 +114,6 @@ export function registerProductSignInsRest(
     return c.json(body);
   };
 
-  /** A person who supervises the account, at the console's own pages; or the refusal. */
-  const byHand = async (
-    c: Context<AppEnv>,
-  ): Promise<{ readonly person: PersonRecord; readonly agent: PersonRecord } | Response> => {
-    const found = await supervising(c, true);
-    if (found instanceof Response) {
-      return found;
-    }
-    const { caller, agent } = found;
-    if (caller.token !== undefined || caller.command !== undefined || !access.fromOwnPages(c)) {
-      return sessionRequired(c);
-    }
-    // An agent account that supervises another has no sign-in of its own to give away.
-    return caller.person.kind === "person"
-      ? { person: caller.person, agent }
-      : c.json(
-          errorBody("auth.forbidden", "Only a person links the sign-in of an account's product."),
-          403,
-        );
-  };
   /** Whether anything here runs accounts, without which no sign-in is asked of anybody. */
   const nothingRuns = async (c: Context<AppEnv>, agent: PersonRecord) =>
     (await roleOf(database, agent.workspaceId, clock.now())).up

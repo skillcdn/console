@@ -736,6 +736,13 @@
       "when": 1798500577418,
       "tag": "0104_product_sign_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1798597497732,
+      "tag": "0105_environment_sessions",
+      "breakpoints": true
     }
   ]
 }

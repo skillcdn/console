@@ -82,6 +82,7 @@ export const BY_PLACE: Readonly<Record<string, Kind | { readonly is: string }>> 
   "/secret-approvals/": "approval",
   "/sign-ins/": "agentSession",
   "/product-sign-ins/": { is: "codex-cloud" },
+  "/environments/": "environment",
   "/wakes/": "wake",
   "/signals/": { is: "2" },
   "/signals/:number/files/": "signalFile",
@@ -449,6 +450,8 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   },
   "DELETE /api/v1/agents/:handle/secret-approvals/:id": { ...NO_BODY, turn: 5 },
   "DELETE /api/v1/agents/:handle/sign-ins/:id": { ...NO_BODY, turn: 8 },
+  "POST /api/v1/agents/:handle/environments": { body: () => ({ name: "Nightly" }) },
+  "DELETE /api/v1/agents/:handle/environments/:id": { ...NO_BODY, turn: 8 },
   // No role that runs accounts is up by now, without which no product's sign-in is taken.
   "POST /api/v1/agents/:handle/product-sign-ins": {
     body: () => ({ driver: "codex-cloud", text: "{}" }),

@@ -4,6 +4,21 @@
 // here: the server and the command line import this entry point, and nothing of the pages.
 
 export {
+  DEFAULT_ENVIRONMENT_DAYS,
+  ENVIRONMENT_STANDINGS,
+  type EnvironmentStanding,
+  MAX_ENVIRONMENT_DAYS,
+  MAX_ENVIRONMENTS,
+  type RestAgentEnvironment,
+  type RestAgentEnvironmentInput,
+  type RestAgentEnvironmentMade,
+  type RestAgentEnvironments,
+  restAgentEnvironmentInputSchema,
+  restAgentEnvironmentMadeSchema,
+  restAgentEnvironmentSchema,
+  restAgentEnvironmentsSchema,
+} from "./agent-environment.js";
+export {
   HOSTED_DRIVERS,
   HOSTED_MACHINE,
   HOSTED_WAITS,

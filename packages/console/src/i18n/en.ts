@@ -302,6 +302,10 @@ export const en = {
     "agent.sign_in_not_linked": "No sign-in of that product is linked for this account.",
     "agent.sign_in_unread":
       "That is not a sign-in of the product. Take the file from a machine where the product is signed in through its own page, and bring all of it.",
+    "agent.environment_not_found":
+      "The account is signed in at no such environment: it was ended, or its day has passed.",
+    "agent.too_many_environments":
+      "The account is signed in at as many environments as it may be. End one that is not used.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",
@@ -1184,7 +1188,7 @@ export const en = {
         },
         {
           name: "What you connect",
-          says: "Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set. Where you link a product's sign-in for an agent account at the console: that sign-in, kept encrypted, that it was you and when, and for as long as you are signing in, fifteen minutes at the most, the product's link and code.",
+          says: "Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set. Where you link a product's sign-in for an agent account at the console: that sign-in, kept encrypted, that it was you and when, and for as long as you are signing in, fifteen minutes at the most, the product's link and code. Where you sign an agent account in at an environment: what you called it, that it was you and when, never the sign-in itself.",
         },
         {
           name: "The log",
@@ -1204,7 +1208,7 @@ export const en = {
       },
       machine: {
         name: "Its machine",
-        says: "Of the machine it runs on: its name, its system, the name of the user it runs as there, which may be a person's own name, and how much of the machine the account uses, which whoever supervises the account reads. How busy the machine is as a whole, an administrator alone reads. Where its command is signed in is kept as a person's sign-in is.",
+        says: "Of the machine it runs on: its name, its system, the name of the user it runs as there, which may be a person's own name, and how much of the machine the account uses, which whoever supervises the account reads. How busy the machine is as a whole, an administrator alone reads. Where its command is signed in is kept as a person's sign-in is. Where it is signed in at an environment away from its machine: what the person who made that called it, who they are, until when it is good and when it was last used, which whoever supervises the account reads.",
       },
       elsewhere: {
         name: "Its accounts elsewhere",
@@ -2021,6 +2025,7 @@ export const en = {
       account: "the account at a messenger",
       settings: "the settings",
       sign_in: "the product's sign-in",
+      environments: "the environments it is signed in at",
     } as Readonly<Record<string, string>>,
     event: {
       personJoined: () => "joined the board",
@@ -3746,6 +3751,25 @@ export const en = {
           revoke: "Revoke",
           loading: "Reading the approved sign-ins",
           couldNotLoad: "The approved sign-ins could not be read.",
+        },
+        // Where its command is signed in, away from every machine (ADR-0390).
+        environments: {
+          title: "Its environments",
+          intro:
+            "Where its product works in the cloud, the console command there needs a sign-in of this account. Make one for each environment.",
+          madeBy: (by: string) => `Made by ${by}`,
+          lastUsed: "last used",
+          neverUsed: "never used",
+          until: "good until",
+          off: "not good any more",
+          left: "Whoever made one of these does not supervise the account any more, so it lets nobody in. End it, and make one of your own where the account still works.",
+          end: "End",
+          make: "Make a sign-in",
+          namePlaceholder: "The desk's environment",
+          ready: (name: string) => `The sign-in for ${name}`,
+          putThere:
+            "Put these two variables into the environment, at the product's page. Never into a repository, and not into a message.",
+          once: "They are shown this once. Whoever holds them is this account, its secrets included. They work for as long as you supervise the account.",
         },
         // The sign-in of its product, for an account at the console (ADR-0387).
         signIn: {

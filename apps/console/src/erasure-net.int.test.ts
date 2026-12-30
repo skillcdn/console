@@ -222,7 +222,9 @@ const NOT_BY: Readonly<Record<Label, (route: string) => string | undefined>> = {
     (route.includes(`${REST_ROUTES.agents}/me/`) ? "an agent account's own" : undefined),
   account: (route) =>
     BY_NOBODY[route] ??
-    (route.includes("/product-sign-ins") ? "a person's alone, on the console's pages" : undefined),
+    (/\/(?:product-sign-ins|environments)\b/.test(route)
+      ? "a person's alone, on the console's pages"
+      : undefined),
 };
 const BY_NOBODY: Readonly<Record<string, string>> = {
   [`POST ${REST_ROUTES.connect}`]:
@@ -573,7 +575,10 @@ async function supervises(
   await act("DELETE", at("sign-ins", browser.id));
 }
 
-/** The sign-in of an account's product at the console, which a person links by their own hand and by no agent's (ADR-0387). */
+/**
+ * What a person gives an account by their own hand and by no agent's: the sign-in of its product
+ * at the console (ADR-0387), and one of the account itself for an environment (ADR-0390).
+ */
 async function linksSignIns(cookie: string, handle: string): Promise<void> {
   const at = (...parts: string[]) => agentPath(handle, "product-sign-ins", ...parts);
   const now = clock.now();
@@ -591,6 +596,10 @@ async function linksSignIns(cookie: string, handle: string): Promise<void> {
   const link = () => pass(cookie, "POST", at(), { driver: "codex-cloud", text });
   await link();
   await pass(cookie, "DELETE", at("codex-cloud"));
+  const environment = { name: "An environment" };
+  const made = await pass(cookie, "POST", agentPath(handle, "environments"), environment);
+  await pass(cookie, "DELETE", agentPath(handle, "environments", made.environment.id));
+  await pass(cookie, "POST", agentPath(handle, "environments"), environment);
   // And once more of each, so that both stand when whoever began them, or the account, is erased.
   await link();
   await pass(cookie, "POST", at("linking"), { driver: "claude-cloud" });

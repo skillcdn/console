@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { RestAgentEnvironmentMade } from "./agent-environment.js";
 import type { HostedDriver } from "./agent-hosting.js";
 import { needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
@@ -21,6 +22,8 @@ import {
   type RestWorkspaceServices,
   usageStanding,
 } from "./api.js";
+import { AgentEnvironments } from "./components/agent-environments.js";
+import { runsWithoutMachine } from "./components/agent-hosting.js";
 import {
   AgentApproval,
   AgentApprovalList,
@@ -1231,6 +1234,63 @@ function AgentProductSignIns(props: {
   );
 }
 
+/**
+ * Where its product works away from every machine, and its command is signed in there
+ * (ADR-0390). Nothing where its product works on its runner's machine and none was made.
+ */
+function AgentEnvironmentsPanel(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  readonly viaToken: boolean;
+}) {
+  const words = useWords().agents.page.settings.environments;
+  const { client, handle } = props;
+  const { busy, error, act } = useAction();
+  const [made, setMade] = useState<RestAgentEnvironmentMade | undefined>(undefined);
+  const on = agentName(handle);
+  const readSettings = useCallback(
+    (signal: AbortSignal) => client.agentSettings(handle, signal),
+    [client, handle],
+  );
+  const settings = useRead(keeperOf(client), readSettings, { on });
+  const read = useCallback(
+    (signal: AbortSignal) => client.agentEnvironments(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(keeperOf(client), read, { on });
+  const items = found.value?.items;
+  if (
+    items === undefined ||
+    (items.length === 0 && !runsWithoutMachine(settings.value?.settings.driver ?? ""))
+  ) {
+    return null;
+  }
+  const change = (work: () => Promise<unknown>) => void act(() => work().finally(found.again));
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      <AgentEnvironments
+        environments={items}
+        changes={!props.viaToken}
+        made={made}
+        busy={busy}
+        onMake={(input) =>
+          change(async () => setMade(await client.makeAgentEnvironment(handle, input)))
+        }
+        onDone={() => setMade(undefined)}
+        onEnd={(environment) =>
+          change(async () => {
+            await client.endAgentEnvironment(handle, environment.id);
+            // What it was made with is good for nothing now.
+            setMade((shown) => (shown?.environment.id === environment.id ? undefined : shown));
+          })
+        }
+      />
+    </section>
+  );
+}
+
 /** What is kept of the agent: its runner, where it is signed in and where it listens, what it runs with, its secrets by name, its persona. */
 function AgentSettings(props: {
   readonly client: ConsoleClient;
@@ -1464,6 +1524,7 @@ function AgentSettings(props: {
         </section>
         <AgentRuns client={client} handle={handle} who="supervisor" />
         <AgentProductSignIns client={client} handle={handle} viaToken={viaToken} />
+        <AgentEnvironmentsPanel client={client} handle={handle} viaToken={viaToken} />
         {/* What the runner measured of its machine, and the jobs it runs by itself, each a
             section of its own where the runner said any (ADR-0298). */}
         {runnerMeasured(agent.runner) && (

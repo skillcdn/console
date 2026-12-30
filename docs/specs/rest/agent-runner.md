@@ -217,3 +217,13 @@ The two `POST` that begin one are refused with `agent.no_hosting` (`409`) where 
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
 Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.
 Asked again, by this runner or another desk's, it takes nothing and answers the same; and so it does for an account made since 0.9, which is marked from its making.
+
+## An account's environments
+
+`GET /api/v1/agents/<handle>/environments` answers a supervisor and the account itself where its command is signed in away from every machine ([runner/a-desk-away.md](../runner/a-desk-away.md#the-sign-in-an-environment-is-given)): `{ "items" }`, of each `{ "id", "name", "createdAt", "expiresAt", "lastUsedAt", "madeBy", "standing" }`, and never a secret.
+`standing` is `good`, or `left` once whoever made it supervises the account no more, when it lets nobody in.
+
+A person who supervises the account changes them, on the console's own pages alone (`auth.session_required` else).
+
+- `POST` with `{ "name", "days" }` makes one, for ninety days where none are said and 365 at the most: `{ "environment", "url", "secret" }` (`201`), the secret this once; `agent.too_many_environments` (`409`) past twenty.
+- `DELETE .../environments/<id>` ends one (`204`, `agent.environment_not_found`).

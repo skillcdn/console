@@ -33,7 +33,7 @@ CONSOLE_URL=https://console.acme.example
 CONSOLE_TOKEN=<this account's own sign-in, made for this environment>
 ```
 
-The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
+Whoever supervises me makes the pair on my page at the console, under Settings, for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
 
 The session's address is then said in my settings at the console, by me or by a supervisor:
 

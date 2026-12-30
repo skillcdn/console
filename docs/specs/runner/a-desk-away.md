@@ -128,8 +128,26 @@ What a runner leaves undone is done where the agent works, and the desk says how
   The agent reads a secret with `console secret` each time it needs one, and keeps none on the machine; a tool's own sign-in is gone with a machine too.
 - **The command signed in by the environment.**
   The command reads `CONSOLE_URL` and `CONSOLE_TOKEN` as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): the environment holds them, its setup script installs the command and signs nothing in, and no sign-in is written on a machine.
+  A person makes the pair on the account's page ([below](#the-sign-in-an-environment-is-given)).
 - **The report's hook**, for a product that reads one from the repository it works in: `.claude/settings.json` for Claude Code ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end)).
 - **The block a person pastes** at the product's page is in the desk's `README.md`: the setup script, the two variables with a place for the sign-in, and the network access the command needs ([the driver's page](the-claude-cloud-driver.md#the-place-a-person-makes)).
+
+## The sign-in an environment is given
+
+A person who supervises the account makes it, on the account's page under Settings, for one environment ([ADR-0390](../../adr/runner-service.md), [REST](../rest/agent-runner.md#an-accounts-environments)).
+
+- It is a session of the account's, and opens what the account's own command opens: the secrets of the account and the report of a turn, which a token the account made does not.
+  Whoever holds it is the account.
+- It has a name, which marks the runs begun there, and an end: ninety days where nobody says another, a year at the most.
+  The end stands whatever use is made of it.
+- Its secret is shown once, as the two lines the environment's page takes, and kept as a hash.
+- It is good while whoever made it supervises the account: they alone were shown it.
+  Once they do not, or are out, it lets nobody in, the page says so (`left`), and whoever does now makes one of their own.
+- The page lists each with who made it and when it was last used, to the hour, and ends one at a press; from the next request on nothing there is the account.
+  An account has twenty at the most.
+- It is no sign-in of the account's: no list of those holds it, and signing out everywhere else ends none of them.
+- It is a person's to make, by hand, on the console's own pages.
+  A token asks for none, a supervisor's or the account's: a person's agent holds no other member's credential, and an account that could sign itself in elsewhere would leave no hand of a person's on where it is signed in.
 
 ## What was seen run, and what was not
 

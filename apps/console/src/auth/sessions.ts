@@ -315,18 +315,20 @@ export class Sessions {
     }
     // One made for the console's own runner ends when it was made to, unless whoever runs it
     // says a later moment (ADR-0390): what is asked with it moves nothing.
-    if (session.madeFor !== null) {
+    if (session.madeFor === "runner") {
       return session;
     }
     if (
       this.#options.suspended !== true &&
       now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS
     ) {
-      // A session lives as long as it is used, and is noted as used from where. The answer
-      // does not wait for the note.
+      // A session lives as long as it is used, and is noted as used from where; one made for an
+      // environment ends on the day it was made with, however much it is used. The answer does
+      // not wait for the note.
       touchSession(database, session.id, {
         now,
-        expiresAt: new Date(now.getTime() + ttlMs),
+        expiresAt:
+          session.madeFor === "environment" ? session.expiresAt : new Date(now.getTime() + ttlMs),
         // A request whose address is not known leaves where the session was seen as it was.
         from: client.address === undefined ? undefined : placeOf(client),
       }).catch((error: unknown) => {

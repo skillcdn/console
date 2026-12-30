@@ -6,7 +6,13 @@ import { findAgent } from "../db/queries/agents.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import { errorBody } from "./app.js";
-import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
+import {
+  type Access,
+  type AccessCaller,
+  foreignOrigin,
+  sessionRequired,
+  signInRequired,
+} from "./auth.js";
 import type { AppEnv } from "./request-context.js";
 
 // Who may ask what of an agent account's runner, its signals and its transcript (ADR-0084,
@@ -27,6 +33,14 @@ export interface AgentGuards {
     c: Context<AppEnv>,
     changes: boolean,
   ): Promise<{ readonly caller: AccessCaller; readonly agent: PersonRecord } | Response>;
+  /**
+   * The agent account `:handle` names, by a person who supervises it at the console's own pages;
+   * or the refusal. What is a person's alone to give an account, a sign-in of theirs or one of
+   * the account itself for a place it works at, no token of theirs asks for, and no agent.
+   */
+  byHand(
+    c: Context<AppEnv>,
+  ): Promise<{ readonly person: PersonRecord; readonly agent: PersonRecord } | Response>;
   /**
    * The agent account `:handle` names, read by a supervisor of it or by the account itself, as
    * `me` or by its handle, on a session of its own; or the refusal. `handle` is given by
@@ -81,8 +95,41 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
     return caller;
   };
 
+  const supervising: AgentGuards["supervising"] = async (c, changes) => {
+    if (changes && !access.presentsToken(c) && !access.fromOwnPages(c)) {
+      return foreignOrigin(c);
+    }
+    const caller = await access.caller(c);
+    if (caller === undefined) {
+      return signInRequired(c);
+    }
+    const agent = await found(c, caller);
+    if (agent === undefined) {
+      return noSuchAgent(c);
+    }
+    return agent.supervised ? { caller, agent: agent.person } : notSupervised(c);
+  };
+
   return {
     own,
+    supervising,
+
+    async byHand(c) {
+      const asked = await supervising(c, true);
+      if (asked instanceof Response) {
+        return asked;
+      }
+      const { caller, agent } = asked;
+      if (caller.token !== undefined || caller.command !== undefined || !access.fromOwnPages(c)) {
+        return sessionRequired(c);
+      }
+      return caller.person.kind === "person"
+        ? { person: caller.person, agent }
+        : c.json(
+            errorBody("auth.forbidden", "Only a person who supervises the account may do this."),
+            403,
+          );
+    },
 
     async running(c) {
       const caller = await access.caller(c);
@@ -99,21 +146,6 @@ export function createAgentGuards(database: Database, access: Access): AgentGuar
         );
       }
       return caller;
-    },
-
-    async supervising(c, changes) {
-      if (changes && !access.presentsToken(c) && !access.fromOwnPages(c)) {
-        return foreignOrigin(c);
-      }
-      const caller = await access.caller(c);
-      if (caller === undefined) {
-        return signInRequired(c);
-      }
-      const agent = await found(c, caller);
-      if (agent === undefined) {
-        return noSuchAgent(c);
-      }
-      return agent.supervised ? { caller, agent: agent.person } : notSupervised(c);
     },
 
     async reading(c, handle = c.req.param("handle")) {

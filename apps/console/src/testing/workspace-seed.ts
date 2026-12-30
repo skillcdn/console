@@ -50,6 +50,7 @@ export const KINDS = [
   "otherToken",
   "session",
   "agentSession",
+  "environment",
   "transcript",
   "transcriptFile",
   "signalFile",
@@ -101,6 +102,7 @@ export const NOBODYS: Refs = {
   otherToken: randomUUID(),
   session: randomUUID(),
   agentSession: randomUUID(),
+  environment: randomUUID(),
   transcript: randomUUID(),
   transcriptFile: randomUUID(),
   signalFile: randomUUID(),
@@ -482,6 +484,10 @@ export async function seedWorkspace(
   });
   await by("POST", agent("product-sign-ins", "linking"), { driver: "claude-cloud" });
   await atWorkspace(deployment, row, (session) => session.query("delete from runner_role"));
+  const environment = z
+    .object({ environment: withId })
+    .parse((await by("POST", agent("environments"), { name: `${mark} reviews` })).json())
+    .environment.id;
   const connection = async () =>
     restConnectionSchema.parse(
       (await by("POST", REST_ROUTES.connect, { agent: `${mark} laptop` })).json(),
@@ -538,6 +544,7 @@ export async function seedWorkspace(
     otherToken,
     session,
     agentSession,
+    environment,
     transcript,
     transcriptFile,
     signalFile: told.attachments[0]?.id ?? "",

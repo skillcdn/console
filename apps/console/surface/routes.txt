@@ -9,6 +9,7 @@
 
 ANY /api/v1/plugins/:key/x/:name
 ANY /api/v1/plugins/:key/x/:name/*
+DELETE /api/v1/agents/:handle/environments/:id
 DELETE /api/v1/agents/:handle/invitation
 DELETE /api/v1/agents/:handle/product-sign-ins/:driver
 DELETE /api/v1/agents/:handle/product-sign-ins/linking
@@ -38,6 +39,7 @@ DELETE /api/v1/workspace/pack-token
 DELETE /api/v1/workspace/pack-token/connect
 GET /api/v1/agents
 GET /api/v1/agents/:handle
+GET /api/v1/agents/:handle/environments
 GET /api/v1/agents/:handle/hosting
 GET /api/v1/agents/:handle/invitation
 GET /api/v1/agents/:handle/listens
@@ -713,6 +715,7 @@ PATCH /api/v1/projects/:key/tasks/:id
 PATCH /api/v1/teams/:key
 PATCH /api/v1/workspace
 POST /api/v1/agents
+POST /api/v1/agents/:handle/environments
 POST /api/v1/agents/:handle/invitation
 POST /api/v1/agents/:handle/product-sign-ins
 POST /api/v1/agents/:handle/product-sign-ins/linking

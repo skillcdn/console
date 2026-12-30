@@ -150,6 +150,8 @@ export const REFUSALS = {
   "agent.sign_in_not_begun": 409,
   "agent.sign_in_not_linked": 404,
   "agent.sign_in_unread": 400,
+  "agent.environment_not_found": 404,
+  "agent.too_many_environments": 409,
   "setup.not_found": 404,
   "signal.not_offered": 400,
   "signal.too_many": 429,

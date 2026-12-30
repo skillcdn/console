@@ -190,6 +190,21 @@ export function supervisedBy(watcher: {
 }
 
 /**
+ * On a `people` row joined with another of an alias of the table: whether what that other gave
+ * the agent account by their own hand is good now, a sign-in of its product (ADR-0387) or one of
+ * the account itself for an environment (ADR-0390): they are a person who is in, and supervise
+ * the account still. So nothing they gave does the work of an account that is somebody else's.
+ */
+export function answersFor(giver: {
+  readonly id: AnyPgColumn;
+  readonly kind: AnyPgColumn;
+  readonly status: AnyPgColumn;
+  readonly role: AnyPgColumn;
+}): SQL {
+  return sql`(${giver.kind} = 'person' and ${giver.status} = 'active' and ${supervisedBy(giver)})`;
+}
+
+/**
  * Whether `asker` says whom the member `memberId` reports to (ADR-0021, ADR-0180): an
  * administrator, and never an agent account of itself. An account's manager answers for it and
  * supervises it, so an account that named its own would choose who supervises it, and take by

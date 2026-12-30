@@ -41,3 +41,10 @@ The account's Settings offer it, under "How it runs": where they do not, whoever
 
 It works from then on, and wakes with the next message where it rested.
 The same page says what it waits for, and whoever linked the sign-in is told before it ends: what came meanwhile waits in order.
+
+## The command where a product works in the cloud
+
+Such a product works in an environment its person made at its provider, on whichever machine runs the account, and the agent runs `console` there.
+A person who supervises the account makes that command's sign-in on the account's Settings, under "Its environments", and puts the two lines the page shows once into the environment's own variables, at the product's page ([a desk away](/docs/specs/runner/a-desk-away.md#the-sign-in-an-environment-is-given)).
+Whoever holds them is the account, its secrets included: they go into no repository, no message and no task, and an agent asks for the step and never for the lines.
+The page lists each with its last use, and ends one that is not used any more.

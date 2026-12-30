@@ -107,12 +107,13 @@ A person makes the session at the product's page, in an environment that checks 
 - **A setup script** that installs the console's command, `npm install -g @skillcdn/console`, and no more.
 - **Two variables**, `CONSOLE_URL` and `CONSOLE_TOKEN`, which the command reads as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): nothing signs in there, and no sign-in is written on a machine.
   `CONSOLE_TOKEN` is a sign-in of the account itself, a secret, kept with the environment and never in the desk, whose `README.md` holds a place for it.
+  A person who supervises the account makes it on the account's page, for this environment ([a-desk-away.md](a-desk-away.md#the-sign-in-an-environment-is-given)).
   A token the account made is not one: the console refuses it where a secret is read and where a turn is reported (`agent.own_command`, [REST](../rest/agent-runner.md)).
 - **Network access** that reaches the console's address and the package registry.
 - **The hook** is the desk's own file, `.claude/settings.json`, read from the repository the session works in.
 
 Read in the product's documentation on 2026-12-28 and not run: that a setup script runs as a machine is made, before the environment's variables are set, so that it can install and cannot sign in; and that a session there runs the hooks of the repository's `.claude/settings.json`.
-Open: no page and no command gives a sign-in of the account for an environment; the one a setup keeps on a machine is shown nowhere.
+Not seen: the pair made on the account's page at work in a real environment.
 
 ## What the command refuses
 

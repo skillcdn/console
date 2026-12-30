@@ -14,6 +14,7 @@ import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
 import type { FileRoom } from "../room-for-bytes.js";
 import type { Skills } from "../skills.js";
+import { registerAgentEnvironmentsRest } from "./agent-environments-rest.js";
 import { registerAgentHostingRest } from "./agent-hosting-rest.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
 import { registerAgentRunnerRest } from "./agent-runner-rest.js";
@@ -234,6 +235,13 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   registerAgentSettingsRest(app, { database, access, clock });
   registerAgentHostingRest(app, { database, access, clock });
   registerProductSignInsRest(app, { database, access, clock, secrets: auth?.secrets });
+  registerAgentEnvironmentsRest(app, {
+    database,
+    access,
+    clock,
+    logger,
+    origin: auth?.origin,
+  });
 
   registerAgentTranscriptRest(app, {
     database,

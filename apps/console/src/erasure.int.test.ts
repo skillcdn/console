@@ -49,6 +49,7 @@ import {
   pluginGrants,
   pluginNotices,
   pluginUploads,
+  sessions,
   taskFollows,
   workspacePackConnects,
   workspaces,
@@ -248,6 +249,7 @@ const GOES = [
   "public.team_members.person_id",
   "public.listings.person_id",
   "public.sessions.person_id",
+  "public.sessions.made_by_id",
   "public.tokens.person_id",
   "public.agent_runners.person_id",
   "public.agent_wakes.person_id",
@@ -541,6 +543,20 @@ describe("a person erased", () => {
       await db()
         .insert(agentProductLinks)
         .values(linking(nellId, zephId, now));
+      // And the account signed in by them at an environment of its product.
+      await db()
+        .insert(sessions)
+        .values({
+          personId: nellId,
+          kind: "command",
+          madeFor: "environment",
+          madeById: zephId,
+          name: "An environment",
+          tokenHash: "e".repeat(64),
+          createdAt: now,
+          lastSeenAt: now,
+          expiresAt: new Date(now.getTime() + 86_400_000),
+        });
       await db()
         .update(people)
         .set({

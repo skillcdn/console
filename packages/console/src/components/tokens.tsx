@@ -136,6 +136,8 @@ export interface TokenFormProps {
   /** What the button says; "Make the token" when left out. */
   readonly submitLabel?: string | undefined;
   readonly cancelLabel?: string | undefined;
+  /** An example of a name; a token's when left out. */
+  readonly namePlaceholder?: string | undefined;
   readonly onSubmit: (input: RestTokenInput) => void;
   readonly onCancel?: (() => void) | undefined;
 }
@@ -164,7 +166,7 @@ export function TokenForm(props: TokenFormProps) {
             value={name}
             maxLength={MAX_TOKEN_NAME_LENGTH}
             required
-            placeholder={words.agents.form.namePlaceholder}
+            placeholder={props.namePlaceholder ?? words.agents.form.namePlaceholder}
             onChange={(event) => setName(event.target.value)}
           />
         </label>

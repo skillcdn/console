@@ -163,7 +163,7 @@ function awayPlace(input: DeskInput, place: AwayPlace): string {
     "CONSOLE_TOKEN=<this account's own sign-in, made for this environment>",
     "```",
     "",
-    "The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.",
+    "Whoever supervises me makes the pair on my page at the console, under Settings, for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.",
     "",
     `${place.value.charAt(0).toUpperCase()}${place.value.slice(1)} is then said in my settings at the console, by me or by a supervisor:`,
     "",

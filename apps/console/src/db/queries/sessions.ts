@@ -1,5 +1,7 @@
 import type { ProviderKey, SessionKind, SignInEnd } from "@skillcdn/console/api";
-import { and, desc, eq, gt, inArray, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { answersFor } from "../../auth/policy.js";
 import { type Database, drizzleOf } from "../client.js";
 import { people, type SessionMadeFor, sessions } from "../schema.js";
 import { tellAgent, tellPeople } from "./changes.js";
@@ -271,7 +273,13 @@ export async function findSession(
     .innerJoin(people, eq(people.id, sessions.personId))
     .where(and(eq(sessions.tokenHash, tokenHash), eq(sessions.kind, kind), living(now)))
     .limit(1);
-  return row === undefined
+  if (row === undefined) {
+    return undefined;
+  }
+  // One made for an environment is asked about once more, and no other: every request of a
+  // browser's comes by here.
+  return row.madeFor === "environment" &&
+    !(await answeredFor(database, [row.sessionId])).has(row.sessionId)
     ? undefined
     : {
         id: row.sessionId,
@@ -294,11 +302,35 @@ export async function findSessionsStanding(
     return [];
   }
   const rows = await drizzleOf(database)
-    .select({ id: sessions.id, person: personColumns(people) })
+    .select({ id: sessions.id, madeFor: sessions.madeFor, person: personColumns(people) })
     .from(sessions)
     .innerJoin(people, eq(people.id, sessions.personId))
     .where(and(inArray(sessions.id, [...ids]), living(now)));
-  return rows.map((row) => ({ id: row.id, person: toPerson(row.person) }));
+  const made = rows.filter((row) => row.madeFor === "environment").map((row) => row.id);
+  const good = await answeredFor(database, made);
+  return rows
+    .filter((row) => row.madeFor !== "environment" || good.has(row.id))
+    .map((row) => ({ id: row.id, person: toPerson(row.person) }));
+}
+
+/** Whoever made a session for an environment, beside the account it is of. */
+const makers = alias(people, "makers");
+
+/** Of sessions made for an environment (ADR-0390), by their ids, those whose maker supervises the account still: the others let nobody in. */
+export async function answeredFor(
+  database: Database,
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (ids.length === 0) {
+    return new Set();
+  }
+  const rows = await drizzleOf(database)
+    .select({ id: sessions.id })
+    .from(sessions)
+    .innerJoin(people, eq(people.id, sessions.personId))
+    .innerJoin(makers, eq(makers.id, sessions.madeById))
+    .where(and(inArray(sessions.id, [...ids]), answersFor(makers)));
+  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -531,10 +563,8 @@ export async function sweepSessions(
   historyMs: number,
 ): Promise<{ readonly expired: number; readonly removed: number }> {
   const db = drizzleOf(database);
-  // The session of a runner the console ran is no sign-in, and none of its past.
-  await db
-    .delete(sessions)
-    .where(and(eq(sessions.madeFor, "runner"), lte(sessions.expiresAt, now)));
+  // The session of a runner the console ran, or of an environment, is no sign-in, and none of the past.
+  await db.delete(sessions).where(and(isNotNull(sessions.madeFor), lte(sessions.expiresAt, now)));
   if (historyMs <= 0) {
     const removed = await db
       .delete(sessions)

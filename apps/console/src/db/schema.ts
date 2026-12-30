@@ -524,11 +524,14 @@ export const sessions = pgTable(
     /** For the command's: what it called itself when it signed in, and where it runs; null for a browser's. */
     name: text(),
     /**
-     * What a session was made for where nobody signed in to it: `runner`, the console's own
-     * runner of an agent account (ADR-0390), which keeps its secret in its memory alone. Its end
-     * is the one it was made with, which no use moves; null for every sign-in.
+     * What a session was made for where nobody signed in to it (ADR-0390): `runner`, the
+     * console's own runner of an agent account, which keeps its secret in its memory alone, or
+     * `environment`, a place the account's product works at away from every machine. Its end is
+     * the one it was made with, which no use moves; null for every sign-in.
      */
     madeFor: text({ enum: SESSIONS_MADE_FOR }),
+    /** The person who made one for an environment (ADR-0390), who alone was shown its secret: it is good while they supervise the account. Null for every other. */
+    madeById: uuid().references(() => people.id, { onDelete: "cascade" }),
     /** Null once the session ended: nothing a past sign-in keeps signs anybody in. */
     tokenHash: text(),
     /** When it ends unless it is used before; for one that ended, the moment it did, so that it is past its time to every read. */
@@ -567,10 +570,15 @@ export const sessions = pgTable(
     uniqueIndex("sessions_token_hash_key").on(table.tokenHash),
     index("sessions_person_idx").on(table.personId),
     index("sessions_expires_idx").on(table.expiresAt),
+    index("sessions_made_by_idx").on(table.madeById).where(sql`${table.madeById} is not null`),
     check("sessions_kind_check", sql`${table.kind} in (${sql.raw(literals(SESSION_KINDS))})`),
     check(
       "sessions_made_for_check",
       sql`${table.madeFor} in (${sql.raw(literals(SESSIONS_MADE_FOR))})`,
+    ),
+    check(
+      "sessions_made_by_check",
+      sql`(${table.madeById} is not null) = (${table.madeFor} is not distinct from 'environment')`,
     ),
     check(
       "sessions_signed_in_with_check",

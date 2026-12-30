@@ -190,7 +190,10 @@ async function onceAgain<T>(work: () => Promise<T>, signal?: AbortSignal): Promi
  * whose word of a writer went with it.
  */
 async function forgetKept(tx: Transaction, personId: string): Promise<string[]> {
-  await tx.delete(sessions).where(eq(sessions.personId, personId));
+  // Their own, and of a person those they made of an account for an environment (ADR-0390).
+  await tx
+    .delete(sessions)
+    .where(or(eq(sessions.personId, personId), eq(sessions.madeById, personId)));
   await tx.delete(tokens).where(eq(tokens.personId, personId));
   await tx.delete(connectRequests).where(eq(connectRequests.approvedById, personId));
   await tx.delete(projectMembers).where(eq(projectMembers.personId, personId));

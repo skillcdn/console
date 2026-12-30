@@ -36,6 +36,7 @@ entry ./api
 ./api CONSOLE_RULES
 ./api COUNT_LIMIT
 ./api DEFAULT_DAY_START
+./api DEFAULT_ENVIRONMENT_DAYS
 ./api DEFAULT_PACK_ROUND
 ./api DEFAULT_PAGE_LIMIT
 ./api DEFAULT_PROPOSALS
@@ -43,6 +44,7 @@ entry ./api
 ./api DIRECTORY_FAILURES
 ./api DIRECTORY_STATES
 ./api DOCUMENT_PATH
+./api ENVIRONMENT_STANDINGS
 ./api ERASED_AGENT
 ./api ERASED_LOGIN
 ./api EVENTS_PAGE_LIMIT
@@ -93,6 +95,8 @@ entry ./api
 ./api MAX_DOCUMENT_PATH_LENGTH
 ./api MAX_DOCUMENT_SEGMENT_LENGTH
 ./api MAX_ELSEWHERE_NAME_LENGTH
+./api MAX_ENVIRONMENTS
+./api MAX_ENVIRONMENT_DAYS
 ./api MAX_FILES_PER_COMMENT
 ./api MAX_FILES_PER_DECISION
 ./api MAX_FILES_PER_DOCUMENT
@@ -428,6 +432,10 @@ entry ./api
 ./api restAgentChoiceSchema
 ./api restAgentConversationSchema
 ./api restAgentElsewhereSchema
+./api restAgentEnvironmentInputSchema
+./api restAgentEnvironmentMadeSchema
+./api restAgentEnvironmentSchema
+./api restAgentEnvironmentsSchema
 ./api restAgentHostingSchema
 ./api restAgentHoursSchema
 ./api restAgentInputSchema
@@ -753,6 +761,7 @@ entry ./api
 ./api type DirectoryFailure
 ./api type DirectoryState
 ./api type DocumentFilter
+./api type EnvironmentStanding
 ./api type EventFilter
 ./api type EventKind
 ./api type FetchLike
@@ -811,6 +820,10 @@ entry ./api
 ./api type RestAgentChoice
 ./api type RestAgentConversation
 ./api type RestAgentElsewhere
+./api type RestAgentEnvironment
+./api type RestAgentEnvironmentInput
+./api type RestAgentEnvironmentMade
+./api type RestAgentEnvironments
 ./api type RestAgentHosting
 ./api type RestAgentHours
 ./api type RestAgentInput

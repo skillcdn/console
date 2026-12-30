@@ -1,3 +1,10 @@
+import {
+  type RestAgentEnvironmentInput,
+  type RestAgentEnvironmentMade,
+  type RestAgentEnvironments,
+  restAgentEnvironmentMadeSchema,
+  restAgentEnvironmentsSchema,
+} from "./agent-environment.js";
 import type { PreviewEdge } from "./limits.js";
 import { isPathStep } from "./plugin/bridge.js";
 import {
@@ -1187,6 +1194,18 @@ export interface ConsoleClient {
   keepProductSignIn(handle: string, input: RestProductSignInFileInput): Promise<RestProductSignIns>;
   /** Takes the account's sign-in of a product away. */
   unlinkProductSignIn(handle: string, driver: string): Promise<RestProductSignIns>;
+  /** The environments an account's command is signed in at, away from every machine (ADR-0390): what each is called, until when, and when it was last used. */
+  agentEnvironments(handle: string, signal?: AbortSignal): Promise<RestAgentEnvironments>;
+  /**
+   * Makes the account's sign-in for one environment, and answers it this once: whoever holds it
+   * is the account. For a person who supervises it, on the console's own pages, as is its end.
+   */
+  makeAgentEnvironment(
+    handle: string,
+    input: RestAgentEnvironmentInput,
+  ): Promise<RestAgentEnvironmentMade>;
+  /** Ends the sign-in of an environment: from the next request on nothing there is the account. */
+  endAgentEnvironment(handle: string, id: string): Promise<void>;
   /** An agent account says where it listens from now on, by its own command; answers the places as they are then. */
   listen(input: RestListensInput, signal?: AbortSignal): Promise<RestListens>;
   /**
@@ -2581,6 +2600,23 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         undefined,
         restProductSignInsSchema,
       ),
+    agentEnvironments: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "environments")}`,
+        undefined,
+        restAgentEnvironmentsSchema,
+        signal,
+      ),
+    makeAgentEnvironment: (handle, input) =>
+      request(
+        "POST",
+        `${base}${agentPath(handle, "environments")}`,
+        input,
+        restAgentEnvironmentMadeSchema,
+      ),
+    endAgentEnvironment: (handle, id) =>
+      request("DELETE", `${base}${agentPath(handle, "environments", id)}`, undefined, undefined),
     setAgentSettings: (handle, input, signal) =>
       request(
         "PATCH",
