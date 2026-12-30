@@ -88,6 +88,14 @@ export const LONG_TEXTS: readonly string[] = [
 ];
 
 /**
+ * A question asked again every few seconds until there is an answer, by the method of a write
+ * since it carries a secret: a command that waits to be let in asks for a quarter of an hour, and
+ * an office of them behind one address is counted together. The one that is answered writes a
+ * row, once.
+ */
+export const ASKED_AGAIN: readonly string[] = [`POST ${REST_ROUTES.connect}/claim`];
+
+/**
  * The files the pages are made of: a page asks for a dozen or more of them at once, each is
  * answered in a moment, and a page with one refused does not open. They are the same for anybody
  * and look for nobody, so they cost whoever asks their points, and the workspace nothing; and
@@ -161,7 +169,7 @@ export function classOf(route: RouteSaid): RouteClass | undefined {
   if (HEAVY.includes(name)) {
     return "heavy";
   }
-  if (READS.has(route.method)) {
+  if (READS.has(route.method) || ASKED_AGAIN.includes(name)) {
     return "read";
   }
   return WRITES.has(route.method) ? "write" : undefined;

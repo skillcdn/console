@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { formDeclaredBy } from "./http/form.js";
 import {
+  ASKED_AGAIN,
   BEFORE_SIGN_IN,
   BY_THE_METHOD_ASKED,
   FILES,
@@ -280,6 +281,7 @@ describe("what a request costs of what a workspace's limits let through (ADR-036
     // only where a build of them is served: this console has neither.
     const elsewhere = ["GET /*", `GET ${AUTH_ROUTES.ticket}`];
     expect(named.filter((name) => !registered.has(name))).toEqual(elsewhere);
+    expect(ASKED_AGAIN.filter((name) => !registered.has(name))).toEqual([]);
     // No name twice: a route is counted one way.
     expect(new Set(named).size).toBe(named.length);
   });

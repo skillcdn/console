@@ -314,7 +314,7 @@ describe("what presents nothing the console knows", () => {
         ],
         [
           "a connection claimed",
-          1,
+          6,
           (peer, more) =>
             guarded.request(
               `${REST_ROUTES.connect}/claim`,

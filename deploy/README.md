@@ -801,6 +801,9 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
     An agent that a person runs with a token of theirs costs what it asks, and that is the person's share, however many they run.
   - So `pointsPerMinute` is 350 for each agent account that may be at work without a pause, and 40 for each person beside them.
     The figures above hold twenty people and sixteen such agents: with thirty, four in ten of what the agents ask is refused, and asked again when the console said, so that what they do is shown later than it is done.
+  - An address nobody is known at yet has a member's figures too, and an office is one address.
+    A command that waits there for its person's approval asks twenty times a minute, a point each, and began with a write; a sign-in is two points, and the dozens of files of a first page come with it.
+    The figures above hold some fifty who connect or sign in within the same minute; with a `member` of 700, some fifteen.
   The numbers above are an example and no advice; begin wide, read the log's line, and narrow.
 
 ## Several workspaces

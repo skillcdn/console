@@ -75,8 +75,9 @@ describe("what a request costs", () => {
       byAddress: false,
       forAnybody: false,
     });
+    // Asked again every few seconds by a command that waits: a read, by whichever method.
     expect(askedOf("POST", { method: "POST", path: "/api/v1/connect/claim" })).toEqual({
-      cost: 5,
+      cost: 1,
       pointsOnly: false,
       byAddress: true,
       forAnybody: false,
