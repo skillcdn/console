@@ -776,7 +776,7 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
     );
   }
   const formOf = (invitation: FrontInvitation): ReactNode => (
-    <section className="sc-panel sc-panel-form" aria-label={words.title}>
+    <section className="sc-panel sc-panel-form sc-front-visit" aria-label={words.title}>
       <h1 className="sc-page-title">{words.title}</h1>
       <p className="sc-lead">{words.lead(login)}</p>
       <InvitedForm hostPattern={invitation.hostPattern} busy={busy} error={error} onSubmit={make} />
@@ -799,7 +799,7 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
             </LinkButton>
           </SignInPane>
         ) : (
-          <div className="sc-operator-panes">
+          <div className="sc-operator-panes sc-front-visit">
             <h1 className="sc-page-title">{made.name}</h1>
             {error !== undefined && <Callout tone="danger">{error}</Callout>}
             <MakingSteps

@@ -12,3 +12,9 @@
   display: grid;
   gap: var(--sc-space-5);
 }
+/* What somebody who was invited fills in and waits for stands where the sign-in before it stood. */
+.sc-front-visit {
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+}

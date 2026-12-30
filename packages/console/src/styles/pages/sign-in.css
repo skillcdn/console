@@ -6,6 +6,7 @@
 .sc-sign-in {
   display: grid;
   gap: var(--sc-space-4);
+  width: 100%;
   max-width: 26rem;
   margin: 10dvh auto 0;
   padding: var(--sc-space-7) var(--sc-space-6) var(--sc-space-6);
