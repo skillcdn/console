@@ -12,6 +12,8 @@ export interface ServerOptions {
   readonly keepAliveMs: number;
   readonly requestTimeoutMs: number;
   readonly logger: Logger;
+  /** How long the rest of a body that nobody read is let go by, for tests. */
+  readonly letGoMs?: number | undefined;
   /** How long an answer has to arrive that was sent whole, for tests. */
   readonly arrivesWithinMs?: number | undefined;
 }
@@ -43,7 +45,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       try {
         return await options.fetch(request, env);
       } finally {
-        await readyForNext(incoming, outgoing);
+        await readyForNext(incoming, outgoing, options.letGoMs);
         connections.ahead(outgoing);
       }
     },

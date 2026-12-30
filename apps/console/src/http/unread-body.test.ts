@@ -11,7 +11,7 @@ import {
   oneConnection,
   type Reply,
 } from "../testing/one-connection.js";
-import { type RunningServer, startServer } from "./server.js";
+import { type RunningServer, type ServerOptions, startServer } from "./server.js";
 
 // A request answered before its body was read, over a real connection: what is left of the body
 // stands between that answer and the next request on the connection, which is the client's or that
@@ -25,7 +25,10 @@ const LET_GO_BYTES = 20 * MEBIBYTE;
 /** More than both waits of two seconds, ahead of an answer and behind it, on a machine that has other work. */
 const LONG_MS = 15_000;
 
+/** What is bounded by its bytes has a minute here: twenty megabytes may take a busy machine more than the two seconds. */
 let server: RunningServer;
+/** The same with the time a server has. */
+let hurried: RunningServer;
 /** The bytes each reading of a body ended with. */
 const read: number[] = [];
 /** The request a route refused last, as the server holds it. */
@@ -55,7 +58,7 @@ beforeAll(async () => {
     return c.text("read");
   });
   app.get("/next", (c) => c.text("next"));
-  server = await startServer({
+  const options: ServerOptions = {
     fetch: (request, env) => {
       // What no app caught, once somebody looked at the body.
       if (new URL(request.url).pathname === "/broken" && request.body !== null) {
@@ -68,16 +71,18 @@ beforeAll(async () => {
     keepAliveMs: 65_000,
     requestTimeoutMs: 60_000,
     logger: pino({ level: "silent" }),
-  });
+  };
+  server = await startServer({ ...options, letGoMs: 60_000 });
+  hurried = await startServer(options);
 });
 
 afterAll(async () => {
-  await server.close(AbortSignal.timeout(5000));
+  await Promise.all([server, hurried].map((one) => one.close(AbortSignal.timeout(5000))));
 });
 
 /** A connection for one test, which it leaves gone. */
-async function on(work: (at: OneConnection) => Promise<void>): Promise<void> {
-  const at = await oneConnection(server.port);
+async function on(work: (at: OneConnection) => Promise<void>, to = server): Promise<void> {
+  const at = await oneConnection(to.port);
   try {
     await work(at);
   } finally {
@@ -208,8 +213,8 @@ describe("what is let go by of a body", () => {
         const closed = at.over.then(() => "closed on");
         expect(await Promise.race([waitedFor, closed])).toBe("closed on");
         expect(await waitedFor).toMatchObject({ status: 403, connection: "close" });
-      });
-    });
+      }, hurried);
+    }, hurried);
   });
 
   it.each([
@@ -267,7 +272,7 @@ describe("what is let go by of a body", () => {
       expect((await at.reply()).headers.connection).toBe("close");
       await at.over;
       expect(Date.now() - from).toBeLessThan(LONG_MS);
-    });
+    }, hurried);
   });
 
   it("ends in its time where whoever was answered goes on sending", async () => {
@@ -285,7 +290,7 @@ describe("what is let go by of a body", () => {
       } finally {
         clearInterval(drip);
       }
-    });
+    }, hurried);
   });
 
   it.each(["/refused", "/refused-late"])(

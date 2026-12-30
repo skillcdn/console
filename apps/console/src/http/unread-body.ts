@@ -28,7 +28,7 @@ const LET_GO_MS = 2_000;
  * Whoever listened for its bytes no longer hears them, or they would be kept where nobody reads
  * them any more: a route has read what it reads of a body by the time it answers.
  */
-function letGoBy(incoming: IncomingMessage): Promise<boolean> {
+function letGoBy(incoming: IncomingMessage, withinMs: number): Promise<boolean> {
   const { socket } = incoming;
   if (incoming.readableEnded || socket.destroyed) {
     return Promise.resolve(true);
@@ -42,7 +42,7 @@ function letGoBy(incoming: IncomingMessage): Promise<boolean> {
       resolve(over);
     };
     const done = (): void => settle(true);
-    const timer = setTimeout(settle, LET_GO_MS, false);
+    const timer = setTimeout(settle, withinMs, false);
     socket.once("close", done);
     incoming.once("end", done);
     incoming.removeAllListeners("data");
@@ -65,6 +65,7 @@ function letGoBy(incoming: IncomingMessage): Promise<boolean> {
 export async function readyForNext(
   incoming: IncomingMessage,
   outgoing: ServerResponse,
+  letGoMs: number = LET_GO_MS,
 ): Promise<void> {
   if (incoming.complete && incoming.readableLength === 0) {
     return;
@@ -72,7 +73,7 @@ export async function readyForNext(
   // Whoever asked for the body a moment ago takes hold of it only now, and would hold it again.
   await setImmediate();
   const within = Number(incoming.headers["content-length"] ?? 0) <= LET_GO_BYTES;
-  if (within && (await letGoBy(incoming))) {
+  if (within && (await letGoBy(incoming, letGoMs))) {
     return;
   }
   outgoing.setHeader("connection", "close");
@@ -84,7 +85,7 @@ export async function readyForNext(
     if (!closing) {
       closing = true;
       socket.end();
-      void letGoBy(incoming).then((over) => {
+      void letGoBy(incoming, letGoMs).then((over) => {
         destroySoon.call(socket);
         if (!over) {
           // The server waits here for the sender to hang up (`connections.ts`). One that goes on
