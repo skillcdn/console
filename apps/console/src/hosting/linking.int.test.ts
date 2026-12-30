@@ -598,7 +598,19 @@ describe("a sign-in at the product's own page", () => {
     await janitor.sweep();
     // Its time is not over: whoever began it is at it still.
     expect(await linkRow()).toMatchObject({ state: "shown", code: "QK7M-2XW9P" });
-    ahead = 15 * 60_000 + 1000;
+    expect(await linking()).toMatchObject({ state: "shown", code: "QK7M-2XW9P" });
+    // Over, and let go of by nobody yet: it is shown to nobody from that moment on.
+    await drizzleOf(h.database)
+      .update(agentProductLinks)
+      .set({ endsAt: new Date(Date.now() - 1000) })
+      .where(eq(agentProductLinks.personId, mira));
+    expect(await linkRow()).toMatchObject({ state: "shown", code: "QK7M-2XW9P" });
+    expect(await linking()).toMatchObject({
+      state: "failed",
+      problem: "expired",
+      link: null,
+      code: null,
+    });
     await janitor.sweep();
     expect(await linkRow()).toMatchObject({
       state: "failed",
@@ -608,7 +620,7 @@ describe("a sign-in at the product's own page", () => {
       answer: null,
     });
     // And of the row itself a day later, which says who began it.
-    ahead += 86_400_000;
+    ahead = 86_400_000;
     await janitor.sweep();
     expect(await linking()).toBeNull();
   });

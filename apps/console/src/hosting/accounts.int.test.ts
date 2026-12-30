@@ -291,6 +291,20 @@ describe("an account whose settings say that it runs at the console", () => {
     expect((await hostingOf("quin")).waits).toBe("session");
   });
 
+  it("is let go of at the next look once its sign-in is taken back, and waits for one", async () => {
+    signIns.link(accountOf("quin"));
+    await set("quin", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    expect(one.accounts.running()).toBe(1);
+    await expect.poll(async () => (await agentOf("quin")).state?.state, within).toBe("running");
+    signIns.unlink(accountOf("quin"));
+    await one.accounts.look(ALL);
+    await expect.poll(() => one.accounts.running(), within).toBe(0);
+    await one.accounts.look(ALL);
+    expect((await hostingOf("quin")).waits).toBe("sign_in");
+  });
+
   it("runs with its own sign-in, says that it is at the console, and goes on in one conversation over the end of a process", async () => {
     signIns.link(accountOf("mira"));
     await set("mira", { runs: "hosted", driver: "codex-cloud" });
