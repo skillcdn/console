@@ -653,10 +653,13 @@ export function registerAgentRunnerRest(
   // member it is, as a plugin that holds `people:accounts` said it, and whether that member
   // supervises the account. Asked by the account itself, of nobody's supervisors but its own;
   // it reads the login of whoever the account may see or has in its line, and changes nothing.
+  // Any other member asks it too, with a token as well (ADR-0394): an agent account of another
+  // console that is a member of this one, for its runner there. It is told who is a member, and
+  // of whom it sees by which login and whether they administer; never who supervises whom.
   app.post(`${OWN}/writers`, tooLarge, async (c) => {
-    const caller = await own(c);
-    if (caller instanceof Response) {
-      return caller;
+    const caller = await access.caller(c);
+    if (caller === undefined) {
+      return signInRequired(c);
     }
     let json: unknown;
     try {
@@ -671,6 +674,7 @@ export function registerAgentRunnerRest(
     const found = await writersFor(
       database,
       caller.person,
+      caller.person.kind === "agent" && caller.token === undefined,
       await readWorkspaceSettings(database, caller.person.workspaceId),
       await plugins.loaded(),
       parsed.data.messenger,

@@ -64,7 +64,7 @@ type FileRead =
   | { readonly kind: "problem"; readonly problem: RecordProblem };
 
 /** The text of an answer, as far as `max` bytes: nothing where it is longer. */
-async function boundedText(response: Response, max: number): Promise<string | undefined> {
+export async function boundedText(response: Response, max: number): Promise<string | undefined> {
   const declared = Number(response.headers.get("content-length") ?? "");
   if (Number.isFinite(declared) && declared > max) {
     return undefined;

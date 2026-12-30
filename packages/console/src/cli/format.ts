@@ -580,7 +580,7 @@ export function formatAgent(
       : [
           // The console keeps the account's words alone: that its runner follows a thread again
           // since one of them is not among what it is told.
-          `listens at a messenger, by its own word${listens.some((kept) => ["letGo", "eitherLeftOut"].includes(listenKindOf(kept))) ? " (a thread let go is followed again once the account writes there or is named there, which is not said here)" : ""}:`,
+          `listens, by its own word${listens.some((kept) => ["letGo", "eitherLeftOut"].includes(listenKindOf(kept))) ? " (a thread let go is followed again once the account writes there or is named there, which is not said here)" : ""}:`,
           ...listens.map((kept) => `  ${formatListenLine(kept)}`),
         ]),
     ...(writers.length === 0
@@ -622,12 +622,15 @@ export function formatAgentUsage(usage: RestAgent["usage"], now: number, away = 
   ];
 }
 
-/** A wake source as its runner last said it stands (ADR-0144): listening and since when, or not, and why. */
+/**
+ * A wake source as its runner last said it stands (ADR-0144): listening and since when, or not,
+ * and why. One that listens says beside it what it asks: the account's other consoles (ADR-0394).
+ */
 export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>[number]): string {
   const why = source.why === undefined ? "" : ` (${source.why})`;
   const stands =
     source.state === "connected"
-      ? `${source.name} connected since ${moment(source.since)}`
+      ? `${source.name} connected since ${moment(source.since)}${source.why === undefined ? "" : `, ${source.why}`}`
       : `${source.name} ${source.state}${why} since ${moment(source.since)}`;
   const gathered =
     source.gathering === undefined
@@ -776,6 +779,8 @@ const LISTEN_KINDS: Readonly<Record<ListenKind, string>> = {
   leftOut: "left out of what is gathered",
   eitherFollowed: "the conversation or thread followed",
   eitherLeftOut: "left out of what is gathered, or the thread let go",
+  consoleAsked: "another console, asked what it has for the account",
+  consoleLeftOut: "another console, asked nothing",
 };
 
 /**

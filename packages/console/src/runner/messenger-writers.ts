@@ -1,5 +1,5 @@
 import { ENDED, unlessEnded } from "./messenger-reads.js";
-import type { WakeAccount, WakeHost, WakeWriter } from "./types.js";
+import type { WakeAccount, WakeHost, WakeWriter, WriterElsewhere } from "./types.js";
 
 // Who wrote at a messenger, as the console knows them (ADR-0164) and as a line of a wake source
 // says it after the account, whichever messenger the source listens to: the member an account
@@ -59,19 +59,66 @@ export const OUTSIDE_CONSOLE = ", outside the console";
 /** What it says of one the console can say nothing of, whom the account takes so by its word of all of those (ADR-0355). */
 export const AS_OUTSIDE = ", taken as outside the console";
 
+/** Whether what is said of an account says that it is no member's, of the agent's own console or of another it is a member of (ADR-0394). */
+export const byNoMember = (said: string): boolean =>
+  / \(no member (?:the console|\S+) knows\)/.test(said);
+
 /** Whether what is said of an account says that it is a supervisor's of the agent. */
 export const bySupervisor = (said: string): boolean => said.includes(", a supervisor of yours");
+
+/** A member by their login at a console, unnamed where it is none or not shaped as one. */
+const namedAt = (login: string | null, where: string, unnamed: string): string =>
+  typeof login === "string" && LOGIN.test(login) ? `@${login} ${where}` : unnamed;
+
+/**
+ * What other consoles the agent is a member of say of an account (ADR-0394), each for itself:
+ * who they are there, or, where none of them knows them, that they are no member of those.
+ * Never a supervisor of the agent's, whatever they are there: its own console alone says that.
+ */
+function elsewhereSaid(said: readonly WriterElsewhere[]): string {
+  const known = said.flatMap(({ at, member }) =>
+    member === null || member === undefined
+      ? []
+      : [
+          `${namedAt(member.login, `at ${at}`, `somebody at ${at}`)}, ${
+            member.administrator
+              ? "an administrator"
+              : member.kind === "agent"
+                ? "an agent account"
+                : "a member"
+          } there, no supervisor of yours`,
+        ],
+  );
+  if (known.length > 0) {
+    return ` (${known.join("; ")})`;
+  }
+  const none = said.find((one) => one.member === null);
+  return none !== undefined
+    ? ` (no member ${none.at} knows)`
+    : said[0] === undefined
+      ? ""
+      : ` (${said[0].at} did not say who)`;
+}
 
 /**
  * Of what the console says of one account asked of as an account of several workspaces, what
  * says most of it: a supervisor of the agent's before another member, a member before no
- * member the console knows, and that before nothing. Whoever a messenger gives one id
+ * member the console knows, and that before nothing. A member of another console (ADR-0394)
+ * stands before no member of the agent's own, and behind one. Whoever a messenger gives one id
  * wherever they write, as Discord does across servers, is one person, and a supervisor
  * wherever the console knows them as one.
  */
 export function mostSaid(said: readonly string[]): string {
   const rank = (one: string): number =>
-    one === "" ? 0 : one === NO_MEMBER ? 1 : bySupervisor(one) ? 3 : 2;
+    one === ""
+      ? 0
+      : byNoMember(one)
+        ? 1
+        : bySupervisor(one)
+          ? 4
+          : one.includes(" there, no supervisor of yours")
+            ? 2
+            : 3;
   return said.reduce((most, one) => (rank(one) > rank(most) ? one : most), "");
 }
 
@@ -87,6 +134,9 @@ export function mostSaid(said: readonly string[]): string {
  *   workspace and not this one: what it is told may be short of one, so a supervisor's own word
  *   that names the account, a tell or a message in an account known to be a supervisor's
  *   (ADR-0173), still tells whose it is;
+ * - where the console is told no account of that workspace and another the agent is a member of
+ *   is, what that one says, by its host: `(@kim at a.example, a member there, no supervisor of
+ *   yours)` (ADR-0394);
  * - nothing, where the console is told no account of that workspace, where it does not answer
  *   before the signal ends, or where it is older than the question: the line is then as the
  *   messenger alone has it. Where the signal has ended already, the console is not asked.
@@ -120,20 +170,20 @@ export async function writersOf(
     const known = new Map<string, string>();
     for (const one of answered) {
       // Only what was asked of is heard, and only an answer of the shape one has.
-      if (!asked.has(keyOf(one)) || one.told !== true) {
+      if (!asked.has(keyOf(one))) {
+        continue;
+      }
+      if (one.told !== true) {
+        known.set(keyOf(one), elsewhereSaid(one.elsewhere ?? []));
         continue;
       }
       const member = one.member;
-      // A login that is not shaped as one is not written into a line: the member is said, unnamed.
-      const named =
-        member !== null && typeof member.login === "string" && LOGIN.test(member.login)
-          ? `@${member.login} in the console`
-          : "a member of the console";
       known.set(
         keyOf(one),
         member === null
           ? NO_MEMBER
-          : ` (${named}${member.kind === "agent" ? ", an agent account" : ""}, ${standsOf(member)})`,
+          : // A login that is not shaped as one is not written into a line: the member is said, unnamed.
+            ` (${namedAt(member.login, "in the console", "a member of the console")}${member.kind === "agent" ? ", an agent account" : ""}, ${standsOf(member)})`,
       );
     }
     return (one) => (one === undefined ? "" : (known.get(keyOf(one)) ?? ""));

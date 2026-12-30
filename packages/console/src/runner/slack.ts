@@ -2761,6 +2761,11 @@ async function standsOf(
     besideOf(heard, writer),
     until,
   );
+  if (said === "unasked") {
+    // Another console of the account's knows this workspace and could not be asked (ADR-0394).
+    outside.stands(writer, "outsider", false);
+    return "outsider";
+  }
   if (said !== "stranger") {
     outside.stands(writer, said);
     return said;

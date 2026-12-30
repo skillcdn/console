@@ -158,13 +158,15 @@ The console keeps the words of a report until the account's runner was sent it, 
 ## A messenger: who wrote, and where the account listens
 
 **Who wrote at a messenger** ([ADR-0164](../../adr/messenger.md)).
-`POST /api/v1/agents/me/writers`, for an agent account on a session of its own (`agent.not_found` for a person, `agent.own_command` for a token the account made):
+`POST /api/v1/agents/me/writers`, for an agent account on a session of its own, and for any other member as the last lines of this part say:
 `{ "messenger", "accounts": [{ "workspace", "account" }, ...] }`, the messenger by its name as a wake source is named (`slack`) and up to `MAX_WRITERS_ASKED` accounts, each by the messenger's ids for its workspace and for itself, letters, digits, `.`, `_` and `-`, 64 at most (`request.invalid` otherwise).
 It answers `{ "items": [{ "workspace", "account", "told", "member" }, ...] }` in the order asked: `told`, whether the console is told the accounts of that workspace at all, by a plugin that is enabled and holds `people:accounts`;
 and `member`, `{ "login", "kind", "supervisor", "administrator", "line" }` for the active member whose account it is, `login` being `null` for one the account may not see and has not in its reporting line, `supervisor` being whether they supervise the account that asks, an administrator or above it in the reporting line at any level,
 `administrator` whether they administer the workspace, and `line` where they stand in the asker's reporting line, `"manager"` whom it reports to, `"above"` anyone further up, `"report"` whoever reports to it, `"below"` anyone further down, `null` nowhere in it, or `null` for an account that is no member's as far as the console is told.
 It changes nothing.
 A runner asks it for its wake sources, and `console agent messages` for the lines it prints.
+**Asked by any other member**, or with a token the account made ([ADR-0394](../../adr/runner.md)), it answers who is a member and no more: `supervisor` is `false` and `line` `null` of everyone, and `administrator` is `true` only of one the asker sees.
+An agent account that is a member of this console and has its runner at another asks so ([other-consoles.md](../runner/other-consoles.md#who-wrote-at-a-messenger)).
 
 **Where an account listens at a messenger** ([ADR-0190](../../adr/messenger.md), [ADR-0216](../../adr/messenger.md), [ADR-0323](../../adr/messenger.md)).
 `POST /api/v1/agents/me/listens`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else, a supervisor among them: the record is the account's own to say): `{ "listens": [{ "source", "place", "off"? }, ...] }`, one to fifty of them, all taken or none.

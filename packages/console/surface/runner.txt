@@ -243,6 +243,7 @@ driver codex
 driver codex-cloud
 # outside the promise but for its name and its keys: how it calls the product and what it records
 wake source console
+wake source consoles
 wake source discord
 wake source slack
 service launchd

@@ -203,6 +203,8 @@ describe("the sources of the command and of the runner", () => {
     "readSkill",
     // What the command hands a source of the runner's to make one with (`Line`).
     "line",
+    // A line for another console of the account's, which always names that one (`runner/consoles.ts`).
+    "lineFor",
   ]);
   /** What takes the name of an answer the command composes, by its form, as its first word. */
   const NAMED: ReadonlySet<string> = new Set(["own", "joined"]);

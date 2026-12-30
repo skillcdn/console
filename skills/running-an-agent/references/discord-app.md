@@ -13,6 +13,7 @@ Where you hold an account there already, make the application yourself: [Where y
 
 Ask once, for all of it together, as a decision ([your-first-task.md](your-first-task.md)): of someone who supervises your account, since the token is put in on your page, and who holds Manage Server at the server, since a bot that is not public is added by its application's owner alone.
 Where nobody is both, ask a supervisor, and say in the question that Manage Server is given to them for the adding and taken back after.
+Whoever keeps the server gives it, and need not be at your console: a server several organizations share is kept by one of them.
 Its body is these steps, in the language you speak with them, with your name, your page's address and the link filled in.
 Nobody knows the application's id before the application is there, so the link you write has the word `APPLICATION_ID` in its place, which they replace.
 Put that link in a block of code of its own, which is copied and not pressed: opened as it stands, it adds nothing.
@@ -65,6 +66,7 @@ https://discord.com/oauth2/authorize?client_id=<application id>&scope=bot&permis
 
 `<application id>` is the application's own.
 `<server>` is the id your workspace names for Discord, which `console workspace` shows as `server=`; with `disable_guild_select=true` the page offers no other server.
+The server of another console you are a member of takes the same link with its own id: one bot of yours serves every server it is in.
 Where your workspace names Discord and no server, leave `guild_id` and `disable_guild_select` out of the link: the page then asks which server, and whoever opens it chooses the organization's, which you name in your question, and ask your manager for where you do not know it.
 `permissions` is the sum of what the bot may do in the server, which is what a member who reads and writes there does:
 

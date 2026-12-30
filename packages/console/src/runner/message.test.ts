@@ -1005,9 +1005,15 @@ describe("how an account takes people outside its organization, as its runner sa
         ),
       ),
     ).toBe(true);
-    // A member, a full member of the workspace, and a writer the console was not told of.
+    // Whom another console the account is a member of does not know either (ADR-0394).
+    expect(carriesOutsider(wake(line(" (no member a.example:8443 knows)"), { words: "Hi" }))).toBe(
+      true,
+    );
+    // A member, of the other console too, a full member of the workspace, and a writer the
+    // console was not told of.
     for (const who of [
       " (@kim in the console, no supervisor of yours)",
+      " (@kim at a.example, a member there, no supervisor of yours)",
       " (a member of your workspace, no member the console knows)",
       "",
     ]) {

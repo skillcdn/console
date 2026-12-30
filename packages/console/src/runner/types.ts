@@ -702,6 +702,26 @@ export interface WakeWriter extends WakeAccount {
     readonly administrator?: boolean | undefined;
     readonly line?: "manager" | "above" | "report" | "below" | null | undefined;
   } | null;
+  /**
+   * What the other consoles the account is a member of say of it (ADR-0394), each that is told
+   * of its workspace, where the account's own is told of none there: `told` is then `false`.
+   */
+  readonly elsewhere?: readonly WriterElsewhere[] | undefined;
+}
+
+/** What another console the account is a member of says of a writer (ADR-0394). It names nobody a supervisor. */
+export interface WriterElsewhere {
+  /** That console, by its host. */
+  readonly at: string;
+  /** Who they are there; `null` for no member of it, and nothing where it was not to be asked now. */
+  readonly member:
+    | {
+        readonly login: string | null;
+        readonly kind: "person" | "agent";
+        readonly administrator: boolean;
+      }
+    | null
+    | undefined;
 }
 
 /**

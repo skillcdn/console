@@ -102,7 +102,10 @@ export function fakeDiscord(
     readonly began?: number;
     readonly every?: number;
     /** What the console answers when it is asked who wrote; a console that knows no such question where left out. */
-    readonly writers?: (accounts: readonly WakeAccount[]) => readonly WakeWriter[];
+    readonly writers?: (
+      accounts: readonly WakeAccount[],
+      signal: AbortSignal,
+    ) => readonly WakeWriter[] | Promise<readonly WakeWriter[]>;
     /** Whether the console takes a wake, by how many were raised before it: every one, where nothing says. */
     readonly takes?: (raisedBefore: number) => boolean;
     /** The moment the test begins at, in milliseconds since the epoch. */
@@ -322,9 +325,9 @@ export function fakeDiscord(
     ...(over.writers === undefined
       ? {}
       : {
-          writers: async (accounts) => {
+          writers: async (accounts, signal) => {
             askedOf.push(accounts);
-            return over.writers?.(accounts) ?? [];
+            return over.writers?.(accounts, signal) ?? [];
           },
         }),
   };

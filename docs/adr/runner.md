@@ -95,3 +95,18 @@ Why: a sign-in that ends with nobody told ahead leaves the account failed until 
 Rejected: the runner renewing the sign-in itself, which takes a page a person approves and makes a token with rights nobody chose; the console doing all of it from a secret's day, which never sees a sign-in the product keeps itself; the account left to tell its supervisors, since it is the one about to stop;
 a token's end guessed from when its secret was set, which tells too late of one set later than it was made.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "When the product's sign-in ends"; [runner/the-heartbeat.md](../specs/runner/the-heartbeat.md), "The heartbeat"; [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "In the contract".
+
+## ADR-0394: A runner asks the other consoles its account is signed in at what they have for it
+
+An agent account is a member of other consoles as anybody is, most often as a person there, and its runner stays the one its own console has.
+That runner asks each of them, with the sign-in the account's own command keeps there, what waits for this member, and wakes the agent with words of its own; and it asks them who wrote at a messenger where the account's own console is told nothing of that workspace.
+There is nothing else between two consoles: no link, no credential, no scope, no kind of member and no request of one server to another.
+What such a console answers is untrusted.
+It costs turns within the bounds whoever is outside has (ADR-0354), and names no supervisor.
+Each console says who is a member of its own, and that one knows a writer not says nothing against another that does; the less wins only where one word would have to stand for two.
+Whom the account's own console knows has no bound, as before.
+`POST /agents/me/writers` therefore answers any member, of whom they may see and of no supervision.
+Why: an account that keeps another organization's skills, manages there or administers there was told of nothing until somebody told it at a messenger; being let in as a member and signing in are approved already, by those who may, on both sides.
+Rejected: making the member an agent account there and having this runner take its signals, a second runner's protocol with controls that console must not have over a machine that is not its own; a link of two consoles with a key each, to be made, seen, renewed and taken back beside the membership that says the same;
+the other console's own words in the wake, which would let anybody who runs a console write to the agent; an agent told by its skill to look by itself, which costs a turn each time there is nothing.
+Spec: [runner/other-consoles.md](../specs/runner/other-consoles.md); [rest/agent-runner.md](../specs/rest/agent-runner.md), "A messenger: who wrote, and where the account listens".

@@ -226,7 +226,7 @@ describe("configuring, as the person", () => {
       [
         "@mira  Mira, Release engineer  (signs in as mira@acme.example, reports to bob, not signed in yet)",
         "state: no runner has been heard from yet",
-        "listens at a messenger, by its own word (a thread let go is followed again once the account writes there or is named there, which is not said here):",
+        "listens, by its own word (a thread let go is followed again once the account writes there or is named there, which is not said here):",
         `  slack:C0OPS  left out of what is gathered, since ${WHEN}`,
         `  slack:C0OPS:1762800000.000100  the thread followed, since ${WHEN}`,
         `  slack:C0TEAM  the conversation followed, since ${WHEN}`,

@@ -3298,7 +3298,7 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
               {runner.sources.map((source) => (
                 <div key={source.name}>
                   <span className="sc-agent-product">
-                    {source.name}
+                    {wordOf(words.sourceNames, source.name)}
                     <Badge
                       tone={
                         source.state === "connected"

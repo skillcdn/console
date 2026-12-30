@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { usageDrawnOn, usageNear } from "../agent-usage.js";
 import { lineToRun } from "../cli/to-run.js";
 import { ApiError, type ConsoleClient } from "../client.js";
 import { compareVersions, judgeClient, parseVersion } from "../compat.js";
@@ -41,6 +42,14 @@ import {
   updateWordsOf,
 } from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
+import {
+  CONSOLES,
+  CONSOLES_EVERY_MS,
+  consoles as consolesOf,
+  consolesSource,
+  type OtherConsoles,
+} from "./consoles.js";
+import { alsoElsewhere, askingElsewhere } from "./consoles-writers.js";
 import {
   type AtWork,
   type Cut,
@@ -573,6 +582,8 @@ export interface RunnerOptions {
   readonly wakes?:
     | {
         readonly sources: readonly WakeSource[];
+        /** The other consoles the account is signed in at on this machine (ADR-0394); left out, none is asked. */
+        readonly consoles?: OtherConsoles | undefined;
         readonly fetch: WakeHost["fetch"];
         readonly socket: WakeHost["socket"];
         /**
@@ -651,6 +662,7 @@ export interface RunnerOptions {
     loadEveryMs: number;
     sourcesEndMs: number;
     sourcesAnswerMs: number;
+    consolesMs: number;
     pushMs: number;
     pushEndMs: number;
     underWayMs: number;
@@ -1021,6 +1033,7 @@ export function createRunner(options: RunnerOptions): Runner {
     loadEveryMs: LOAD_EVERY_MS,
     sourcesEndMs: SOURCES_END_MS,
     sourcesAnswerMs: SOURCES_ANSWER_MS,
+    consolesMs: CONSOLES_EVERY_MS,
     pushMs: PUSH_MS,
     pushEndMs: PUSH_END_MS,
     underWayMs: UNDER_WAY_MS,
@@ -1198,6 +1211,12 @@ export function createRunner(options: RunnerOptions): Runner {
   let usageTold = new Map<string, ToldOfUsage>();
   /** What the product last said of each window of its allowance, which the console is told with the heartbeat (ADR-0156). */
   const usageSeen: UsageSeen = new Map();
+  /** Whether a window the agent's model draws on is near its limit: what begins turns of the runner's own accord waits then. */
+  const allowanceNear = (): boolean =>
+    usageSaid(usageSeen, options.now()).some(
+      (window) =>
+        usageNear(window) && usageDrawnOn(window, session?.running.model ?? settings.model),
+    );
   /** What the state file last said of what the agent was told. */
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
@@ -3341,8 +3360,13 @@ export function createRunner(options: RunnerOptions): Runner {
     // messenger in a conversation of the agent's: where it is about to write there, and once,
     // until its conversation holds the word no more.
     const chats =
-      batch.some((signal) => signal.source === "messenger" && !isAbove(signal)) &&
-      !(chatSaid !== undefined && chatSaid >= began);
+      batch.some(
+        (signal) =>
+          signal.source === "messenger" &&
+          // What another console has for the account is read there, and written at no chat (ADR-0394).
+          signal.key?.startsWith(`${CONSOLES}:`) !== true &&
+          !isAbove(signal),
+      ) && !(chatSaid !== undefined && chatSaid >= began);
     // How it takes people outside its organization (ADR-0373), ahead of the first wake that
     // carries a word of one, and once in the same way.
     const outsiders =
@@ -5658,12 +5682,20 @@ export function createRunner(options: RunnerOptions): Runner {
     answerMs: timing.sourcesAnswerMs,
     markMs: SOURCES_MARK_MS,
   });
+  /** Who wrote, of the account's other consoles (ADR-0394): none is asked where the product works away. */
+  const elsewhere = askingElsewhere(
+    async () => (away ? [] : ((await options.wakes?.consoles?.()) ?? [])),
+    options.now,
+    (place) => listensOf(consolesOf).some((word) => word.off && word.conversation === place),
+  );
+
   /**
    * Keeps a wake source listening for as long as the runner runs: started again when it ends,
    * soon where it held for a while, and after longer and longer where it keeps ending at once.
    * What it raises goes to the console, and comes back in order on the runner's own stream.
+   * One that is `unsaid` stands nowhere until it says how it does.
    */
-  const keepSource = async (source: WakeSource): Promise<void> => {
+  const keepSource = async (source: WakeSource, unsaid = false): Promise<void> => {
     const wakes = options.wakes;
     if (source.run === undefined || wakes === undefined) {
       return;
@@ -5812,16 +5844,27 @@ export function createRunner(options: RunnerOptions): Runner {
         : { gatherEvery: () => (config.gather?.every ?? 0) * 60_000 }),
       // Who wrote, as the console answers the account's own sign-in (ADR-0164), of the
       // messenger the source is named for. A console that does not answer says nothing, and
-      // the source says of an account what the messenger does.
+      // the source says of an account what the messenger does. Of a workspace it is told
+      // nothing of, the other consoles of the account's are asked (ADR-0394).
       ...(client.writers === undefined
         ? {}
         : {
-            writers: async (accounts, signal) =>
-              (await client.writers?.({ messenger: source.name, accounts: [...accounts] }, signal))
-                ?.items ?? [],
+            writers: alsoElsewhere(
+              async (accounts, signal) =>
+                (
+                  await client.writers?.(
+                    { messenger: source.name, accounts: [...accounts] },
+                    signal,
+                  )
+                )?.items ?? [],
+              source.name,
+              elsewhere,
+            ),
           }),
     };
-    sourceStands(source.name, "waiting");
+    if (!unsaid) {
+      sourceStands(source.name, "waiting");
+    }
     if (source.show !== undefined) {
       shows.set(source.name, { source, host, said: "", at: 0 });
     }
@@ -6173,10 +6216,26 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       const listening = listen();
       awaitStream(timing.reconnectMs);
-      for (const source of options.wakes?.sources ?? []) {
+      const keep = (source: WakeSource, unsaid?: boolean): void => {
         sourcing.set(
           source.name,
-          keepSource(source).finally(() => sourcing.delete(source.name)),
+          keepSource(source, unsaid).finally(() => sourcing.delete(source.name)),
+        );
+      };
+      for (const source of options.wakes?.sources ?? []) {
+        keep(source);
+      }
+      // What the account's other consoles have for it (ADR-0394): asked where the agent runs the
+      // command that reads it, on this machine, and shown once there is a console to ask.
+      if (options.wakes?.consoles !== undefined && !away) {
+        const { consoles } = options.wakes;
+        keep(
+          consolesSource(consoles, {
+            random: options.random,
+            short: allowanceNear,
+            everyMs: timing.consolesMs,
+          }),
+          true,
         );
       }
       // Counted from here: what the runner waited for before it began is no time it did not run in.

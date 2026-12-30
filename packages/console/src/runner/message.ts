@@ -2,7 +2,7 @@ import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
-import { AS_OUTSIDE, NO_MEMBER, OUTSIDE_CONSOLE } from "./messenger-writers.js";
+import { AS_OUTSIDE, byNoMember, OUTSIDE_CONSOLE } from "./messenger-writers.js";
 import { countIn, type NumberRange, rangesNamed, rangesOf, signalsNamed } from "./ranges.js";
 import type { WakePart } from "./types.js";
 
@@ -420,7 +420,7 @@ export const WITH_OUTSIDERS =
 export const WITH_OUTSIDERS_AT_MOST = 320;
 
 /** What a line of a wake says after a writer who is outside, or taken so. */
-const OUTSIDERS = [NO_MEMBER, OUTSIDE_CONSOLE, AS_OUTSIDE];
+const OUTSIDERS = [OUTSIDE_CONSOLE, AS_OUTSIDE];
 
 /**
  * Whether a wake from a messenger carries a word of somebody outside: a line of its source's own
@@ -430,7 +430,9 @@ export function carriesOutsider(signal: Pick<RestSignal, "source" | "text">): bo
   return (
     signal.source === "messenger" &&
     (wakePartsOf(signal.text) ?? []).some(
-      (part) => "says" in part && OUTSIDERS.some((mark) => part.says.includes(mark)),
+      (part) =>
+        "says" in part &&
+        (byNoMember(part.says) || OUTSIDERS.some((mark) => part.says.includes(mark))),
     )
   );
 }

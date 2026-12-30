@@ -32,7 +32,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, ({ database }) => ({
   admins: ["alice"],
   listed: ["alice", "bob"],
 }));
-const { send, commandOf } = apiOf(h);
+const { send, commandOf, tokenOf } = apiOf(h);
 let alice: string;
 let bob: string;
 let mira: string;
@@ -494,7 +494,53 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     await reportsTo("Alice", null);
   });
 
-  it("is the account's own to ask, as data, and nobody else's", async () => {
+  it("tells any other member who is one, by whom they see, and never who supervises whom (ADR-0394)", async () => {
+    const all = ["U0ALICE", "U0BOB", "U0MIRA", "U0STRANGER", "U0NOBODY"];
+    const said = async (as: Record<string, string>) => {
+      const response = await ask(as, {
+        messenger: "slack",
+        accounts: all.map((account) => ({ workspace: "T0ACME", account })),
+      });
+      expect(response.status).toBe(200);
+      return restWritersSchema.parse(await response.json()).items.map((item) => item.member);
+    };
+    const member = (login: string | null, more: Record<string, unknown> = {}) => ({
+      login,
+      kind: "person",
+      supervisor: false,
+      administrator: false,
+      line: null,
+      ...more,
+    });
+    const everyone = [
+      member("Alice", { administrator: true }),
+      member("bob"),
+      member("carol", { kind: "agent" }),
+      member("stranger"),
+      null,
+    ];
+    // A person with a token, as another console's agent account is signed in here; the same
+    // person on the pages; and the account itself with a token it made, whose supervisor Alice is.
+    const token = await tokenOf(fromPages(bob), "Mira's command");
+    expect(await said(bearer(token))).toEqual(everyone);
+    expect(await said(fromPages(bob))).toEqual(everyone);
+    expect(await said(bearer(await tokenOf(fromPages(mira), "A script")))).toEqual(everyone);
+    // Narrowed to the projects they share, whom Bob does not see is said to be a member and no
+    // more: an administrator is seen by everyone.
+    const visibility = (peopleVisibility: string) =>
+      send(alice, "PATCH", REST_ROUTES.workspace, { peopleVisibility });
+    expect((await visibility("shared_projects")).status).toBe(200);
+    expect(await said(bearer(token))).toEqual([
+      member("Alice", { administrator: true }),
+      member("bob"),
+      member(null, { kind: "agent" }),
+      member(null),
+      null,
+    ]);
+    expect((await visibility("everyone")).status).toBe(200);
+  });
+
+  it("is asked as data, and by nobody who is not signed in", async () => {
     const accounts = [{ workspace: "T0ACME", account: "U0ALICE" }];
     for (const body of [
       { messenger: "slack", accounts: [] },
@@ -511,9 +557,6 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
       expect(refused.status, JSON.stringify(body).slice(0, 60)).toBe(400);
       expect(await errorOf(refused)).toBe("request.invalid");
     }
-    // A person, a supervisor among them, is no agent account, and nobody signed in is nobody.
-    expect((await ask(fromPages(alice), { messenger: "slack", accounts })).status).toBe(404);
-    expect((await ask(fromPages(bob), { messenger: "slack", accounts })).status).toBe(404);
     expect((await ask({}, { messenger: "slack", accounts })).status).toBe(401);
   });
 });

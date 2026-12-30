@@ -3,6 +3,7 @@ import { createClaudeDriver } from "./claude.js";
 import { createClaudeCloudDriver } from "./claude-cloud.js";
 import { createCodexDriver } from "./codex.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
+import { CONSOLES, consoles } from "./consoles.js";
 import { discord } from "./discord.js";
 import { launchd } from "./launchd.js";
 import { launchdDaemon } from "./launchd-daemon.js";
@@ -16,7 +17,8 @@ import { taskScheduler } from "./task-scheduler.js";
  * whichever product speaks the Agent Client Protocol, and `codex-cloud` and `claude-cloud` for
  * Codex and Claude Code at work on their providers' machines (ADR-0382, ADR-0383); `console`,
  * the console's own
- * stream of signals, which every runner listens to, and `slack` and `discord`, each of which
+ * stream of signals, which every runner listens to, `consoles`, what the account's other
+ * consoles have for it (ADR-0394), which a runner asks where there are any, and `slack` and `discord`, each of which
  * raises a wake for what is said to the agent at that messenger; `launchd`, `systemd-user` and `task-scheduler`, the
  * services that keep a runner running on macOS, on Linux and on Windows, and `launchd-daemon`,
  * the one a setup writes for a Mac nobody is logged in at where it is named (ADR-0189); and
@@ -31,6 +33,7 @@ export function ownRunnerModules(machine: { readonly user: string }): RunnerModu
   modules.drivers.register("codex", createCodexDriver);
   modules.drivers.register("codex-cloud", createCodexCloudDriver);
   modules.wakeSources.register("console", { name: "console" });
+  modules.wakeSources.register(CONSOLES, consoles);
   modules.wakeSources.register("slack", slack);
   modules.wakeSources.register("discord", discord);
   modules.services.register("launchd", launchd);

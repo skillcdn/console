@@ -1599,7 +1599,8 @@ export const MAX_WRITERS_ASKED = 100;
 const messengerId = z.string().check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/), z.maxLength(64));
 
 /**
- * What `POST /api/v1/agents/me/writers` is sent, by an agent account for itself (ADR-0164):
+ * What `POST /api/v1/agents/me/writers` is sent, by an agent account for itself (ADR-0164), or by
+ * any other member, an agent account of another console say (ADR-0394):
  * accounts at a messenger, each by the messenger's ids for its workspace and for itself, as a
  * message there names whoever wrote it.
  */
@@ -1626,6 +1627,9 @@ export type RestWritersInput = z.infer<typeof restWritersInputSchema>;
  * `manager` whom it reports to, `above` anyone further up, `report` whoever reports to it,
  * `below` anyone further down, `null` nowhere in it. An administrator may stand anywhere in
  * the line, below the asker too, and supervises it all the same.
+ *
+ * Any member but the account itself on its own session is told of no supervisor and of no line
+ * (`false` and `null`), and of an administrator only where it sees the member (ADR-0394).
  */
 export const restWriterSchema = z.object({
   workspace: z.string(),

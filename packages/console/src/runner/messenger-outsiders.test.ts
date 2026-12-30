@@ -1938,7 +1938,7 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
         async ({ writer, message }, how) => {
           const was = outside.stood(writer);
           const said = was ?? (await consoleStands(host, accounts(writer), [], live));
-          const stands = said === "stranger" ? "outsider" : said;
+          const stands = said === "stranger" || said === "unasked" ? "outsider" : said;
           outside.stands(writer, stands);
           return outside.take({
             writer,
@@ -2152,7 +2152,7 @@ describe("which of what a read found wakes, by who wrote each (ADR-0354)", () =>
           const said =
             outside.stood(writer) ??
             (await consoleStands(host, [{ workspace: "T1", account: writer }], [], signal));
-          const stands = said === "stranger" ? "outsider" : said;
+          const stands = said === "stranger" || said === "unasked" ? "outsider" : said;
           outside.stands(writer, stands);
           return outside.take({
             writer,

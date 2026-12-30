@@ -338,10 +338,15 @@ export interface AccountWriter {
  *
  * A member the account may not see, as the workspace has it, is said to be a member and nothing
  * more: whoever is in its line it is told of, its supervisors among them.
+ *
+ * Asked by any other member, or with a token (`own` false), it says nothing of a supervisor and
+ * of no line (ADR-0394): who a member is and, of one the asker sees, whether they administer.
  */
 export async function writersFor(
   database: Database,
   agent: PersonRecord,
+  /** Whether it is the agent account itself that asks, on a session of its own: who supervises it is its own to be told. */
+  own: boolean,
   settings: AccessSettings,
   /** The plugins that run on this console, by key: what any other said counts for nothing. */
   loaded: readonly string[],
@@ -386,11 +391,13 @@ export async function writersFor(
   // Whoever is above the account in the reporting line: its manager, and theirs, to the top.
   // The line never loops (`updatePersonManager` sees to it), so the climb ends.
   const above = new Set(
-    (
-      await db.execute<{ id: string }>(
-        sql`with recursive above(id) as (select manager_id from people where id = ${agent.id}::uuid union select p.manager_id from people p join above on p.id = above.id where p.manager_id is not null) select id from above where id is not null`,
-      )
-    ).rows.map((row) => row.id),
+    !own
+      ? []
+      : (
+          await db.execute<{ id: string }>(
+            sql`with recursive above(id) as (select manager_id from people where id = ${agent.id}::uuid union select p.manager_id from people p join above on p.id = above.id where p.manager_id is not null) select id from above where id is not null`,
+          )
+        ).rows.map((row) => row.id),
   );
   const found = new Map(
     rows.map((row) => [
@@ -403,7 +410,7 @@ export async function writersFor(
   // above does.
   const members = [...new Set(rows.map((row) => row.person.id))];
   const below = new Set(
-    members.length === 0
+    !own || members.length === 0
       ? []
       : (
           await db.execute<{ start: string }>(
@@ -415,15 +422,17 @@ export async function writersFor(
         ).rows.map((row) => row.start),
   );
   const lineOf = (person: PersonRecord): "manager" | "above" | "report" | "below" | undefined =>
-    person.id === agent.managerId
-      ? "manager"
-      : above.has(person.id)
-        ? "above"
-        : person.managerId === agent.id
-          ? "report"
-          : below.has(person.id)
-            ? "below"
-            : undefined;
+    !own
+      ? undefined
+      : person.id === agent.managerId
+        ? "manager"
+        : above.has(person.id)
+          ? "above"
+          : person.managerId === agent.id
+            ? "report"
+            : below.has(person.id)
+              ? "below"
+              : undefined;
   return accounts.map(({ workspace, account }) => {
     const one = found.get(`${workspace} ${account}`);
     if (one === undefined) {
@@ -440,8 +449,8 @@ export async function writersFor(
         seen: one.visible || line !== undefined,
         // By the policy's own rule: an account at the messenger that is the agent's own is no
         // supervisor's, an agent account that administers among them (ADR-0180).
-        supervisor: supervisesMember(person, agent, above.has(person.id)),
-        administrator: administers(person),
+        supervisor: own && supervisesMember(person, agent, above.has(person.id)),
+        administrator: (own || one.visible) && administers(person),
         line,
       },
     };

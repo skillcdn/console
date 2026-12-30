@@ -3378,6 +3378,7 @@ export const ko: Messages = {
           signals: "신호",
           delivered: (delivered: number, latest: number) => `${latest}개 중 ${delivered}개 전달됨`,
           sources: "깨움 소스",
+          sourceNames: { consoles: "다른 콘솔" },
           sourceStates: { connected: "연결됨", waiting: "대기 중", failing: "실패 중" },
           outside: {
             counts: (messages: number, wakes: number) =>
@@ -3457,6 +3458,7 @@ export const ko: Messages = {
             conversation: "대화",
             thread: "스레드",
             either: "대화 또는 스레드",
+            console: "콘솔",
           },
         },
         wakes: {

@@ -52,7 +52,9 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
  * once wherever they write, and so does a member; an account that is nobody's in any server
  * the console is told the accounts of is outside, also where it writes in a server the
  * console is told nothing of; and where the console is told of none of them, no plugin
- * telling it the accounts of any, the message wakes as it always did. Where the console did
+ * telling it the accounts of any, the message wakes as it always did, unless another console the
+ * account is a member of is told of one (ADR-0394): a member there wakes within the outsiders'
+ * bounds, and anyone else is outside. Where the console did
  * not answer in time it wakes as well, and is never left by the account's word
  * (`unanswered`). What a webhook posted wakes as it did, which is nobody's account, and so
  * does everything on a host that says no moment, which hands nothing over. `found` says how a
@@ -79,8 +81,8 @@ export async function discordTaken(
     // As an account of the server it was written in and of the bot's other servers: the
     // console's best answer of them counts, and is remembered by the account alone.
     const said = await consoleStands(host, discordAccountsOf(message, servers), [], until);
-    const now: WriterStands = said === "stranger" ? "outsider" : said;
-    outside.stands(author.id, now);
+    const now: WriterStands = said === "stranger" || said === "unasked" ? "outsider" : said;
+    outside.stands(author.id, now, said !== "unasked");
     return now;
   });
   return outside.take({

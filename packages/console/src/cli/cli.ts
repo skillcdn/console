@@ -104,6 +104,13 @@ import {
   runnerConfigOf,
 } from "../runner/config.js";
 import {
+  answeredWithin,
+  CONSOLES,
+  type OtherConsole,
+  type OtherConsoles,
+} from "../runner/consoles.js";
+import { alsoElsewhere, askingElsewhere } from "../runner/consoles-writers.js";
+import {
   AWAY_HOOKS_FILE,
   awayDeskFiles,
   awayHookMissing,
@@ -415,6 +422,12 @@ export interface CliIo {
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
   readonly fetch: FetchLike;
+  /**
+   * A fetch for a console that is not the one the command works at (ADR-0394): what its answers
+   * say of its version is held to that console alone, and never read as this one's, which a
+   * runner updates itself by. Left out, `fetch`.
+   */
+  readonly fetchApart?: (() => FetchLike) | undefined;
   /** All of standard input, for a body given as `-`, or a token given to login. */
   readonly readStdin: () => Promise<string>;
   /**
@@ -6702,6 +6715,17 @@ const runner: Command = async (args, io) => {
         ).catch(() => undefined);
   const typing = atHand();
   const inSessions = typing && { ...typing, env: { ...typing.env, ...handed } };
+  let sharedSaid = false;
+  const consoles: OtherConsoles = async () => {
+    const others = await otherConsolesOf(io, session.url);
+    if (others === undefined && !sharedSaid) {
+      sharedSaid = true;
+      io.stdout(
+        `${new Date(io.now()).toISOString()} the sign-ins kept here are not this account's alone: the other consoles among them are not asked what they have for it\n`,
+      );
+    }
+    return others ?? [];
+  };
   const installer = installerOf(io, host);
   const installs = installer === undefined ? undefined : oneInstall(installer);
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
@@ -6836,6 +6860,7 @@ const runner: Command = async (args, io) => {
           const source = modules.wakeSources.get(name);
           return source === undefined || source.run === undefined ? [] : [source];
         }),
+        consoles,
         fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
         socket: (url) => host.socket(url),
         // What a source keeps of what it brought the agent, ids and moments and never a word,
@@ -8422,8 +8447,14 @@ const messengerHost = async (
       }
     },
     fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
-    writers: async (accounts, signal) =>
-      (await session.client.writers({ messenger, accounts: [...accounts] }, signal)).items,
+    // As its runner asks: its own console, and of a workspace that one is told nothing of the
+    // others it is a member of (ADR-0394).
+    writers: alsoElsewhere(
+      async (accounts, signal) =>
+        (await session.client.writers({ messenger, accounts: [...accounts] }, signal)).items,
+      messenger,
+      askingElsewhere(async () => (await otherConsolesOf(io, session.url)) ?? [], io.now),
+    ),
     ...(kept === undefined ? {} : { kept: new Map(kept) }),
   };
 };
@@ -9176,7 +9207,8 @@ const agentListenUsage = (): string =>
 // ADR-0323): a thread it follows or, with --off, lets go, and a conversation it leaves out of
 // what is gathered for it with --off and follows without, which puts one left out back, each
 // named as a wake's header names it. No word has a conversation heard whole: an account that
-// asks for it is answered with what is so.
+// asks for it is answered with what is so. Another console the account is signed in at is such
+// a place too, `consoles:<host>`: asked what it has for the account, or nothing (ADR-0394).
 // Kept with the account at the console, where its supervisors read it and whichever machine its
 // runner is on takes it with the next heartbeat; with no argument, what it said. The wake source the key begins with says whether the rest names a
 // place, before the console is asked: a name it does not spell is listened to by nobody.
@@ -9223,6 +9255,14 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     listens: [{ ...where, ...(off ? { off: true } : {}) }],
   });
   const taken = "Your runner takes it with its next heartbeat, within half a minute.";
+  if (where.source === CONSOLES) {
+    answer(io, session, found, () =>
+      off
+        ? `Your runner asks the console at ${where.place} nothing more: what waits for you there wakes you no longer, and stays in your notifications there. ${taken}\nHave it asked again: ${lineToRun(`console agent listen ${key}`)}`
+        : `Your runner asks the console at ${where.place} what it has for you, for as long as you are signed in there on its machine: a review or a decision wakes you soon, the rest gathered. ${taken}\nHave it asked nothing: ${lineToRun(`console agent listen ${key} --off`)}`,
+    );
+    return EXIT.ok;
+  }
   if (where.source === "discord") {
     // Discord's own kinds: a bot reads with the token it listens with, so no other is named;
     // a thread is followed by the bot being a member of it, which everyone there sees; and a
@@ -12208,6 +12248,29 @@ function helpPointer(name: string, rest: readonly string[], said: string): strin
 }
 
 /**
+ * The other consoles an agent account is signed in at (ADR-0394), by the sign-ins its own command
+ * keeps here beside the one at `home`, each handed to the console that gave it alone. A folder
+ * that keeps more sign-ins there than the account's, or none, is not known to be its own: none of
+ * what else it keeps is used, and nothing is answered.
+ */
+async function otherConsolesOf(
+  io: CliIo,
+  home: string,
+): Promise<readonly OtherConsole[] | undefined> {
+  const { logins } = (await io.store.load()) ?? EMPTY_CREDENTIALS;
+  const others = logins.filter((login) => login.url !== home);
+  if (others.length > 0 && logins.length - others.length !== 1) {
+    return undefined;
+  }
+  return others.map(({ url, account, since, token }) => ({
+    url,
+    account,
+    since,
+    client: clientOf({ ...io, fetch: answeredWithin(io.fetchApart?.() ?? io.fetch) }, url, token),
+  }));
+}
+
+/**
  * A client of the console at `url`, naming the command on every request (ADR-0025). A redirect
  * is not followed: the token goes to the address the command resolved, and nowhere it is sent on to.
  */
@@ -12656,7 +12719,7 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
   };
   const asOften = askingAgain((input, init) => io.fetch(input, init), kept, sayWait);
   const seeing =
-    (ask: FetchLike): FetchLike =>
+    (ask: FetchLike, seen: ConsoleSeen): FetchLike =>
     async (input, init) => {
       const response = await ask(input, init);
       seen.version = response.headers.get(VERSION_HEADER) ?? seen.version;
@@ -12676,8 +12739,9 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
   const watched: CliIo = {
     ...io,
     consoleVersion: () => seen.version,
-    fetch: seeing(asOne),
-    fetchPatiently: seeing(asOften),
+    fetch: seeing(asOne, seen),
+    fetchPatiently: seeing(asOften, seen),
+    fetchApart: () => seeing(asOne, {}),
     askAgainAt: (address) => kept.named(address),
   };
   try {

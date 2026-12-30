@@ -83,7 +83,7 @@ const DAY_MS = 24 * HOUR_MS;
  * the account's word, since a supervisor may be the writer.
  */
 export type WriterStands =
-  "supervisor" | "member" | "colleague" | "outsider" | "unknown" | "unanswered";
+  "supervisor" | "member" | "colleague" | "elsewhere" | "outsider" | "unknown" | "unanswered";
 
 /** What a messenger's own is in how its source keeps and says what outsiders wrote. */
 export interface OutsiderShape {
@@ -996,7 +996,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       const how = word(writer);
       // Whoever the console can say nothing of is taken as someone outside it where the account
       // said so of its messenger (ADR-0355), and of them by no word of their own.
+      // A member of another console the account is a member of (ADR-0394) wakes at once, within
+      // the bounds outsiders have: that console's word costs turns, and lifts no bound.
+      const elsewhere = stands === "elsewhere";
       const outsider =
+        elsewhere ||
         stands === "outsider" ||
         (stands === "unknown" && how === undefined && word(UNKNOWN_WRITERS) === "gathered");
       const beside = written.beside === true && stands === "unanswered";
@@ -1101,7 +1105,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         how !== "off" &&
         !beside &&
         (!outsider ||
-          ((how === "now" || live) &&
+          ((how === "now" || elsewhere || live) &&
             hourCount(one.hour, minute()) < bounds.hour &&
             dayOf().wakes < bounds.day));
       if (wakes && !outsider) {
@@ -1896,6 +1900,10 @@ function answeredOf(
  * these are nobody's; and two answers where it says nothing. `unknown`: it is told nothing of
  * them, no plugin linking any account of those workspaces, or it knows no such question.
  * `unanswered`: it did not answer in time, or not at all, which says nothing of who wrote.
+ * Where it is told nothing of a workspace, what the other consoles the account is a member of
+ * say counts (ADR-0394): `elsewhere`, a member of one of them, whatever the others say, since a
+ * console knows its own members and nobody else's; `stranger`, of none that is told of the
+ * workspace; and `unasked`, none knows them and one that is told of it did not answer.
  * `accounts` are the writer's, as the source asks of them, every one the same writer: the best
  * answer of them counts, so that a supervisor is one wherever they write. `beside` are asked
  * for whether the console is told of their workspaces alone, and never for who they are. What
@@ -1906,7 +1914,9 @@ export async function consoleStands(
   accounts: readonly WakeAccount[],
   beside: readonly WakeAccount[],
   until: AbortSignal,
-): Promise<"supervisor" | "member" | "stranger" | "unknown" | "unanswered"> {
+): Promise<
+  "supervisor" | "member" | "elsewhere" | "stranger" | "unasked" | "unknown" | "unanswered"
+> {
   const { writers } = askedOnce(host);
   if (writers === undefined || accounts.length === 0) {
     return "unknown";
@@ -1924,6 +1934,8 @@ export async function consoleStands(
     let told = false;
     let member = false;
     let supervisor = false;
+    let elsewhere = false;
+    let unasked = false;
     const memory = memoryOf(host.kept);
     const fresh = (host.now?.() ?? Date.now()) + UNKNOWN_FOR_MS;
     // An account the console answered nothing of is one it is told nothing of.
@@ -1941,6 +1953,11 @@ export async function consoleStands(
       }
       remember(memory.answered, keyOf(one), { answer: one, until: fresh }, ANSWERED_MOST);
       if (one.told !== true) {
+        for (const { member: there } of one.elsewhere ?? []) {
+          told = true;
+          unasked ||= there === undefined;
+          elsewhere ||= theirs.has(keyOf(one)) && typeof there === "object" && there !== null;
+        }
         continue;
       }
       told = true;
@@ -1949,7 +1966,17 @@ export async function consoleStands(
         supervisor ||= one.member.supervisor === true;
       }
     }
-    return supervisor ? "supervisor" : member ? "member" : told ? "stranger" : "unknown";
+    return supervisor
+      ? "supervisor"
+      : member
+        ? "member"
+        : elsewhere
+          ? "elsewhere"
+          : unasked
+            ? "unasked"
+            : told
+              ? "stranger"
+              : "unknown";
   } catch {
     return "unanswered";
   }
@@ -1993,4 +2020,6 @@ export const standsSaid = (stands: WriterStands): string =>
         ? ", a member of your workspace the console knows nobody for"
         : stands === "member"
           ? ", a member of the console"
-          : "";
+          : stands === "elsewhere"
+            ? ", a member of another console of yours"
+            : "";

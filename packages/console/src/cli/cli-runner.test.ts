@@ -1214,6 +1214,8 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(read.map((path) => path.replaceAll("\\", "/"))).toEqual([
       "runner.json",
       "work/runner-state.json",
+      // Up to where it was told what its other consoles have for it (ADR-0394).
+      "work/runner-kept-consoles.json",
     ]);
     const beat = calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body;
     expect(beat).toMatchObject({

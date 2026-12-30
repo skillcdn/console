@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { listenKindOf, listensInOrder } from "./listen-kind.js";
+import { listenKindOf, listensInOrder, OF_CONSOLES } from "./listen-kind.js";
+import { CONSOLES } from "./runner/consoles.js";
 
 describe("what a row of where an account listens is (ADR-0323)", () => {
   it("is a thread's after a colon, followed or let go, whatever the source", () => {
@@ -27,6 +28,13 @@ describe("what a row of where an account listens is (ADR-0323)", () => {
     expect(
       listenKindOf({ source: "discord", place: `1122334455667788990:${place}`, off: true }),
     ).toBe("letGo");
+  });
+
+  it("is a console's under the source of the account's other consoles (ADR-0394)", () => {
+    expect(OF_CONSOLES).toBe(CONSOLES);
+    const row = { source: CONSOLES, place: "console.example.com_8443" };
+    expect(listenKindOf({ ...row, off: false })).toBe("consoleAsked");
+    expect(listenKindOf({ ...row, off: true })).toBe("consoleLeftOut");
   });
 });
 

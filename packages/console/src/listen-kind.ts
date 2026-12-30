@@ -17,13 +17,29 @@ const NAMES_A_THREAD_ALONE: ReadonlySet<string> = new Set(["discord"]);
  * a source that names a thread by its own id too, a row that is one or the other.
  */
 export type ListenKind =
-  "followed" | "letGo" | "conversationFollowed" | "leftOut" | "eitherFollowed" | "eitherLeftOut";
+  | "followed"
+  | "letGo"
+  | "conversationFollowed"
+  | "leftOut"
+  | "eitherFollowed"
+  | "eitherLeftOut"
+  | "consoleAsked"
+  | "consoleLeftOut";
 
-/** What the place of a row is: a thread, a conversation, or, where its source names both by an id alone, one or the other. */
-export type ListenPlace = "thread" | "conversation" | "either";
+/**
+ * What the place of a row is: a thread, a conversation, or, where its source names both by an
+ * id alone, one or the other; and of the source of the account's other consoles, a console.
+ */
+export type ListenPlace = "thread" | "conversation" | "either" | "console";
+
+/** The wake source whose places are consoles (ADR-0394): `CONSOLES` of the runner, which no page loads. */
+export const OF_CONSOLES = "consoles";
 
 /** What the place of a row is, by its source and its name. */
 export function listenPlaceOf(listen: Pick<RestListen, "source" | "place">): ListenPlace {
+  if (listen.source === OF_CONSOLES) {
+    return "console";
+  }
   if (listen.place.includes(":")) {
     return "thread";
   }
@@ -54,6 +70,9 @@ export function listenKindOf(listen: Pick<RestListen, "source" | "place" | "off"
   const place = listenPlaceOf(listen);
   if (place === "thread") {
     return listen.off ? "letGo" : "followed";
+  }
+  if (place === "console") {
+    return listen.off ? "consoleLeftOut" : "consoleAsked";
   }
   if (place === "either") {
     return listen.off ? "eitherLeftOut" : "eitherFollowed";

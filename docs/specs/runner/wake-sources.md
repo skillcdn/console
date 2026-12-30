@@ -3,7 +3,8 @@
 A page of [the runner's specification](../runner.md).
 
 A wake source is a module that raises wakes from outside the console: what is said to the agent at a messenger, and what else is written where it is a member, gathered.
-The account's settings name the ones a runner keeps beside the console's own stream (`wake`, as `["console", "slack"]`, [An agent account's settings](settings.md)), which the runner listens to itself:
+The account's settings name the ones a runner keeps beside the console's own stream (`wake`, as `["console", "slack"]`, [An agent account's settings](settings.md)), which the runner listens to itself.
+One more is the runner's own and in nobody's settings, `consoles`: what the other consoles the account is a member of have for it ([Another console an account is a member of](other-consoles.md)).
 
 ```ts
 interface WakeSource {

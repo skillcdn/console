@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GATHERED_UNLESS_SAID, SHIPPED_DRIVERS, SHIPPED_WAKE_SOURCES } from "../agent-settings.js";
 import { DEFAULT_RUNNER_CONFIG } from "./config.js";
+import { CONSOLES } from "./consoles.js";
 import { OUTSIDERS_A_DAY, OUTSIDERS_AN_HOUR, OUTSIDERS_EVERY_MS } from "./messenger-outsiders.js";
 import { GATHER_EVERY_MS } from "./messenger-queue.js";
 import { ownRunnerModules } from "./modules.js";
@@ -10,7 +11,7 @@ import { ownRunnerModules } from "./modules.js";
 describe("the package's modules of the runner", () => {
   const modules = ownRunnerModules({ user: "mira" });
 
-  it("are the drivers of three products, the console's own source of wakes and two messengers', and the OS account as the boundary", () => {
+  it("are the drivers of three products, the console's own source of wakes, the other consoles' and two messengers', and the OS account as the boundary", () => {
     expect(modules.drivers.names()).toEqual([
       "acp",
       "claude",
@@ -18,7 +19,7 @@ describe("the package's modules of the runner", () => {
       "codex",
       "codex-cloud",
     ]);
-    expect(modules.wakeSources.names()).toEqual(["console", "discord", "slack"]);
+    expect(modules.wakeSources.names()).toEqual(["console", "consoles", "discord", "slack"]);
     expect(modules.boundaries.names()).toEqual(["os-user"]);
     expect(modules.boundaries.get("os-user")?.user()).toBe("mira");
   });
@@ -26,7 +27,8 @@ describe("the package's modules of the runner", () => {
   it("are what a page offers of them, with what a source goes by where the settings say nothing (ADR-0385)", () => {
     expect([...SHIPPED_DRIVERS].sort()).toEqual([...modules.drivers.names()].sort());
     expect(SHIPPED_DRIVERS[0]).toBe(DEFAULT_RUNNER_CONFIG.driver);
-    expect(["console", ...SHIPPED_WAKE_SOURCES].sort()).toEqual(
+    // Two are nobody's to name: the console's own stream, and the other consoles (ADR-0394).
+    expect(["console", CONSOLES, ...SHIPPED_WAKE_SOURCES].sort()).toEqual(
       [...modules.wakeSources.names()].sort(),
     );
     const minutes = (ms: number) => ms / 60_000;

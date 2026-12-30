@@ -3687,6 +3687,8 @@ export const en = {
           signals: "Signals",
           delivered: (delivered: number, latest: number) => `${delivered} of ${latest} delivered`,
           sources: "Wake sources",
+          // A source whose own name says less than what it asks; any other goes by its name.
+          sourceNames: { consoles: "Other consoles" } as Readonly<Record<string, string>>,
           sourceStates: { connected: "connected", waiting: "waiting", failing: "failing" },
           // What people outside the console wrote to the account at a source in a day
           // (ADR-0354): how many messages, in how many wakes, and what stands beside them.
@@ -3776,6 +3778,8 @@ export const en = {
             // Where a source names a thread by its own id as it names a conversation, as
             // Discord's does: the console keeps the name and cannot tell which the row is.
             either: "Conversation or thread",
+            // Another console the account is signed in at (ADR-0394).
+            console: "Console",
           },
         },
         // What the account wakes itself for again and again (ADR-0397). How a time went is what
