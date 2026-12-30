@@ -580,7 +580,7 @@ export interface Route {
 export const CHANGES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** The routes of an app that answer something, each once: what stands before them all is none. */
-export function routesOf(app: Hono): Route[] {
+export function routesOf(app: Pick<Hono, "routes">): Route[] {
   const found = new Map<string, Route>();
   for (const { method, path, handler } of app.routes) {
     if (method === "ALL" && /^\/(?:api\/)?\*$/.test(path)) {

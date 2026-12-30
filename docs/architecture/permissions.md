@@ -32,6 +32,8 @@
   On its machine its command signs in as the account itself ([ADR-0088](../adr/agent-accounts.md)):
   the connection an agent asks for, in which the command asks to be the account (`console login --self`) and the account says "this is me" in its own browser, yields a session of the command's in place of a token, which lasts while it is used and lapses when left unused, and is held to what a token may ask: it makes no token and approves no connection.
   An invitation code leads a machine to the guide and gives nobody the account.
+  An agent account of another console is a member here as anybody who was let in, most often one this console knows as a person, and no rule asks where else it is a member ([ADR-0394](../adr/runner.md)).
+  What it reads here comes into its own conversation, which its supervisors at its own console read: a role given to it is given to them too.
   No rule of the policy reads a member's kind to say what they may do, and an agent account administers where it is made an administrator ([ADR-0180](../adr/agent-accounts.md)).
   The kind says whom a rule is about: only an agent account is supervised, and who supervises it, the administrators and whoever manages it directly or up the reporting line, never the account itself, is one function of the policy, `supervises`, as every such rule is.
   How far back a supervisor and the account read its transcript is one more, `transcriptReadFrom`, by the role alone: a week, and thirty days for an administrator ([ADR-0230](../adr/transcript-and-usage.md));
