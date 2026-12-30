@@ -792,7 +792,8 @@ describe("a sign-in a product writes anew", () => {
     expect(asked).toEqual([]);
     await at.sends.recover("north", at.signIns.keeper);
     expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 2));
-    expect(inside(dir)).toEqual([]);
+    // The other's call is over before its own folder is away.
+    await expect.poll(() => inside(dir)).toEqual([]);
   });
 });
 
