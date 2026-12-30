@@ -576,6 +576,39 @@ describe("an account whose settings say that it runs at the console", () => {
     expect(threadsOf("noor").flat().join("\n").split("Once it is mended.")).toHaveLength(2);
   });
 
+  it("is not begun with once its run was asked to end while what its machine left is looked for", async () => {
+    signIns.link(accountOf("mira"));
+    await set("mira", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
+    const found: ProductFound = {
+      ok: true,
+      command: "/products/codex",
+      version: "0.180.0-alpha.5.1",
+    };
+    let finds = 0;
+    let over = false;
+    const one = await process_({
+      products: {
+        find: async () => {
+          finds += 1;
+          if (finds === 2) {
+            // The run goes on from here to the database, and is asked to end before that answers.
+            setImmediate(async () => {
+              await one.accounts.close(false);
+              over = true;
+            });
+          }
+          return found;
+        },
+        still: async () => true,
+        close: () => undefined,
+      },
+    });
+    await one.accounts.look(ALL);
+    await expect.poll(() => over, within).toBe(true);
+    expect(one.accounts.running()).toBe(0);
+    expect(await runnerSessions("mira")).toEqual([]);
+  });
+
   it("is signed in as itself for the run alone: no list of its sessions holds that one", async () => {
     signIns.link(accountOf("mira"));
     const mira = await h.signIn("carol");

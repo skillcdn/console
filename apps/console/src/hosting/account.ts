@@ -302,6 +302,10 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
         }
         state = written;
       }
+      // Asked to end since the last look: a runner begun from here on would never hear of it.
+      if (stopping) {
+        break;
+      }
       const config = runnerConfigOf(DEFAULT_RUNNER_CONFIG, read.settings);
       const of: SendAccount = { personId, workspace: place.key, driver };
       const line = (text: string): void => logger.info({ account: personId }, text);
