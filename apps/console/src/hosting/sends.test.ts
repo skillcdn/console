@@ -173,7 +173,7 @@ describe("a call at the console", () => {
     }
     // Each account in its turn: no two calls of one held its sign-in at once.
     expect(inside(dir)).toEqual([]);
-    expect(ACCOUNTS.some((account) => at.sends.busy(account.personId))).toBe(false);
+    expect(ACCOUNTS.some((account) => at.sends.busy(account))).toBe(false);
     // No line of the log says anything of a sign-in.
     expect(at.lines.join("\n")).not.toContain("invented");
   });
@@ -225,7 +225,32 @@ describe("a call at the console", () => {
     await expect.poll(() => under.length).toBe(2);
     under[1]?.exits(0);
     await third;
-    await expect.poll(() => at.sends.busy(ONE.personId)).toBe(false);
+    await expect.poll(() => at.sends.busy(ONE)).toBe(false);
+  });
+
+  it("waits for no account of the same id in another workspace, whose own calls are none of its own", async () => {
+    // A console taken in as a workspace brings its rows as they were: one id stands in two.
+    const there: SendAccount = { ...ONE, workspace: "south" };
+    const under: ReturnType<typeof fakeChild>[] = [];
+    const at = sendsAt(folderOf(), (_handed, child) => void under.push(child));
+    await at.sends.begin();
+    const begin = (account: SendAccount) => {
+      at.signIns.link(account);
+      return send(at.sends.spawnFor(account, at.signIns.keeper), account);
+    };
+    const first = begin(ONE);
+    await expect.poll(() => under.length).toBe(1);
+    expect([ONE, there].map((account) => at.sends.busy(account))).toEqual([true, false]);
+    const second = begin(there);
+    // A turn of the first lasts as long as it likes: the other's is started beside it.
+    await expect.poll(() => under.length).toBe(2);
+    under[1]?.exits(0);
+    await second;
+    await expect.poll(() => at.sends.busy(there)).toBe(false);
+    expect(at.sends.busy(ONE)).toBe(true);
+    under[0]?.exits(0);
+    await first;
+    await expect.poll(() => at.sends.busy(ONE)).toBe(false);
   });
 
   it("starts nothing for an account with no sign-in, or whose sign-in is another's to open by now", async () => {
@@ -244,7 +269,7 @@ describe("a call at the console", () => {
     });
     expect(at.lines.join("\n")).toContain("Failed query");
     expect(at.calls).toEqual([]);
-    expect(at.sends.busy(ONE.personId)).toBe(false);
+    expect(at.sends.busy(ONE)).toBe(false);
   });
 
   it("gives its place up where its folder cannot be made, and says nothing of where that is", async () => {
@@ -258,7 +283,7 @@ describe("a call at the console", () => {
     const { end } = await send(spawn, ONE);
     expect(end).toMatchObject({ code: null, error: "the folder of the call could not be made" });
     expect(at.calls).toEqual([]);
-    expect(at.sends.busy(ONE.personId)).toBe(false);
+    expect(at.sends.busy(ONE)).toBe(false);
     mkdirSync(dir);
     expect((await send(spawn, ONE)).end.code).toBe(0);
     await at.sends.close();

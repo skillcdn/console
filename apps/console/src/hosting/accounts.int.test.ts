@@ -17,9 +17,9 @@ import {
 import { ownRunnerModules } from "@skillcdn/console/runner";
 import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "../db/client.js";
-import { sayRole } from "../db/queries/hosting.js";
+import { hostedAccounts, sayRole } from "../db/queries/hosting.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { agentHosted, agentRunners, sessions } from "../db/schema.js";
 import { apiOf, boardOf, errorOf } from "../testing/api.js";
@@ -312,7 +312,23 @@ describe("an account whose settings say that it runs at the console", () => {
     const one = await process_();
     await one.accounts.look(ALL);
     await expect.poll(async () => (await agentOf("noor")).runner?.delivered, within).toBe(1);
-    await expect.poll(() => one.host.sends.busy(idOf("noor")), within).toBe(false);
+    await expect.poll(() => one.host.sends.busy(accountOf("noor")), within).toBe(false);
+    // One whose call is under way still is not let go of, however quiet the workspace is; the
+    // call of an account of the same id in another workspace is none of its own.
+    const calling = vi.spyOn(one.host.sends, "busy");
+    calling.mockImplementation(
+      ({ workspace, personId }) => workspace === "console" && personId === idOf("noor"),
+    );
+    const waitsForNothing = async () => {
+      const row = (await hostedAccounts(h.database)).find((of) => of.person.id === idOf("noor"));
+      return row !== undefined && !row.waiting && !row.unfinished && row.wake.length === 0;
+    };
+    await expect.poll(waitsForNothing, within).toBe(true);
+    const letGo = () =>
+      lines.filter((line) => line.includes("is let go of") && line.includes(idOf("noor"))).length;
+    await one.accounts.look(QUIET);
+    expect(letGo()).toBe(0);
+    calling.mockImplementation(({ workspace }) => workspace !== "console");
     await expect
       .poll(async () => {
         await one.accounts.look(QUIET);

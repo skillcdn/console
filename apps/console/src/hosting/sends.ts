@@ -29,6 +29,15 @@ export interface SendAccount {
   readonly driver: HostedDriver;
 }
 
+/** An account, as a process that runs several workspaces' tells it from every other. */
+export type AccountOf = Pick<SendAccount, "workspace" | "personId">;
+
+/**
+ * What the process keeps of an account, it keeps under this: an id alone is a row's, and a
+ * console taken in brings its rows as they were, so that two workspaces may hold one id.
+ */
+const keyOf = ({ workspace, personId }: AccountOf): string => JSON.stringify([workspace, personId]);
+
 /** A sign-in opened for one call: the files of the product's home, and which writing of it they are. */
 export interface OpenedSignIn {
   readonly version: number;
@@ -126,7 +135,7 @@ export interface Sends {
   /** Folders for what a message carries, a picture say, each its call's own. */
   scratch(): Promise<Scratch>;
   /** Whether a call that hands something over is under way for the account, or waits for its place. */
-  busy(personId: string): boolean;
+  busy(account: AccountOf): boolean;
   /** Takes stock of what calls that were cut left behind: before the first call. */
   begin(): Promise<void>;
   /**
@@ -229,8 +238,9 @@ export function createSends(options: SendsOptions): Sends {
   const { dir, logger, places } = options;
   /** The calls under way, each with what ends it and when it is put away. */
   const calls = new Map<symbol, { readonly child: Child; readonly away: Promise<void> }>();
-  /** For each account, the end of every call so far that opens its sign-in. */
+  /** For each account (`keyOf`), the end of every call so far that opens its sign-in. */
   const lanes = new Map<string, Promise<void>>();
+  /** How many calls of each account are under way, or wait for their place. */
   const working = new Map<string, number>();
   const asked = new Map<string, Promise<{ lines: string[]; errors: string; end: End }>>();
   /** The folders of calls that ended before their sign-in could be kept: of a process that was cut, and of this one. */
@@ -414,20 +424,21 @@ export function createSends(options: SendsOptions): Sends {
     long: boolean,
   ): Child => {
     const id = Symbol(account.personId);
-    const before = lanes.get(account.personId) ?? Promise.resolve();
+    const its = keyOf(account);
+    const before = lanes.get(its) ?? Promise.resolve();
     let done = (): void => undefined;
     const away = new Promise<void>((resolve) => {
       done = resolve;
     });
     // Of this one and of all before it: one given up while it waited lets nobody past the one it waited for.
     const all = before.then(() => away);
-    lanes.set(account.personId, all);
+    lanes.set(its, all);
     void all.then(() => {
-      if (lanes.get(account.personId) === all) {
-        lanes.delete(account.personId);
+      if (lanes.get(its) === all) {
+        lanes.delete(its);
       }
     });
-    working.set(account.personId, (working.get(account.personId) ?? 0) + 1);
+    working.set(its, (working.get(its) ?? 0) + 1);
     let release: (() => void) | undefined;
     let folder: string | undefined;
     /** What the product wrote anew that could not be kept as the call ended. */
@@ -439,11 +450,11 @@ export function createSends(options: SendsOptions): Sends {
         await removed(folder);
       }
       release?.();
-      const others = (working.get(account.personId) ?? 1) - 1;
+      const others = (working.get(its) ?? 1) - 1;
       if (others === 0) {
-        working.delete(account.personId);
+        working.delete(its);
       } else {
-        working.set(account.personId, others);
+        working.set(its, others);
       }
       calls.delete(id);
       done();
@@ -468,7 +479,7 @@ export function createSends(options: SendsOptions): Sends {
         go();
         const opened = await saying("the account's sign-in could not be read", async () => {
           for (const [path, whose] of left) {
-            if (whose.workspace === account.workspace && whose.personId === account.personId) {
+            if (keyOf(whose) === its) {
               await takeUp(path, whose, keeper);
             }
           }
@@ -591,7 +602,7 @@ export function createSends(options: SendsOptions): Sends {
       };
     },
 
-    busy: (personId) => working.has(personId),
+    busy: (account) => working.has(keyOf(account)),
 
     async begin() {
       await mkdir(dir, { recursive: true, mode: 0o700 });

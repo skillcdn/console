@@ -144,7 +144,11 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
       const run = runs.get(id);
       const why = inTheWay(row, signedIn);
       const wanted =
-        all || row.waiting || row.unfinished || row.wake.length > 0 || host.sends.busy(id);
+        all ||
+        row.waiting ||
+        row.unfinished ||
+        row.wake.length > 0 ||
+        host.sends.busy({ workspace: place.key, personId: id });
       if (run !== undefined) {
         if (why !== undefined || !wanted) {
           logger.info({ account: id, why }, "an account at the console is let go of");
