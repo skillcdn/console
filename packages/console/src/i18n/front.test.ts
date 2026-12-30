@@ -68,6 +68,25 @@ describe("the front door's words", () => {
     expect(said.filter((text) => another.test(text))).toEqual([]);
   });
 
+  it("are those of a workspace's own pages where these too ask for a login, or say one", () => {
+    const { members } = ko.projects;
+    const { form } = ko.agents.accounts;
+    const ofALogin = [
+      ko.errors["listing.exists"],
+      ko.errors["listing.not_found"],
+      members.addByLoginAria,
+      members.login,
+      members.addByLogin,
+      form.login,
+      // A login by itself, and none of the words for signing in beside it.
+      form.member.warning("미라", "mira"),
+      ko.people.eraseAsk("미라").replace(/로그인 세션[\s\S]*/, ""),
+    ];
+    expect(
+      ofALogin.filter((text) => !/로그인 아이디/.test(text) || /로그인(?! 아이디)/.test(text)),
+    ).toEqual([]);
+  });
+
   it("have no act of the record in one language alone", () => {
     expect(Object.keys(frontKo.record.acts)).toEqual(Object.keys(frontEn.record.acts));
     expect(Object.keys(frontKo.record.details)).toEqual(Object.keys(frontEn.record.details));
