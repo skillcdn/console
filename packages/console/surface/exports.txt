@@ -320,6 +320,7 @@ entry ./api
 ./api TURN_ENDS
 ./api TURN_OVER_LINES
 ./api TURN_UNHEARD_LINES
+./api TURN_UNKNOWNS
 ./api UNKNOWN_WRITERS
 ./api USAGE_KEPT_MS
 ./api USAGE_LIMIT_WINDOW_MS
@@ -1147,6 +1148,7 @@ entry ./api
 ./api type TranscriptKind
 ./api type TranscriptPictureType
 ./api type TurnEnd
+./api type TurnUnknown
 ./api type TurnWaker
 ./api type UsageReading
 ./api type Version

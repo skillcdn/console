@@ -1,6 +1,7 @@
 import {
   RUNNER_SOURCE,
   type RunnerWake,
+  type ToolCallsSaid,
   type TranscriptKind,
   type TurnEnd,
 } from "@skillcdn/console/api";
@@ -18,6 +19,8 @@ import { cutEnd, subagentsAfter, type WorkingSubagent } from "./transcript-work.
 export interface TurnSession {
   readonly id: string;
   readonly ended: boolean;
+  /** What its driver knows of its product's tool calls, where it does not say each as it comes (ADR-0391). */
+  readonly toolCalls?: ToolCallsSaid | undefined;
 }
 
 /** A signal as an event of the transcript names it, beside its words, which are not read. */
@@ -55,6 +58,8 @@ export interface TurnEvent {
   readonly unread: boolean;
   /** A `status` that says a turn completed, and what that turn cost where the product counted it. */
   readonly completed: boolean;
+  /** A line that lets the turn go, nobody having heard how it ended (ADR-0391). */
+  readonly unheard: boolean;
   readonly read: number | undefined;
   readonly cached: number | undefined;
   readonly written: number | undefined;
@@ -71,10 +76,13 @@ export interface ReadTurn {
   readonly begun: Date;
   last: Date;
   readonly received: Date;
-  how: TurnEnd;
+  /** `unheard` where the turn was let go with nobody having heard how it ended (ADR-0391). */
+  how: TurnEnd | "unheard";
   readonly woke: TurnSignal[];
+  /** The calls that were heard of; `known` says whether each is all there were (ADR-0391). */
   tools: number;
   subagentTools: number;
+  known: { readonly tools: boolean; readonly subagentTools: boolean };
   read: number | undefined;
   cached: number | undefined;
   written: number | undefined;
@@ -181,6 +189,29 @@ export interface TurnsMidway {
   readonly running: readonly string[];
 }
 
+/** Every call was heard of. */
+const HEARD = { tools: true, subagentTools: true } as const;
+
+/**
+ * Whether the calls heard of in a turn are all there were (ADR-0391). A product that tells none
+ * leaves both not known. One whose session reports a turn with its end says the turn's own calls
+ * there, so they are known of a turn that completed, and of one under way as far as it reported;
+ * of the calls of a sub-agent it says nothing, so they are known where the turn started none.
+ */
+const knownOf = (
+  toolCalls: ToolCallsSaid | undefined,
+  turn: Pick<ReadTurn, "how" | "tools">,
+  started: boolean,
+): ReadTurn["known"] => {
+  if (toolCalls === undefined) {
+    return turn.how === "unheard" ? { tools: false, subagentTools: false } : HEARD;
+  }
+  const tools =
+    toolCalls === "reported" &&
+    (turn.how === "completed" || (turn.how === "under_way" && turn.tools > 0));
+  return { tools, subagentTools: tools && !started };
+};
+
 /** A turn that is not read, which what a read counts to one before it is counted to. */
 const EARLIER: Omit<ReadTurn, "woke" | "subagentsAfter"> = {
   session: "",
@@ -191,6 +222,7 @@ const EARLIER: Omit<ReadTurn, "woke" | "subagentsAfter"> = {
   how: "completed",
   tools: 0,
   subagentTools: 0,
+  known: HEARD,
   read: undefined,
   cached: undefined,
   written: undefined,
@@ -216,8 +248,11 @@ export function readTurns(
   midway?: TurnsMidway,
 ): ReadTurn[] {
   const turns: ReadTurn[] = [];
+  /** The turns a sub-agent was started in, as their calls say. */
+  const starters = new Set<ReadTurn>();
   for (const [index, { session, events, after, beyond }] of sessions.entries()) {
     let open: ReadTurn | undefined;
+    const first = turns.length;
     // An error of the product's own under way: a turn that says no completion ends with it.
     let failed = false;
     // The turn each tool call was made in, by its id: a sub-agent's calls are counted to it.
@@ -299,6 +334,7 @@ export function readTurns(
           woke: [],
           tools: 0,
           subagentTools: 0,
+          known: HEARD,
           read: undefined,
           cached: undefined,
           written: undefined,
@@ -321,6 +357,15 @@ export function readTurns(
         ended = open;
         open = undefined;
         failed = false;
+      }
+      // Let go with nobody having heard how it ended: it is over with the last that was heard
+      // of it, and the line, written once its runner had waited, is no word of when that was.
+      if (own && event.unheard && open !== undefined) {
+        open.how = "unheard";
+        close(open);
+        open = undefined;
+        failed = false;
+        continue;
       }
       // What an error ended is over with the last that was heard of it: a word of its runner's
       // behind that, its session's end hours after a usage limit say, is none of it.
@@ -346,6 +391,9 @@ export function readTurns(
             turn.tools += 1;
           } else {
             turn.subagentTools += 1;
+          }
+          if (event.starts) {
+            starters.add(turn);
           }
           if (event.call !== undefined) {
             calls.set(event.call, turn);
@@ -375,6 +423,9 @@ export function readTurns(
       for (const event of beyond ?? []) {
         ranOn(event);
       }
+    }
+    for (const turn of turns.slice(first)) {
+      turn.known = knownOf(session.toolCalls, turn, starters.has(turn));
     }
     for (const event of after ?? []) {
       const turn = event.kind === "tool_call" ? calls.get(event.parent ?? "") : undefined;

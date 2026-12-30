@@ -12,6 +12,7 @@ import {
   SIGNAL_SOURCES,
   type SignalSender,
   type SignalSource,
+  type TurnUnknown,
 } from "./vocabulary.js";
 
 // An agent account's turns as its page counts them (ADR-0236): the turns of a stretch, read a
@@ -150,16 +151,53 @@ export function contextOf(conversation: RestAgentConversation | null): number | 
   return conversation?.last?.context ?? undefined;
 }
 
-/** Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of it. */
-export const calledNoTool = (turn: Pick<RestAgentTurn, "tools" | "subagentTools">): boolean =>
-  turn.tools + turn.subagentTools === 0;
+type TurnCalls = Pick<RestAgentTurn, "tools" | "subagentTools" | "unknown">;
 
-/** What a number of turns came to: how many, how many called no tool, and the tokens of those the product counted. */
+/** Whether a turn's record says that this of it is not known (ADR-0391). */
+const isUnknown = (turn: Pick<RestAgentTurn, "unknown">, what: TurnUnknown): boolean =>
+  turn.unknown?.includes(what) === true;
+
+/** The tools a turn called by itself; nothing where they are not known, or not all of them. */
+export const callsOf = (turn: TurnCalls): number | undefined =>
+  isUnknown(turn, "tools") ? undefined : turn.tools;
+
+/** The tools a turn's sub-agents called; nothing where they are not known, or not all of them. */
+export const subagentCallsOf = (turn: TurnCalls): number | undefined =>
+  isUnknown(turn, "subagentTools") ? undefined : turn.subagentTools;
+
+/** Whether nobody heard how a turn ended: it is over, and how long it took is not known. */
+export const endedUnheard = (turn: Pick<RestAgentTurn, "unknown">): boolean =>
+  isUnknown(turn, "end");
+
+/**
+ * Whether a turn called no tool, by itself or through a sub-agent: a turn that asked nothing of
+ * it. Nothing where that is not known (ADR-0391), which is no turn that called none: one call
+ * that was heard of tells it all the same, whatever else was not.
+ */
+export const calledNoTool = (turn: TurnCalls): boolean | undefined =>
+  turn.tools + turn.subagentTools > 0
+    ? false
+    : callsOf(turn) === undefined || subagentCallsOf(turn) === undefined
+      ? undefined
+      : true;
+
+/**
+ * What a number of turns came to: how many, how many called no tool, and the tokens of those
+ * the product counted. What is not known of a turn is in no sum, and each sum is said with how
+ * many turns it is of (ADR-0391).
+ */
 export interface TurnSums {
   readonly turns: number;
   readonly idle: number;
-  readonly tools: number;
-  readonly subagentTools: number;
+  /** The turns of which it is known whether they called a tool: what `idle` is of. */
+  readonly toolsKnown: number;
+  /** The turns whose calls are not known, or not all of them, their sub-agents' among them. */
+  readonly callsNotKnown: number;
+  /** What the turns called whose calls are known; nothing where none's are. */
+  readonly tools: number | undefined;
+  readonly subagentTools: number | undefined;
+  /** The turns whose end nobody heard: how long they took is not known. */
+  readonly unheard: number;
   /** The turns the product counted, and what they read; nothing where it counted none. */
   readonly counted: number;
   readonly read: number | undefined;
@@ -194,8 +232,11 @@ export function partlySaid(
 
 export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
   let idle = 0;
-  let tools = 0;
-  let subagentTools = 0;
+  let toolsKnown = 0;
+  let callsNotKnown = 0;
+  let tools: number | undefined;
+  let subagentTools: number | undefined;
+  let unheard = 0;
   let counted = 0;
   let read = 0;
   let saidWritten = 0;
@@ -205,9 +246,15 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
   let cachedOf = 0;
   let cached = 0;
   for (const turn of turns) {
-    idle += calledNoTool(turn) ? 1 : 0;
-    tools += turn.tools;
-    subagentTools += turn.subagentTools;
+    const none = calledNoTool(turn);
+    toolsKnown += none === undefined ? 0 : 1;
+    const own = callsOf(turn);
+    const others = subagentCallsOf(turn);
+    callsNotKnown += own === undefined || others === undefined ? 1 : 0;
+    idle += none === true ? 1 : 0;
+    tools = own === undefined ? tools : (tools ?? 0) + own;
+    subagentTools = others === undefined ? subagentTools : (subagentTools ?? 0) + others;
+    unheard += endedUnheard(turn) ? 1 : 0;
     if (turn.read !== null) {
       counted += 1;
       read += turn.read;
@@ -225,8 +272,12 @@ export function turnSums(turns: readonly RestAgentTurn[]): TurnSums {
   return {
     turns: turns.length,
     idle,
-    tools,
-    subagentTools,
+    toolsKnown,
+    callsNotKnown,
+    // Of no turn at all they are nought, and not unknown.
+    tools: turns.length === 0 ? 0 : tools,
+    subagentTools: turns.length === 0 ? 0 : subagentTools,
+    unheard,
     counted,
     read: counted === 0 ? undefined : read,
     written: saidWritten === 0 ? undefined : written,
@@ -268,17 +319,28 @@ export function wakerShares(
   return [...shown, { waker: "other", turns: rest.reduce((sum, one) => sum + one.turns, 0) }];
 }
 
+/** The turns of a stretch by the step each began in, under the step's key. */
+function turnsBySteps(
+  turns: readonly RestAgentTurn[],
+  period: TurnPeriod,
+): ReadonlyMap<string, readonly RestAgentTurn[]> {
+  const keyOf = period === "day" ? hourOf : dayOf;
+  const byStep = new Map<string, RestAgentTurn[]>();
+  for (const turn of turns) {
+    const key = keyOf(new Date(turn.begun));
+    byStep.set(key, [...(byStep.get(key) ?? []), turn]);
+  }
+  return byStep;
+}
+
 export function turnFigures(
   turns: readonly RestAgentTurn[],
   period: TurnPeriod,
   now: Date,
 ): TurnFigures {
-  const keyOf = period === "day" ? hourOf : dayOf;
-  const byStep = new Map<string, RestAgentTurn[]>();
+  const byStep = turnsBySteps(turns, period);
   const wakers = new Map<TurnWaker, RestAgentTurn[]>();
   for (const turn of turns) {
-    const key = keyOf(new Date(turn.begun));
-    byStep.set(key, [...(byStep.get(key) ?? []), turn]);
     const waker = wakerOf(turn);
     wakers.set(waker, [...(wakers.get(waker) ?? []), turn]);
   }
@@ -330,12 +392,12 @@ export const turnUntil = (
 
 /** How long an account was at work over a stretch, and of how much of it. */
 export interface WorkedTime {
-  /** In milliseconds. */
-  readonly worked: number;
+  /** In milliseconds; nothing where nobody heard any of the turns end (ADR-0391). */
+  readonly worked: number | undefined;
   /** Of the time that passed since the figures begin, nights and all, from 0 to 1. */
-  readonly share: number;
-  /** Step by step, in milliseconds, as `turnSteps` has them. */
-  readonly steps: readonly number[];
+  readonly share: number | undefined;
+  /** Step by step, in milliseconds, as `turnSteps` has them, and nothing for one whose turns nobody heard end. */
+  readonly steps: readonly (number | undefined)[];
 }
 
 /**
@@ -343,7 +405,8 @@ export interface WorkedTime {
  * sub-agent went on past the turn that started it, each moment once however many ran in it. It
  * is out of the time since the stretch began, or since the figures do where they begin later:
  * where the reader reads less far back (`since`), or where there were more turns than the page
- * reads (`cut`). What the newest turn has at work counts up to `goesOnTo`, where it goes on.
+ * reads (`cut`). What the newest turn has at work counts up to `goesOnTo`, where it goes on. A
+ * turn whose end nobody heard adds nothing: how long it took is not known (ADR-0391).
  */
 export function workedTime(
   read: Pick<TurnsRead, "items" | "since" | "cut">,
@@ -364,7 +427,7 @@ export function workedTime(
       : [[Date.parse(newest.subagentsAfter?.at(-1)?.from ?? newest.last), goesOnTo] as const];
   const spans = read.items
     .flatMap((turn) => [
-      [Date.parse(turn.begun), turnUntil(turn, goesOnTo)] as const,
+      ...(endedUnheard(turn) ? [] : [[Date.parse(turn.begun), turnUntil(turn, goesOnTo)] as const]),
       ...(turn.subagentsAfter ?? []).map(
         (after) => [Date.parse(after.from), Date.parse(after.to)] as const,
       ),
@@ -390,7 +453,18 @@ export function workedTime(
     done = Math.max(done, to);
   }
   const sum = worked.reduce((whole, one) => whole + one, 0);
-  return { worked: sum, share: end > start ? sum / (end - start) : 0, steps: worked };
+  // Nought is said of turns that were heard to take none, and of no turn at all.
+  const lost = (turns: readonly RestAgentTurn[], time: number): boolean =>
+    time === 0 && turns.length > 0 && turns.every(endedUnheard);
+  const inSteps = turnsBySteps(read.items, period);
+  const known = !lost(read.items, sum);
+  return {
+    worked: known ? sum : undefined,
+    share: known ? (end > start ? sum / (end - start) : 0) : undefined,
+    steps: worked.map((time, step) =>
+      lost(inSteps.get(steps[step]?.key ?? "") ?? [], time) ? undefined : time,
+    ),
+  };
 }
 
 /** The turns of one day, the newest first, and what they came to. */

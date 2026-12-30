@@ -407,6 +407,34 @@ describe("a chart over time", () => {
     expect(html).toContain('<div class="sc-chart-points">');
   });
 
+  it("draws a series in the colour that is named for it, and in the neutral what is told apart by none", () => {
+    const series = [
+      { name: "Known", values: [3, 1] },
+      { name: "Not known", values: [1, 2], series: -1 },
+      { name: "Late", values: [1, 1] },
+    ];
+    for (const more of [{ stacked: true }, {}, { kind: "line" as const }]) {
+      const html = drawn(
+        <Chart
+          title="Turns by day"
+          language="en"
+          points={["Mon", "Tue"]}
+          series={series}
+          {...more}
+        />,
+      );
+      // In the legend, in the drawing and in each point's tooltip alike.
+      expect(html).toMatch(/sc-series-rest"[^>]*><\/span><span class="sc-legend-name">Not known/);
+      expect(html).toMatch(
+        /sc-legend-key[^"]* sc-series-rest"><\/span><span class="sc-legend-name">Not known/,
+      );
+      expect(html).toMatch(/<(svg|g) class="(sc-chart-column )?sc-series-rest"/);
+      // The place of the others among the series is what it was.
+      expect(html).not.toContain("sc-series-2");
+      expect(html).toMatch(/sc-series-3"[^>]*><\/span><span class="sc-legend-name">Late/);
+    }
+  });
+
   it("says its figures to a reader who cannot see it, as a table, and hides the drawing from them", () => {
     const html = drawn(
       <Chart

@@ -103,14 +103,14 @@ Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessio
 ## ADR-0391: A count a product did not say is not known, and is never written as zero
 
 What is known of a turn is what its product says of it: what it read, which tools it called, when it ended, how much of a window is used, where its conversation can be read.
-What it does not say, its driver says none of and the runner writes without; a `read` of nothing is left out as well, since a turn that completed read its conversation at least once.
-A driver says what it knows of the tools (`tools`), and a page and the command say "not known" in the place of what nobody said.
+What it does not say, its driver says none of and the runner writes without; a `read` of nothing is left out as well, since a turn that completed read its conversation.
+A driver says what it knows of the tools (`tools`), and a turn says in a field of its own what of it is not known (`unknown`), beside figures that stay numbers for a command of before.
+A page and the command say "not known" in the figure's place, a sum leaves it out and says of how many turns it is, and no turn counts among those that called no tool because nobody said whether it did.
 What a session at the product's reports of its turn (ADR-0383) is read the same way: the account's own command makes the report there, and it is no signal, a new kind of which a command of before cannot read.
 The console takes the account's secrets out of a report before it keeps it, apart and until the runner read it, and whatever signs in to the console with them, by its shape: no row holds one in the clear.
 Why: a zero is a number, and a sum that takes it says that an account's work cost less than it did; a product that works on a provider's machine prints a count of nothing for every turn.
-Rejected: zero where nothing was said; an estimate from the length of what was said, which is no count of the product's; a dash or an empty place on a page, which reads as nothing to say; an average over the turns that were counted, shown as the average of all.
-Rejected for the report: a signal of its own kind; the report sealed and sent on as it came; the secrets taken out where the product works, which reads the whole store at every turn's end, each reading noted.
-Open: how a turn's tool calls, its end and the sums over them say it.
+Rejected: zero where nothing was said; `null` in the counts and a word more of `how`, which a command of before refuses; an estimate from the words; a dash, which reads as nothing to say.
+Rejected for the report: a signal of its own kind; the secrets taken out where the product works, which reads the whole store at every turn's end.
 Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver"; [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessions and the transcript".
 
 ## ADR-0150, ADR-0232: A runner waits out its product's usage limit, said with its window, and tells its agent before it

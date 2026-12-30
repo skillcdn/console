@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import process from "node:process";
+import { TURN_UNHEARD_LINES } from "@skillcdn/console/api";
 import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../client.js";
@@ -288,6 +289,31 @@ describe("a page of turns that are not like others", () => {
       Array.from({ length: 30 }, (_, turn) => (59 - turn) * 20 + 1),
     );
     expect(page.more).toBe(true);
+  });
+
+  it("shows each turn once whose end nobody heard, however few of those beside it completed (ADR-0391)", async () => {
+    // Every fifth turn of ten events completes, and in another session not one does.
+    for (const ends of [5, 1_000]) {
+      const lost = await session(await account(), daysAgo(8), 60 * 10, {
+        kind: sql`case (n - 1) % 10 when 0 then 'wake' when 9 then 'status' else 'assistant' end`,
+        data: sql`case when n % 10 > 0 then '{}' when (n / 10) % ${sql.raw(String(ends))} = 0
+          then '{"turn":"completed","read":"5"}' else json_build_object('line', ${TURN_UNHEARD_LINES[0]}::text)::text end`,
+      });
+      const all: (readonly [number, string])[] = [];
+      for (let before: Date | undefined, more = true; more; ) {
+        const page = await read(lost.personId, { since: lost.startedAt, before, limit: 7 });
+        expect(page.turns.length).toBeLessThanOrEqual(7);
+        all.push(...page.turns.map((turn) => [turn.n, turn.how] as const));
+        before = page.turns.at(-1)?.received;
+        more = page.more;
+      }
+      expect(all).toEqual(
+        Array.from({ length: 60 }, (_, turn) => [
+          (59 - turn) * 10 + 1,
+          (60 - turn) % ends === 0 ? "completed" : "unheard",
+        ]),
+      );
+    }
   });
 
   it("counts to a turn what its sub-agents called long after it, and what those they started did", async () => {

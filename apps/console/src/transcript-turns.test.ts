@@ -25,6 +25,7 @@ function events(...said: (readonly [TranscriptKind, Partial<TurnEvent>?])[]): Tu
     again: false,
     unread: false,
     completed: false,
+    unheard: false,
     read: undefined,
     cached: undefined,
     written: undefined,
@@ -83,6 +84,7 @@ describe("an account's turns", () => {
         woke: [{ number: 2, source: "board", kind: "tell", key: "ACME-2" }],
         tools: 2,
         subagentTools: 1,
+        known: { tools: true, subagentTools: true },
         read: 86_098,
         cached: 63_140,
         written: 53,
@@ -90,6 +92,93 @@ describe("an account's turns", () => {
         subagentsAfter: [],
       },
     ]);
+  });
+
+  describe("of a product that works where its runner does not see it (ADR-0391)", () => {
+    /** Two turns that completed and one under way, and what is known of the calls of each. */
+    const knownOf = (toolCalls: TurnSession["toolCalls"], calls = false) =>
+      readTurns([
+        {
+          session: session("s1", { toolCalls }),
+          events: events(
+            ["wake"],
+            ...(calls
+              ? ([
+                  ["tool_call", { call: "c1" }],
+                  ["tool_call", { call: "c2" }],
+                ] as const)
+              : []),
+            done(),
+            ["person"],
+            ...(calls ? ([["tool_call", { call: "c3", starts: true }]] as const) : []),
+            done(),
+            ["wake"],
+          ),
+        },
+      ]).map((turn) => [turn.tools, turn.known.tools, turn.known.subagentTools]);
+
+    it("knows no call of a product that tells none, and never as none called", () => {
+      expect(knownOf("unsaid")).toEqual([
+        [0, false, false],
+        [0, false, false],
+        [0, false, false],
+      ]);
+      // One that says each call as it comes says it of every turn.
+      expect(knownOf(undefined)).toEqual([
+        [0, true, true],
+        [0, true, true],
+        [0, true, true],
+      ]);
+    });
+
+    it("knows the calls of a session that reports them from the end of a turn on, and a sub-agent's where it started none", () => {
+      expect(knownOf("reported", true)).toEqual([
+        [2, true, true],
+        [1, true, false],
+        // Under way, with nothing reported: what it called is not known yet.
+        [0, false, false],
+      ]);
+      expect(knownOf("reported")[0]).toEqual([0, true, true]);
+    });
+
+    it("ends a turn nobody heard end where it was last heard of, and begins the next with what came after", () => {
+      const turns = readTurns([
+        {
+          session: session("s1", { ended: true }),
+          events: events(
+            ["wake"],
+            ["status"],
+            // Written once its runner had waited for hours, which are none of the turn's.
+            ["status", { unheard: true, at: at(400), receivedAt: at(400) }],
+            ["status"],
+            ["person", { at: at(410), receivedAt: at(410) }],
+            ["assistant", { at: at(411) }],
+            done(),
+          ),
+        },
+      ]);
+      expect(
+        turns.map((turn) => [
+          turn.how,
+          turn.begun.getTime(),
+          turn.last.getTime(),
+          turn.known.tools,
+        ]),
+      ).toEqual([
+        ["unheard", at(0).getTime(), at(1).getTime(), false],
+        ["completed", at(410).getTime(), at(6).getTime(), true],
+      ]);
+    });
+
+    it("takes a word of nobody having heard where no turn is under way for none", () => {
+      const turns = readTurns([
+        {
+          session: session("s1"),
+          events: events(["wake"], done(), ["error", { unheard: true }], ["status"]),
+        },
+      ]);
+      expect(turns.map((turn) => [turn.n, turn.how])).toEqual([[1, "completed"]]);
+    });
   });
 
   describe("where sub-agents went on past it (ADR-0332)", () => {

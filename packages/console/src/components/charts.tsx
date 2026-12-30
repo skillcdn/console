@@ -428,6 +428,11 @@ export interface ChartSeries {
   readonly name: string;
   /** The series' amounts, one a point in order; nothing where a point has none. */
   readonly values: readonly (number | undefined)[];
+  /**
+   * Which of the six colours, from nought; its place among the series where left out. Below nought
+   * it wears the neutral, as what is not known of the others does.
+   */
+  readonly series?: number | undefined;
 }
 
 export interface ChartProps {
@@ -485,6 +490,7 @@ export function Chart(props: ChartProps) {
   const series = props.series.map((one, index) => ({
     name: one.name,
     index,
+    colour: seriesClass(one.series ?? index),
     places: layout.series[index] ?? [],
     amounts: points.map((point) => {
       const value = one.values[point.at];
@@ -520,7 +526,15 @@ export function Chart(props: ChartProps) {
       const value = one.amounts[at];
       return value === undefined
         ? []
-        : [{ index: one.index, name: one.name, words: words(value), place: one.places[at] }];
+        : [
+            {
+              index: one.index,
+              colour: one.colour,
+              name: one.name,
+              words: words(value),
+              place: one.places[at],
+            },
+          ];
     });
   // Columns side by side are a group as wide as their series are many: the tooltip stands clear
   // of the whole group, further from the point's middle than beside one mark.
@@ -533,7 +547,10 @@ export function Chart(props: ChartProps) {
       {series.length > 1 && (
         <Legend
           mark={kind === "line" ? "line" : "box"}
-          items={series.map((one) => ({ name: one.name, series: one.index }))}
+          items={props.series.map((one, index) => ({
+            name: one.name,
+            series: one.series ?? index,
+          }))}
         />
       )}
       <div className="sc-chart-frame" aria-hidden="true">
@@ -576,7 +593,7 @@ export function Chart(props: ChartProps) {
                         // it, and ends with the box at the top only, where it is round.
                         <svg
                           key={segment.series}
-                          className={seriesClass(segment.series)}
+                          className={series[segment.series]?.colour}
                           y={chartMeasure(segment.top)}
                           width="100%"
                           height={chartMeasure(segment.height)}
@@ -615,7 +632,7 @@ export function Chart(props: ChartProps) {
                     return (
                       <svg
                         key={one.index}
-                        className={classes("sc-chart-column", seriesClass(one.index))}
+                        className={classes("sc-chart-column", one.colour)}
                         aria-hidden="true"
                         focusable="false"
                       >
@@ -648,7 +665,7 @@ export function Chart(props: ChartProps) {
               {series.map((one) => {
                 const last = one.places.findLastIndex((place) => place !== undefined);
                 return (
-                  <g key={one.index} className={seriesClass(one.index)}>
+                  <g key={one.index} className={one.colour}>
                     {points.slice(1).map((point) => {
                       const before = points[point.at - 1];
                       const from = one.places[point.at - 1];
@@ -715,7 +732,7 @@ export function Chart(props: ChartProps) {
                         one.place === undefined ? null : (
                           <circle
                             key={one.index}
-                            className={classes("sc-chart-dot", seriesClass(one.index))}
+                            className={classes("sc-chart-dot", one.colour)}
                             cx="50%"
                             cy={chartMeasure(one.place)}
                           />
@@ -736,7 +753,7 @@ export function Chart(props: ChartProps) {
                             className={classes(
                               "sc-legend-key",
                               kind === "line" && "sc-legend-key-line",
-                              seriesClass(one.index),
+                              one.colour,
                             )}
                           />
                           <span className="sc-legend-name">{one.name}</span>

@@ -814,7 +814,7 @@ describe("configuring, as the person", () => {
           `conversation: ${said}`,
           "2031-03-03: 2 turns, 1 calling no tool; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
           "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093",
-          "  00:02:00  12s  completed  begun by the product itself  no tool",
+          "  00:02:00  12s  completed  begun by the product itself  no tool  tokens not known",
           "2031-03-02: 1 turn; tokens: 9,000 in, by 1 turn the product counted",
           "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, by @nova, waited), #812 tell (agent account @nova, waited), #813 wake (its own: deploy)  1 tool call  tokens: 9,000 in",
           "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
@@ -823,6 +823,42 @@ describe("configuring, as the person", () => {
       );
       // No line says a size in bytes: what a conversation holds is said in tokens.
       expect(read.out()).not.toContain("bytes");
+    });
+
+    it("say what is not known of a turn as that, and never as no tool or as a time (ADR-0391)", async () => {
+      const uncounted = { read: null, cached: null, written: null, context: null };
+      const silent = { tools: 0, subagentTools: 0, unknown: ["tools", "subagentTools"] };
+      const { cli } = fakeConsole({
+        ...accounts("mira"),
+        "GET /api/v1/agents/mira/turns?since=2031-03-02T00%3A00%3A00.000Z": {
+          body: {
+            items: [
+              turn({ n: 9, how: "under_way", ...silent, ...uncounted }),
+              turn({
+                n: 6,
+                how: "ended",
+                ...silent,
+                unknown: [...silent.unknown, "end"],
+                ...uncounted,
+              }),
+              turn({ n: 4, tools: 2, subagentTools: 0, unknown: ["subagentTools"], ...uncounted }),
+              turn({ n: 2, tools: 0, subagentTools: 0 }),
+            ],
+            more: false,
+            since: "2031-03-02T00:00:00.000Z",
+            conversation: null,
+          },
+        },
+      });
+      const read = await cli("agent turns mira", { now: () => NOW });
+      const woken = "woken by #812 tell (person)";
+      expect(read.out().trimEnd().split("\n")).toEqual([
+        "2031-03-03: 4 turns, 1 calling no tool, tool calls not known for 2; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
+        `  00:10:00  4m 12s  under way  ${woken}  tool calls not known`,
+        `  00:10:00  how long not known  end not known  ${woken}  tool calls not known  tokens not known`,
+        `  00:10:00  4m 12s  completed  ${woken}  2 tool calls, its sub-agents' not known  tokens not known`,
+        `  00:10:00  4m 12s  completed  ${woken}  no tool  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093`,
+      ]);
     });
 
     it("leave a conversation, whose size is said where the account is read (ADR-0265)", async () => {

@@ -242,6 +242,21 @@ describe("how long an account was at work over a stretch (ADR-0332)", () => {
     expect(newestGoesOn([under], now, { ...past, turnEnded: at(7, 10) })).toBe(false);
   });
 
+  it("is not known of a turn whose end nobody heard, nor is what its step came to (ADR-0391)", () => {
+    const lost = (begun: string) =>
+      turn({ begun, last: at(7, 11), how: "ended", unknown: ["end"] });
+    const none = workedTime(read([lost(at(7, 10)), lost(at(5, 10))]), "week", now);
+    expect(none).toMatchObject({ worked: undefined, share: undefined });
+    expect(none.steps).toEqual([0, 0, 0, 0, undefined, 0, undefined]);
+    // Beside one that was heard the sum is of that one, and the step of the other alone is not known.
+    const some = workedTime(read([ran(at(7, 9), at(7, 9, 30)), lost(at(5, 10))]), "week", now);
+    expect(some.worked).toBe(30 * MINUTE);
+    expect(some.steps).toEqual([0, 0, 0, 0, undefined, 0, 30 * MINUTE]);
+    // What its sub-agents did after it was heard of, and is time.
+    const after = { ...lost(at(7, 10)), subagentsAfter: [{ from: at(7, 10), to: at(7, 10, 5) }] };
+    expect(workedTime(read([after]), "week", now).worked).toBe(5 * MINUTE);
+  });
+
   it("is none of a stretch in which nothing ran", () => {
     expect(workedTime(read([]), "week", now)).toEqual({
       worked: 0,
@@ -372,6 +387,52 @@ describe("the figures of a stretch", () => {
       [2, 1, 1],
       [1, 0, 0],
     ]);
+  });
+
+  it("leaves what is not known of a turn out of every sum, and says of how many each is (ADR-0391)", () => {
+    // One of a product that tells no tool calls; one whose own are known and its sub-agents'
+    // not; one that called none; and one nobody heard end.
+    const some = [
+      turn({ begun: at(7, 16), tools: 0, unknown: ["tools", "subagentTools"], read: 100 }),
+      turn({ begun: at(7, 12), tools: 3, unknown: ["subagentTools"] }),
+      turn({ begun: at(7, 9), tools: 0 }),
+      turn({
+        begun: at(6, 9),
+        tools: 0,
+        how: "ended",
+        unknown: ["tools", "subagentTools", "end", "a word of a later console"],
+      }),
+    ];
+    expect(some.map(calledNoTool)).toEqual([undefined, false, true, undefined]);
+    const figures = turnFigures(some, "week", now);
+    expect(figures).toMatchObject({
+      turns: 4,
+      idle: 1,
+      toolsKnown: 2,
+      callsNotKnown: 3,
+      tools: 3,
+      subagentTools: 0,
+      unheard: 1,
+      counted: 1,
+      read: 100,
+    });
+    expect(figures.steps.map((step) => [step.turns, step.idle, step.toolsKnown]).slice(-2)).toEqual(
+      [
+        [1, 0, 0],
+        [3, 1, 2],
+      ],
+    );
+    // Of turns that are all of a product that tells none, there is no sum, and no nought.
+    const none = turnFigures([some[0] as RestAgentTurn], "week", now);
+    expect(none).toMatchObject({ toolsKnown: 0, tools: undefined, subagentTools: undefined });
+    // Of no turn at all there is one: nought, and nothing that is not known.
+    expect(turnFigures([], "week", now)).toMatchObject({
+      tools: 0,
+      subagentTools: 0,
+      toolsKnown: 0,
+      callsNotKnown: 0,
+      unheard: 0,
+    });
   });
 
   it("says no figure is of fewer turns where every counted turn said it, or none did", () => {

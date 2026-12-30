@@ -248,7 +248,7 @@ describe("an account's turns on its page", () => {
     expect(page).not.toContain("no token count yet");
   });
 
-  it("says that no turn was counted in the chart's place, and none of the tokens' figures", () => {
+  it("says that no turn was counted in the chart's place, and that what was read is not known (ADR-0391)", () => {
     const page = html({
       read: read({
         items: [turn({ begun: at(7, 9) }), turn({ begun: at(6, 9), tools: 0 })],
@@ -256,10 +256,70 @@ describe("an account's turns on its page", () => {
       }),
     });
     expect(page).toContain("No turn in this period has a token count recorded.");
-    for (const figure of ["Input tokens", "Cached input", "Output tokens", "Context now"]) {
+    expect(page).toContain('Input tokens</dt><dd class="sc-stat-value">Not known');
+    expect(page).toContain("1 session · size not known");
+    for (const figure of ["Cached input", "Output tokens", "Context now"]) {
       expect(page).not.toContain(figure);
     }
     expect(page).not.toContain("sc-chart-lines");
+  });
+
+  it("says nothing of tokens not known while the one turn there is has not ended", () => {
+    const page = html({
+      read: read({
+        items: [turn({ begun: at(7, 16), how: "under_way" })],
+        conversation: { since: at(7, 16), from: "begun", sessions: 1, last: null },
+      }),
+    });
+    expect(page).not.toContain("Not known");
+    expect(page).toContain("1 session · no token count yet");
+  });
+
+  describe("of a product that tells less of its turns (ADR-0391)", () => {
+    const away = { tools: 0, unknown: ["tools", "subagentTools"] };
+    const items = [
+      turn({ begun: at(7, 16), ...away }),
+      turn({
+        begun: at(7, 12),
+        last: at(7, 14),
+        tools: 0,
+        how: "ended",
+        unknown: [...away.unknown, "end"],
+      }),
+      turn({ begun: at(6, 9), last: at(6, 9, 3), tools: 4, unknown: ["subagentTools"] }),
+    ];
+
+    it("says which calls are not known, and counts such a turn neither as one that called a tool nor as one that did not", () => {
+      const page = html({ read: read({ items }) });
+      // Of the one turn that is known, none called no tool: a share of that one.
+      expect(page).toContain('No tool called</dt><dd class="sc-stat-value">0 · 0%');
+      expect(page).toContain("Not every tool call of 3 of 3 turns is known.");
+      expect(page).toContain("2 turns, tool calls not known for 2");
+      // In the chart they wear the neutral, with their name.
+      expect(page).toMatch(/sc-series-rest"[^>]*><\/span><span class="sc-legend-name">Not known/);
+      expect(page).toMatch(/<svg class="sc-series-rest"/);
+      expect(page).not.toContain("calling no tool");
+      const unknown = html({ read: read({ items: items.slice(0, 2) }) });
+      expect(unknown).toContain('No tool called</dt><dd class="sc-stat-value">Not known');
+    });
+
+    it("says that a turn's end is not known, with no time for it and none in the sums", () => {
+      const page = html({ read: read({ items }) });
+      expect(page).toContain("end not known");
+      expect(page).toContain("When 1 of 3 turns ended is not known");
+      // A length, and no moment: one of twelve o'clock holds the same letters.
+      expect(page).not.toMatch(/(?<!\d)2:00:00/);
+      // Of turns none of which was heard to end, the time at work is not nought.
+      const lost = html({ read: read({ items: items.slice(1, 2) }) });
+      expect(lost).toContain('At work</dt><dd class="sc-stat-value">Not known');
+      expect(lost).not.toContain("0 min");
+      expect(lost).not.toMatch(/At work · /);
+      const korean = html({ read: read({ items }), korean: true });
+      expect(korean).toContain("끝을 알 수 없음");
+      expect(korean).toContain("턴 3개 중 1개는 언제 끝났는지 알 수 없어");
+      expect(korean).toContain("턴 2개, 도구 호출을 알 수 없는 턴 2개");
+      expect(korean).toContain('입력 토큰</dt><dd class="sc-stat-value">알 수 없음');
+    });
   });
 
   it("draws the turns by day, what began them, and the context turn by turn", () => {
@@ -297,8 +357,8 @@ describe("an account's turns on its page", () => {
       /<th scope="col">Context<\/th><th scope="col">Input<\/th><th scope="col">Output<\/th><\/tr>/,
     );
     expect(page).toMatch(/<td>310K<\/td><td>1\.25M<\/td><td>4,200<\/td><\/tr>/);
-    // A turn whose runner said what it read alone has no figure written where none was said.
-    expect(page).toMatch(/<td>88K<\/td><td>90K<\/td><td><\/td><\/tr>/);
+    // A turn whose runner said what it read alone: what it wrote is not known, and said so.
+    expect(page).toMatch(/<td>88K<\/td><td>90K<\/td><td>Not known<\/td><\/tr>/);
     // The day's sums: what its counted turns read and wrote, and no context, which is no sum.
     expect(page).toMatch(/<td><\/td><td>1\.34M<\/td><td>4,200<\/td><\/tr><\/tfoot>/);
     // The days' tables share their columns: the first day's heads are shown, the next day's said.

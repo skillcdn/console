@@ -2365,9 +2365,19 @@ export const restAgentTurnSchema = z.object({
   how: z.enum(TURN_ENDS),
   /** What it was handed, in the order the agent took it; none where the product began it by itself. */
   woke: z.array(restTurnSignalSchema),
-  /** The tools the account called in it, and the tools its sub-agents called for it. */
+  /**
+   * The tools the account called in it, and the tools its sub-agents called for it: those that
+   * were heard of, where `unknown` says that they may not be all.
+   */
   tools: count,
   subagentTools: count,
+  /**
+   * What is not known of it, a word each of `TURN_UNKNOWNS` (ADR-0391), and left out where all
+   * is: the product tells no tool calls, or nobody heard how it ended, whose `last` is then the
+   * last that was heard of it. A word that is none of them is passed over: a later console may
+   * say one more.
+   */
+  unknown: z.optional(z.array(z.string())),
   /** The tokens its requests read over it, the conversation whole at each; `null` where the product counted none. */
   read: z.nullable(count),
   /** Of `read`, the tokens the product read from its cache; `null` where it did not say. */

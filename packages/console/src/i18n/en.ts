@@ -3589,7 +3589,8 @@ export const en = {
         /** What the turns' requests read, the conversation whole at each. */
         read: "Input tokens",
         /** How long a turn or a sub-agent ran, over the figure itself, with its share of the period. */
-        atWork: (share: string) => `At work · ${share}`,
+        /** With its share of the period, where that is known. */
+        atWork: (share: string | undefined) => `At work${share === undefined ? "" : ` · ${share}`}`,
         atWorkNote: "At work is how long a turn or a sub-agent ran, with its share of the period.",
         /** Behind it, where the page shows the account's usage over the figures. */
         atWorkNotUsage:
@@ -3604,11 +3605,18 @@ export const en = {
         /** Where some of the counted turns said what they wrote or read from the cache and not all: each of how many, of those counted. */
         saidOf: (written: string, cached: string, counted: string) =>
           `Output tokens were recorded for ${written} and cached input for ${cached} of the ${counted} turns whose count was recorded.`,
+        /** Where the calls of some turns are not known, or not all of them (ADR-0391). */
+        callsNotKnown: (some: string, turns: string) =>
+          `Not every tool call of ${some} of ${turns} turns is known. What is not known is in no sum here.`,
+        /** Where nobody heard some turns end. */
+        endsNotKnown: (some: string, turns: string) =>
+          `When ${some} of ${turns} turns ended is not known, so the time at work leaves them out.`,
         /** The conversation as the last counted request read it, in tokens. */
         context: "Context now",
         bySteps: { day: "Turns by hour", week: "Turns by day", month: "Turns by day" },
         worked: "Tool called",
         idleSeries: "No tool called",
+        notKnownSeries: "Not known",
         began: "Started by",
         wakers: {
           board: "Board",
@@ -3628,6 +3636,8 @@ export const en = {
         uncounted: "No turn in this period has a token count recorded.",
         /** After since when the conversation runs, where no turn of it was counted yet. */
         uncountedNow: "no token count yet",
+        /** In its place where turns that are over were counted by nobody. */
+        sizeNotKnown: "size not known",
         /** Since when the conversation is counted, said before the moment: why from then. */
         since: {
           begun: "Began",
@@ -3636,8 +3646,9 @@ export const en = {
         },
         sessions: (count: number) => (count === 1 ? "1 session" : `${count} sessions`),
         list: "All turns",
-        day: (turns: number, idle: number) =>
-          `${turns === 1 ? "1 turn" : `${turns} turns`}${idle === 0 ? "" : `, ${idle} calling no tool`}`,
+        /** `notKnown` of them are turns of which it is not known whether they called one. */
+        day: (turns: number, idle: number, notKnown: number) =>
+          `${turns === 1 ? "1 turn" : `${turns} turns`}${idle === 0 ? "" : `, ${idle} calling no tool`}${notKnown === 0 ? "" : `, tool calls not known for ${notKnown}`}`,
         columns: {
           began: "Started",
           took: "Duration",
@@ -3651,7 +3662,12 @@ export const en = {
           idle: "No tool",
         },
         total: "Total",
-        ends: { failed: "failed", ended: "ended with its session", under_way: "under way" },
+        ends: {
+          failed: "failed",
+          ended: "ended with its session",
+          unheard: "end not known",
+          under_way: "under way",
+        },
       },
       settings: {
         runner: {

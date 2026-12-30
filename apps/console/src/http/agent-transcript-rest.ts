@@ -27,7 +27,9 @@ import {
   SESSIONS_PAGE_LIMIT,
   TRANSCRIPT_PAGE_LIMIT,
   TRANSCRIPT_PICTURE_TYPES,
+  TURN_UNKNOWNS,
   TURNS_PAGE_LIMIT,
+  type TurnUnknown,
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -69,6 +71,7 @@ import type { Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import type { FileRoom } from "../room-for-bytes.js";
 import { SoManyAtOnce } from "../so-many-at-once.js";
+import type { ReadTurn } from "../transcript-turns.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, anotherAdministratorRequired } from "./auth.js";
@@ -193,6 +196,17 @@ const restFile = (file: TranscriptFileRecord): RestTranscriptFile => ({
   size: file.size,
   contentType: file.contentType,
 });
+
+/** What is not known of a turn, in the words its record says it with; nothing where all is (ADR-0391). */
+const unknownOf = (turn: ReadTurn): { readonly unknown?: TurnUnknown[] } => {
+  const said = {
+    tools: !turn.known.tools,
+    subagentTools: !turn.known.subagentTools,
+    end: turn.how === "unheard",
+  } satisfies Record<TurnUnknown, boolean>;
+  const unknown = TURN_UNKNOWNS.filter((what) => said[what]);
+  return unknown.length === 0 ? {} : { unknown };
+};
 
 export const restTranscriptEvent = (event: TranscriptEventRecord): RestTranscriptEvent => ({
   n: event.n,
@@ -597,7 +611,8 @@ export function registerAgentTranscriptRest(
         begun: turn.begun.toISOString(),
         last: turn.last.toISOString(),
         received: turn.received.toISOString(),
-        how: turn.how,
+        // It is over, and with no completion: a command of before reads that and no more.
+        how: turn.how === "unheard" ? "ended" : turn.how,
         woke: turn.woke.map((signal) => ({
           number: signal.number ?? null,
           source: signal.source ?? null,
@@ -608,6 +623,7 @@ export function registerAgentTranscriptRest(
         })),
         tools: turn.tools,
         subagentTools: turn.subagentTools,
+        ...unknownOf(turn),
         read: turn.read ?? null,
         cached: turn.cached ?? null,
         written: turn.written ?? null,

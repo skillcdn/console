@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import type { ShownWork } from "../agent-state.js";
 import {
   agentsBehind,
+  callsOf,
   contextOf,
+  endedUnheard,
   newestGoesOn,
   partlySaid,
+  subagentCallsOf,
   TURN_PERIODS,
   type TurnPeriod,
   type TurnsRead,
@@ -100,7 +103,7 @@ function TurnName(props: { readonly turn: RestAgentTurn }) {
             }
             live={turn.how === "under_way"}
           >
-            {words.ends[turn.how]}
+            {words.ends[endedUnheard(turn) ? "unheard" : turn.how]}
           </Badge>
         </>
       )}
@@ -138,8 +141,10 @@ export interface AgentTurnsViewProps {
  * under that: the command prints each whole.
  */
 export function AgentTurnsView(props: AgentTurnsViewProps) {
-  const page = useWords().agents.page;
+  const all = useWords();
+  const page = all.agents.page;
   const words = page.turns;
+  const { notKnown } = all.common;
   const { tag } = useLanguage();
   const { read, period, now } = props;
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -147,9 +152,11 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
   const seenTo = useGoesOnTo(newestGoesOn(read.items, now, props.work), now, props.at);
   const goesOnTo = props.work === undefined ? undefined : seenTo;
   const time = workedTime(read, period, now, goesOnTo);
-  /** How long a turn ran, in seconds, from its first event to where it is counted to. */
-  const tookOf = (turn: RestAgentTurn): number =>
-    Math.max(0, turnUntil(turn, goesOnTo) - Date.parse(turn.begun)) / 1000;
+  /** How long a turn ran, in seconds, from its first event to where it is counted to; nothing where nobody heard it end. */
+  const tookOf = (turn: RestAgentTurn): number | undefined =>
+    endedUnheard(turn)
+      ? undefined
+      : Math.max(0, turnUntil(turn, goesOnTo) - Date.parse(turn.begun)) / 1000;
   /** A time in hours and minutes; in hours alone from ten on, where the minutes say nothing. */
   const hours = (ms: number): string => {
     const minutes = Math.round(ms / 60_000);
@@ -165,9 +172,19 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
   const percent = (value: number): string =>
     value.toLocaleString(tag, { style: "percent", maximumFractionDigits: 0 });
   const share = (part: number, whole: number): string => percent(whole === 0 ? 0 : part / whole);
-  /** A count of tokens in a table's cell, or nothing where the product counted none. */
-  const tokens = (value: number | null | undefined): string | undefined =>
-    value === null || value === undefined ? undefined : short(value);
+  /** Whether a turn is over: what nobody said of it by then is not known, and before that not yet. */
+  const isOver = (turn: RestAgentTurn): boolean => turn.how !== "under_way";
+  /**
+   * What is said in a cell of a figure nobody said (ADR-0391): that it is not known, or
+   * nothing yet, of turns that are all under way still.
+   */
+  const unsaid = (turns: readonly RestAgentTurn[]): string | undefined =>
+    turns.some(isOver) ? notKnown : undefined;
+  /** A count of tokens in a table's cell. */
+  const tokens = (
+    value: number | null | undefined,
+    of: readonly RestAgentTurn[],
+  ): string | undefined => (value === null || value === undefined ? unsaid(of) : short(value));
   // The turns of the stretch the oldest first, as the charts read them from the left.
   const oldestFirst = [...read.items].reverse();
   // The conversation as the last counted request read it: how large it is now.
@@ -190,7 +207,13 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
           ),
         ]
       : []),
-    ...(time.worked > 0
+    ...(figures.callsNotKnown > 0
+      ? [words.callsNotKnown(count(figures.callsNotKnown), count(figures.turns))]
+      : []),
+    ...(figures.unheard > 0
+      ? [words.endsNotKnown(count(figures.unheard), count(figures.turns))]
+      : []),
+    ...((time.worked ?? 0) > 0
       ? [[words.atWorkNote, ...(props.usageShown === true ? [words.atWorkNotUsage] : [])].join(" ")]
       : []),
   ];
@@ -203,19 +226,35 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
       />
       <Stat
         label={words.atWork(
-          time.share > 0 && time.share < 0.005
-            ? page.settings.runner.use.belowOne
-            : percent(time.share),
+          time.share === undefined
+            ? undefined
+            : time.share > 0 && time.share < 0.005
+              ? page.settings.runner.use.belowOne
+              : percent(time.share),
         )}
-        value={hours(time.worked)}
-        trend={time.steps}
+        value={time.worked === undefined ? notKnown : hours(time.worked)}
+        trend={time.worked === undefined ? undefined : time.steps}
       />
       <Stat
         label={words.idle}
-        value={`${count(figures.idle)} · ${share(figures.idle, figures.turns)}`}
-        trend={figures.steps.map((step) => step.idle)}
+        value={
+          figures.turns > 0 && figures.toolsKnown === 0
+            ? notKnown
+            : `${count(figures.idle)} · ${share(figures.idle, figures.toolsKnown)}`
+        }
+        trend={
+          figures.turns > 0 && figures.toolsKnown === 0
+            ? undefined
+            : // A step none of whose turns is known to have called one or none has no amount.
+              figures.steps.map((step) =>
+                step.turns > 0 && step.toolsKnown === 0 ? undefined : step.idle,
+              )
+        }
       />
-      {figures.read !== undefined && (
+      {figures.read === undefined ? (
+        // No turn that is over was counted: said, and not left for a reader to miss.
+        read.items.some(isOver) && <Stat label={words.read} value={notKnown} />
+      ) : (
         <Stat
           label={words.read}
           value={short(figures.read)}
@@ -301,9 +340,18 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
             series={[
               {
                 name: words.worked,
-                values: figures.steps.map((step) => step.turns - step.idle),
+                values: figures.steps.map((step) => step.toolsKnown - step.idle),
               },
               { name: words.idleSeries, values: figures.steps.map((step) => step.idle) },
+              ...(figures.toolsKnown < figures.turns
+                ? [
+                    {
+                      name: words.notKnownSeries,
+                      values: figures.steps.map((step) => step.turns - step.toolsKnown),
+                      series: -1,
+                    },
+                  ]
+                : []),
             ]}
           />
         </section>
@@ -325,7 +373,11 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
             rows={figures.wakers.map((one) => ({
               id: one.waker,
               label: words.wakers[one.waker],
-              values: [one.turns, one.idle, tokens(one.read)],
+              values: [
+                one.turns,
+                one.toolsKnown === 0 ? notKnown : one.idle,
+                tokens(one.read, read.items),
+              ],
             }))}
           />
         </section>
@@ -337,7 +389,8 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
             {words.since[conversation.from]} <Time iso={conversation.since} precision="clock" />
             {" · "}
             {words.sessions(conversation.sessions)}
-            {context === undefined && ` · ${words.uncountedNow}`}
+            {context === undefined &&
+              ` · ${figures.counted === 0 && read.items.some(isOver) ? words.sizeNotKnown : words.uncountedNow}`}
           </p>
         )}
         <Chart
@@ -361,10 +414,12 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
             <div key={day.day} className="sc-agent-turns-day">
               <div className="sc-agent-turns-day-head">
                 <h3 className="sc-subtitle">{formatDay(day.day, tag, now)}</h3>
-                <span className="sc-muted">{words.day(day.turns, day.idle)}</span>
+                <span className="sc-muted">
+                  {words.day(day.turns, day.idle, day.turns - day.toolsKnown)}
+                </span>
               </div>
               <FigureTable
-                caption={`${formatDay(day.day, tag, now)}: ${words.day(day.turns, day.idle)}`}
+                caption={`${formatDay(day.day, tag, now)}: ${words.day(day.turns, day.idle, day.turns - day.toolsKnown)}`}
                 language={tag}
                 // The days' tables share their columns: the first day's heads stand for all.
                 columnsShown={at === 0}
@@ -383,23 +438,25 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
                   id: `${turn.session}:${turn.n}`,
                   label: <TurnName turn={turn} />,
                   values: [
-                    clockOf(tookOf(turn)),
-                    turn.tools,
-                    turn.subagentTools,
-                    tokens(turn.context),
-                    tokens(turn.read),
-                    tokens(turn.written),
+                    tookOf(turn) === undefined ? notKnown : clockOf(tookOf(turn) ?? 0),
+                    callsOf(turn) ?? unsaid([turn]),
+                    subagentCallsOf(turn) ?? unsaid([turn]),
+                    tokens(turn.context, [turn]),
+                    tokens(turn.read, [turn]),
+                    tokens(turn.written, [turn]),
                   ],
                 }))}
                 foot={{
                   label: words.total,
                   values: [
-                    clockOf(day.items.reduce((sum, turn) => sum + tookOf(turn), 0)),
-                    day.tools,
-                    day.subagentTools,
+                    day.unheard === day.turns
+                      ? notKnown
+                      : clockOf(day.items.reduce((sum, turn) => sum + (tookOf(turn) ?? 0), 0)),
+                    day.tools ?? unsaid(day.items),
+                    day.subagentTools ?? unsaid(day.items),
                     undefined,
-                    tokens(day.read),
-                    tokens(day.written),
+                    tokens(day.read, day.items),
+                    tokens(day.written, day.items),
                   ],
                 }}
               />

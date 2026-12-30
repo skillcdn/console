@@ -7,7 +7,15 @@ import {
   shownState,
   shownWork,
 } from "../agent-state.js";
-import { contextOf, type TurnWaker } from "../agent-turns.js";
+import {
+  calledNoTool,
+  callsOf,
+  contextOf,
+  endedUnheard,
+  subagentCallsOf,
+  type TurnWaker,
+  turnSums,
+} from "../agent-turns.js";
 import {
   usageLimitWindow,
   usageNear,
@@ -1042,12 +1050,23 @@ export function formatTurnLine(turn: RestAgentTurn): string {
             return `${signal.number === null ? "a signal" : `#${signal.number}`}${signal.kind === null ? "" : ` ${signal.kind}`}${said.length === 0 ? "" : ` (${said.join(", ")})`}`;
           })
           .join(", ")}`;
+  // What nobody said is said as that (ADR-0391): never as no tool, and never as a time.
+  const calls = callsOf(turn);
+  const others = subagentCallsOf(turn);
+  const own = calls === undefined ? "tool calls not known" : plural(calls, "tool call");
   const tools =
-    turn.tools + turn.subagentTools === 0
+    calledNoTool(turn) === true
       ? "no tool"
-      : `${plural(turn.tools, "tool call")}${turn.subagentTools === 0 ? "" : `, ${turn.subagentTools} more by sub-agents`}`;
-  const cost = turn.read === null ? "" : `  ${tokensOf({ ...turn, read: turn.read })}`;
-  return `${moment(turn.begun).slice(11, 19)}  ${lasted(turn.begun, turn.last)}  ${turn.how.replace("_", " ")}  ${woke}  ${tools}${cost}`;
+      : `${own}${others === undefined ? (calls === undefined ? "" : ", its sub-agents' not known") : others === 0 ? "" : `, ${others} more by sub-agents`}`;
+  const cost =
+    turn.read !== null
+      ? `  ${tokensOf({ ...turn, read: turn.read })}`
+      : turn.how === "under_way"
+        ? ""
+        : "  tokens not known";
+  const took = endedUnheard(turn) ? "how long not known" : lasted(turn.begun, turn.last);
+  const how = endedUnheard(turn) ? "end not known" : turn.how.replace("_", " ");
+  return `${moment(turn.begun).slice(11, 19)}  ${took}  ${how}  ${woke}  ${tools}${cost}`;
 }
 
 /**
@@ -1069,7 +1088,7 @@ export function formatTurns(read: RestAgentTurns, again: string): string {
       : [`conversation: ${formatConversation(read.conversation)}`]),
     ...(read.items.length === 0 ? [`No turn since ${moment(read.since)}.`] : []),
     ...[...days].flatMap(([day, turns]) => {
-      const idle = turns.filter((turn) => turn.tools + turn.subagentTools === 0).length;
+      const { idle, toolsKnown } = turnSums(turns);
       const counted = turns.filter((turn) => turn.read !== null);
       // What the counted turns came to: what they read, and where every one of them said so,
       // how much of that from the cache and what they wrote.
@@ -1084,7 +1103,7 @@ export function formatTurns(read: RestAgentTurns, again: string): string {
         written: sum((turn) => turn.written),
       });
       return [
-        `${day}: ${plural(turns.length, "turn")}${idle === 0 ? "" : `, ${idle} calling no tool`}${counted.length === 0 ? "" : `; ${cost}, by ${plural(counted.length, "turn")} the product counted`}`,
+        `${day}: ${plural(turns.length, "turn")}${idle === 0 ? "" : `, ${idle} calling no tool`}${toolsKnown === turns.length ? "" : `, tool calls not known for ${turns.length - toolsKnown}`}${counted.length === 0 ? "" : `; ${cost}, by ${plural(counted.length, "turn")} the product counted`}`,
         ...turns.map((turn) => `  ${formatTurnLine(turn)}`),
       ];
     }),

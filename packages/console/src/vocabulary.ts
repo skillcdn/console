@@ -507,7 +507,8 @@ export const saysTurnUnheard = (event: {
  * How a turn of an agent account ended, as its transcript says (ADR-0233): `completed`, the
  * agent done with what it was handed; `failed`, ended by an error of the product's with no word
  * that it completed, a refusal or a usage limit say; `ended`, its session ended first;
- * `under_way`, not over yet.
+ * `under_way`, not over yet. One let go with nobody having heard how it ended is `ended` too,
+ * with `end` among what is not known of it (`TURN_UNKNOWNS`).
  */
 export const TURN_ENDS = ["completed", "failed", "ended", "under_way"] as const;
 
@@ -520,6 +521,16 @@ export type TurnEnd = (typeof TURN_ENDS)[number];
 export const WAKE_ENDS = ["waiting", ...TURN_ENDS] as const;
 
 export type WakeEnd = (typeof WAKE_ENDS)[number];
+
+/**
+ * What may be not known of a turn (ADR-0391), said beside its figures in a word each, so that a
+ * reader of before goes on reading them: `tools` and `subagentTools`, the calls of the account
+ * and of its sub-agents, of which the figure says those that were heard of, none most often;
+ * `end`, how and when it ended, and so how long it took.
+ */
+export const TURN_UNKNOWNS = ["tools", "subagentTools", "end"] as const;
+
+export type TurnUnknown = (typeof TURN_UNKNOWNS)[number];
 
 /**
  * What a driver says of the tools its product calls where it does not say each as it is called

@@ -3291,7 +3291,7 @@ export const ko: Messages = {
         turns: "턴",
         idle: "도구를 쓰지 않은 턴",
         read: "입력 토큰",
-        atWork: (share) => `작업 시간 · ${share}`,
+        atWork: (share) => `작업 시간${share === undefined ? "" : ` · ${share}`}`,
         atWorkNote:
           "작업 시간은 턴이나 서브 에이전트가 움직인 시간이고, 비율은 고른 기간에서 차지하는 몫입니다.",
         atWorkNotUsage: "위의 사용량(구독 한도)과는 다른 값입니다.",
@@ -3301,10 +3301,15 @@ export const ko: Messages = {
           `토큰은 턴 ${turns}개 중 토큰 수가 기록된 ${counted}개의 합입니다.`,
         saidOf: (written: string, cached: string, counted: string) =>
           `토큰 수가 기록된 턴 ${counted}개 중 출력 토큰은 ${written}개, 캐시된 입력은 ${cached}개 턴에 기록되어 있습니다.`,
+        callsNotKnown: (some: string, turns: string) =>
+          `턴 ${turns}개 중 ${some}개는 도구 호출을 모두 알 수 없습니다. 알 수 없는 값은 합계에 넣지 않았습니다.`,
+        endsNotKnown: (some: string, turns: string) =>
+          `턴 ${turns}개 중 ${some}개는 언제 끝났는지 알 수 없어 작업 시간에 넣지 않았습니다.`,
         context: "현재 컨텍스트",
         bySteps: { day: "시간별 턴", week: "일별 턴", month: "일별 턴" },
         worked: "도구를 쓴 턴",
         idleSeries: "도구를 쓰지 않은 턴",
+        notKnownSeries: "알 수 없음",
         began: "턴 시작 계기",
         wakers: {
           board: "보드",
@@ -3322,6 +3327,7 @@ export const ko: Messages = {
         contextSeries: "턴의 마지막 요청 때 컨텍스트",
         uncounted: "이 기간에는 토큰 수가 기록된 턴이 없습니다.",
         uncountedNow: "토큰 수 기록 없음",
+        sizeNotKnown: "크기 알 수 없음",
         since: {
           begun: "대화 시작",
           compacted: "마지막 압축",
@@ -3329,8 +3335,8 @@ export const ko: Messages = {
         },
         sessions: (count: number) => `세션 ${count}개`,
         list: "턴 목록",
-        day: (turns: number, idle: number) =>
-          `턴 ${turns}개${idle === 0 ? "" : `, 도구를 쓰지 않은 턴 ${idle}개`}`,
+        day: (turns: number, idle: number, notKnown: number) =>
+          `턴 ${turns}개${idle === 0 ? "" : `, 도구를 쓰지 않은 턴 ${idle}개`}${notKnown === 0 ? "" : `, 도구 호출을 알 수 없는 턴 ${notKnown}개`}`,
         columns: {
           began: "시작",
           took: "소요 시간",
@@ -3343,7 +3349,12 @@ export const ko: Messages = {
           idle: "도구 안 씀",
         },
         total: "합계",
-        ends: { failed: "실패", ended: "세션과 함께 끝남", under_way: "진행 중" },
+        ends: {
+          failed: "실패",
+          ended: "세션과 함께 끝남",
+          unheard: "끝을 알 수 없음",
+          under_way: "진행 중",
+        },
       },
       settings: {
         runner: {

@@ -3,6 +3,7 @@ import {
   REST_ROUTES,
   restAgentSchema,
   restAgentSessionSchema,
+  restAgentSessionsSchema,
   restAgentTurnsSchema,
   restOwnWakeRaisedSchema,
   restSignalSchema,
@@ -412,6 +413,106 @@ describe("an agent account's turns (ADR-0233)", () => {
       last: { read: 400, context: null },
     });
     await everyPage(after, [1, 200]);
+  });
+
+  it("says what nobody said of a turn beside its figures, which a command of before reads on (ADR-0391)", async () => {
+    const as = bearer(noorCommand);
+    const PATH = agentPath("noor", "turns");
+    const sessionOf = async (tools: "reported" | "unsaid" | undefined) =>
+      (
+        await sendAs(restAgentSessionSchema, as, "POST", agentPath("me", "sessions"), {
+          product: {
+            driver: tools === "reported" ? "claude-cloud" : "codex-cloud",
+            name: "In its product's cloud",
+            version: null,
+            tried: true,
+            ...(tools === undefined ? {} : { tools }),
+          },
+          model: null,
+          effort: null,
+          resumed: false,
+          machine: { name: "console", os: "hosted", user: "runner" },
+        })
+      ).id;
+    const woken = { signal: null, kind: "tell", source: "person", key: null };
+    let second = 0;
+    const last = new Map<string, number>();
+    /** One batch of a session, received at a moment of its own. */
+    const report = async (
+      session: string,
+      events: readonly (readonly [string, string, Record<string, unknown>?])[],
+    ) => {
+      const answered = await send(as, "POST", agentPath("me", "sessions", session, "events"), {
+        events: events.map(([kind, text, data]) => {
+          second += 1;
+          const n = (last.get(session) ?? 0) + 1;
+          last.set(session, n);
+          return {
+            n,
+            kind,
+            at: new Date(Date.UTC(2031, 2, 4, 9, 0, second)).toISOString(),
+            text,
+            ...(data === undefined ? {} : { data }),
+          };
+        }),
+      });
+      expect(answered.status).toBe(200);
+    };
+    const unsaid = await sessionOf("unsaid");
+    await report(unsaid, [
+      ["wake", "One.", woken],
+      ["assistant", "Done."],
+      ["status", "The turn completed.", { turn: "completed" }],
+    ]);
+    await report(unsaid, [
+      ["wake", "Two.", woken],
+      ["status", "Nobody heard how it ended.", { line: "turn_unheard" }],
+    ]);
+    await report(unsaid, [["wake", "Three.", woken]]);
+    const reported = await sessionOf("reported");
+    await report(reported, [
+      ["wake", "Four.", woken],
+      ["tool_call", "README.md", { tool: "Read", id: "r1" }],
+      ["status", "The turn completed.", { turn: "completed" }],
+    ]);
+    const read = await turnsOf({ cookie: alice }, "?limit=4", PATH);
+    expect(
+      read.items.map((turn) => [
+        turn.session,
+        turn.how,
+        turn.tools,
+        turn.subagentTools,
+        turn.read,
+        turn.unknown,
+      ]),
+    ).toEqual([
+      [reported, "completed", 1, 0, null, undefined],
+      // The session that began after it took its place.
+      [unsaid, "ended", 0, 0, null, ["tools", "subagentTools"]],
+      [unsaid, "ended", 0, 0, null, ["tools", "subagentTools", "end"]],
+      [unsaid, "completed", 0, 0, null, ["tools", "subagentTools"]],
+    ]);
+    // The word of the session's driver is kept with it, for whoever reads the session.
+    const sessions = await readAs(
+      restAgentSessionsSchema,
+      { cookie: alice },
+      agentPath("noor", "sessions"),
+    );
+    expect(sessions.items.map((one) => one.product.tools).slice(0, 2)).toEqual([
+      "reported",
+      "unsaid",
+    ]);
+    // Read one to a page, from inside the session and across the turn nobody heard end, each is
+    // as the whole read has it.
+    for (const [index, turn] of read.items.entries()) {
+      const before = read.items[index - 1]?.received;
+      const page = await turnsOf(
+        { cookie: alice },
+        `?limit=1${before === undefined ? "" : `&before=${encodeURIComponent(before)}`}`,
+        PATH,
+      );
+      expect(page.items).toEqual([turn]);
+    }
   });
 
   it("counts none of the time a machine was off to the turn or the sub-agent that was cut there (ADR-0332)", async () => {

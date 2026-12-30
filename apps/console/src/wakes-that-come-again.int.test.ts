@@ -7,6 +7,7 @@ import {
   restOwnWakesSchema,
   restSignalsSchema,
   restTranscriptBatchSchema,
+  TURN_UNHEARD_LINES,
 } from "@skillcdn/console/api";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -418,6 +419,23 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
       "Last time: 2026-12-15 09:00, its turn was cut off: see what of it is still to do.",
     );
     expect((await send(mira, "DELETE", agentPath("me", "wakes", "notes"))).status).toBe(200);
+  });
+
+  it("says of one whose end nobody heard when it was, and nothing of how it went (ADR-0391)", async () => {
+    await kept({ key: "drafts", every: { hours: 4 }, text: "The drafts." });
+    await at("2026-12-22T04:00:05.000Z");
+    const number = (await raised("drafts")).at(-1)?.number ?? 0;
+    await delivered(number);
+    await session([
+      ["wake", "The drafts.", { ...handed(number), key: "drafts" }],
+      ["status", "It is waited for no longer.", { line: TURN_UNHEARD_LINES[0] }],
+    ]);
+    expect((await one("drafts"))?.last).toMatchObject({ signal: number, how: null });
+    await at("2026-12-22T08:00:10.000Z");
+    expect((await raised("drafts")).at(-1)?.text).toContain(
+      "Last time: 2026-12-22 13:00. To end it",
+    );
+    expect((await send(mira, "DELETE", agentPath("me", "wakes", "drafts"))).status).toBe(200);
   });
 
   it("is taken away with the last one it raised, where that still waits for its agent", async () => {

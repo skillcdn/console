@@ -92,7 +92,7 @@ The call ends when the session took the message, and the turn then runs where no
 
 The driver offers no model and no effort, and says none it was not told: the session runs what it was made with.
 A report says the model and the effort the session ran its turn with, and the build of the product there, and the heartbeat then carries them.
-With no report the model, the effort, the turns' ends and their counts are not known, and are shown as not known.
+With no report the model, the effort, the turns' ends, the tools they called and their counts are not known, and are shown as not known: the turn says so then (`unknown`) and its counts are `null` ([ADR-0391](../../adr/transcript-and-usage.md)).
 
 ## Signing in, and setting a machine up
 

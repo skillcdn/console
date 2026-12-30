@@ -1,4 +1,12 @@
-import { RUNNER_SOURCE, RUNNER_WAKES, type RunnerWake, type TurnEnd } from "@skillcdn/console/api";
+import {
+  RUNNER_SOURCE,
+  RUNNER_WAKES,
+  type RunnerWake,
+  TOOL_CALLS_SAID,
+  type ToolCallsSaid,
+  TURN_UNHEARD_LINES,
+  type TurnEnd,
+} from "@skillcdn/console/api";
 import { and, asc, type Column, eq, gt, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import {
@@ -47,6 +55,8 @@ const mark = sql`${sql.raw(MARK_OF_EVENT)}`;
 const marked = (what: TranscriptMark) => sql`${mark} = ${sql.raw(`'${what}'`)}`;
 /** A turn completed there, the session's own. */
 const completed = sql<boolean>`coalesce(${mark} in ('counted', 'completed'), false)`;
+/** A line of the session's own that lets a turn go, nobody having heard how it ended (ADR-0391). It marks nothing: a page is read from the end of a turn that completed, and comes past every such line after it. */
+const unheard = sql`coalesce(${kind} in ('status', 'error') and ${data}->>'parent' is null and ${inArray(sql`${data}->>'line'`, [...TURN_UNHEARD_LINES])}, false)`;
 const handed = sql`${kind} in ('wake', 'person')`;
 const unread = sql<boolean>`coalesce(${data}->>'unread' = 'true', false)`;
 
@@ -66,6 +76,9 @@ const signalOf = (value: string | null): number | undefined => {
 /** What a runner began a turn for, where its `status` says one it is known to say (ADR-0237). */
 const runnerOf = (value: string | null): RunnerWake | undefined =>
   RUNNER_WAKES.find((wake) => wake === value);
+/** What a session's driver knows of its product's tool calls, by its word (ADR-0391). */
+const toolCallsOf = (value: string | null): ToolCallsSaid | undefined =>
+  TOOL_CALLS_SAID.find((said) => said === value);
 
 export interface AccountTurns {
   /**
@@ -100,6 +113,7 @@ interface Listed {
   /** The number of its last event, as its row was read: what comes after is none of this answer. */
   readonly events: number;
   readonly lastEventAt: Date | null;
+  readonly toolCalls: string | null;
 }
 
 /** A place in the sessions read, in the order they began: after the event `n` of the one at `index`. */
@@ -214,6 +228,7 @@ const EVENT = sql`${transcriptEvents.sessionId} as session, ${transcriptEvents.n
     'cutAt', case when ${cut} then ${data}->>'at' end,
     'again', ${kind} = 'error' and ${data} ? 'attempt',
     'completed', ${completed},
+    'unheard', ${unheard},
     'read', case when ${completed} then ${data}->>'read' end,
     'cached', case when ${completed} then ${data}->>'cached' end,
     'written', case when ${completed} then ${data}->>'written' end,
@@ -246,6 +261,7 @@ type EventRow = {
     readonly cutAt: string | null;
     readonly again: boolean;
     readonly completed: boolean;
+    readonly unheard: boolean;
     readonly read: string | null;
     readonly cached: string | null;
     readonly written: string | null;
@@ -265,6 +281,7 @@ const NOTHING_SAID: NonNullable<EventRow["said"]> = {
   cutAt: null,
   again: false,
   completed: false,
+  unheard: false,
   read: null,
   cached: null,
   written: null,
@@ -293,6 +310,7 @@ const toEvent = (row: EventRow): TurnEvent => {
     again: said.again === true,
     unread: row.unread === true,
     completed: said.completed === true,
+    unheard: said.unheard === true,
     ...costOf(said),
     signal:
       row.kind === "wake" || row.kind === "person"
@@ -432,6 +450,7 @@ export async function readAccountTurns(
             resumed: transcriptSessions.resumed,
             events: transcriptSessions.events,
             lastEventAt: transcriptSessions.lastEventAt,
+            toolCalls: sql<string | null>`${transcriptSessions.product}->>'tools'`,
           })
           .from(transcriptSessions)
           .where(
@@ -590,7 +609,11 @@ async function turnsAsked(
         : await goneOnPast(database, last, until.n, eventsOf.get(last.id) ?? []);
     return readTurns(
       sessions.slice(boundary.index, until.index + 1).map((session) => ({
-        session: { id: session.id, ended: session.endedAt !== null },
+        session: {
+          id: session.id,
+          ended: session.endedAt !== null,
+          toolCalls: toolCallsOf(session.toolCalls),
+        },
         events: eventsOf.get(session.id) ?? [],
         ...(session === last ? past : {}),
       })),
@@ -797,7 +820,7 @@ const BROUGHT_BACK = 4;
  * work gone on with: by a word of the runner's own, back from a usage limit or from a cut, or by
  * the same signal, handed over once more. One the session ended on before the product took it
  * began no turn and is handed over no more: it is told as one that was cut off. Nothing where
- * the database keeps no such event.
+ * the database keeps no such event, or nobody heard how the turn ended.
  */
 export async function howTurnWent(
   database: Database,
@@ -854,7 +877,9 @@ export async function howTurnWent(
     if (events.length === MARKS_READ && next === undefined && turn.how !== "completed") {
       return undefined;
     }
-    how = turn.how;
+    // Of one let go with nobody having heard its end (ADR-0391) nothing is known: it may have
+    // completed at the product's, or gone on in the turn after it.
+    how = turn.how === "unheard" ? undefined : turn.how;
     if (how === "completed" || how === "under_way") {
       return how;
     }
