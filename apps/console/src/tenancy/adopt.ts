@@ -600,7 +600,7 @@ async function look(
   }
   if (former.sessions > 0) {
     throw new Stopped(
-      `${counted(former.sessions, "session is", "sessions are")} open in the database ${called}: stop the console first, its api and its worker, and whoever else is in it`,
+      `${counted(former.sessions, "session is", "sessions are")} open in the database ${called}: stop the console first, its api, its worker and its runner, and whoever else is in it`,
     );
   }
   const withheld = former.withheld.filter((role) => role !== row?.databaseName);

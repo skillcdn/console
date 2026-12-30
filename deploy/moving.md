@@ -10,7 +10,7 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 
 ### What the operator hands over
 
-1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`, and wait a minute, within which every process has heard of it.
+1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`, and wait two minutes, within which every process has heard of it and has ended what an agent account was at here.
    Whoever is in it reads on; its agent accounts wait.
    An erasure of a member that was begun goes on there all the same, and in the copy too, from where the copy has it: nothing waits for it.
 2. **Ask what of it is where**, with a file for its secret:
@@ -97,6 +97,7 @@ On the smallest install ([README.md](README.md#the-smallest-install-and-a-closed
 
 At the address the workspace had, everybody stays signed in, and the commands and the runners go on without being told.
 At another, people sign in again; a token goes on working, and a command or a runner is connected to the new address.
+An agent account that ran at the console itself goes on once this one runs a `runner` too ([Agent accounts at the console](README.md#agent-accounts-at-the-console)), and waits until then.
 
 ### Afterwards, at the deployment
 
@@ -115,6 +116,7 @@ One that stays is served again with `admin workspace resume acme`, and its secre
 
 A single console is taken in where its database is: at the PostgreSQL server of the deployment's control database.
 Nothing is copied. Its database becomes the workspace's, its files stay where they lie, and at the address it had everybody stays signed in, and the commands and the runners go on without being told.
+An agent account that ran at the console itself goes on where the deployment runs a `runner` ([Agent accounts at the console](README.md#agent-accounts-at-the-console)), and waits where it runs none.
 Both run the same version first, since a console behind the deployment's schema, or ahead of it, is refused.
 
 ### A copy under a plain role
@@ -167,7 +169,7 @@ Then go on with that database: the console stays stopped from its backup on, or 
 
 ### The steps
 
-1. **Stop the console**, its `api` and its `worker`, and [back it up](upgrading.md): a database somebody is in is refused, and going back is by the backup.
+1. **Stop the console**, its `api`, its `worker` and its `runner`, and [back it up](upgrading.md): a database somebody is in is refused, and going back is by the backup.
 2. **Write what opens it to a file** its owner alone reads, for this one run: the address of its database, signed in as the plain role that owns it, and the `AUTH_SECRET` it ran with.
 
    ```sh

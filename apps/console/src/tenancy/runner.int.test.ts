@@ -1,18 +1,32 @@
 import { EventEmitter } from "node:events";
+import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { rollAvatar } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSecrets } from "../auth/secrets.js";
+import { createDatabase, drizzleOf } from "../db/client.js";
 import {
+  findWorkspaceRow,
   setWorkspaceState,
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
+import { sendSignal } from "../db/queries/agent-runners.js";
+import { toPerson } from "../db/queries/people.js";
+import { linkSignIn } from "../db/queries/product-sign-ins.js";
+import { people } from "../db/schema.js";
+import { createPlaces } from "../hosting/places.js";
+import { createSends } from "../hosting/sends.js";
 import { shutdownSignal } from "../stop.js";
+import { codexCloud, fakeChild, inventedSignIn } from "../testing/hosted.js";
 import { atWorkspace } from "../testing/workspace-jobs.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspacesRole } from "./roles.js";
 import { startWorkspacesRunner, type WorkspacesRunnerOverrides } from "./runner.js";
+import { workspaceConfigOf } from "./unit-config.js";
 
 // The `runner` role over the workspaces of a deployment (ADR-0380), against real databases:
 // each workspace's accounts looked at in its own database, one in use for as long as it is, a
@@ -63,6 +77,8 @@ const start = async (overrides: WorkspacesRunnerOverrides = {}) => {
   open.push(runner);
   return runner;
 };
+const say = (...words: string[]) =>
+  runWorkspacesRole(deployment.config, logger, "admin", ["workspace", ...words]);
 const listening = (): Promise<void> =>
   vi.waitFor(async () => {
     const { rows } = await deployment.admin.query(
@@ -72,26 +88,31 @@ const listening = (): Promise<void> =>
     expect(rows).toHaveLength(1);
   }, within);
 
+/** Somebody, and an account of theirs that is to run at the console. */
+async function furnish(row: WorkspaceRow): Promise<void> {
+  await query(
+    row,
+    `insert into people (workspace_id, host, login, host_account_id, last_login_at)
+     select id, 'gh', 'alice', '1', now() from workspaces limit 1`,
+  );
+  // An account of the one is called as an account of the other is: neither knows of it.
+  await query(
+    row,
+    `insert into people (workspace_id, manager_id, kind, host, login, name, handle, avatar_seed, avatar_parts)
+     select workspace_id, id, 'agent', 'gh', 'mira-agent', 'Mira', 'mira', 1, $1 from people where login = 'alice'`,
+    [JSON.stringify(rollAvatar("1"))],
+  );
+  await query(
+    row,
+    `insert into agent_settings (person_id, settings)
+     select id, '{"runs":"hosted","driver":"codex-cloud"}' from people where handle = 'mira'`,
+  );
+}
+
 beforeAll(async () => {
   [acme, globex] = deployment.workspaces as [WorkspaceRow, WorkspaceRow];
   for (const row of [acme, globex]) {
-    await query(
-      row,
-      `insert into people (workspace_id, host, login, host_account_id, last_login_at)
-       select id, 'gh', 'alice', '1', now() from workspaces limit 1`,
-    );
-    // An account of the one is called as an account of the other is: neither knows of it.
-    await query(
-      row,
-      `insert into people (workspace_id, manager_id, kind, host, login, name, handle, avatar_seed, avatar_parts)
-       select workspace_id, id, 'agent', 'gh', 'mira-agent', 'Mira', 'mira', 1, $1 from people where login = 'alice'`,
-      [JSON.stringify(rollAvatar("1"))],
-    );
-    await query(
-      row,
-      `insert into agent_settings (person_id, settings)
-       select id, '{"runs":"hosted","driver":"codex-cloud"}' from people where handle = 'mira'`,
-    );
+    await furnish(row);
   }
 });
 beforeEach(async () => {
@@ -218,6 +239,128 @@ describe("the runner role over the workspaces of a deployment", () => {
       expect(await up(acme)).toBe(false);
     }, within);
   });
+
+  it("has one that is deleted taken away whole while its account is at work, and nothing of it comes back", async () => {
+    const row = await deployment.make("leaving");
+    const config = workspaceConfigOf(deployment.config, row);
+    if (config?.auth === undefined) {
+      throw new Error("the workspace's keys do not open");
+    }
+    await furnish(row);
+    const database = createDatabase({ connectionString: config.database.url, maxConnections: 1 });
+    try {
+      const those = (await drizzleOf(database).select().from(people)).map(toPerson);
+      const [alice, mira] = [
+        those.find((one) => one.login === "alice"),
+        those.find((one) => one.handle === "mira"),
+      ];
+      if (alice === undefined || mira === undefined) {
+        throw new Error("nobody is in it");
+      }
+      await linkSignIn(database, createSecrets(config.auth.secret), {
+        account: mira,
+        driver: "codex-cloud",
+        form: "page",
+        files: inventedSignIn({ personId: mira.id, driver: "codex-cloud" }),
+        by: alice,
+        now: new Date(),
+      });
+      await sendSignal(database, {
+        account: mira,
+        kind: "tell",
+        by: undefined,
+        source: "console",
+        key: undefined,
+        text: "Hold the release.",
+        names: [],
+        set: undefined,
+        now: new Date(),
+      });
+    } finally {
+      await database.close();
+    }
+
+    // A product that is at the account's work until it is ended, over a volume of the role's.
+    const product = codexCloud();
+    const dir = await mkdtemp(join(tmpdir(), "console-leaving-"));
+    // What lies there is listed by nobody, the role's own processes among them, until it is let.
+    const calls = async (): Promise<string[]> => {
+      await chmod(dir, 0o700);
+      return readdir(dir);
+    };
+    const ended: string[] = [];
+    let begun = 0;
+    const sends = createSends({
+      dir,
+      places: createPlaces({ atOnce: 4, aWorkspace: 2 }),
+      spawn: (command, args, how) => {
+        if (args[0] !== "exec") {
+          return product.spawn(command, args, how);
+        }
+        begun += 1;
+        const child = fakeChild({
+          signalled: (signal) => {
+            ended.push(signal);
+            child.exits(null, signal);
+          },
+        });
+        return child.child;
+      },
+      logger,
+      lookEveryMs: 20,
+    });
+    await sends.begin();
+    lines.length = 0;
+    try {
+      await registry("update workspaces set last_active_at = now() where slug = 'leaving'");
+      await start({
+        lookEveryMs: 50,
+        quietPassEveryMs: 50,
+        tryAgainAfterMs: 0,
+        sends,
+        products: {
+          find: async () => ({ ok: true, command: "/products/codex", version: "0.180.0" }),
+          still: async () => true,
+          close: () => undefined,
+        },
+        timing: { heartbeatMs: 200, batchMs: 30, groupWindowMs: 30, reconnectMs: 50 },
+      });
+      await vi.waitFor(async () => {
+        expect(begun).toBeGreaterThan(0);
+        expect(await calls()).not.toEqual([]);
+        expect(await sessionsAt(row.databaseName)).toContain("console-runner");
+      }, within);
+
+      expect(await say("delete", "leaving", "--confirm", "leaving")).toMatchObject({
+        refused: false,
+        said: expect.stringMatching(/^leaving is deleted: its database, its role/),
+      });
+      const left = async () => ({
+        server: (
+          await deployment.admin.query(
+            "select rolname::text as name from pg_roles where starts_with(rolname, $1) union all select datname::text from pg_database where datname = $1",
+            [row.databaseName],
+          )
+        ).rows,
+        row: await findWorkspaceRow(deployment.control, { slug: "leaving" }),
+        calls: await calls(),
+      });
+      const nothing = { server: [], row: undefined, calls: [] };
+      await vi.waitFor(async () => expect(await left()).toEqual(nothing), within);
+      expect(ended.length).toBeGreaterThan(0);
+      // Many looks later as well, with no call begun anew; and the others' accounts are looked after.
+      const until = begun;
+      await vi.waitFor(async () => expect(await waits(acme)).toBe("sign_in"), within);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await left()).toEqual(nothing);
+      expect(begun).toBe(until);
+      const heard = lines.length;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(lines.slice(heard)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it("goes on with the others where one cannot be served, and says so once", async () => {
     // What the control database keeps sealed of it does not open: a key that is not this one's.
