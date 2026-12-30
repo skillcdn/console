@@ -262,7 +262,7 @@ test("exchanges the code once and answers with the app, after a press", async ()
   try {
     const back = await press(at, { code: "c0de" });
     assert.equal(back.status, 200);
-    assert.match(await back.text(), /Go back to the terminal/);
+    assert.match(await back.text(), /Go back to where you were given this address/);
     const app = await at.done;
     assert.deepEqual(github.calls, ["POST /app-manifests/c0de/conversions"]);
     assert.equal(app.clientId, "Iv23liAbCdEfGhIjKlMn");
@@ -295,6 +295,39 @@ test("does not end for a callback that carries another state, nor exchange its c
   }
 });
 
+test("sends whoever is at a page back to where they were given the address, never to a terminal", async () => {
+  // An agent runs the script and sends its person the address in a chat: that person has no
+  // terminal in front of them, and saw nothing a script printed.
+  const pages = async (answer) => {
+    const github = await standIn(() => answer);
+    const at = await begin(github);
+    const ended = at.done.catch(() => {});
+    try {
+      const said = [
+        await fetch(`${at.address}elsewhere`),
+        await fetch(at.address, { method: "POST" }),
+        await press(at, { state: "f".repeat(48) }),
+        await press(at, { code: "not a code" }),
+        await press(at),
+      ];
+      await ended;
+      return await Promise.all(said.map((response) => response.text()));
+    } finally {
+      await github.close();
+    }
+  };
+  const registered = await pages({ body: conversion() });
+  const refused = await pages({ status: 404, body: { message: "Not Found" } });
+  for (const page of [...registered, ...refused]) {
+    assert.doesNotMatch(page, /terminal|script printed/i);
+  }
+  for (const page of registered.slice(0, 4)) {
+    assert.match(page, /Open the address you were given/);
+  }
+  assert.match(registered[4], /Go back to where you were given this address/);
+  assert.match(refused[4], /Go back to where you were given this address/);
+});
+
 test("takes the first callback alone", async () => {
   const github = await standIn(() => ({ body: conversion(), wait: 150 }));
   const at = await begin(github);
@@ -302,7 +335,9 @@ test("takes the first callback alone", async () => {
     const first = press(at, { code: "one" });
     // While the first is being exchanged, a second is told that it is done already.
     await new Promise((done) => setTimeout(done, 30));
-    assert.equal((await press(at, { code: "two" })).status, 409);
+    const second = await press(at, { code: "two" });
+    assert.equal(second.status, 409);
+    assert.match(await second.text(), /Go back to where you were given this address/);
     assert.equal((await first).status, 200);
     await at.done;
     assert.deepEqual(github.calls, ["POST /app-manifests/one/conversions"]);

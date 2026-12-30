@@ -4,6 +4,7 @@
 
 | Symptom | Cause | What to do |
 |---|---|---|
+| `EACCES` from `npm install -g`, which ends with 243 | npm installs into a folder of root's, as a Node.js of the system's packages does | A folder of the person's own, said to them: `npm config set prefix ~/.local`, then `export PATH="$HOME/.local/bin:$PATH"`, a line their shell's start file and `scratch/env.sh` get too, and the install again; never with `sudo`, which leaves a command only root updates |
 | `AccessDenied` or `UnauthorizedOperation` naming an action | The deployer's policy lacks it | Add the action to the policy (access.md) and run the step again |
 | A log group or a parameter gets a name like `C:/Program Files/Git/console` | Git Bash rewrote the `/console` argument | `export MSYS_NO_PATHCONV=1`, delete the misnamed resource, run the step again |
 | With that set, `curl` says it cannot open `/dev/null`, or a program cannot find `/tmp/...` | Git Bash now passes those as written, and a native program on Windows knows no such paths | Give the program a file under `scratch/` instead (`-o scratch/out.txt`); the shell's own `> /dev/null` still works |

@@ -36,7 +36,7 @@ node -e "process.stdout.write(require('node:crypto').randomBytes(36).toString('b
 ## Phase 1: Access
 
 1. The folder: `mkdir -p <folder>/scratch && cd <folder> && git init -b main`, and `.gitignore` with `.cf-token`, `.aws-key.csv`, `scratch/`, `*.pem`, `console-secrets.json`, `node_modules/`, `console-ui/dist/`, `.env`, `.env.*`, `.skillcdn-console.json` (which `console use` writes in phase 6, and which belongs to a checkout people work in, not to the deployment), before anything else is written.
-2. The command and the scripts: `npm install -g @skillcdn/console`, then copy `$(npm root -g)/@skillcdn/console/skills/deploying-a-console/scripts/*.mjs` into `scratch/` (or write them there from the connection's copy of the skill).
+2. The command and the scripts: `npm install -g @skillcdn/console` (`EACCES` there: [when-a-step-fails.md](when-a-step-fails.md)), then copy `$(npm root -g)/@skillcdn/console/skills/deploying-a-console/scripts/*.mjs` into `scratch/` (or write them there from the connection's copy of the skill).
 3. The key: the person saved `.aws-key.csv` in the folder ([access.md](access.md)).
    `node scratch/import-aws-key.mjs .aws-key.csv console` writes the profile and deletes the file.
    Then `aws configure set region <region> --profile console`.

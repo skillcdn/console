@@ -26,7 +26,9 @@ Whoever holds the standing for a thing makes it, an agent account that keeps the
    A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose ([ADR-0198](/docs/adr/agent-secrets.md)).
 
 **The session's part** is the machine's least.
-The line says to install what is missing without asking, Node.js 24 or newer and the command first, and to run `console agent setup --console <origin> --code <code>` ([the command](/docs/specs/cli/setting-a-machine-up.md)), which:
+The line says to install what is missing without asking, Node.js 24 or newer and the command first, and to run `console agent setup --console <origin> --code <code>` ([the command](/docs/specs/cli/setting-a-machine-up.md)).
+Where npm refuses the command's folder (`EACCES`), it is given one of the account's own first, never `sudo` ([on Linux](on-linux.md#what-keeps-your-runner-and-what-ends-it)).
+The setup:
 
 1. **Looks at the machine first** and says everything that is missing at once, with what installs it: git (on a Mac the Command Line Tools, without which `git` only opens a window), the product's command, and for Claude Code the agent's browser ([ADR-0151](/docs/adr/agent-browser.md)):
    Google Chrome, and `chrome-devtools-mcp`, the program that drives it with no window (`npm install -g chrome-devtools-mcp@latest`, on Node.js 22.12 or later: under an older one npm installs a version too old to use).

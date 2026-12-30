@@ -11,8 +11,9 @@ One of these needs more than its row:
 - The right project, at the right console: Where the repository's agreement names its project, the two are the same; a checkout whose agreement names a project and that nothing binds yet, a fresh clone of a public repository, is bound once with `console use <key>`, said in a line.
   A directory of no repository, a new folder or a desk, names no project: every command of the board there says `--project <key>`.
 
-One need says more of when it is missing:
+Two needs say more of when they are missing:
 
+- The `console` command: where npm ends with `EACCES`, it installs into a folder of root's, and the person gives it one of their own first, `npm config set prefix ~/.local` with `~/.local/bin` on the `PATH`; never `sudo`.
 - The right project, at the right console: Stop, and tell the person the key, the console, what named it and the two things they can do: an owner of the project lists them in it, or the directory is bound to the right key.
   Where they name the key, or hand the choice back and the repository's agreement names it, bind to that key (`console use <key>`) and say so at once and again at the end; never to any other key, and where neither names one, stay stopped.
   A project other than the one the agreement names: say which of the three decides, and stop.

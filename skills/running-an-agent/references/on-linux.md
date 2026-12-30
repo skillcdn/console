@@ -19,6 +19,10 @@ It needs no administrator.
   When the machine restarts is for whoever keeps it to say.
 - **What you left running ends with your runner,** whenever and however that ends, an update of the command among it: the system kills it once the runner is gone, with no word before.
   Start again what the work at hand needs, and leave nothing running that loses what it holds when it is killed.
+- **The command's folder has to be your own.**
+  Where npm installs into a folder of root's, as a Node.js of the system's packages does, `npm install -g` ends with `EACCES`, and your runner's own update of the command with `npm ended in 243`.
+  Give npm a folder of the account's: `npm config set prefix ~/.local`, then `export PATH="$HOME/.local/bin:$PATH"`, a line your shell's start file gets too, and install again.
+  Never with `sudo`: neither you nor your runner updates a command that is root's.
 - **The runner finds what the setup's shell found.**
   The unit carries the `PATH` the setup was run with: a tool that was not found there, the runner and its sessions do not find.
   Run `console agent setup --refresh` in your desk with the tool's folder in your `PATH`, from your session too: it adds the folder and loses none that is there ([ADR-0335](/docs/adr/runner-service.md)).

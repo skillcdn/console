@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs a shell that runs bash (on Windows, Git Bash), Docker with its compose plugin, running, git, Node.js 24 or newer with npm, network access to GitHub, its container registry and npm, a GitHub account, and a browser on this computer signed in to it.
 metadata:
   author: skillcdn
-  version: "1.5"
+  version: "1.6"
 skillcdn:
   translations:
     ko:
@@ -40,7 +40,7 @@ Check each, and say everything that is missing at once, with what installs it.
 | Docker, running, with compose | `docker info` and `docker compose version` |
 | git, Node.js, npm | `git --version`, `node --version`, `npm --version`. The package states Node.js 24; 22 runs the command today, so go on with it and say so; anything older is updated first |
 | bash | On Windows the script runs in Git Bash. From PowerShell it is started as `& "C:\Program Files\Git\bin\bash.exe" <script>`: a bare `bash` there may be another system's |
-| Ports 11199 and 11196 of this computer free | `netstat -an` shows nothing listening on either; another console port is said with `--port`, and is then the port of every address below |
+| Ports 11199 and 11196 of this computer free | `netstat -an`, on Linux `ss -ltn`, shows nothing listening on either; another console port is said with `--port`, and is then the port of every address below |
 | A GitHub account | The person's own; the browser on this computer is signed in to it |
 | The command, where it is there already | `console --version` and `console logins`: step 5 brings it to the release's version, and the consoles it is signed in to stay as they are, the default among them. Say both in the first message |
 
@@ -63,11 +63,13 @@ git clone --depth 1 --branch "@skillcdn/console@<version>" https://github.com/sk
 
 ### 2. The console
 
+It takes two or three minutes, and longer where the two images are not on the machine yet: run it in the background where the host cuts a command short, reading its output when it ends.
+
 ```sh
 bash console/deploy/install.sh
 ```
 
-It pulls the image, which takes a minute or two the first time, writes `console/deploy/.env` with a database password of its own making, and ends once the console answers at `http://127.0.0.1:11199`, saying that nobody can sign in yet.
+It pulls the image, writes `console/deploy/.env` with a database password of its own making, and ends once the console answers at `http://127.0.0.1:11199`, saying that nobody can sign in yet.
 Never open that file.
 The image is written there by its digest, so the console runs that one image until the script is run again.
 Where the person wants it checked that the image is the one the console's repository built, add `--verify` to this run of the script and to every later one: it needs `gh` signed in or `cosign` on the machine, and installs nothing where the check cannot be made ([the deploy guide](/deploy/README.md#verifying-a-release)).
@@ -107,12 +109,13 @@ console login --url http://127.0.0.1:11199
 console whoami --url http://127.0.0.1:11199
 ```
 
+Where `npm` ends with `EACCES`, its folder is root's: [when-it-does-not-go.md](references/when-it-does-not-go.md) gives it one of the person's own, without `sudo`.
 Under an agent's host the first call of `login` prints an address and a code and ends: tell the person both, in a message of its own, to approve on the console's page; then run the same command again, which waits for the approval.
 `whoami` then names them, as an administrator.
 The token is the command's own to keep: never look for it.
 
 **Name this console on every command until a folder is bound to it.**
-A machine that is signed in to another console already keeps that one as its default, and a command without `--url` goes there: `console project new` would make the trial's project on a board that is in use.
+A machine that is signed in to another console already keeps that one as its default, as `login` then says, and a command without `--url` goes there: `console project new` would make the trial's project on a board that is in use.
 From `console use` on, the folder names the console.
 
 ### 6. A first project
@@ -151,7 +154,7 @@ Say the three in a line each, and stop:
 
 ## A newer release
 
-A trial that is kept moves with the releases, on the person's word: the console first, then the command, to the one version.
+A trial that is kept moves with the releases, on the person's word: the console first, in the background where the host cuts a command short, then the command, to the one version.
 
 ```sh
 bash console/deploy/install.sh --update

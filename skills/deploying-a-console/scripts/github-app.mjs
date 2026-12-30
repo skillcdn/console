@@ -419,12 +419,12 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
     // Only a browser that came by this machine's own name: a page elsewhere that names this
     // port under a name of its own is not answered.
     if (!hostnames.some((hostname) => request.headers.host === `${hostname}:${port}`)) {
-      send_(421, "Not this address", "<p>Open the address the script printed.</p>");
+      send_(421, "Not this address", "<p>Open the address you were given.</p>");
       return;
     }
     const asked = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     if (request.method !== "GET") {
-      send_(405, "Not understood", "<p>Open the address the script printed.</p>");
+      send_(405, "Not understood", "<p>Open the address you were given.</p>");
       return;
     }
     if (asked.pathname === "/") {
@@ -444,7 +444,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
       return;
     }
     if (asked.pathname !== "/callback") {
-      send_(404, "Nothing here", "<p>Open the address the script printed.</p>");
+      send_(404, "Nothing here", "<p>Open the address you were given.</p>");
       return;
     }
     const code = asked.searchParams.get("code") ?? "";
@@ -453,7 +453,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
       send_(
         400,
         "Not this registration",
-        "<p>Open the address the script printed, and begin there.</p>",
+        "<p>Open the address you were given, and begin there.</p>",
       );
       return;
     }
@@ -461,7 +461,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
       send_(
         400,
         "Not understood",
-        "<p>GitHub sent no code. Open the address the script printed, and begin again.</p>",
+        "<p>GitHub sent no code. Open the address you were given, and begin again.</p>",
       );
       return;
     }
@@ -469,7 +469,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
       send_(
         409,
         "Done already",
-        "<p>This registration was taken already. Go back to the terminal.</p>",
+        "<p>This registration was taken already. Go back to where you were given this address: the rest goes on there.</p>",
       );
       return;
     }
@@ -483,7 +483,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
         send_(
           200,
           "The console is registered",
-          `<p>${escapeHtml(app.name ?? name)} is registered. Go back to the terminal: the rest goes on there.</p>${install}`,
+          `<p>${escapeHtml(app.name ?? name)} is registered. Go back to where you were given this address: the rest goes on there.</p>${install}`,
         );
         settle.resolve({ ...app, name: app.name ?? name });
       },
@@ -491,7 +491,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
         send_(
           502,
           "The registration was not taken",
-          "<p>Go back to the terminal, which says what happened.</p>",
+          "<p>Go back to where you were given this address: what happened is said there.</p>",
         );
         settle.reject(error);
       },
