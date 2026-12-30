@@ -8,8 +8,8 @@ import type { TextNode } from "./markdown-written.js";
 // source. It is counted there and not told before, since only what reads a text knows where its
 // paragraphs end, and counted and not timed, so that a text is drawn the same on every machine.
 
-/** Somewhat under a second, in what `COST` counts: the dearest take half as long again as they count. */
-export const MOST_WORK = 800_000_000;
+/** Over half a second, in what `COST` counts: the dearest take up to twice as long as they count. */
+export const MOST_WORK = 600_000_000;
 
 /** What each thing done takes, in nanoseconds of a desk's computer: measured, and rounded up. */
 const COST = {
@@ -75,7 +75,7 @@ interface Reader {
 }
 interface Effects {
   consume: (code: number | null) => undefined;
-  enter: (type: string, fields?: { readonly _container?: boolean }) => object;
+  enter: (type: string, fields?: object) => object;
 }
 /** One thing Markdown has, a quote or a link say: what tries whether it begins at a character. */
 interface Construct {
@@ -91,6 +91,8 @@ class Mark {
   private is = "";
   private from: object | undefined = undefined;
   readonly end: object | undefined = undefined;
+  /** Of a quote, an item or a footnote: that it holds others. Some say so only once it is begun. */
+  readonly _container: boolean | undefined = undefined;
 
   constructor(work: Work) {
     this.work = work;
@@ -122,26 +124,33 @@ function count(work: Work, reader: Reader, effects: Effects): void {
     work.add(COST.words);
     return sliceSerialize(mark, tabs);
   };
-  /** The quotes and the lists that are open, each with its place among the marks. */
-  const open: { readonly mark: Mark; readonly at: number }[] = [];
+  interface Held {
+    readonly mark: Mark;
+    readonly at: number;
+  }
+  /** The quotes, the items and the footnotes that are open, each with its place among the marks. */
+  const open: Held[] = [];
+  /** The mark begun last, of which it is known by the next whether it holds others. */
+  let last: Held | undefined;
   effects.consume = (code) => {
     work.add(COST.character);
     consume(code);
   };
   effects.enter = (type, fields) => {
     work.add(COST.mark);
-    const mark = Object.assign(new Mark(work), fields);
-    if (fields?._container === true) {
-      const isOpen = (one: (typeof open)[number] | undefined): boolean =>
+    if (last?.mark._container === true) {
+      const isOpen = (one: Held | undefined): boolean =>
         one === undefined ||
         (one.mark.end === undefined && (events[one.at] as unknown[] | undefined)?.[1] === one.mark);
       while (!isOpen(open.at(-1))) {
         open.pop();
       }
-      if (open.push({ mark, at: events.length }) > MAX_NESTING) {
+      if (open.push(last) > MAX_NESTING) {
         throw new RangeError("the text nests deeper than one is drawn");
       }
     }
+    const mark = Object.assign(new Mark(work), fields);
+    last = { mark, at: events.length };
     return enter(type, mark);
   };
   Object.defineProperties(events, {

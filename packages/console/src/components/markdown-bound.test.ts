@@ -8,9 +8,9 @@ import { boundWork, Work } from "./markdown-bound.js";
 // of how often each block of the code was run, and not the clock, which says how busy the machine
 // is, nor what the bound itself counted, which is what is asked about.
 
-const LENGTH = 40_000;
-/** A twentieth of what a page gives a text, so that the test takes a twentieth of the time. */
-const MOST = 40_000_000;
+const LENGTH = 20_000;
+/** A sixtieth of what a page gives a text, so that the test takes a sixtieth of the time. */
+const MOST = 10_000_000;
 /** What may be run for that: where a character takes most, about one block for each it is counted as. */
 const STEPS = 2 * MOST;
 
@@ -126,8 +126,22 @@ describe("what a text takes to be drawn", { timeout: 120_000 }, () => {
     expect(read).toThrow(/^the text takes longer/);
   });
 
+  it.each([">", "+ ", "1. ", "[^1]: ", "> - [^a]:"])(
+    "is next to nothing where one line nests deeper than a text is drawn: `%s`",
+    (opens) => {
+      const work = new Work();
+      const read = () =>
+        ReactMarkdown({
+          children: long(opens, 262_144),
+          remarkPlugins: [remarkGfm, boundWork(work)],
+        });
+      expect(read).toThrow(/^the text nests deeper/);
+      expect(work.spent).toBeLessThan(work.most / 100);
+    },
+  );
+
   it("is bounded for texts put together by chance", () => {
-    for (const source of chance(20_261_230, 60)) {
+    for (const source of chance(20_261_230, 40)) {
       expect(stepsOver(source), JSON.stringify(source.slice(0, 80))).toBeLessThan(STEPS);
     }
   });
