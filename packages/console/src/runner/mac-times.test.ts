@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { type ListedProcess, MAX_LISTING_BYTES } from "./load.js";
+import { type ListedProcess, LOAD_LOOK_MS, MAX_LISTING_BYTES } from "./load.js";
 import { MAC_TIMES_SCRIPT, macTimes, macTimesAsked, withMacTimes } from "./mac-times.js";
 import {
   APPLE_TICKS,
@@ -202,12 +202,21 @@ describe("the script a Mac runs", () => {
 
   // The system is played in every other test here: this one is the only that asks a real one.
   it.skipIf(process.platform !== "darwin")(
-    "says on a Mac what this process used, and what a child it waited for had",
+    "says on a Mac what this process used, what a child it waited for had, and nothing of one of root's",
     () => {
-      const ask = () =>
-        macTimes(
-          execFileSync("/usr/bin/osascript", macTimesAsked([process.pid]), { encoding: "utf8" }),
-        )?.get(process.pid);
+      // As the runner asks: in its time, with no more of the environment, and beside the
+      // system's first process, which is root's and is refused.
+      const ask = () => {
+        const said = macTimes(
+          execFileSync("/usr/bin/osascript", macTimesAsked([1, process.pid]), {
+            encoding: "utf8",
+            env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+            timeout: LOAD_LOOK_MS,
+          }),
+        );
+        expect(process.getuid?.() === 0 || said?.get(1) === null).toBe(true);
+        return said?.get(process.pid);
+      };
       const before = ask();
       spawnSync(process.execPath, [
         "-e",

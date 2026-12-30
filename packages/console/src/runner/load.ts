@@ -40,12 +40,12 @@ export const WORK_REST_CORES = 0.25;
 export const WORK_TURN_PROCESSES = 250;
 /**
  * How many turns of the timer there are from one listing to the next on a Mac whose processes
- * say what they were handed by their ended children (ADR-0349): nothing is missed between two
- * listings then, and one costs about ten times what it does without, some 30 ms of one core for
- * eighty processes as measured on one.
+ * say what they were handed by their ended children (ADR-0349): what ended between two listings
+ * is in the next then, and one costs about ten times what it does without, some 30 ms of one
+ * core for one reading of eighty processes as measured on one, and there are two as a rule.
  */
 export const WORK_MAC_TURNS = 5;
-/** How many looks go by before a Mac that did not say its processes' times is asked again: an hour's. */
+/** How many looks go by before a Mac that did not say its processes' times twice in a row is asked again: an hour's. */
 export const MAC_TIMES_LOOKS = 12;
 /** How far off a listing may say how long a process has run: it says so in whole seconds. */
 const ELAPSED_SLACK_MS = 2_000;

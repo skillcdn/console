@@ -149,6 +149,8 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   let pause = 0;
   /** For how many looks yet a Mac that did not say its processes' times is not asked for them. */
   let untold = 0;
+  /** Whether it said them when it was last asked. */
+  let answers = false;
   const unix = machine.platform === "darwin" || machine.platform === "linux";
   const linux = machine.platform === "linux";
   /**
@@ -261,8 +263,10 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   };
   /**
    * A Mac's listing with what each process says of its own time and of what it was handed;
-   * nothing where the system does not say it, which is not asked again for an hour's looks: a
-   * program that is refused, or runs to the end of its time, is not begun at every turn.
+   * nothing where the system does not say it. One that said it the time before was late, as a
+   * machine pressed for memory is, and is asked again at the next look; one that did not then
+   * either is not asked for an hour's looks: a program that is refused, or runs to the end of
+   * its time, is not begun at every turn.
    */
   const told = async (listed: readonly ListedProcess[]): Promise<ListedProcess[] | undefined> => {
     if (untold > 0) {
@@ -271,7 +275,8 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     const pids = fromTheTop(listed).order.map((one) => one.pid);
     const out = await machine.run("/usr/bin/osascript", macTimesAsked(pids));
     const said = out === undefined ? undefined : withMacTimes(listed, out, machine.pid);
-    untold = said === undefined ? MAC_TIMES_LOOKS : 0;
+    untold = said !== undefined ? 0 : answers ? 1 : MAC_TIMES_LOOKS;
+    answers = said !== undefined;
     return said;
   };
   const take = async (

@@ -21,8 +21,9 @@ import process from "node:process";
 import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
+import { MAX_LISTING_BYTES } from "../runner/load.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
-import { coreTimes, createRunnerHost, everyUnheld, readNow } from "./runner-host.js";
+import { coreTimes, createRunnerHost, everyUnheld, lookRun, readNow } from "./runner-host.js";
 
 // The word to stop, as the runner's host hears it: a signal, or the end of the process that
 // keeps the runner running, where the runner was told which that is.
@@ -303,6 +304,35 @@ describe("the runner's host", () => {
       expect(first?.load.account.cpu).toBeNull();
     }
   });
+
+  it("takes nothing of a program of a look that runs on, says too much, does not end well or is not there, and ends one that runs on (ADR-0293)", async () => {
+    // A minute, where a look has seconds: a full machine may take those to begin a program.
+    const node = (script: string, ms = 60_000) =>
+      lookRun(undefined, ms)(process.execPath, ["-e", script]);
+    expect(await node('console.log("said", process.env.LC_ALL)')).toBe("said C\n");
+    const desk = await mkdtemp(join(tmpdir(), "runner-look-"));
+    try {
+      // It says its number, lets the word to end pass, and runs on: a look would wait for it.
+      const file = join(desk, "pid");
+      const runsOn = `process.on("SIGTERM", () => {}); require("node:fs").writeFileSync(${JSON.stringify(file)}, String(process.pid)); setInterval(() => {}, 1000);`;
+      // Given longer where its time was over before it had begun.
+      let pid: number | undefined;
+      for (const ms of [2000, 8000, 30_000]) {
+        expect(await within(node(runsOn, ms), ms + 20_000)).toBeUndefined();
+        pid = await readFile(file, "utf8").then(Number, () => undefined);
+        if (pid !== undefined) break;
+      }
+      expect(pid).toBeGreaterThan(0);
+      expect(() => process.kill(pid ?? 0, 0)).toThrow("ESRCH");
+    } finally {
+      await rm(desk, { recursive: true, force: true });
+    }
+    expect(
+      await node(`process.stdout.write("a".repeat(${MAX_LISTING_BYTES + 1}))`),
+    ).toBeUndefined();
+    expect(await node('console.log("said"); process.exitCode = 1;')).toBeUndefined();
+    expect(await lookRun(undefined)(join(tmpdir(), "no-such-program"), [])).toBeUndefined();
+  }, 300_000);
 
   it("runs what a look asks for again and again, and holds the process open for none of it (ADR-0349)", async () => {
     let ran = 0;

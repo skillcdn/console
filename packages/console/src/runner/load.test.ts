@@ -793,7 +793,7 @@ describe("a look at the machine, by its system", () => {
     expect((await look()).load.account).toMatchObject({ processes: 3, cpu: 9 });
   });
 
-  it("goes on with a Mac's listing alone where the system does not say its processes' times, and asks it again an hour later (ADR-0349)", async () => {
+  it("goes on with a Mac's listing alone where the system does not say its processes' times, asks it again at the next look, and then an hour later (ADR-0349)", async () => {
     const whole = macAnswer({ 700: [12_400, 0, 5000] });
     for (const answer of [undefined, "execution error: Error: (-1743)\n", whole.slice(0, 40)]) {
       const said: Record<string, string> = { "/bin/ps": MAC, "/usr/bin/osascript": whole };
@@ -826,15 +826,40 @@ describe("a look at the machine, by its system", () => {
       expect([times(), listings()]).toEqual([2, 4]);
       mac.tick(300_000 - 7 * WORK_EVERY_MS, 0);
       expect((await look()).load.account.cpu).toBe(5);
-      // Eleven looks go by with no more than their listing, and the twelfth asks.
+      // That look asked again, since it had answered before; it did not twice in a row, so
+      // eleven looks go by with no more than their listing, and the twelfth asks.
       said["/usr/bin/osascript"] = whole;
-      for (let minutes = 10; minutes <= 60; minutes += 5) {
-        expect([minutes, times()]).toEqual([minutes, 2]);
+      for (let minutes = 10; minutes <= 65; minutes += 5) {
+        expect([minutes, times()]).toEqual([minutes, 3]);
         mac.tick(300_000, 0);
         await look();
       }
-      expect(times()).toBe(3);
+      expect(times()).toBe(4);
     }
+  });
+
+  it("goes by a Mac's times again from the next look on where one answer alone was late (ADR-0349)", async () => {
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook(mac.machine);
+    // Short commands on four cores all along, which no listing sees.
+    let handed = 0;
+    const minutes = async (late?: number): Promise<number | null> => {
+      for (let turn = 1; turn <= 150; turn += 1) {
+        handed += 4 * WORK_EVERY_MS;
+        said["/usr/bin/osascript"] =
+          turn === late ? "" : macAnswer({ 700: [12_400, handed, 5000] });
+        mac.tick(WORK_EVERY_MS, 40);
+        mac.timers[0]?.run();
+        await settled();
+      }
+      return (await look()).load.account.cpu;
+    };
+    said["/usr/bin/osascript"] = macAnswer({ 700: [12_400, handed, 5000] });
+    await look();
+    expect(await minutes(5)).toBeLessThan(100);
+    await minutes();
+    expect(await minutes()).toBe(400);
   });
 
   it("lists less often the more processes a listing reads, so that its listings cost a machine of many no more (ADR-0349)", async () => {

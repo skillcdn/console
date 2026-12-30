@@ -171,6 +171,32 @@ export interface RunnerHost {
 /** How long a process whose runner ended is given to end by itself. */
 const LEAVE_MS = 3000;
 
+/**
+ * What runs a program of a look at the machine (ADR-0293): with no shell, the system's own words
+ * (`LC_ALL=C`), a few seconds and a bound on what is read. One that is not there, does not end
+ * well, runs on or says too much says nothing. It is handed where programs are found and nothing
+ * else of the runner's environment. One that runs on is ended by the signal none can let pass:
+ * a look waits for its end, and so does every look after it.
+ */
+export const lookRun =
+  (path: string | undefined, ms: number = LOAD_LOOK_MS) =>
+  (command: string, args: readonly string[]): Promise<string | undefined> =>
+    new Promise((done) => {
+      execFile(
+        command,
+        [...args],
+        {
+          timeout: ms,
+          killSignal: "SIGKILL",
+          maxBuffer: MAX_LISTING_BYTES,
+          windowsHide: true,
+          encoding: "utf8",
+          env: { PATH: path, LC_ALL: "C" },
+        },
+        (error, out) => done(error === null ? out : undefined),
+      );
+    });
+
 /** How often a runner that was told which process keeps it looks whether that one is still there. */
 const KEEPER_PAUSE_MS = 2000;
 
@@ -357,24 +383,7 @@ export function createRunnerHost(
       platform: process.platform,
       uid,
       pid: process.pid,
-      // With no shell, the system's own words (`LC_ALL=C`), a few seconds and a bound on what
-      // is read: a program that is not there, runs on or says too much says nothing. It is
-      // handed where programs are found and nothing else of the runner's environment.
-      run: (command, args) =>
-        new Promise((done) => {
-          execFile(
-            command,
-            [...args],
-            {
-              timeout: LOAD_LOOK_MS,
-              maxBuffer: MAX_LISTING_BYTES,
-              windowsHide: true,
-              encoding: "utf8",
-              env: { PATH: env.PATH, LC_ALL: "C" },
-            },
-            (error, out) => done(error === null ? out : undefined),
-          );
-        }),
+      run: lookRun(env.PATH),
       read: async (path) => readNow(path),
       every: (ms, run) => {
         everyUnheld(ms, run);
