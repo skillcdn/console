@@ -58,12 +58,13 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 
 ## ADR-0349: An account's work is counted from listing to listing, with what ended between
 
-The work of an account's processes is counted from one listing of them to the next: what each that is in both used since, all of what one that began since has used, and, where the system says what a process's ended children used, as Linux does, what ended since through whoever waited for it.
-Between two looks the runner lists them every two seconds while the cores are at work, less often the more processes a listing reads.
+The work of an account's processes is counted from one listing of them to the next: what each that is in both used since, all of what one that began since has used, and what ended since, through whoever waited for it.
+Between two looks the runner lists them every two seconds while the cores are at work, less often the more processes a listing reads, and every ten on a Mac.
 No stretch between two listings counts for more than the machine's cores did in it, on Linux by the system's own count, since the runtime's leaves out the kernel's network time, or could do where nothing says it.
 On Linux the listing is of the whole machine: what the account's processes start under another, as through `sudo`, counts while it runs; root's runner follows nothing, all processes being under root's first.
 A process's file is read after its parent's; one whose file is gone counts as ended, and all listed above it are read again.
-On a Mac nothing says what ended children used: a process's time after it was last listed is not counted, nor one that began and ended between two listings, nor what runs under another account.
+On a Mac `osascript` asks the system's `proc_pid_rusage` for the times; what runs under another account counts at its end.
+Missed there is what a process used after its last listing where its parent ended first, and always where nothing answers.
 Why: the count was of the processes in both of two looks five minutes apart, and most of what an agent starts begins and ends between them: an account that kept the cores at work read as none.
 A process is handed a child's whole life at its end: unbounded, a build under `sudo` read as none while it ran and as every core at its end, and a child that ended during a listing counted twice.
 Rejected: the share of the processor a listing says of each process, averaged over its life on Linux and a minute on a Mac; a Mac listing's own sum over ended children, which adds nothing;

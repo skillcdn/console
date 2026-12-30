@@ -38,6 +38,15 @@ export const WORK_REST_CORES = 0.25;
  * resting.
  */
 export const WORK_TURN_PROCESSES = 250;
+/**
+ * How many turns of the timer there are from one listing to the next on a Mac whose processes
+ * say what they were handed by their ended children (ADR-0349): nothing is missed between two
+ * listings then, and one costs about ten times what it does without, some 30 ms of one core for
+ * eighty processes as measured on one.
+ */
+export const WORK_MAC_TURNS = 5;
+/** How many looks go by before a Mac that did not say its processes' times is asked again: an hour's. */
+export const MAC_TIMES_LOOKS = 12;
 /** How far off a listing may say how long a process has run: it says so in whole seconds. */
 const ELAPSED_SLACK_MS = 2_000;
 /** The clock ticks a second has in what Linux says of a process's time (`USER_HZ`). */
@@ -406,8 +415,8 @@ function stayed(earlier: ListedProcess, later: ListedProcess, between: number): 
  * nobody here, and is left out of both. Where such a one ended in the same stretch as its
  * parent, nothing says that the parent did not wait for it: what it had used before is taken
  * off what the others were handed, and the stretch says less than was done, never more. Where
- * the system says nothing of ended children, a
- * Mac, the time a process used after it was last listed is not counted: that of its last two
+ * nothing says what ended children used, as on a Mac that does not answer (`mac-times.ts`),
+ * the time a process used after it was last listed is not counted: that of its last two
  * seconds as a rule, on every core it worked on, and of more where the listing before was
  * longer ago.
  *

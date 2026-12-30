@@ -24,11 +24,14 @@ import {
   sizeWords,
   toldKey,
   WORK_EVERY_MS,
+  WORK_MAC_TURNS,
   WORK_TURN_PROCESSES,
   wasTold,
   workedBetween,
 } from "./load.js";
 import { createLoadLook, type LoadMachine } from "./load-look.js";
+import { macTimesAsked } from "./mac-times.js";
+import { macAnswer } from "./testing/mac-times.js";
 
 const MB = 1024 * 1024;
 const NOW = Date.parse("2026-12-19T09:00:00.000Z");
@@ -638,6 +641,10 @@ describe("a look at the machine, by its system", () => {
     };
   }
 
+  /** What a Mac is asked for the times of these processes with, each before those it started. */
+  const asked = (...pids: number[]): string =>
+    ["/usr/bin/osascript", ...macTimesAsked(pids)].join(" ");
+
   it("says a Mac account's share and the machine's room, from the system's own programs and with no shell", async () => {
     const mac = machineOf("darwin", {
       "/bin/ps": MAC,
@@ -649,6 +656,7 @@ describe("a look at the machine, by its system", () => {
     const first = await look();
     expect(mac.ran).toEqual([
       "/bin/ps -U 502 -o pid=,ppid=,rss=,etime=,time=,comm=",
+      asked(700, 431, 455, 301, 312, 710, 722),
       "/usr/bin/vm_stat",
       "/usr/sbin/sysctl -n vm.swapusage",
     ]);
@@ -740,6 +748,95 @@ describe("a look at the machine, by its system", () => {
     expect(mac.timers).toHaveLength(1);
   });
 
+  it("counts on a Mac what began and ended between two listings ten seconds apart, where each process says what it was handed (ADR-0349)", async () => {
+    // The product is listed before the runner that started it.
+    const listing = [
+      "  710   700 512000    02:10:00   4:01.07 /Users/mira/.local/bin/claude",
+      "  700     1  61440    02:10:05   0:12.40 /usr/local/bin/node",
+      "  720   710  10240       00:30   0:09.00 /usr/bin/make",
+      "  730   720  10240       00:29   0:20.00 /usr/bin/clang",
+      "",
+    ].join("\n");
+    const said: Record<string, string> = {
+      "/bin/ps": listing,
+      "/usr/bin/osascript": macAnswer({
+        700: [12_410, 500, 5000],
+        710: [241_080, 60_000, 6000],
+        720: [9000, 40_000, 90_000],
+        730: [20_010, 0, 91_000],
+      }),
+    };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook(mac.machine);
+    expect((await look()).load.account.processes).toBe(4);
+    expect(mac.ran.slice(0, 2)).toEqual([LISTING, asked(700, 710, 720, 730)]);
+    mac.ran.length = 0;
+    // The compiler used four seconds more, and the build that waited for it one; both ended, and
+    // so did a hundred commands of the product's that no listing saw, twenty seconds of work.
+    // The build is in the listing still, and gone by the time it is asked.
+    said["/bin/ps"] = listing.replace(/.*clang\n/, "");
+    said["/usr/bin/osascript"] = macAnswer({
+      700: [12_410, 500, 5000],
+      710: [243_080, 60_000 + 10_000 + 40_000 + 24_010 + 20_000, 6000],
+      720: "gone",
+    });
+    for (let turn = 1; turn <= WORK_MAC_TURNS; turn += 1) {
+      expect(mac.ran).toEqual([]);
+      mac.tick(WORK_EVERY_MS, 80);
+      mac.timers[0]?.run();
+      await settled();
+    }
+    expect(WORK_MAC_TURNS * WORK_EVERY_MS).toBe(10_000);
+    expect(mac.ran).toEqual([LISTING, asked(700, 710, 720)]);
+    mac.tick(300_000 - 10_000, 0);
+    // Two of the product's own, five of the build and its compiler, and the twenty.
+    expect((await look()).load.account).toMatchObject({ processes: 3, cpu: 9 });
+  });
+
+  it("goes on with a Mac's listing alone where the system does not say its processes' times, and asks it again an hour later (ADR-0349)", async () => {
+    const whole = macAnswer({ 700: [12_400, 0, 5000] });
+    for (const answer of [undefined, "execution error: Error: (-1743)\n", whole.slice(0, 40)]) {
+      const said: Record<string, string> = { "/bin/ps": MAC, "/usr/bin/osascript": whole };
+      const mac = machineOf("darwin", said);
+      const times = (): number => mac.ran.filter((line) => line.startsWith("/usr/bin/osa")).length;
+      const listings = (): number => mac.ran.filter((line) => line === LISTING).length;
+      const look = createLoadLook(mac.machine);
+      await look();
+      expect(times()).toBe(1);
+      // It answered at the look, and does not at the turn it is asked again.
+      if (answer === undefined) {
+        delete said["/usr/bin/osascript"];
+      } else {
+        said["/usr/bin/osascript"] = answer;
+      }
+      for (let turn = 1; turn <= WORK_MAC_TURNS; turn += 1) {
+        mac.tick(WORK_EVERY_MS, 80);
+        mac.timers[0]?.run();
+        await settled();
+      }
+      expect([times(), listings()]).toEqual([2, 2]);
+      // From there on it is the listing alone, at every turn, and what it says is counted.
+      said["/bin/ps"] = `${MAC}  900   710  10240       00:01   0:15.00 /usr/local/bin/node\n`;
+      mac.tick(WORK_EVERY_MS, 80);
+      mac.timers[0]?.run();
+      await settled();
+      mac.tick(WORK_EVERY_MS, 80);
+      mac.timers[0]?.run();
+      await settled();
+      expect([times(), listings()]).toEqual([2, 4]);
+      mac.tick(300_000 - 7 * WORK_EVERY_MS, 0);
+      expect((await look()).load.account.cpu).toBe(5);
+      // Eleven looks go by with no more than their listing, and the twelfth asks.
+      said["/usr/bin/osascript"] = whole;
+      for (let minutes = 10; minutes <= 60; minutes += 5) {
+        expect([minutes, times()]).toEqual([minutes, 2]);
+        mac.tick(300_000, 0);
+        await look();
+      }
+      expect(times()).toBe(3);
+    }
+  });
+
   it("lists less often the more processes a listing reads, so that its listings cost a machine of many no more (ADR-0349)", async () => {
     /** How many listings were taken at each of seven turns of the timer, the cores at work all along. */
     const turns = async (machine: ReturnType<typeof machineOf>): Promise<number[]> => {
@@ -765,6 +862,19 @@ describe("a look at the machine, by its system", () => {
     expect(await turns(machineOf("darwin", { "/bin/ps": full }))).toEqual([1, 2, 3, 4, 5, 6, 7]);
     const over = more(WORK_TURN_PROCESSES + 1);
     expect(await turns(machineOf("darwin", { "/bin/ps": over }))).toEqual([0, 1, 1, 2, 2, 3, 3]);
+    // A Mac that says its processes' times is listed at every fifth turn, by two programs each
+    // time, and less often once it has more processes than five turns are for.
+    const said = macAnswer({ 700: [12_400, 0, 5000] });
+    const macs = (count: number): string =>
+      `700 1 61440 02:10:05 0:12.40 node\n${more(count - 1).replace(/^502 /gm, "")}\n`;
+    for (const [count, expected] of [
+      [7, [0, 0, 0, 0, 2, 2, 2]],
+      [5 * WORK_TURN_PROCESSES, [0, 0, 0, 0, 2, 2, 2]],
+      [5 * WORK_TURN_PROCESSES + 1, [0, 0, 0, 0, 0, 2, 2]],
+    ] as const) {
+      const mac = machineOf("darwin", { "/bin/ps": macs(count), "/usr/bin/osascript": said });
+      expect(await turns(mac), String(count)).toEqual(expected);
+    }
     // On Linux the system reads every process of the machine, whoever's: three turns' worth,
     // of which seven are the account's.
     const machine = `502 700 1 61440 02:10:05 00:00:12 node\n${more(6)}\n`;

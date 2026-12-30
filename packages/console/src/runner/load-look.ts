@@ -11,16 +11,19 @@ import {
   linuxTimes,
   listedOfAccount,
   listedProcesses,
+  MAC_TIMES_LOOKS,
   MAX_LASTING_SAID,
   MAX_LISTING_LINES,
   macFree,
   macSwap,
   spentBetween,
   WORK_EVERY_MS,
+  WORK_MAC_TURNS,
   WORK_REST_CORES,
   WORK_TURN_PROCESSES,
   workedBetween,
 } from "./load.js";
+import { macTimesAsked, withMacTimes } from "./mac-times.js";
 
 // A look at the machine (ADR-0293, ADR-0298), by the system the runner is on: the account's
 // processes from the system's own listing on a Mac and on Linux, the machine's memory from the
@@ -37,7 +40,9 @@ import {
 // the hundredth of a second, and what its ended children had used, which a listing does not;
 // the listing there is of the whole machine, read for the account's own processes and for what
 // they started under another account, whose work is the account's doing. A runner of root's
-// follows nothing: every account's processes hang under root's first.
+// follows nothing: every account's processes hang under root's first. On a Mac the system says
+// the same of each process to a program of its own (`mac-times.ts`), which costs more than a
+// listing and is asked with it; where it does not answer, the listing alone is gone by.
 //
 // A listing costs its machine more the more processes the system reads for it: its files are
 // read one after another, and after a listing of many processes as many turns of the timer
@@ -83,6 +88,8 @@ interface Taken extends Listing {
   readonly said: readonly ListedProcess[];
   /** How many processes the system read for it: what it cost. */
   readonly read: number;
+  /** Whether a Mac's processes said what they were handed by their ended children. */
+  readonly told: boolean;
   /** The cores' time before the first of it was read, and after the last. */
   readonly from: CoreTimes | undefined;
   readonly till: CoreTimes | undefined;
@@ -90,6 +97,33 @@ interface Taken extends Listing {
 
 /** How many files a listing reads over one for each process, to know who was handed what and what is still there. */
 const SPARE_READS = 64;
+
+/** The listed processes each before those it started, and what each started, by its number. */
+function fromTheTop(listed: readonly ListedProcess[]): {
+  readonly order: readonly ListedProcess[];
+  readonly started: ReadonlyMap<number, readonly ListedProcess[]>;
+} {
+  const numbers = new Set(listed.map((one) => one.pid));
+  const started = new Map<number, ListedProcess[]>();
+  const order: ListedProcess[] = [];
+  for (const one of listed) {
+    const up = aboveOf(one);
+    if (numbers.has(up) && up !== one.pid) {
+      started.set(up, [...(started.get(up) ?? []), one]);
+    } else {
+      order.push(one);
+    }
+  }
+  for (let at = 0; at < order.length; at += 1) {
+    order.push(...(started.get(order[at]?.pid ?? -1) ?? []));
+  }
+  if (order.length < listed.length) {
+    // Parents in a ring, which no system makes and a listing is text all the same.
+    const placed = new Set(order);
+    order.push(...listed.filter((one) => !placed.has(one)));
+  }
+  return { order, started };
+}
 
 /** A count that is said on: a whole number that is not below nought, or nothing. */
 const counted = (value: number): number | null =>
@@ -113,6 +147,8 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   let due: CoreTimes | undefined;
   /** How many turns of the timer pass without a listing, after one of many processes. */
   let pause = 0;
+  /** For how many looks yet a Mac that did not say its processes' times is not asked for them. */
+  let untold = 0;
   const unix = machine.platform === "darwin" || machine.platform === "linux";
   const linux = machine.platform === "linux";
   /**
@@ -139,25 +175,7 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
    * handed on beside it, and so did one whose parent had ended first.
    */
   const exact = async (listed: readonly ListedProcess[]): Promise<ListedProcess[]> => {
-    const numbers = new Set(listed.map((one) => one.pid));
-    const started = new Map<number, ListedProcess[]>();
-    const order: ListedProcess[] = [];
-    for (const one of listed) {
-      const up = aboveOf(one);
-      if (numbers.has(up) && up !== one.pid) {
-        started.set(up, [...(started.get(up) ?? []), one]);
-      } else {
-        order.push(one);
-      }
-    }
-    for (let at = 0; at < order.length; at += 1) {
-      order.push(...(started.get(order[at]?.pid ?? -1) ?? []));
-    }
-    if (order.length < listed.length) {
-      // Parents in a ring, which no system makes and a listing is text all the same.
-      const placed = new Set(order);
-      order.push(...listed.filter((one) => !placed.has(one)));
-    }
+    const { order, started } = fromTheTop(listed);
     const there = new Map<number, ListedProcess>();
     /**
      * Who each was under as the listing said it. A process that is handed on goes to one
@@ -241,6 +259,21 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     }
     return [...there.values()];
   };
+  /**
+   * A Mac's listing with what each process says of its own time and of what it was handed;
+   * nothing where the system does not say it, which is not asked again for an hour's looks: a
+   * program that is refused, or runs to the end of its time, is not begun at every turn.
+   */
+  const told = async (listed: readonly ListedProcess[]): Promise<ListedProcess[] | undefined> => {
+    if (untold > 0) {
+      return undefined;
+    }
+    const pids = fromTheTop(listed).order.map((one) => one.pid);
+    const out = await machine.run("/usr/bin/osascript", macTimesAsked(pids));
+    const said = out === undefined ? undefined : withMacTimes(listed, out, machine.pid);
+    untold = said === undefined ? MAC_TIMES_LOOKS : 0;
+    return said;
+  };
   const take = async (
     uid: number,
     at: number,
@@ -269,8 +302,11 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     if (own.length === 0) {
       return undefined;
     }
-    const listed = linux ? await exact([...own, ...started]) : own;
-    return { at, done: machine.now(), listed, said: own, read, from, till: machine.times() };
+    const mac = linux ? undefined : await told(own);
+    const listed = linux ? await exact([...own, ...started]) : (mac ?? own);
+    const done = machine.now();
+    const till = machine.times();
+    return { at, done, listed, said: own, read, told: mac !== undefined, from, till };
   };
   /** A listing, and what the cores' time was when it began, where whoever asks has it already. */
   const list = async (from = machine.times()): Promise<Taken | undefined> => {
@@ -281,7 +317,8 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     // One that did not read at all costs what the longest does, and more where its program
     // ran to the end of its time: a system whose `ps` knows neither form, or a machine too
     // pressed to answer, is asked seldom and not at every turn.
-    pause = Math.ceil((taken?.read ?? MAX_LISTING_LINES) / WORK_TURN_PROCESSES) - 1;
+    const turns = Math.ceil((taken?.read ?? MAX_LISTING_LINES) / WORK_TURN_PROCESSES);
+    pause = Math.max(turns, taken?.told === true ? WORK_MAC_TURNS : 1) - 1;
     return taken;
   };
   const count = (seen: Taken): void => {
@@ -322,7 +359,8 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
    * A listing between two looks, for the work alone: none while another is under way, none
    * while the cores rest, which the runtime says with no program run, and none for a turn of
    * the timer for every `WORK_TURN_PROCESSES` the last one read beyond as many, so that a
-   * machine of many is listed less often and never kept at work by its listings.
+   * machine of many is listed less often and never kept at work by its listings; and none for
+   * four turns after one of a Mac's that said what ended between.
    */
   const between = (): void => {
     const was = due;
@@ -339,6 +377,7 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   };
   return async () => {
     await under;
+    untold = Math.max(0, untold - 1);
     const at = machine.now();
     const listed = list();
     alone(listed);
