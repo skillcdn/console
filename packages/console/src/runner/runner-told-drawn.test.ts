@@ -330,6 +330,16 @@ const undoneIn = (text: string): Set<number> =>
     ]),
   ]);
 
+/** What a text says is in doubt. */
+const doubtedIn = (text: string): Set<number> =>
+  new Set(
+    [...text.matchAll(/Whether you took ([\s\S]*?) is not known/g)].flatMap(([, named = ""]) => [
+      ...namedIn(named),
+    ]),
+  );
+/** The word that the agent was cut. */
+const CUT = "lost sight of your turn";
+
 /** The state as a runner started after reads it from the file. */
 const stateOf = (made: Made): RunnerState | undefined =>
   runnerStateOf(JSON.stringify(made.saved.at(-1)));
@@ -354,6 +364,8 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
   const completed: number[] = [];
   /** When a runner was gone with its machine: what it had heard a moment before may be written nowhere. */
   const lost: number[] = [];
+  /** When each runner was started: one started after a turn may have found it cut. */
+  const starts: number[] = [];
   let beginnings = 0;
   let now = (): Made => {
     throw new Error("no runner yet");
@@ -365,6 +377,7 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
 
   const run = (state?: RunnerState): void => {
     const mine = { on: true };
+    starts.push(Date.now());
     const made = setup({
       ships: product.driver(() => mine.on),
       config: { ...product.config, conversation: "daily" },
@@ -526,7 +539,7 @@ async function played(name: keyof typeof PRODUCTS, seed: number, setup: (over: O
   }
   const left = quiet() ? "" : JSON.stringify(last());
   gone();
-  return { product, signals, records, leftBy, beginnings, completed, lost, left };
+  return { product, signals, records, leftBy, beginnings, completed, lost, starts, left };
 }
 
 /** What a run did that the runner promises not to. */
@@ -583,14 +596,17 @@ function wrongs(run: Awaited<ReturnType<typeof played>>): readonly string[] {
       }
     }
   }
-  // The turns whose end the runner heard, and had the time to write down.
+  // The turns whose end the runner heard, and had the time to write down: those of the
+  // conversation it was in then, since a call of a session before ends with nobody there to hear it.
   const heard = new Map<Turn, number>();
   for (const at of run.completed) {
     if (run.lost.some((gone) => gone >= at - 100 && gone < at + 100)) {
       continue;
     }
+    const last = turns.findLast((turn) => turn.at <= at);
+    const mine = conversations.find((turns) => turns.some((turn) => turn === last)) ?? [];
     for (const [turn, said] of run.product.told) {
-      if (said <= at && at - said < 100 && !heard.has(turn)) {
+      if (said <= at && at - said < 100 && !heard.has(turn) && mine.includes(turn)) {
         heard.set(turn, at);
       }
     }
@@ -602,6 +618,34 @@ function wrongs(run: Awaited<ReturnType<typeof played>>): readonly string[] {
       if (over !== undefined && at - over > 100) {
         wrong.push(`#${number} said not to be done, and its turn was over and heard to be`);
       }
+    }
+  }
+  // What a turn that ended well was told, it is told no more: what is in doubt, and a cut. Not
+  // where the call that handed it over was lost itself, which the record says of its signals
+  // alone: nothing says whose turn it was that ended.
+  const isTaken = (turn: Turn): boolean => {
+    const said = signals.flatMap(({ text = "" }, index) =>
+      text !== "" && turn.text.includes(text) ? [index + 1] : [],
+    );
+    return said.length > 0 && !said.some((number) => doubted.has(number));
+  };
+  for (const [index, { text, at }] of turns.entries()) {
+    const done = turns.slice(0, index).filter((turn) => {
+      const over = heard.get(turn);
+      return over !== undefined && at - over > 100 && isTaken(turn);
+    });
+    for (const number of doubtedIn(text)) {
+      if (done.some((turn) => doubtedIn(turn.text).has(number))) {
+        wrong.push(`#${number} in doubt again, and a turn told of it was over and heard to be`);
+      }
+    }
+    if (
+      text.includes(CUT) &&
+      done.some(
+        (turn) => turn.text.includes(CUT) && !run.starts.some((one) => one > turn.at && one < at),
+      )
+    ) {
+      wrong.push("told of a cut again, and a turn told of it was over and heard to be");
     }
   }
   if (conversations.length > run.product.most(run.beginnings)) {

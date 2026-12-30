@@ -3761,11 +3761,10 @@ export function createRunner(options: RunnerOptions): Runner {
     if (lost === undefined) {
       return;
     }
-    const { message, older } = lost;
+    const { message, numbers, older } = lost;
     if (!message.written) {
       message.write();
     }
-    const numbers = message.signals.map((signal) => signal.number);
     const named = rangesNamed(rangesOf(numbers));
     // Kept as ranges, so that those of one call are one however many they are. Where more
     // ranges stand than the runner keeps, the oldest go: counted from here on, and said.
@@ -3912,7 +3911,7 @@ export function createRunner(options: RunnerOptions): Runner {
    * begun with before, which waits on (ADR-0384).
    */
   const leave = async (target: OpenSession, how: "after" | "next" | "record"): Promise<void> => {
-    const { messages, letGo } = told.leaves(how);
+    const { messages, letGo, again: goesAgain } = told.leaves(how);
     const signals = messages.flatMap((message) => message.signals);
     if (signals.length === 0) {
       return;
@@ -3920,7 +3919,7 @@ export function createRunner(options: RunnerOptions): Runner {
     const numbersOf = (some: readonly RestSignal[]): string =>
       some.map((signal) => `#${signal.number}`).join(", ");
     const isLetGo = (signal: RestSignal): boolean => letGo.has(signal.number);
-    const again = signals.filter((signal) => !isLetGo(signal));
+    const again = signals.filter((signal) => goesAgain.includes(signal.number));
     if (again.length > 0) {
       const numbers = numbersOf(again);
       recordLine(

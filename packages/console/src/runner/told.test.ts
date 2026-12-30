@@ -9,7 +9,7 @@ import { createTold, type Doubt, type Refusal, type ToldKept } from "./told.js";
 
 /** The seeds that are played, for each kind of driver: set wider by hand as the record changes. */
 const FROM = 1;
-const TO = 100;
+const TO = 400;
 
 const signal = (number: number): RestSignal => ({
   number,
@@ -275,10 +275,21 @@ interface Message {
   readonly nth: number;
   readonly whole: readonly number[];
   readonly named: readonly number[];
+  /** Of those it named, the ones that the conversation it was read in held, whole or as a summary. */
+  readonly above?: readonly number[];
   readonly doubt: Doubt | undefined;
+  /** Which cut it carried the word of, counted from 1: 0 for none. */
+  readonly cuts: number;
+  /** Whether its turn went on where the product works, for all that was refused after it. */
+  readonly runs?: boolean;
   /** The conversation it was made for. */
   readonly of: Conversation;
 }
+/** The numbers of those named in doubt. */
+const inDoubt = (doubt: Doubt | undefined): number[] =>
+  (doubt?.ranges ?? []).flatMap(([from, to]) =>
+    Array.from({ length: to - from + 1 }, (_, at) => from + at),
+  );
 
 /**
  * A run nobody wrote: signals, what a product does with them and how sessions and runners end, in
@@ -302,6 +313,8 @@ function played(seed: number, name: Name): readonly string[] {
   /** What the product was handed and has not begun with, and what the turn there holds. */
   let line: Message[] = [];
   let turn: Message[] = [];
+  /** What turns were told is in doubt that went on past their session: the end told of next in their conversation comes after theirs. */
+  let past: (Doubt | undefined)[] = [];
   let working = false;
   /** How many of the last messages the agent has said nothing since. */
   let unread = 0;
@@ -311,6 +324,10 @@ function played(seed: number, name: Name): readonly string[] {
   const doubted = new Set<number>();
   const left = new Set<number>();
   const ever = new Set<number>();
+  /** Those a turn that ended well was told are in doubt, the cuts so far, and the last one such a turn was told of. */
+  const told = new Set<number>();
+  let cuts = 0;
+  let cutTold = 0;
   /** Those whose message may have been taken as its runner was gone, which is sent again. */
   const window = new Set<number>();
   let file: ToldKept = { delivered: 0 };
@@ -330,8 +347,8 @@ function played(seed: number, name: Name): readonly string[] {
   };
   const goesOn = (): boolean => driver.holds && begun;
 
-  /** The product begins with a message: what it says is in the conversation from then on. */
-  const reads = (message: Message): void => {
+  /** The product begins with a message: what it says is in the conversation from then on. `isHeard` is false where no runner is there to hear it. */
+  const reads = (message: Message, isHeard = true): Message => {
     for (const number of message.whole) {
       if (remembers && conversation.whole.has(number) && !window.has(number)) {
         wrong.push(`#${number} whole twice in one conversation`);
@@ -350,25 +367,27 @@ function played(seed: number, name: Name): readonly string[] {
       }
     }
     begun = true;
-    if (!remembers) {
+    if (!remembers && isHeard) {
       // The agent reads it in its own conversation, whatever comes of the turn.
       tellsDoubt(message.doubt);
     }
+    const above = message.named.filter(
+      (number) => conversation.whole.has(number) || conversation.less.has(number),
+    );
+    return { ...message, above };
   };
   const tellsDoubt = (doubt: Doubt | undefined): void => {
-    for (const [from, to] of doubt?.ranges ?? []) {
-      for (let number = from; number <= to; number += 1) {
-        doubted.delete(number);
-        said.add(number);
-      }
+    for (const number of inDoubt(doubt)) {
+      doubted.delete(number);
+      said.add(number);
+      told.add(number);
     }
   };
   const endsWell = (messages: readonly Message[]): void => {
-    for (const { whole, named, doubt } of messages) {
-      for (const number of [...whole, ...named]) {
-        if (conversation.whole.has(number) || conversation.less.has(number)) {
-          well.add(number);
-        }
+    for (const { whole, above = [], doubt, cuts: ofCut } of messages) {
+      cutTold = Math.max(cutTold, ofCut);
+      for (const number of [...whole, ...above]) {
+        well.add(number);
       }
       tellsDoubt(doubt);
     }
@@ -410,16 +429,33 @@ function played(seed: number, name: Name): readonly string[] {
       save();
       return;
     }
-    const cuts = record.owesCut();
+    const owesCut = record.owesCut();
     const doubt = record.doubted();
     const named = numbersOf(batch).filter((number) => record.isAbove(number));
     const message: Message = {
       nth: open.given + 1,
       whole: numbersOf(batch).filter((number) => !named.includes(number)),
-      named: [...named, ...(cuts ? record.cutNames() : [])],
+      named: [...named, ...(owesCut ? record.cutNames() : [])],
       doubt,
+      cuts: owesCut ? cuts : 0,
       of: conversation,
     };
+    for (const number of message.named) {
+      if (goesOn() && !conversation.whole.has(number)) {
+        wrong.push(`#${number} is named as above, where a summary of it stands at best`);
+      }
+    }
+    for (const number of inDoubt(doubt)) {
+      if (well.has(number) && !window.has(number)) {
+        wrong.push(`#${number} is said to be in doubt, and the agent is done with it`);
+      }
+      if (told.has(number)) {
+        wrong.push(`#${number} is said to be in doubt again, and a turn told of it ended well`);
+      }
+    }
+    if (owesCut && cutTold === cuts) {
+      wrong.push("the agent is told of a cut again, and a turn told of it ended well");
+    }
     for (const number of message.whole) {
       if (well.has(number)) {
         wrong.push(`#${number} is handed over again, and the agent is done with it`);
@@ -432,7 +468,7 @@ function played(seed: number, name: Name): readonly string[] {
     record.hands({
       nth: open.given,
       signals: batch,
-      ...(cuts ? { cuts: true } : {}),
+      ...(owesCut ? { cuts: true } : {}),
       ...(doubt === undefined ? {} : { doubt }),
     });
     line.push(message);
@@ -447,11 +483,11 @@ function played(seed: number, name: Name): readonly string[] {
     if (driver.holds && turn.length === 0 && begun && chance(0.08)) {
       // The product keeps the conversation no more, and begins another with this message.
       conversation = { whole: new Set(), less: new Set() };
+      past = [];
       record.another();
     }
     line = line.slice(1);
-    reads(message);
-    turn.push(message);
+    turn.push(reads(message));
     unread += 1;
     open.took = true;
     working = true;
@@ -466,11 +502,12 @@ function played(seed: number, name: Name): readonly string[] {
     }
     const behind = remembers || chance(0.3) ? line : [];
     for (const message of line.filter((one) => !behind.includes(one))) {
-      reads(message);
-      turn.push(message);
+      turn.push(reads(message));
     }
     line = behind;
     endsWell(turn);
+    past.forEach(tellsDoubt);
+    past = [];
     open.took = true;
     record.over(turn.at(-1)?.nth ?? 0);
     turn = [];
@@ -479,35 +516,64 @@ function played(seed: number, name: Name): readonly string[] {
     save();
   };
 
+  /** The session is closed: a turn that was said to go on where the product works goes on, and its end is told of in the session after. */
   const closes = (): void => {
     open = undefined;
-    turn = [];
+    // What it began with and was handed again since is of the turn that is over with the session.
+    const since = turn
+      .filter(({ runs }) => !runs)
+      .flatMap(({ whole, named }) => [...whole, ...named]);
+    const isOld = (number: number): boolean => !since.includes(number);
+    if (remembers) {
+      past.push(...turn.filter(({ runs }) => !runs).map(({ doubt }) => doubt));
+    }
+    turn = turn
+      .filter(({ runs }) => runs)
+      .map((message) => ({
+        ...message,
+        nth: 0,
+        whole: message.whole.filter(isOld),
+        above: message.above?.filter(isOld),
+      }));
     line = [];
     unread = 0;
     working = false;
   };
   const leaves = (how: "after" | "next" | "record"): void => {
-    for (const number of record.leaves(how).letGo) {
+    const { letGo, again } = record.leaves(how);
+    for (const number of letGo) {
       if (remembers && ever.has(number) && !window.has(number)) {
         wrong.push(`#${number} is said to be never taken, and a turn had begun with it`);
       }
       said.add(number);
     }
+    for (const number of again) {
+      if (well.has(number)) {
+        wrong.push(`#${number} is said to be sent again, and the agent is done with it`);
+      }
+    }
   };
 
   const refuses = (): void => {
-    if (open === undefined || (turn.length === 0 && line.length === 0)) {
+    // Where a message is a call of its own, a call alone is refused, and the turn there goes on.
+    const isCall = name === "claude-cloud";
+    if (open === undefined || line.length + (isCall ? 0 : turn.length) === 0) {
       return;
     }
     const how = (["limit", "start", "failed"] as const)[Math.floor(random() * 3)] ?? "failed";
-    const runs = name === "claude-cloud" && turn.length > 0 && line.length > 0 && how === "limit";
+    const runs = isCall && turn.length > 0;
     // One handed over since the product said so is another call's.
     const since =
       remembers && how !== "start" && line.length > 1 && chance(0.3) ? line.slice(-1) : [];
     const refusal: Refusal = how === "limit" ? { how, unread } : { how };
     if (!remembers && how !== "start") {
-      // Of a product at hand what it answered to is done with, and what a turn it failed had too.
-      endsWell(how === "limit" ? turn.slice(0, turn.length - unread) : turn);
+      // Of a product at hand what it answered to is done with, and what a turn it failed had too:
+      // but for the word of a cut, which a turn that failed may have done nothing about.
+      endsWell(
+        how === "limit"
+          ? turn.slice(0, turn.length - unread)
+          : turn.map((message) => ({ ...message, cuts: 0 })),
+      );
     }
     const { gone } = record.refuses(refusal, open.given - since.length, runs);
     for (const { number } of gone) {
@@ -516,9 +582,7 @@ function played(seed: number, name: Name): readonly string[] {
       }
       said.add(number);
     }
-    if (!runs) {
-      turn = [];
-    }
+    turn = runs ? turn.map((message) => ({ ...message, runs })) : turn.filter((one) => one.runs);
     unread = 0;
     line = !remembers && how === "failed" ? line : since;
     working = record.underWay();
@@ -544,7 +608,11 @@ function played(seed: number, name: Name): readonly string[] {
     for (const number of [...message.whole, ...message.named]) {
       doubted.add(number);
     }
-    record.loses();
+    for (const number of record.loses()?.numbers ?? []) {
+      if (well.has(number)) {
+        wrong.push(`#${number} is put in doubt, and the agent is done with it`);
+      }
+    }
     working = record.underWay();
     save();
   };
@@ -556,6 +624,7 @@ function played(seed: number, name: Name): readonly string[] {
     }
     leaves("next");
     record.cuts(CUT, goesOn());
+    cuts += 1;
     record.ends(false);
     closes();
     save();
@@ -585,6 +654,8 @@ function played(seed: number, name: Name): readonly string[] {
     record.ends(false);
     closes();
     if (anew) {
+      turn = [];
+      past = [];
       conversation = { whole: new Set(), less: new Set() };
       begun = false;
       record.another();
@@ -604,18 +675,21 @@ function played(seed: number, name: Name): readonly string[] {
       for (const number of line[0].whole) {
         window.add(number);
       }
-      reads(line[0]);
+      reads(line[0], false);
     }
     if (chance(0.15)) {
       conversation = { whole: new Set(), less: new Set() };
       begun = false;
     }
     closes();
+    turn = [];
+    past = [];
     const from = file;
     record = createTold(driver);
     record.starts(from, goesOn());
     if (from.atWork !== undefined) {
       record.cuts(CUT, goesOn());
+      cuts += 1;
     }
     for (let number = record.readsAfter() + 1; number <= sent; number += 1) {
       if (record.arrives(signal(number), false) === "acts") {
@@ -628,8 +702,9 @@ function played(seed: number, name: Name): readonly string[] {
     save();
   };
 
+  /** As its turn runs, or as one begins, before the product says that it took the message. */
   const summarized = (): void => {
-    if (turn.length > 0) {
+    if (turn.length + line.length > 0) {
       for (const number of conversation.whole) {
         conversation.less.add(number);
       }

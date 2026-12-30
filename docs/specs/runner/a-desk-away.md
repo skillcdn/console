@@ -62,12 +62,13 @@ It changes by what happened alone, a message handed over, taken, refused or lost
   `Your turn ended before you were done with #8812, above in this conversation. Part of it may be done: look at what is, and go on with it.`, and
   `[console k3f9a2 · above in this conversation, handed to you before and not said again: #8812 (console agent signals me reads them)]`.
   At the end of a usage limit the words of the limit stand in place of the first.
+  After any other failure that message comes by itself at the end of the runner's cool-down, longer after each failure, or at a supervisor's word.
 - **A turn that may go on is not called ended.**
   Where the driver says that an earlier turn may still run as a later message was refused (`runs`), the words are
   `Nothing says that your turn with #8812, above in this conversation, is over. Look at what is done of it, and go on with what is not.`, and once its end is reported it is named no more, in a session begun after too.
-  After any other failure that message comes by itself at the end of the runner's cool-down, longer after each failure, or at a supervisor's word.
+  That end settles all the turn began with, whatever was refused and whichever session ended meanwhile: what a message on its way only names, or one that was lost named and put in doubt; the doubt the turn was told of; and the word of a cut that it was brought back by.
 - **It is named so wherever that conversation goes on**: in the session it was taken in, in one a supervisor's `restart` begins, after another signal was tried ahead of the limit's reset, and under a runner started after, however the one before ended.
-- **It is said whole again only where the conversation holds it no more**: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), another one the account's settings name since, one the product put in fewer words.
+- **It is said whole again only where the conversation holds it no more**: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), another one the account's settings name since, one the product put in fewer words, also while the message that names it was on its way.
   The runner then says ahead of it: `A turn of yours had begun with #8812 already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`
 - **A new day or week begins one conversation**: where the turn its wake came with did not end well, the agent goes on in that one.
 - **The agent that was cut** is told of it again where the turn that brought it back did not end well, whatever it had said in it.
@@ -88,6 +89,7 @@ It says so only where nothing tells: a product that refused the message took not
 - The message is written on the session's record as what the agent may have read, with an `error` line under it (`outcome_unknown`) that names its signals and says that they are not sent again; a turn is over by that line for whoever reads the record.
 - Its signals are **delivered**: the runner hands none of them over a second time, not after a cool-down, not where the product then does not start, not where the agent is cut and brought back.
   An agent that did take them would act on them twice, and nothing on the runner's side can tell.
+  One that the message only named is in no doubt where its own turn is reported to have ended well, before the message was lost or after.
 - The next message the agent takes opens with one line under the runner's header that names them and the command that reads them:
   `Whether you took #41, #42 is not known: … read them now: console agent signals me --json --before 43 --limit 2`.
   They are named as ranges, `#2-#61` for sixty that went in one call, and the command reads the record from the newest of them back to the oldest:

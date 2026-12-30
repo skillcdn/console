@@ -141,13 +141,26 @@ export function createTold<M extends object>(of: {
   let taken: (Handed<M> | undefined)[] = [];
   /** The first message of the work under way: one before it was refused, or its turn is over. */
   let from = 1;
-  let doubt: Doubt = { ranges: [], more: 0 };
+  /**
+   * Those it took in a turn that may run still where the product works, for all that was refused
+   * since: what the turn's end settles beside its signals, a doubt they told, is settled by it yet.
+   */
+  let running: { readonly nth: number; readonly message: Handed<M> }[] = [];
+  let doubt: readonly NumberRange[] = [];
+  /** The signals in doubt that are named no more: how many there were ever, and how many of them the agent was told of. */
+  let older = { ever: 0, told: 0 };
+  /** How many there were ever as a message was handed over that told of them. */
+  const olderBy = new WeakMap<object, number>();
+  /** Those in doubt since a message that named them was lost, whose own turn may run still: with the message that turn began with (`runs`). */
+  const doubtRuns = new Map<number, number>();
   /** The work that was cut and that the agent is not done with, how far the word of it is, and which message carries that. */
   let cut: CutFacts | undefined;
-  let word: { readonly how: "owed" | "handed" | "read"; readonly nth: number } = {
+  let word: { readonly how: "owed" | "handed" | "read" | "over"; readonly nth: number } = {
     how: "owed",
     nth: 0,
   };
+  /** The message that carried that word into a turn which may run still, for all that was refused since: as an `Entry` says it (`runs`). */
+  let wordRuns: number | undefined;
 
   const inPlace = (...places: readonly Place[]): Entry[] =>
     [...entries.values()]
@@ -213,33 +226,48 @@ export function createTold<M extends object>(of: {
     }
   };
   const doubtOf = (numbers: readonly number[]): number => {
-    const all = rangesOf(numbers, doubt.ranges);
-    const older = countIn(all.slice(0, -MAX_UNSURE_RANGES));
-    doubt = { ranges: all.slice(-MAX_UNSURE_RANGES), more: doubt.more + older };
-    return older;
+    const all = rangesOf(numbers, doubt);
+    const gone = countIn(all.slice(0, -MAX_UNSURE_RANGES));
+    doubt = all.slice(-MAX_UNSURE_RANGES);
+    older = { ...older, ever: older.ever + gone };
+    return gone;
   };
+  const inDoubt = (): Doubt => ({ ranges: doubt, more: older.ever - older.told });
   const doubtTold = (messages: readonly (Handed<M> | undefined)[]): void => {
     for (const message of messages) {
       if (message?.doubt !== undefined) {
-        doubt = {
-          ranges: rangesWithout(doubt.ranges, message.doubt.ranges),
-          more: Math.max(0, doubt.more - message.doubt.more),
-        };
+        doubt = rangesWithout(doubt, message.doubt.ranges);
+        // Two messages may tell of the same: each says how far, and none is counted off twice.
+        older = { ...older, told: Math.max(older.told, olderBy.get(message) ?? 0) };
       }
     }
   };
   /** One the word of a cut would name, and that no conversation of the agent's holds: said whole where its words are here, and else named as one in doubt, with the command that reads it. */
   const cutUnheld = (entry: Entry): void => {
     if (entry.signal !== undefined) {
-      wait(entry, { again: true, cut: true });
+      // One that the word named, in a turn which may run still, is done with as that turn is.
+      const runs = entry.place === "cut" ? wordRuns : undefined;
+      wait(entry, { again: true, cut: true, runs });
     } else {
       done(entry);
       doubtOf([entry.number]);
     }
   };
-  /** The word of the cut is owed still: the message that carried it was not taken, or its turn did not end well; `anew` where all that turn was handed is said again. */
-  const wordOwed = (nth = Number.POSITIVE_INFINITY, anew = remembers): void => {
+  /** The turn under way is this session's no more, and `runs` on where the product works, for all that is known: its end settles what it was told of all the same. */
+  const turnGoes = (runs: boolean): void => {
+    if (runs) {
+      running.push(
+        ...taken.flatMap((message) =>
+          message === undefined ? [] : [{ nth: message.nth, message }],
+        ),
+      );
+    }
+    taken = [];
+  };
+  /** The word of the cut is owed still: the message that carried it was not taken, or its turn did not end well; `anew` where all that turn was handed is said again, and `runs` where that turn may go on all the same. */
+  const wordOwed = (nth = Number.POSITIVE_INFINITY, anew = remembers, runs = false): void => {
     if (word.nth <= nth && (word.how === "handed" || (anew && word.how === "read"))) {
+      wordRuns = runs ? word.nth : wordRuns;
       word = { how: "owed", nth: 0 };
       for (const entry of inPlace("cut")) {
         if (entry.told !== "unanswered") {
@@ -251,6 +279,7 @@ export function createTold<M extends object>(of: {
   const cutOver = (): void => {
     cut = undefined;
     word = { how: "owed", nth: 0 };
+    wordRuns = undefined;
     for (const entry of entries.values()) {
       if (entry.place === "cut") {
         done(entry);
@@ -345,11 +374,13 @@ export function createTold<M extends object>(of: {
     underWay: (): boolean =>
       [...handed, ...taken].some((message) => message !== undefined && message.nth >= from),
     /** What the agent is to be told is in doubt: nothing while a message that says so is handed over, or in the turn under way. */
-    doubted: (): Doubt | undefined =>
-      (doubt.ranges.length === 0 && doubt.more === 0) ||
-      [...handed, ...taken].some((message) => message?.doubt !== undefined)
+    doubted: (): Doubt | undefined => {
+      const owed = inDoubt();
+      return (owed.ranges.length === 0 && owed.more === 0) ||
+        [...handed, ...taken].some((message) => message?.doubt !== undefined)
         ? undefined
-        : doubt,
+        : owed;
+    },
     /** The signals of the work under way: handed over since the agent was last done, taken or not. */
     atHand: (): RestSignal[] =>
       inPlace("making", "handed", "turn").flatMap(({ nth, place, signal }) =>
@@ -375,10 +406,17 @@ export function createTold<M extends object>(of: {
     /** The signals of the work under way, and those of the work that was cut. */
     atWork,
     cutSignals,
-    unsure: (): Doubt => doubt,
+    unsure: inDoubt,
     /** All that the state file holds of it, in one word: written again where it changed. */
     stamp: (beside: readonly number[] = []): string =>
-      JSON.stringify([delivered, kept(beside), toldRanges(beside), atWork(), cutSignals(), doubt]),
+      JSON.stringify([
+        delivered,
+        kept(beside),
+        toldRanges(beside),
+        atWork(),
+        cutSignals(),
+        inDoubt(),
+      ]),
 
     // What happens.
 
@@ -429,10 +467,8 @@ export function createTold<M extends object>(of: {
           entry.again = true;
         }
       }
-      doubt = {
-        ranges: rangesOf([], file.unsure ?? []).slice(-MAX_UNSURE_RANGES),
-        more: file.unsureMore ?? 0,
-      };
+      doubt = rangesOf([], file.unsure ?? []).slice(-MAX_UNSURE_RANGES);
+      older = { ever: file.unsureMore ?? 0, told: 0 };
       if (file.cut !== undefined) {
         const { signals: _signals, summed: _summed, ...facts } = file.cut;
         cut = facts;
@@ -527,6 +563,9 @@ export function createTold<M extends object>(of: {
         }
       }
       handed.push(message);
+      if (message.doubt !== undefined) {
+        olderBy.set(message, older.told + message.doubt.more);
+      }
       if (message.cuts === true) {
         word = { how: "handed", nth: message.nth };
       }
@@ -547,14 +586,18 @@ export function createTold<M extends object>(of: {
           saidNot(entry);
           continue;
         }
-        const isLeft = message.left?.includes(entry.number) === true;
+        // Named alone, and put in fewer words since the message was made: what the turn begins
+        // with of it is a summary at best, as of one that the message only counted.
+        const isLess =
+          message.left?.includes(entry.number) === true ||
+          (entry.named && entry.told !== "unanswered");
         Object.assign(entry, {
           place: "turn",
           runs: undefined,
           told: of.holds ? "unanswered" : undefined,
-          summed: of.holds && isLeft,
+          summed: of.holds && isLess,
         });
-        if (isLeft) {
+        if (isLess) {
           gone(entry);
         }
         if (remembers) {
@@ -604,14 +647,33 @@ export function createTold<M extends object>(of: {
           done(entry);
         }
       }
-      doubtTold(remembers ? [...taken, ...read] : read);
-      taken = taken.filter((message) => message !== undefined && message.nth > nth);
+      const isOver = (message: { readonly nth: number } | undefined): boolean =>
+        message === undefined || message.nth <= nth;
+      doubtTold(remembers ? [...taken.filter(isOver), ...read] : read);
+      taken = taken.filter((message) => !isOver(message));
+      if (known) {
+        doubtTold(running.filter(isOver).map(({ message }) => message));
+        running = running.filter((one) => !isOver(one));
+        for (const [number, runs] of doubtRuns) {
+          if (runs <= nth) {
+            doubt = rangesWithout(doubt, [[number, number]]);
+            doubtRuns.delete(number);
+          }
+        }
+      }
       from = Math.max(from, nth + 1);
-      if (cut !== undefined && word.how !== "owed" && word.nth <= nth) {
+      if (
+        cut !== undefined &&
+        ((word.how !== "owed" && word.nth <= nth) ||
+          // The turn that began with the word ended well, for all that was refused after it.
+          (known && wordRuns !== undefined && wordRuns <= nth))
+      ) {
         if (remembers) {
           cutOver();
         } else {
           // How often in a row it was cut is counted until nothing is at work any more.
+          // The word of it is said no more, whatever is refused of what came after.
+          word = { how: "over", nth: word.nth };
           for (const entry of inPlace("cut")) {
             done(entry);
           }
@@ -694,9 +756,10 @@ export function createTold<M extends object>(of: {
         entry.tried = undefined;
       }
       handed = handed.filter((message) => !messages.includes(message));
-      taken = [];
+      const isRead = !messages.some((message) => message.cuts === true);
+      turnGoes(runs);
       from = Math.max(from, nth + 1);
-      wordOwed(nth, remembers || refusal.how === "start");
+      wordOwed(nth, remembers || refusal.how === "start", runs && isRead);
       count();
       const signalsOf = (some: readonly Entry[]): RestSignal[] =>
         some.flatMap(({ signal }) => (signal === undefined ? [] : [signal]));
@@ -706,23 +769,35 @@ export function createTold<M extends object>(of: {
     /**
      * Whether the product took the oldest message it was handed is not known (ADR-0384), and will
      * not be: its signals are delivered, handed over by nothing of the runner's again, and in
-     * doubt. `older` is how many are named no more for it.
+     * doubt (`numbers`): not one that the message only named and whose own turn ended well as the
+     * message was on its way. `older` is how many are named no more for it.
      */
-    loses(): { readonly message: Handed<M>; readonly older: number } | undefined {
+    loses():
+      | {
+          readonly message: Handed<M>;
+          readonly numbers: readonly number[];
+          readonly older: number;
+        }
+      | undefined {
       const message = handed.shift();
       if (message === undefined) {
         return undefined;
       }
-      for (const entry of ofMessage(message)) {
+      const lost = ofMessage(message);
+      for (const entry of lost) {
+        if (entry.runs !== undefined) {
+          doubtRuns.set(entry.number, entry.runs);
+        }
         done(entry);
         entry.tried = undefined;
       }
-      const older = doubtOf(message.signals.map(({ number }) => number));
+      const numbers = lost.map(({ number }) => number);
+      const gone = doubtOf(numbers);
       if (message.cuts === true) {
         wordOwed();
       }
       count();
-      return { message, older };
+      return { message, numbers, older: gone };
     },
 
     /**
@@ -732,35 +807,43 @@ export function createTold<M extends object>(of: {
      * `record` says that it was never read. Where the runner remembers, not of one that a turn
      * began with, there or before: that waits all the same, since whoever read that it was never
      * taken would say it a second time (ADR-0384). `letGo` has the numbers the record is to say
-     * so of.
+     * so of, and `again` those that are handed over again.
      */
     leaves(how: "after" | "next" | "record"): {
       readonly messages: readonly Handed<M>[];
       readonly letGo: ReadonlySet<number>;
+      readonly again: readonly number[];
     } {
       const messages = handed;
       handed = [];
       const letGo = new Set<number>();
-      if (how === "after") {
-        return { messages, letGo };
+      const again: number[] = [];
+      const left = messages.flatMap(ofMessage);
+      if (messages.some((message) => message.cuts === true)) {
+        wordOwed();
       }
-      for (const entry of messages.flatMap(ofMessage)) {
+      if (how === "after") {
+        count();
+        return { messages, letGo, again: left.map(({ number }) => number) };
+      }
+      for (const entry of left) {
         if (how === "record" && !(remembers && entry.told !== undefined)) {
           letGo.add(entry.number);
           done(entry);
         } else {
+          again.push(entry.number);
           wait(entry, how === "next" ? { tried: entry.tried ?? "once" } : {});
         }
       }
-      if (messages.some((message) => message.cuts === true)) {
-        wordOwed();
-      }
       count();
-      return { messages, letGo };
+      return { messages, letGo, again };
     },
 
     /** The agent goes on in a conversation that holds nothing of what it was told so far. */
     another(): void {
+      if (wordRuns !== undefined) {
+        wordRuns = ELSEWHERE;
+      }
       for (const entry of [...entries.values()]) {
         if (entry.place === "handed" && entry.named) {
           entry.unsaid = true;
@@ -773,6 +856,10 @@ export function createTold<M extends object>(of: {
           cutUnheld(entry);
         }
       }
+      // No end that is told of here is that of a turn there.
+      running = [];
+      wordRuns = undefined;
+      doubtRuns.clear();
       count();
     },
 
@@ -782,7 +869,12 @@ export function createTold<M extends object>(of: {
         // What it was handed and has not taken yet it reads after, whole.
         entry.summed ||= entry.place === "turn" || entry.place === "cut";
         gone(entry);
+        if (entry.place === "cut" && word.how === "owed") {
+          // The word that is to name it is not said yet: it says it whole.
+          cutUnheld(entry);
+        }
       }
+      count();
     },
 
     /**
@@ -802,9 +894,10 @@ export function createTold<M extends object>(of: {
           cutUnheld(entry);
         }
       }
-      taken = [];
+      turnGoes(remembers);
       cut = facts;
       word = { how: "owed", nth: 0 };
+      wordRuns = undefined;
       count();
     },
 
@@ -844,7 +937,7 @@ export function createTold<M extends object>(of: {
      * on with the conversation.
      */
     ends(isAtWork: boolean): void {
-      taken = [];
+      turnGoes(remembers);
       for (const entry of inPlace("waits", "turn")) {
         if (entry.place === "turn" && !isAtWork) {
           done(entry);
@@ -859,6 +952,11 @@ export function createTold<M extends object>(of: {
     opens(): void {
       handed = [];
       taken = [];
+      running = running.map(({ message }) => ({ nth: 0, message }));
+      wordRuns = wordRuns === undefined ? undefined : 0;
+      for (const number of doubtRuns.keys()) {
+        doubtRuns.set(number, 0);
+      }
       from = 1;
       for (const entry of entries.values()) {
         entry.nth = 0;

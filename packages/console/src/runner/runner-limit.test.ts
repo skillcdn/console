@@ -768,6 +768,21 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     expect(back).toContain("What reached you meanwhile follows");
   });
 
+  it("says whole what a message only named that the product took once the conversation was put in fewer words", async ({
+    setup,
+  }) => {
+    const { begun } = setup();
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" }, limit());
+    await until("the agent to be brought back", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(`${NAMED}: #1 `);
+    // The message that names it is on its way: what it names is a summary by the time it is read.
+    session.emit({ type: "compacted" }, { type: "taken" }, limit());
+    await until("the agent to be brought back again", () => session.sent.length === 3);
+    expect(session.sent[2]?.text).not.toContain(NAMED);
+    expect(session.sent[2]?.text).toContain("#1 · tell · Jane · 14:02]\nBegin.");
+  });
+
   it("forgets what it named at a reset: the new conversation is said it whole", async ({
     setup,
   }) => {

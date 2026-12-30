@@ -19,6 +19,7 @@ import {
   sleep,
   TOKEN,
   until,
+  usageLimit,
 } from "./testing/runner.js";
 import type { DriverEvent } from "./types.js";
 
@@ -726,6 +727,64 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     expect(next.sent[0]?.text).toContain("Your turn was cut about ");
     expect(next.sent[0]?.text).toContain("Third.");
     expect(next.sent[0]?.text).toContain("Look first at what may be half done");
+  });
+
+  it("is told of it no more once the turn that began with the word ended well, whatever is refused of what came after", async ({
+    setup,
+  }) => {
+    const made = setup({ state: AT_WORK, coolDownMs: 20, before: meanwhile() });
+    const session = await sessionOf(made.product);
+    await until("the word of it", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain(" The runner brings you back.");
+    session.emit(...STARTED, { type: "taken" });
+    made.console.signal({ text: "Third." });
+    await until("what came after", () => session.sent.length === 2);
+    // Handed over before the end of the turn was read: the agent is at work all the while.
+    session.emit(
+      { type: "event", kind: "assistant", text: "It was done." },
+      { type: "turn_completed", messages: 1 },
+      { type: "taken" },
+      { type: "cannot_go_on", state: "failed", reason: "sign_in" },
+      { type: "ended", how: "exited" },
+    );
+    const next = await sessionOf(made.product, 2);
+    await until("the message", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain("Third.");
+    expect(next.sent[0]?.text).not.toContain("The runner brings you back.");
+    expect(next.sent[0]?.text).not.toContain("not said again");
+  });
+
+  it("is told of it by the runner started after one that ended before the product took the word, a turn having failed meanwhile", async ({
+    setup,
+  }) => {
+    const made = setup({ state: AT_WORK, before: meanwhile() });
+    const session = await sessionOf(made.product);
+    await until("the word of it", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "cannot_go_on", state: "failed", reason: "crashed" });
+    await until("the state", () => made.console.beats.at(-1)?.reason === "crashed");
+    made.runner.stop();
+    await made.done;
+    expect(after(made)?.cut).toMatchObject({ signals: [1, 2] });
+    const next = await sessionOf(setup({ state: after(made), before: meanwhile() }).product);
+    await until("the word of it again", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain(" The runner brings you back.");
+    expect(next.sent[0]?.text).toContain("not said again: #1, #2 ");
+  });
+
+  it("is named what its turn had been handed with the command that reads it, where the conversation was put in fewer words before the word of it was read", async ({
+    setup,
+  }) => {
+    const made = setup({ state: AT_WORK, before: meanwhile() });
+    const session = await sessionOf(made.product);
+    await until("the word of it", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("not said again: #1, #2 ");
+    session.emit(...STARTED, usageLimit(Date.now() + 120), { type: "compacted" });
+    await until("the word of it again", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(" The runner brings you back.");
+    expect(session.sent[1]?.text).not.toContain("not said again");
+    expect(session.sent[1]?.text).toMatch(
+      /Whether you took #1, #2 is not known[\s\S]*console agent signals me --json --before 3 --limit 2/,
+    );
   });
 
   it("is told it after the product did not start with the word of it, once the cool-down is over", async ({

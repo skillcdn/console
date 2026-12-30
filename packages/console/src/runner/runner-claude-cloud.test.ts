@@ -397,6 +397,8 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
 
 const LIMIT = "You've hit your usage limit. Try again later.";
 const SHORT = { coolDownMs: 50, maxCoolDownMs: 50 };
+/** A limit that is waited out for as long as the test runs. */
+const LONG = { coolDownMs: 60_000, maxCoolDownMs: 60_000 };
 /** What the state file holds, as a runner started after reads it. */
 const stateOf = (made: Made): RunnerState | undefined =>
   runnerStateOf(JSON.stringify(made.saved.at(-1)));
@@ -427,6 +429,116 @@ describe.concurrent("a turn that runs where the claude-cloud product works, as t
     });
   }
 
+  // What the turn began with is not all it settles: the word of a cut it read, and what it was
+  // told is in doubt, are the agent's too, also where a message behind it was refused meanwhile.
+  it("is an end for the word of a cut it began with, where the message after it met the limit", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud();
+    const made = setup({
+      ships: driver,
+      config,
+      ...LONG,
+      state: {
+        delivered: 1,
+        conversation: kept.id,
+        driver: "claude-cloud",
+        told: { unanswered: [[1, 1]] },
+        atWork: {
+          since: Date.now() - 60_000,
+          seen: Date.now(),
+          session: "s",
+          turn: true,
+          signals: [1],
+        },
+      },
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    await until("the word of the cut", () => kept.messages.length === 1);
+    expect(kept.messages[0]).toMatch(/lost sight of your turn[\s\S]*not said again: #1 /);
+    world.next({ refuses: LIMIT });
+    made.console.signal({ text: "ASK-B" });
+    await until("the limit", () => made.console.lines("limit_reached").length === 1);
+    made.console.report(reported());
+    await made.console.turnOver();
+    await until("nothing to be told of", () => stateOf(made)?.told === undefined);
+    expect(stateOf(made)?.cut).toBeUndefined();
+    made.console.signal({ text: "ASK-C" });
+    await until("the third", () => kept.messages.join().includes("ASK-C"));
+    expect(kept.messages.slice(1).join()).not.toMatch(/lost sight of your turn|#1\b/);
+  });
+
+  it("is an end for the doubt it was told of, where the message after it met the limit", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud();
+    world.next({ lost: "Error: the connection was closed before an answer" });
+    const made = setup({ ships: driver, config, ...LONG });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the line", () => made.console.lines("outcome_unknown").length === 1);
+    made.console.signal({ text: "ASK-B" });
+    await until("the second", () => kept.messages.length === 1);
+    expect(kept.messages[0]).toContain("Whether you took #1 is not known");
+    world.next({ refuses: LIMIT });
+    made.console.signal({ text: "ASK-C" });
+    await until("the limit", () => made.console.lines("limit_reached").length === 1);
+    made.console.report(reported());
+    await made.console.turnOver();
+    await until("no doubt to be kept", () => stateOf(made)?.unsure === undefined);
+    made.console.signal({ text: "ASK-D" });
+    await until("the last", () => kept.messages.join().includes("ASK-D"));
+    expect(kept.messages.slice(1).join()).not.toContain("Whether you took");
+  });
+
+  it("is over for a message on its way that names what it began with, also where that one is lost", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config, calls } = cloud();
+    const made = setup({ ships: driver, config, ...SHORT });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    world.next({ refuses: LIMIT });
+    made.console.signal({ text: "ASK-B" });
+    await until("the limit", () => made.console.lines("limit_reached").length === 1);
+    world.next({ holds: true });
+    // Handed over anew with the first, which it names, and the call is under way.
+    await until("the third call", () => (calls()[2]?.input ?? "") !== "");
+    expect(calls()[2]?.input).toContain("not said again: #1 ");
+    made.console.report(reported());
+    await made.console.turnOver();
+    calls()[2]?.answer({ lost: "Error: the connection was closed before an answer" });
+    await until("the line", () => made.console.lines("outcome_unknown").length === 1);
+    // The second alone: the agent is done with the first, and nothing of it is in doubt.
+    expect(stateOf(made)?.unsure).toEqual([[2, 2]]);
+    expect(made.console.lines("outcome_unknown")[0]).toMatchObject({ numbers: "#2" });
+    made.console.signal({ text: "ASK-C" });
+    await until("the next", () => kept.messages.join().includes("ASK-C"));
+    expect(kept.messages.at(-1)).toContain("Whether you took #2 is not known");
+  });
+
+  it("is over for what a lost message named and put in doubt, where its end is told of after", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config, calls } = cloud();
+    const made = setup({ ships: driver, config, ...SHORT });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    world.next({ refuses: LIMIT }, { lost: "Error: the connection was closed before an answer" });
+    made.console.signal({ text: "ASK-B" });
+    await until("the line", () => made.console.lines("outcome_unknown").length === 1);
+    expect(calls()[2]?.input).toContain("not said again: #1 ");
+    expect(stateOf(made)?.unsure).toEqual([[1, 2]]);
+    made.console.report(reported());
+    await made.console.turnOver();
+    await until("the first to be done with", () => stateOf(made)?.unsure?.[0]?.[0] === 2);
+    made.console.signal({ text: "ASK-C" });
+    await until("the next", () => kept.messages.join().includes("ASK-C"));
+    expect(kept.messages.at(-1)).toContain("Whether you took #2 is not known");
+  });
+
   it("is not said to have ended while nothing says so, where that message is refused", async ({
     setup,
   }) => {
@@ -442,6 +554,38 @@ describe.concurrent("a turn that runs where the claude-cloud product works, as t
     );
     expect(kept.messages[1]).not.toContain("Your turn ended");
     expect(kept.messages[1]).not.toContain("DEPLOY-A");
+  });
+
+  it("is no part of a usage limit the driver said before it was handed over, and is handed over once", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config, calls } = cloud();
+    world.next({ holds: true });
+    let limits: (() => void) | undefined;
+    const made = setup({
+      ships: driver,
+      config,
+      ...SHORT,
+      // The runner writes down that it is at the second message before it hands it over: the
+      // driver says the limit of the first meanwhile, which the runner reads once that is done.
+      saveMs: ({ atWork }) => {
+        if (limits === undefined || atWork?.signals?.includes(2) !== true) {
+          return 0;
+        }
+        limits();
+        limits = undefined;
+        return 20;
+      },
+    });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first call", () => calls().length === 1);
+    limits = () => calls()[0]?.answer({ refuses: LIMIT });
+    made.console.signal({ text: "ASK-B" });
+    await until("the first after the limit", () => kept.messages.join().includes("DEPLOY-A"));
+    await until("both to be counted", () => stateOf(made)?.delivered === 2);
+    expect(made.console.lines("limit_reached")).toHaveLength(1);
+    expect(kept.messages.join().split("ASK-B")).toHaveLength(2);
+    expect(kept.messages.join().split("DEPLOY-A")).toHaveLength(2);
   });
 
   it("is not named as above where the settings name another session since", async ({ setup }) => {
