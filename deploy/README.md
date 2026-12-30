@@ -1169,7 +1169,7 @@ It runs a second restore, and an undo, while the first waits for the console to 
 Each time it asks the database which board is live and whether the other is there whole.
 
 ```sh
-node deploy/test-restore.mjs --image skillcdn-console           # all of it; or name parts: refuses copy signals kills undo once rests two
+node deploy/test-restore.mjs --image skillcdn-console           # all of it; or name parts: refuses copy signals kills once rests two undo
 ```
 
 It needs docker, Node.js 24 and bash, touches no installation of the host, and removes what it made however it ends; CI runs it in the image job on every change.

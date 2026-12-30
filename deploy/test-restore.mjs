@@ -3,11 +3,12 @@
 // "Restoring a backup"), on an installation of its own: the files of this checkout in a folder
 // made for the run, the image that is named, and the database compose.yaml names.
 //
-// Usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [undo] [once] [rests] [two]
+// Usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [once] [rests] [two] [undo]
 //
 //   --image REF   the console's image, which this host has: skillcdn-console:ci in CI, or one
 //                 built with `docker build -f deploy/Dockerfile -t skillcdn-console:local .`
-//   the names     the parts to run, on an installation of their own; all of them unless named
+//   the names     the parts to run, on an installation of their own, in the order above whatever
+//                 the order they are named in; all of them unless named
 //
 // The backup is taken with the commands of the guide, read out of it. Then the script is run
 // where it must refuse, is stopped after every step that changes something, by a kill nothing
@@ -36,7 +37,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const USAGE =
-  "usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [undo] [once] [rests] [two]";
+  "usage: node deploy/test-restore.mjs --image REF [refuses] [copy] [signals] [kills] [once] [rests] [two] [undo]";
 const here = dirname(fileURLToPath(import.meta.url));
 const project = `console-restore-${Date.now().toString(36)}-${process.pid}`;
 
@@ -53,7 +54,9 @@ function expect(condition, message) {
   }
 }
 
-const PARTS = { refuses, copy, signals, kills, undo, once, rests, two };
+// In the order they are run. `undo` is last: it ends with the board of before given up, by the
+// command that gives its room back, and every part begins with that board.
+const PARTS = { refuses, copy, signals, kills, once, rests, two, undo };
 let image;
 let named = [];
 try {
@@ -527,7 +530,7 @@ function undoKilled() {
   removeUndone();
 }
 
-/** A restore, its undo, and a board that lost its name. */
+/** A restore, its undo, a board that lost its name, and the end of the board of before. */
 function undo() {
   undoKilled();
   const said = restores(FOLDER, "the restore");
@@ -762,13 +765,14 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => process.exit(130));
 }
 try {
-  const parts = named.length === 0 ? Object.keys(PARTS) : named;
+  const parts = Object.keys(PARTS).filter((name) => named.length === 0 || named.includes(name));
   say(`an installation of ${image}, and a backup of it by the guide's commands`);
   await begin();
   for (const [at, name] of parts.entries()) {
     // Each part begins with the board of before, and its console running.
     if (at > 0 && !runs()) must("./install.sh", "the console did not start");
     say(name);
+    stands("before", `before the part ${name}`, ONLY);
     PARTS[name]();
   }
   say(`passed: a restore on ${image}`);
