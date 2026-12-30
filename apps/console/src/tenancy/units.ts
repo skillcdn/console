@@ -100,7 +100,7 @@ export class WorkspaceUnserved extends Error {
 /** A request let into a workspace's unit. */
 export interface Entered {
   readonly unit: ApiUnit;
-  /** Called where the request's answer is a stream, which stays open for as long as a page does. */
+  /** Called where the request listens: its answer is a stream, open for as long as a page is, or it waits for somebody. */
   streams(): void;
   /**
    * Called where nothing has gone over the request's connection for a while, either way: its
@@ -252,7 +252,7 @@ interface Entry {
   drained: boolean;
   /** The requests that are its, those that wait for it among them. */
   inFlight: number;
-  /** How many of them are answered by a stream. */
+  /** How many of them listen: answered by a stream, or waiting for somebody. */
   streams: number;
   /** How many of them have it in use, so that it is closed for no other: no stream, and none that stands still. */
   uses: number;

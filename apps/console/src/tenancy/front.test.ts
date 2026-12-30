@@ -485,6 +485,26 @@ describe("routing by host", () => {
     });
   });
 
+  it("says of a read that waits for a person's answer that it listens, before it is answered (ADR-0360)", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const { ask, streams, left } = frontOf([acme], {
+      unit: () => new Promise<Response>((resolve) => void answers.push(resolve)),
+    });
+    const waiting = ask(acme.host, "/api/v1/projects/web/decisions/d1?wait=50");
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    expect(streams).toEqual([acme.id]);
+    expect(left).toEqual([]);
+    answers[0]?.(new Response("{}"));
+    await waiting;
+    expect(left).toEqual([acme.id]);
+    // The same read that does not wait is a request like any other.
+    const plain = ask(acme.host, "/api/v1/projects/web/decisions/d1");
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]?.(new Response("{}"));
+    await plain;
+    expect(streams).toEqual([acme.id]);
+  });
+
   it("lets what a unit throws through, having let the request go", async () => {
     const left: string[] = [];
     const { ask } = frontOf([acme], {

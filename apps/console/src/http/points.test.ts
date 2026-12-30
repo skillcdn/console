@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answering, askedOf, classOf, POINTS, placed } from "./points.js";
+import { answering, askedOf, classOf, POINTS, placed, waitsByDesign } from "./points.js";
 
 // What a request costs by the route that answers it (ADR-0366). That every route the app
 // registers is placed, and that every name in the lists is a route there is, is held where the
@@ -80,6 +80,36 @@ describe("what a request costs", () => {
     });
     expect(askedOf("GET", { method: "GET", path: "/auth/:provider/login" })?.byAddress).toBe(true);
     expect(askedOf("GET", { method: "GET", path: "/api/v1/setup/:code" })?.byAddress).toBe(true);
+  });
+
+  it("knows a request that waits by its address, before a route has seen it", () => {
+    const waits = (address: string, method = "GET") =>
+      waitsByDesign(method, `https://acme.console.example.com${address}`);
+    for (const address of [
+      "/api/v1/decisions/d1?wait=50",
+      "/api/v1/decisions/d1?wait=0.5",
+      "/api/v1/projects/web/decisions/d1?wait=1",
+      "/api/v1/projects/web/decisions/d1?x=1&wait=1",
+      "/api/v1/projects/w%65b/deci%73ions/d1?w%61it=1",
+    ]) {
+      expect(waits(address), address).toBe(true);
+      expect(waits(address, "HEAD"), address).toBe(true);
+    }
+    for (const address of [
+      "/api/v1/decisions/d1",
+      "/api/v1/decisions/d1?wait=0",
+      "/api/v1/decisions/d1?wait=-1",
+      "/api/v1/decisions/d1?wait=",
+      "/api/v1/decisions/d1?wait=soon",
+      "/api/v1/decisions?wait=50",
+      "/api/v1/decisions/d1/answer?wait=50",
+      "/api/v1/projects/web/tasks/1?wait=50",
+      "/x/api/v1/decisions/d1?wait=50",
+      "/api/v1/decisions/%zz?wait=50",
+    ]) {
+      expect(waits(address), address).toBe(false);
+    }
+    expect(waits("/api/v1/decisions/d1?wait=50", "POST")).toBe(false);
   });
 
   it("takes the points alone of a file of the pages, which asks for a dozen at once", () => {

@@ -5,6 +5,7 @@ import type { AnsweredInPlace } from "@skillcdn/console/front-door/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/error-body.js";
+import { waitsByDesign } from "../http/points.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import { normalizeHost } from "./host.js";
 import { type Entered, type Units, WorkspaceUnserved } from "./units.js";
@@ -322,6 +323,12 @@ export function createFront(options: FrontOptions): Front {
     let unwatch: (() => void) | undefined;
     if (followed) {
       outgoing.once("close", entered.leave);
+    }
+    if (waitsByDesign(request.method, request.url)) {
+      // It listens for somebody's answer, as a page listens for what changes: let go for another
+      // workspace it is answered as things stand, and asked again.
+      entered.streams();
+    } else if (followed) {
       unwatch = whenStill(outgoing, stillAfterMs, entered.still);
     }
     try {

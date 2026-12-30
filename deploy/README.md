@@ -861,7 +861,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **What a process keeps of a workspace** is opened when someone asks something of it and closed `WORKSPACE_IDLE_SECONDS` after the last request or open stream: `WORKSPACE_POOL_MAX` connections to its database and one that listens.
   A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once and never more, and closes the one unused the longest for another.
   Beside those it looks at workspaces it could not open, whether they can be opened now: up to four more connections, one a workspace.
-  One that pages and runners only listen to counts as in use until it has been open a minute; past that it may be closed for another, and they connect again, after those that were not cut for the next three minutes.
+  One that is only listened to, by a page, by a runner or by an agent that waits for a person's decision, counts as in use until it has been open a minute; past that it may be closed for another, and they connect and ask again, after those that were not cut for the next three minutes.
   A request counts until its answer has been taken, and for a minute at most while its client takes none of it.
   While its workspace waits for a place, a page keeps what it shows and says in a project that it is reconnecting; what a person does on it waits five seconds and is refused, "This workspace cannot be reached for now", and so is the page where it is opened anew.
   In a simulation of ten places that lasted a minute or two at the longest with one workspace too many, and three and a half with fifteen that have a page open and two whose agents ask every ten seconds; with three times as many pages as places, about six.

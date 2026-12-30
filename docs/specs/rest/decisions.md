@@ -35,6 +35,7 @@ Answers `201` with the decision and writes a `decision.raised` event, with the `
 One decision.
 With `wait=<seconds>` (`0` to `600`) the request is held while the decision waits, up to the server's own bound (50 seconds), and answers the decision as it stands then: how an agent learns the answer at once, woken through the database's own channel, without asking again and again.
 A decision answered already, or a wait of `0`, answers at once.
+A wait may end sooner with the decision still waiting, where the process ends or has the workspace's place for another ([ADR-0360](../../adr/workspaces.md)): whoever waits asks again, and so after a `503` once its `retry-after` is over.
 
 The answer takes `option` (the id of one of its options) or `own` (the person's own answer, where none of the options is it: one line, up to `MAX_OPTION_LABEL_LENGTH`, as an option is worded; `request.invalid` with both or with neither), and optionally a `note`.
 An answer of the person's own becomes one more option of the decision, numbered after the ones given and marked `own: true`, and the one chosen, so that the answer names an option either way and every reader finds its label.

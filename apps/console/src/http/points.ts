@@ -19,6 +19,8 @@ export const POINTS: Readonly<Record<RouteClass, number>> = {
   heavy: 20,
 };
 
+const READS = new Set(["GET", "HEAD"]);
+
 /** A route as it is registered: its method, `ALL` where it takes every one, and its path. */
 export interface RouteSaid {
   readonly method: string;
@@ -107,6 +109,32 @@ export const WAITING: readonly string[] = [
   `GET ${REST_ROUTES.projects}/:key/decisions/:id`,
 ];
 
+/** Whether a path is one of a route, whose names stand for one step each. */
+const isOf = (route: string, path: string): boolean =>
+  new RegExp(`^${route.slice(route.indexOf(" ") + 1).replaceAll(/:[a-z]+/g, "[^/]+")}$`).test(path);
+
+/**
+ * Whether a request is a read that waits for somebody: one of {@link WAITING} that asks to wait,
+ * by its address, before any route has seen it. A path is compared as the routes read one, its
+ * escapes undone.
+ */
+export function waitsByDesign(method: string, url: string): boolean {
+  if (!READS.has(method.toUpperCase()) || !url.includes("?")) {
+    return false;
+  }
+  try {
+    const asked = new URL(url);
+    if (!(Number(asked.searchParams.get("wait")) > 0)) {
+      return false;
+    }
+    const path = decodeURI(asked.pathname);
+    return WAITING.some((route) => isOf(route, path));
+  } catch {
+    // An address that does not read is refused by whoever answers it.
+    return false;
+  }
+}
+
 /**
  * What is asked before anybody is signed in: counted by the address it comes from whatever is
  * presented with it, and never against the workspace, so that a flood there takes nothing from
@@ -121,7 +149,6 @@ export const BEFORE_SIGN_IN: readonly string[] = [
   `GET ${REST_ROUTES.setup}/:code`,
 ];
 
-const READS = new Set(["GET", "HEAD"]);
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** What a route is counted as, by how it is registered; nothing for one this file does not place. */

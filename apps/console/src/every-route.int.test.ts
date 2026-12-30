@@ -144,11 +144,13 @@ describe("the surface of the API", () => {
     // Read with the names a route declares (`http/query.ts`), which the record prints; a schema
     // the route did not declare is refused when it is read. What reads one past that: signing
     // in, with where to lead back to and what a provider sends a person back with, in both of
-    // its places; and a plugin's own endpoint, which is handed the query whole.
+    // its places; a plugin's own endpoint, which is handed the query whole; and whether a decision
+    // is waited for, which the front door of several workspaces asks before a route has the request.
     expect(await usesOf(/\.req\.quer(?:y|ies)\(|searchParams/g)).toEqual({
       "auth.ts": 4,
       "directory-rest.ts": 1,
       "plugins-rest.ts": 1,
+      "points.ts": 1,
       "query.ts": 1,
     });
   });
