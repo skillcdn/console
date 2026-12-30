@@ -2,6 +2,7 @@ import { MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
 import { browserSaidOf } from "@skillcdn/core";
 import { pino } from "pino";
 import { systemClock } from "../adapters/system-clock.js";
+import { createSecrets } from "../auth/secrets.js";
 import { Sessions } from "../auth/sessions.js";
 import { Tokens } from "../auth/tokens.js";
 import { createDatabase, type Database } from "../db/client.js";
@@ -9,7 +10,9 @@ import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { erasePerson } from "../db/queries/erasure.js";
 import { type PersonRecord, savePerson } from "../db/queries/people.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { OperatorSessions } from "../operator/sessions.js";
 import { openWorkspaceKeys } from "../tenancy/keys.js";
+import { Visitors } from "../tenancy/visitors.js";
 import type { Deployment } from "./workspaces.js";
 
 // Test support: members of one workspace of a test's deployment, signed in by writing what a
@@ -61,8 +64,7 @@ async function within<T>(
           workspaceId: board.id,
           host: "gh",
           account: {
-            // The account at the host is the login's own, whichever workspace asks.
-            hostAccountId: `account-of-${login}`,
+            hostAccountId: accountOf(login).accountId,
             login,
             name: undefined,
             avatarUrl: undefined,
@@ -88,6 +90,33 @@ async function within<T>(
   } finally {
     await database.close();
   }
+}
+
+/** The account a login is at the provider, which is one whichever workspace asks. */
+export const accountOf = (login: string) =>
+  ({ provider: "gh", accountId: `account-of-${login}`, login }) as const;
+
+const cookieIn = (setCookie: string): string => setCookie.slice(0, setCookie.indexOf(";"));
+
+/** What a browser sends of whoever the provider said is at the front door (ADR-0368), a member of any workspace or of none. */
+export const visitorAt = ({ config }: Deployment, login: string): string =>
+  cookieIn(
+    new Visitors({
+      secrets: createSecrets(config.auth.secret),
+      clock: systemClock,
+      secure: true,
+    }).begin(accountOf(login)),
+  );
+
+/** What a browser of an operator of the deployment sends (ADR-0367), whose login was granted that. */
+export async function operatorAt({ control }: Deployment, login: string): Promise<string> {
+  const started = await new OperatorSessions({ control, clock: systemClock, secure: true }).start(
+    accountOf(login),
+  );
+  if (started === undefined) {
+    throw new Error(`${login} was granted no operating of the deployment`);
+  }
+  return cookieIn(started);
 }
 
 /** A client that says nothing of itself. */
@@ -150,7 +179,7 @@ export function signedInTo(
     const command = await sessions.startCommand(who, "console", CLIENT);
     return {
       id: who.id,
-      cookie: cookie.slice(0, cookie.indexOf(";")),
+      cookie: cookieIn(cookie),
       token: secret,
       command: command.secret,
     };

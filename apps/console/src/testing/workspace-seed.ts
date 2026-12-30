@@ -133,6 +133,8 @@ export interface Seeded {
   readonly ada: SignedIn;
   /** The agent account, with its runner's session as `command`. */
   readonly mira: SignedIn;
+  /** The secret an environment of the account's product signs in as it with (ADR-0390). */
+  readonly environment: string;
   /** What a route is asked for at this workspace's own host. */
   readonly refs: Refs;
   /** What another workspace is asked for: this one's own, and never a name both have. */
@@ -491,9 +493,8 @@ export async function seedWorkspace(
   await by("POST", agent("product-sign-ins", "linking"), { driver: "claude-cloud" });
   await atWorkspace(deployment, row, (session) => session.query("delete from runner_role"));
   const environment = z
-    .object({ environment: withId })
-    .parse((await by("POST", agent("environments"), { name: `${mark} reviews` })).json())
-    .environment.id;
+    .object({ environment: withId, secret: z.string() })
+    .parse((await by("POST", agent("environments"), { name: `${mark} reviews` })).json());
   const connection = async () =>
     restConnectionSchema.parse(
       (await by("POST", REST_ROUTES.connect, { agent: `${mark} laptop` })).json(),
@@ -550,7 +551,7 @@ export async function seedWorkspace(
     otherToken,
     session,
     agentSession,
-    environment,
+    environment: environment.environment.id,
     transcript,
     transcriptFile,
     signalFile: told.attachments[0]?.id ?? "",
@@ -580,6 +581,7 @@ export async function seedWorkspace(
     pictures: [drawn.bytes, picture.bytes].map(sha256Of),
     ada,
     mira,
+    environment: environment.secret,
     refs,
     only: { ...refs, ...own },
   };
