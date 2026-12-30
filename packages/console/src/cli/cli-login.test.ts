@@ -24,6 +24,7 @@ import {
   memoryStore,
   NO_LISTENS,
   NO_TURNS,
+  NO_WAKES,
   ORIGIN,
   OTHER,
   one,
@@ -1015,6 +1016,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       ...accounts("mira"),
       "GET /api/v1/agents/mira": { body: account },
       "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     await cliAt(mira.fetch, "agent mira --account bob", { store: memoryStore(two).store });

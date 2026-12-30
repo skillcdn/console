@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { type CliIo, EXIT } from "./cli.js";
-import { WHEN } from "./testing/board.js";
+import { PERSON, WHEN } from "./testing/board.js";
 import {
   type Answer,
   fakeConsole,
@@ -821,6 +821,7 @@ describe("configuring, as the person", () => {
     /** The account as the console answers it: with no runner heard from, it counts nothing. */
     const ACCOUNT = {
       person: {
+        ...PERSON,
         id: "0199c4d8-0000-7000-8000-000000000009",
         login: "acme-mira",
         name: "Mira",
