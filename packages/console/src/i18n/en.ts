@@ -1319,11 +1319,15 @@ export const en = {
           name: "What its operator reaches",
           says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also name an administrator of the workspace, suspend it or delete it, and each is kept in a record of what operators do.",
         },
+        {
+          name: "Which workspaces are yours",
+          says: "So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace.",
+        },
       ],
-      yours: {
-        name: "Which workspaces are yours",
+      invited: {
+        name: "An invitation to make a workspace",
         says: (days: number) =>
-          `So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace. If you made the workspace by an invitation, that your account did is kept until ${days} days after the invitation's end.`,
+          `Whoever operates the console may give somebody a link to make a workspace. A link made for your account alone keeps your login, and operators see it, until the link is used, taken back or over. If you made this workspace by a link, the id of your account is kept beside it until you first sign in here, so that you and nobody else go on with a making that stopped. If you never do, it goes ${days} days after the link's end, or with the workspace. From then on operators see which workspace a link made, and not who made it. An operator may write a note on a link, for operators alone; it goes with the workspace, or ${days} days after the link's end.`,
       },
     },
     readers: {

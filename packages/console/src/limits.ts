@@ -193,7 +193,7 @@ export const MAX_OUTSIDERS_KEPT = 150;
  * brings them back (ADR-0354), in days: past the turn of the day they wrote on, everywhere.
  */
 export const REMOVED_WRITER_DAYS = 2;
-/** How long after its end an invitation to make a workspace is kept, with the account that used it (ADR-0368), in days. */
+/** How long after its end an invitation to make a workspace is kept, and the account that used it and never signed in there (ADR-0368), in days. */
 export const INVITATION_KEPT_DAYS = 30;
 export const MAX_RUNNER_OUTSIDE_NAMED = 3;
 /** How many signals one page of an account's record carries when none is asked for, and the most it may. */

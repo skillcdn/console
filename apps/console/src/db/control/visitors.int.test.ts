@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import process from "node:process";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { hashToken, newToken } from "../../auth/secrets.js";
 import { deploymentOf } from "../../testing/workspaces.js";
@@ -8,13 +8,21 @@ import { controlDrizzleOf } from "./client.js";
 import { listWorkspacesOf, noteIdentity, settleIdentities } from "./identities.js";
 import {
   findInvitation,
-  listInvitations,
+  forgetInvitedOver,
+  listOpenInvitations,
+  listPastInvitations,
   makeInvitation,
+  noteInvitationRefused,
   revokeInvitation,
   sweepInvitations,
 } from "./invitations.js";
 import { workspaceIdentities, workspaceInvitations } from "./schema.js";
-import { findWorkspaceRow, insertWorkspaceRow, setWorkspaceState } from "./workspaces.js";
+import {
+  findWorkspaceRow,
+  insertWorkspaceRow,
+  removeWorkspaceRow,
+  setWorkspaceState,
+} from "./workspaces.js";
 
 // What the control database keeps for whoever is signed in to nothing (ADR-0368): which accounts
 // sign in to which workspace, and the invitations that make one. By its own functions, on rows
@@ -50,17 +58,35 @@ async function served(slug: string): Promise<string> {
   await setWorkspaceState(control(), row.id, "active");
   return row.id;
 }
-async function invite(over: { login?: string; days?: number } = {}) {
+async function invite(over: { login?: string; note?: string; days?: number } = {}) {
   const code = newToken("cns_w_");
   const row = await makeInvitation(control(), {
     codeHash: hashToken(code),
     limitSet: null,
     meantFor: over.login === undefined ? undefined : { provider: "gh", login: over.login },
+    note: over.note,
     expiresAt: after(over.days ?? 7),
     now: NOW,
   });
   return { id: row.id, hash: hashToken(code) };
 }
+
+/** What the row of an invitation keeps of anybody, and of its workspace. */
+async function keptOf(id: string) {
+  const [row] = await controlDrizzleOf(control())
+    .select({
+      for: workspaceInvitations.forLogin,
+      forAt: workspaceInvitations.forProvider,
+      by: workspaceInvitations.usedByAccountId,
+      byAt: workspaceInvitations.usedByProvider,
+      note: workspaceInvitations.note,
+      made: workspaceInvitations.workspaceId,
+    })
+    .from(workspaceInvitations)
+    .where(eq(workspaceInvitations.id, id));
+  return row;
+}
+const NOBODY = { for: null, forAt: null, by: null, byAt: null, note: null };
 
 describe("which accounts sign in to which workspace", () => {
   it("is a list for each account, of the workspaces there are to sign in to", async () => {
@@ -165,15 +191,135 @@ describe("an invitation", () => {
   it("is kept for a while after its end, and then gone with who used it", async () => {
     const old = await invite({ days: 1 });
     const young = await invite({ days: 60 });
-    const before = (await listInvitations(control(), 100)).length;
+    const all = async () =>
+      (await controlDrizzleOf(control()).select().from(workspaceInvitations)).map(({ id }) => id);
+    const before = (await all()).length;
     expect(await sweepInvitations(control(), after(1))).toBe(0);
     expect(await sweepInvitations(control(), new Date(after(1).getTime() + 1))).toBe(1);
-    const left = await listInvitations(control(), 100);
+    const left = await all();
     expect(left).toHaveLength(before - 1);
-    expect(left.map((one) => one.invitation.id)).toContain(young.id);
-    expect(left.map((one) => one.invitation.id)).not.toContain(old.id);
+    expect(left).toContain(young.id);
+    expect(left).not.toContain(old.id);
     const columns = await controlDrizzleOf(control()).select().from(workspaceInvitations);
     // A code is nowhere, and of who used one the provider's own id for them alone.
     expect(JSON.stringify(columns)).not.toMatch(/cns_w_|"bob"|Alice/);
+  });
+
+  it("keeps the login it is for while it opens, and not a moment longer than it is used, taken back or over", async () => {
+    const [used, back, over, open] = [
+      await invite({ login: "Bob" }),
+      await invite({ login: "Bob" }),
+      await invite({ login: "Bob", days: 1 }),
+      await invite({ login: "Bob" }),
+    ];
+    const row = rowOf("bobs");
+    expect(await insertWorkspaceRow(control(), row, { id: used.id, by: bob })).toBe("inserted");
+    expect(await keptOf(used.id)).toEqual({
+      ...NOBODY,
+      forAt: "gh",
+      by: "1002",
+      byAt: "gh",
+      made: row.id,
+    });
+    expect(await revokeInvitation(control(), back.id, NOW)).toBe(true);
+    expect(await keptOf(back.id)).toEqual({ ...NOBODY, forAt: "gh", made: null });
+    // Over by the clock alone, which writes nothing: the worker's next look takes it.
+    expect(await keptOf(over.id)).toMatchObject({ for: "Bob" });
+    expect(await forgetInvitedOver(control(), after(1))).toBe(1);
+    expect(await keptOf(over.id)).toEqual({ ...NOBODY, forAt: "gh", made: null });
+    // Nor is it anybody's to a process whose clock has not come to its end yet.
+    for (const who of [alice, bob]) {
+      expect(
+        await findInvitation(control(), over.hash, { ...who, login: "anybody" }, NOW),
+      ).toBeUndefined();
+    }
+    expect(await keptOf(open.id)).toMatchObject({ for: "Bob", forAt: "gh" });
+    expect(await findInvitation(control(), open.hash, bob, after(1))).toBeDefined();
+    expect(await forgetInvitedOver(control(), after(1))).toBe(0);
+  });
+
+  it("keeps who made a workspace until they sign in there, and opens for them as long as they do", async () => {
+    for (const [slug, arrives] of [
+      ["at-once", (id: string) => noteIdentity(control(), id, bob)],
+      ["by-the-worker", (id: string) => settleIdentities(control(), id, [alice, bob])],
+    ] as const) {
+      const { id, hash } = await invite();
+      const row = rowOf(slug);
+      await insertWorkspaceRow(control(), row, { id, by: bob });
+      await setWorkspaceState(control(), row.id, "active");
+      // Somebody else who signs in there first is not who made it.
+      await noteIdentity(control(), row.id, alice);
+      expect(await keptOf(id), slug).toMatchObject({ by: "1002" });
+      await arrives(row.id);
+      expect(await keptOf(id), slug).toEqual({ ...NOBODY, made: row.id });
+      expect(await findInvitation(control(), hash, bob, NOW)).toMatchObject({ id });
+      expect(
+        await findInvitation(control(), hash, { ...bob, accountId: "1003" }, NOW),
+      ).toBeUndefined();
+      // Whoever is out of it, erased or not, is out of what the invitation opens.
+      await settleIdentities(control(), row.id, [alice]);
+      expect(await findInvitation(control(), hash, bob, NOW)).toBeUndefined();
+    }
+  });
+
+  it("keeps nobody of a workspace that is taken away, and stays used", async () => {
+    const { id, hash } = await invite({ login: "bob", note: "Bob's own" });
+    const row = rowOf("short-lived");
+    await insertWorkspaceRow(control(), row, { id, by: bob });
+    expect(await keptOf(id)).toMatchObject({ by: "1002", note: "Bob's own" });
+    await setWorkspaceState(control(), row.id, "deleting");
+    const act = {
+      act: "workspace delete",
+      workspaceId: row.id,
+      outcome: "done",
+      now: NOW,
+    } as const;
+    expect(await removeWorkspaceRow(control(), row.id, act)).toBe(true);
+    expect(await keptOf(id)).toEqual({ ...NOBODY, forAt: "gh", made: row.id });
+    expect(await findInvitation(control(), hash, bob, NOW)).toBeUndefined();
+    expect(await revokeInvitation(control(), id, NOW)).toBe(false);
+    expect(await insertWorkspaceRow(control(), rowOf("another"), { id, by: bob })).toBe(
+      "invitation_spent",
+    );
+  });
+
+  it("is listed for as long as it opens, however many were made since, and by pages once it does not", async () => {
+    const old = await invite({ days: 80 });
+    const past: string[] = [];
+    for (let n = 0; n < 5; n += 1) {
+      const { id } = await invite();
+      await revokeInvitation(control(), id, NOW);
+      past.unshift(id);
+    }
+    const idsOf = (read: { readonly invitation: { readonly id: string } }[]) =>
+      read.map(({ invitation }) => invitation.id);
+    expect(idsOf(await listOpenInvitations(control(), NOW))).toContain(old.id);
+    const first = idsOf(await listPastInvitations(control(), { now: NOW, limit: 3 }));
+    expect(first).toEqual(past.slice(0, 3));
+    const next = await listPastInvitations(control(), { now: NOW, limit: 2, before: first[2] });
+    expect(idsOf(next)).toEqual(past.slice(3));
+    // Once it is over it is among the others, by its place: older than all of these.
+    expect(idsOf(await listOpenInvitations(control(), after(80)))).not.toContain(old.id);
+    const last = await listPastInvitations(control(), {
+      now: after(80),
+      limit: 1,
+      before: past[4],
+    });
+    expect(idsOf(last)).toEqual([old.id]);
+  });
+
+  it("says when somebody was last sent away with it and why, and that it is news once a minute", async () => {
+    const { id } = await invite();
+    const at = (ms: number) => new Date(NOW.getTime() + ms);
+    const noted = (why: "no_room" | "server", ms: number) =>
+      noteInvitationRefused(control(), id, why, at(ms));
+    expect(await noted("no_room", 0)).toBe(true);
+    expect(await noted("no_room", 59_999)).toBe(false);
+    expect(await noted("no_room", 60_000)).toBe(true);
+    expect(await noted("server", 60_001)).toBe(true);
+    const [one] = (await listOpenInvitations(control(), NOW)).filter(
+      ({ invitation }) => invitation.id === id,
+    );
+    expect(one?.invitation).toMatchObject({ lastRefusedAt: at(60_001), lastRefusedWhy: "server" });
   });
 });

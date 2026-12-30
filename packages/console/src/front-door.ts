@@ -255,13 +255,17 @@ export type InvitationStanding = (typeof INVITATION_STANDINGS)[number];
 /** The most characters of what an operator notes on an invitation, to know it by. */
 export const INVITATION_NOTE_AT_MOST = 100;
 
+/** Why whoever used an invitation was sent away: the server has too few connections left for another workspace, or refused to make one. */
+export const INVITATION_REFUSALS = ["no_room", "server"] as const;
+export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
+
 /** An invitation as an operator reads one: never its code, and never who used it. */
 export const operatorInvitationSchema = z.object({
   id: z.uuid(),
   /** The set of limits its workspace is made with, and whether the deployment still has it. */
   set: z.string(),
   known: z.boolean(),
-  /** The one login it is for; null for whoever has the link. */
+  /** The one login it is for, while it is open; null for whoever has the link, and once it is not. */
   login: z.nullable(z.string()),
   /** What whoever made it noted, to know it by; null where they noted nothing. */
   note: z.nullable(z.string()),
@@ -270,11 +274,16 @@ export const operatorInvitationSchema = z.object({
   standing: z.enum(INVITATION_STANDINGS),
   /** The short name of the workspace it made, while there is one. */
   workspace: z.nullable(z.string()),
+  /** When somebody with the link was last sent away, and why, while it is open or being used; null where nobody was. */
+  refused: z.nullable(z.object({ at: instant, why: z.enum(INVITATION_REFUSALS) })),
 });
 export type OperatorInvitation = z.infer<typeof operatorInvitationSchema>;
 
 export const operatorInvitationsSchema = z.object({
+  /** Every one that is open, on the first page, and then those that are not, a page at a time; each part the newest first. */
   items: z.array(operatorInvitationSchema),
+  /** What the page after this one is asked with; null where this is the last. */
+  next: z.nullable(z.uuid()),
   sets: limitSets,
   /** Whether the deployment makes a workspace's address itself, without which nobody is invited to make one. */
   possible: z.boolean(),

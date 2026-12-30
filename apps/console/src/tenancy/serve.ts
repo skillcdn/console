@@ -248,7 +248,10 @@ async function serveUntil(
     visitors: {
       visitors,
       mount: (app, prefix) => {
-        app.route(prefix, frontRoutes({ config, control, visitors, makings, clock: systemClock }));
+        app.route(
+          prefix,
+          frontRoutes({ config, control, visitors, makings, clock: systemClock, logger }),
+        );
       },
     },
     web: pages,

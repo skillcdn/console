@@ -6,7 +6,7 @@ import {
   type ControlTransaction,
   controlDrizzleOf,
 } from "./client.js";
-import { type Invited, spendInvitation } from "./invitations.js";
+import { forgetInvited, type Invited, spendInvitation } from "./invitations.js";
 import { SCHEMA_TARGET } from "./meta.js";
 import { controlMeta, controlWorkspaces, type WorkspaceState } from "./schema.js";
 
@@ -559,8 +559,8 @@ export async function moveWorkspaceState(
 
 /**
  * Takes the row of a workspace that was taken away, and with it whatever the control database
- * keeps by it, and writes the line of the operator's record that outlives it. Only one that is
- * `deleting` goes; answers whether it did.
+ * keeps by it, whoever made it by an invitation among that, and writes the line of the operator's
+ * record that outlives it. Only one that is `deleting` goes; answers whether it did.
  */
 export async function removeWorkspaceRow(
   control: ControlDatabase,
@@ -575,6 +575,7 @@ export async function removeWorkspaceRow(
     if (gone.length === 0) {
       return false;
     }
+    await forgetInvited(tx, id);
     await writeOperatorAct(control, tx, act);
     await told(tx, id);
     return true;

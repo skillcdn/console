@@ -1,6 +1,7 @@
 import type { ProviderKey } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
+import { forgetWhoSignsIn } from "./invitations.js";
 import { controlWorkspaces, workspaceIdentities } from "./schema.js";
 import type { WorkspaceRow } from "./workspaces.js";
 
@@ -15,18 +16,25 @@ export interface ControlIdentity {
   readonly accountId: string;
 }
 
-/** Writes down that an account signs in to a workspace; nothing where the workspace is gone meanwhile. */
+/**
+ * Writes down that an account signs in to a workspace; nothing where the workspace is gone
+ * meanwhile. Whoever made the workspace by an invitation is known by this from here on, and by
+ * the invitation no more: who leaves the workspace leaves both.
+ */
 export async function noteIdentity(
   control: ControlDatabase,
   workspaceId: string,
   identity: ControlIdentity,
 ): Promise<void> {
-  // From the workspace's own row, so that one taken away in this moment fails no reference.
-  await controlDrizzleOf(control).execute(sql`
-    insert into ${workspaceIdentities} (provider, account_id, workspace_id)
-    select ${identity.provider}, ${identity.accountId}, ${controlWorkspaces.id}
-      from ${controlWorkspaces} where ${controlWorkspaces.id} = ${workspaceId}
-    on conflict do nothing`);
+  await controlDrizzleOf(control).transaction(async (tx) => {
+    // From the workspace's own row, so that one taken away in this moment fails no reference.
+    await tx.execute(sql`
+      insert into ${workspaceIdentities} (provider, account_id, workspace_id)
+      select ${identity.provider}, ${identity.accountId}, ${controlWorkspaces.id}
+        from ${controlWorkspaces} where ${controlWorkspaces.id} = ${workspaceId}
+      on conflict do nothing`);
+    await forgetWhoSignsIn(tx, workspaceId);
+  });
 }
 
 /** The workspaces an account signs in to that are served, or read while they are suspended, by their names. */
@@ -98,6 +106,7 @@ export async function settleIdentities(
         .values(missing.slice(at, at + 500).map((identity) => ({ ...identity, workspaceId })))
         .onConflictDoNothing();
     }
+    await forgetWhoSignsIn(tx, workspaceId);
     return gone.length + missing.length;
   });
 }

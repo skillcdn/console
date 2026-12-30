@@ -43,6 +43,13 @@
       "when": 1798605046182,
       "tag": "0005_invitation_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798609693244,
+      "tag": "0006_invitation_refusals",
+      "breakpoints": true
     }
   ]
 }

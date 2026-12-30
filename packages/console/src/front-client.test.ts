@@ -138,6 +138,42 @@ describe("the front door's client", () => {
     ]);
   });
 
+  it("reads the invitations to the page that is asked for, each of them once", async () => {
+    const one = (id: string, standing: string) => ({
+      id: `0193f2a0-0000-7000-8000-00000000000${id}`,
+      set: "default",
+      known: true,
+      login: null,
+      note: null,
+      createdAt: "2031-05-01T08:00:00.000Z",
+      expiresAt: "2031-05-08T08:00:00.000Z",
+      standing,
+      workspace: null,
+      refused: null,
+    });
+    const pages: Readonly<Record<string, readonly [unknown[], string | null]>> = {
+      "/operator/v1/invitations": [[one("5", "open"), one("4", "used")], one("4", "").id],
+      // The first ended while the second page was on its way.
+      [`/operator/v1/invitations?before=${one("4", "").id}`]: [
+        [one("5", "over"), one("3", "used")],
+        one("3", "").id,
+      ],
+      [`/operator/v1/invitations?before=${one("3", "").id}`]: [[one("2", "over")], null],
+    };
+    const { client, asked } = asking((path) => {
+      const [items, next] = pages[path] ?? [[], null];
+      return { body: { items, next, sets: [], possible: true } };
+    });
+    const said = async (count: number) => {
+      const { items, next } = await client.invitations(count);
+      return [...items.map(({ id, standing }) => `${id.at(-1)} ${standing}`), next?.at(-1)];
+    };
+    expect(await said(1)).toEqual(["5 open", "4 used", "4"]);
+    expect(await said(2)).toEqual(["5 over", "4 used", "3 used", "3"]);
+    expect(asked).toHaveLength(3);
+    expect(await said(9)).toEqual(["5 over", "4 used", "3 used", "2 over", undefined]);
+  });
+
   it("says a refusal by its code, and tells the pages once nobody is signed in", async () => {
     const { client, told } = asking((path) =>
       path.endsWith("/figures")

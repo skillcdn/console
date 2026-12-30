@@ -12,12 +12,17 @@ import type { WorkspacesConfig } from "../config/config.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { readFreeConnections } from "../db/control/cluster.js";
 import { listWorkspacesOf } from "../db/control/identities.js";
-import { findInvitation, type InvitationRow } from "../db/control/invitations.js";
+import {
+  findInvitation,
+  type InvitationRow,
+  noteInvitationRefused,
+} from "../db/control/invitations.js";
 import { readUnderWay } from "../db/control/making.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/error-body.js";
 import type { Problem } from "../http/problem.js";
 import type { AppEnv } from "../http/request-context.js";
+import type { Logger } from "../logger.js";
 import type { SignedInAccount } from "../operator/ports.js";
 import type { Clock } from "../ports/clock.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
@@ -43,10 +48,11 @@ export interface FrontRoutesOptions {
   readonly visitors: Visitors;
   readonly makings: Pick<Makings, "begin">;
   readonly clock: Clock;
+  readonly logger: Logger;
 }
 
 export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
-  const { config, control, visitors, makings, clock } = options;
+  const { config, control, visitors, makings, clock, logger } = options;
   const { publicUrl } = config.auth;
   const front = frontDoorHostOf(publicUrl);
   const { hostPattern } = config.control;
@@ -246,8 +252,16 @@ export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
 
     // The server is asked first whether it has room for what a workspace may hold, and nothing
     // is begun where it has none: a making that stopped for it would stand half made in the way
-    // of the rest.
-    if ((await readFreeConnections(control)) < config.control.connectionLimit) {
+    // of the rest. The words send whoever asks to the operator, who then finds why.
+    const free = await readFreeConnections(control);
+    const needed = config.control.connectionLimit;
+    if (free < needed) {
+      if (await noteInvitationRefused(control, found.id, "no_room", now)) {
+        logger.warn(
+          { invitation: found.id, free, needed },
+          "an invitation made no workspace: the server has fewer connections left than one may hold (WORKSPACE_CONNECTION_LIMIT)",
+        );
+      }
       return refuse(
         c,
         "invitation.no_room",
@@ -276,13 +290,18 @@ export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
     if (typeof other !== "string") {
       return c.json(invitationOf(other, (await readUnderWay(control))(other.id)), 202);
     }
-    return begun.step === "row"
-      ? refuse(c, "invitation.label_taken", "That address is taken. Choose another.")
-      : refuse(
-          c,
-          "invitation.not_now",
-          "The workspace could not be made now. Try again in a minute.",
-        );
+    if (begun.step === "row") {
+      return refuse(c, "invitation.label_taken", "That address is taken. Choose another.");
+    }
+    if (begun.why !== "busy") {
+      // What the server refused is in the log by now (`makings.ts`), which is where the note leads.
+      await noteInvitationRefused(control, found.id, "server", now);
+    }
+    return refuse(
+      c,
+      "invitation.not_now",
+      "The workspace could not be made now. Try again in a minute.",
+    );
   });
 
   app.all("*", nothing);

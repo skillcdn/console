@@ -263,9 +263,10 @@ const TONE_OF = {
 } as const satisfies Record<OperatorInvitation["standing"], string>;
 
 /**
- * The invitations of a deployment, the newest first: what each is known by, whom it is for, when
- * it was made, how it stands, and the workspace it made. Several made on one day for whoever has
- * the link differ by nothing else, and one of them is taken back: its button says which.
+ * The invitations of a deployment, those that open first: what each is known by, and whom it is
+ * for; of the others the workspace it made, and never who made it, which is kept nowhere; when it
+ * was made and how it stands, with why somebody could not use it. Several made on one day for
+ * whoever has the link differ by nothing else, and one of them is taken back: its button says which.
  */
 export function InvitationRows(props: {
   readonly items: readonly OperatorInvitation[];
@@ -286,17 +287,23 @@ export function InvitationRows(props: {
       {props.items.map((one) => (
         <li key={one.id} className="sc-task-row">
           <span className="sc-task-row-title">
-            {one.note === null ? forWhom(one) : `${one.note} · ${forWhom(one)}`}
-            {one.workspace !== null && (
-              <>
-                {" · "}
-                <a href={props.hrefOf(one.workspace)}>{one.workspace}</a>
-              </>
+            {one.note !== null && `${one.note} · `}
+            {one.standing === "open" ? (
+              forWhom(one)
+            ) : one.workspace === null ? (
+              words.noWorkspace
+            ) : (
+              <a href={props.hrefOf(one.workspace)}>{one.workspace}</a>
             )}
           </span>
           <span className="sc-task-row-project">
             {words.madeAt} <Time iso={one.createdAt} /> · {words.until} <Time iso={one.expiresAt} />
           </span>
+          {one.refused !== null && (
+            <span className="sc-task-row-project">
+              {words.refused.at} <Time iso={one.refused.at} />. {words.refused.why[one.refused.why]}
+            </span>
+          )}
           <span className="sc-task-row-meta">
             {!(one.known && one.set === "default") && (
               <Badge tone={one.known ? "neutral" : "warning"}>

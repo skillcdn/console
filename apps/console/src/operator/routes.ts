@@ -31,7 +31,8 @@ import { type ControlDatabase, controlAs } from "../db/control/client.js";
 import {
   type InvitationRead,
   isBegunByInvitation,
-  listInvitations,
+  listOpenInvitations,
+  listPastInvitations,
   makeInvitation,
   revokeInvitation,
 } from "../db/control/invitations.js";
@@ -72,8 +73,8 @@ import type { OperatorSessions, SignedInOperator } from "./sessions.js";
 const MAX_BODY_BYTES = 16 * 1024;
 const PAGE = 50;
 const RECORD_PAGE = 50;
-/** How many invitations are listed, the newest: those that ended long ago are removed (ADR-0368). */
-const INVITATIONS_LISTED = 200;
+/** How many of the invitations that open no more are listed at a time; those that do are listed all. */
+const INVITATIONS_PAGE = 50;
 /** What an invitation's code begins with, so that one found somewhere is known for what it is (`INVITATION_CODE`). */
 const INVITATION_PREFIX = "cns_w_";
 const DAY_MS = 24 * 60 * 60_000;
@@ -102,6 +103,8 @@ const workspacesQuery = z.object({
 
 /** What the record is asked with: the act it goes on from, and the one workspace it is of. */
 const recordQuery = z.object({ before: z.uuid().optional(), workspace: slugSchema.optional() });
+/** And the invitations: the one they go on from, among those that open no more. */
+const invitationsQuery = z.object({ before: z.uuid().optional() });
 
 /** The bounds that say a number: one without a bound is not said. */
 const said = (quotas: Partial<Quotas>): Record<string, number> =>
@@ -215,25 +218,32 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
   /** An invitation as an operator reads one: never its code, and never which account used it. */
   const invitationOf = ({ invitation: row, workspace }: InvitationRead): OperatorInvitation => {
     const set = row.limitSet ?? DEFAULT_LIMIT_SET;
+    const standing =
+      row.revokedAt !== null
+        ? "revoked"
+        : row.workspaceId !== null
+          ? workspace?.state === "making"
+            ? "begun"
+            : "used"
+          : row.expiresAt.getTime() <= clock.now().getTime()
+            ? "over"
+            : "open";
+    const isInUse = standing === "open" || standing === "begun";
     return {
       id: row.id,
       set,
       known: sets.some(({ name }) => name === set),
-      login: row.forLogin,
+      // Of one that is over by the clock alone the row keeps it until the worker's next look.
+      login: standing === "open" ? row.forLogin : null,
       note: row.note,
       createdAt: row.createdAt.toISOString(),
       expiresAt: row.expiresAt.toISOString(),
-      standing:
-        row.revokedAt !== null
-          ? "revoked"
-          : row.workspaceId !== null
-            ? workspace?.state === "making"
-              ? "begun"
-              : "used"
-            : row.expiresAt.getTime() <= clock.now().getTime()
-              ? "over"
-              : "open",
+      standing,
       workspace: workspace?.slug ?? null,
+      refused:
+        isInUse && row.lastRefusedAt !== null && row.lastRefusedWhy !== null
+          ? { at: row.lastRefusedAt.toISOString(), why: row.lastRefusedWhy }
+          : null,
     };
   };
 
@@ -693,10 +703,20 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
         );
   });
 
-  app.get("/invitations", async (c) => {
-    const read = await listInvitations(control, INVITATIONS_LISTED);
+  app.get("/invitations", takes(invitationsQuery), async (c) => {
+    const query = askedOf(c, invitationsQuery);
+    if (!query.success) {
+      return invalid(c, "The invitations are asked for before one of them.");
+    }
+    const { before } = query.data;
+    const now = clock.now();
+    // One that leaked is taken back from here alone: none that opens is left for a later page.
+    const open = before === undefined ? await listOpenInvitations(control, now) : [];
+    const past = await listPastInvitations(control, { now, before, limit: INVITATIONS_PAGE + 1 });
+    const page = past.slice(0, INVITATIONS_PAGE);
     return c.json({
-      items: read.map(invitationOf),
+      items: [...open, ...page].map(invitationOf),
+      next: past.length > page.length ? (page.at(-1)?.invitation.id ?? null) : null,
       sets,
       possible: config.control.hostPattern !== undefined,
     } satisfies OperatorInvitations);

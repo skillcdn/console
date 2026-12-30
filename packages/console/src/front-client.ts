@@ -76,7 +76,8 @@ export interface FrontClient {
   makeMine(input: FrontNewWorkspace): Promise<FrontInvitation>;
   /** Has the front door forget which account is here. */
   leave(): Promise<void>;
-  invitations(signal?: AbortSignal): Promise<OperatorInvitations>;
+  /** The invitations: all that open, and of those that do not as many pages as are asked for. */
+  invitations(pages?: number, signal?: AbortSignal): Promise<OperatorInvitations>;
   invite(input: OperatorNewInvitation): Promise<OperatorMadeInvitation>;
   takeBack(id: string): Promise<void>;
   signOut(): Promise<void>;
@@ -192,8 +193,29 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
     makeMine: (input) =>
       request("POST", FRONT_ROUTES.invitedWorkspace, frontInvitationSchema, input),
     leave: () => request("POST", FRONT_ROUTES.signOut, undefined),
-    invitations: (signal) =>
-      request("GET", OPERATOR_ROUTES.invitations, operatorInvitationsSchema, undefined, signal),
+    async invitations(pages = 1, signal) {
+      const page = (before?: string) =>
+        request(
+          "GET",
+          asking(OPERATOR_ROUTES.invitations, { before }),
+          operatorInvitationsSchema,
+          undefined,
+          signal,
+        );
+      const first = await page();
+      let { next } = first;
+      // All of them at every read: one that opened at the last may be among the others by now, and
+      // one that ends between two pages is in both.
+      const items = new Map(first.items.map((one) => [one.id, one]));
+      for (let read = 1; read < pages && next !== null; read += 1) {
+        const more = await page(next);
+        for (const one of more.items) {
+          items.set(one.id, one);
+        }
+        next = more.next;
+      }
+      return { ...first, items: [...items.values()], next };
+    },
     invite: (input) =>
       request("POST", OPERATOR_ROUTES.invitations, operatorMadeInvitationSchema, input),
     takeBack: (id) =>

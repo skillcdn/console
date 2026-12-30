@@ -19,6 +19,7 @@ import {
   operatorWorkspacePath,
 } from "@skillcdn/console/front-door/api";
 import { Client } from "pg";
+import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSecrets, hashToken, newToken } from "../auth/secrets.js";
 import { listOperatorActs, readOperatorActs } from "../db/control/audit.js";
@@ -431,6 +432,14 @@ describe("an invitation", () => {
     const back = `${OPERATOR_ROUTES.invitations}/${made.invitation.id}`;
     expect((await ask("DELETE", back)).status).toBe(204);
     expect((await ask("DELETE", back)).status).toBe(404);
+    // It opens for nobody now, and nobody's login is kept nor said with it.
+    const after = operatorInvitationsSchema.parse(
+      (await ask("GET", OPERATOR_ROUTES.invitations)).json(),
+    );
+    expect(after.items.find(({ id }) => id === made.invitation.id)).toMatchObject({
+      standing: "revoked",
+      login: null,
+    });
     expect((await bob.look(code)).text).toBe(madeUp.text);
     expect((await bob.make({ code, name: "Late", label: "late" })).status).toBe(404);
   });
@@ -752,6 +761,7 @@ describe("a making the server has no room for", () => {
   it("is refused with words before anything is begun, and leaves the invitation as it was", async () => {
     const config = deployment.configWith({ WORKSPACE_CONNECTION_LIMIT: "10000" });
     const clock = { now: () => new Date() };
+    const lines: Record<string, unknown>[] = [];
     const visitors = new Visitors({
       secrets: createSecrets(config.auth.secret),
       clock,
@@ -763,6 +773,7 @@ describe("a making the server has no room for", () => {
       visitors,
       makings: { begin: () => Promise.reject(new Error("a making was begun")) },
       clock,
+      logger: pino({}, { write: (line: string) => void lines.push(JSON.parse(line)) }),
     });
     const code = await invited();
     const cookie = visitors
@@ -774,9 +785,26 @@ describe("a making the server has no room for", () => {
         headers: { cookie: cookie ?? "", origin: ORIGIN, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    const refused = await ask("/invitation/workspace", { code, name: "Big", label: "big" });
-    expect(refused.status).toBe(503);
-    expect(await refused.json()).toMatchObject({ error: { code: "invitation.no_room" } });
+    for (let n = 0; n < 3; n += 1) {
+      const refused = await ask("/invitation/workspace", { code, name: "Big", label: "big" });
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toMatchObject({ error: { code: "invitation.no_room" } });
+    }
+    // Whoever they are sent to finds why, in the log and beside the invitation.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      msg: expect.stringMatching(/fewer connections left than one may hold/),
+      needed: 10_000,
+      free: expect.any(Number),
+    });
+    const listed = operatorInvitationsSchema.parse(
+      (await (await operating())("GET", OPERATOR_ROUTES.invitations)).json(),
+    );
+    expect(listed.items.find(({ id }) => id === lines[0]?.invitation)).toMatchObject({
+      standing: "open",
+      refused: { why: "no_room" },
+    });
+    expect(listed.items.filter(({ refused }) => refused !== null)).toHaveLength(1);
     expect(await findWorkspaceRow(deployment.control, { slug: "big" })).toBeUndefined();
     expect((await ask("/invitation", { code })).status).toBe(200);
   });

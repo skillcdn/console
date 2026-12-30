@@ -56,7 +56,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(`what went wrong, for ${LINK_FAILED_HOURS} hours after`);
     expect(text).toContain(`until ${MAX_OUTSIDERS_KEPT} others have written to it after you`);
     expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
-    expect(text).toContain(`until ${INVITATION_KEPT_DAYS} days after the invitation`);
+    expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link's end`);
   });
 
   it("writes no figure into a sentence of either language: each takes it as it is given", () => {
@@ -127,7 +127,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
       const html = drawnIn(pack, <WhatIsKept operated />);
       expect(count(html, '<section class="sc-panel"')).toBe(7);
       const text = textOf(html);
-      for (const row of [...operated.rows, operated.yours]) {
+      for (const row of [...operated.rows, operated.invited]) {
         expect(text).toContain(row.name);
       }
       expect(textOf(drawnIn(pack, <WhatIsKept operated={false} />))).not.toContain(operated.title);

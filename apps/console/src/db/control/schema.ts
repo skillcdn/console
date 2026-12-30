@@ -29,6 +29,10 @@ const instant = () => timestamp({ withTimezone: true, mode: "date" });
 export const WORKSPACE_STATES = ["making", "active", "suspended", "deleting"] as const;
 export type WorkspaceState = (typeof WORKSPACE_STATES)[number];
 
+/** Why whoever used an invitation was sent away with nothing begun: the server has too few connections left, or refused to make a workspace. */
+export const INVITATION_REFUSALS = ["no_room", "server"] as const;
+export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
+
 /** How an operator's act ended: done, refused for what was asked, or failed at a step. */
 export const AUDIT_OUTCOMES = ["done", "refused", "failed"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
@@ -143,7 +147,10 @@ export const workspaceInvitations = pgTable(
     codeHash: text().notNull(),
     /** The set of limits its workspace is made in, by the name the deployment gave it; null for `default`. */
     limitSet: text(),
-    /** The one login it is for, and the provider that login is at; null each for whoever has the link. */
+    /**
+     * The provider of the one login it is for, null for whoever has the link; and that login, for
+     * as long as the invitation opens: it is kept here to be compared alone.
+     */
     forProvider: text(),
     forLogin: text(),
     /** What the operator who made it wrote to know it by, for operators alone; null for nothing. Gone with the row. */
@@ -151,10 +158,18 @@ export const workspaceInvitations = pgTable(
     createdAt: instant().notNull(),
     expiresAt: instant().notNull(),
     revokedAt: instant(),
-    /** The workspace it made, written with that workspace's row, and the account that made it: it alone goes on with a making that stopped. */
+    /** The workspace it made, written with that workspace's row. */
     workspaceId: uuid(),
+    /**
+     * The account that made it, which alone goes on with a making that stopped: until it signs in
+     * there, from when on `workspace_identities` says that it does, for as long as it does; and
+     * null once the workspace is taken away.
+     */
     usedByProvider: text(),
     usedByAccountId: text(),
+    /** When somebody with the link was last sent away though it opened, and why; null where nobody was. */
+    lastRefusedAt: instant(),
+    lastRefusedWhy: text({ enum: INVITATION_REFUSALS }),
   },
   (table) => [
     uniqueIndex("workspace_invitations_code_hash_key").on(table.codeHash),

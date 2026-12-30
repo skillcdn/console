@@ -3,6 +3,7 @@ import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { listWorkspacesOf, settleIdentities } from "../db/control/identities.js";
+import { makeInvitation } from "../db/control/invitations.js";
 import {
   findWorkspaceRow,
   noteWorkspaceSchema,
@@ -178,8 +179,23 @@ describe("the worker, over the workspaces of a deployment", () => {
     await used("awake", "now");
     await used("held", "now");
     await Promise.all([awake, quiet, held].map(plant));
+    // An invitation that is over by the clock alone, for which somebody's login is kept until now.
+    const { id: over } = await makeInvitation(deployment.control, {
+      codeHash: "f".repeat(64),
+      limitSet: null,
+      meantFor: { provider: "gh", login: "bob" },
+      expiresAt: new Date(Date.now() - 1_000),
+      now: new Date(Date.now() - 60_000),
+    });
 
     const { worker, lines, built, stopped } = await working();
+    await vi.waitFor(async () => {
+      const { rows } = await registry.query(
+        "select for_provider, for_login from workspace_invitations where id = $1",
+        [over],
+      );
+      expect(rows).toEqual([{ for_provider: "gh", for_login: null }]);
+    }, within);
     // The awake one keeps its jobs, once they are built: its first passes are run while they
     // are, so what they took away is gone a moment before. The quiet one has its passes, and its
     // pool is closed after each.

@@ -22,6 +22,7 @@ const invitation: OperatorInvitation = {
   expiresAt: "2031-05-08T08:00:00.000Z",
   standing: "open",
   workspace: null,
+  refused: null,
 };
 
 describe("the pages of the front door", () => {
@@ -101,8 +102,9 @@ describe("an operator's invitations", () => {
   it("say whom each is for and how it stands, and offer to take back an open one alone", () => {
     const items: OperatorInvitation[] = [
       invitation,
-      { ...invitation, id: "2", login: "bob", set: "large", standing: "used", workspace: "north" },
-      { ...invitation, id: "3", set: "vast", known: false, standing: "revoked" },
+      { ...invitation, id: "2", login: "bob" },
+      { ...invitation, id: "3", set: "large", standing: "used", workspace: "north" },
+      { ...invitation, id: "4", set: "vast", known: false, standing: "revoked" },
     ];
     const rows = (
       <InvitationRows
@@ -113,7 +115,9 @@ describe("an operator's invitations", () => {
       />
     );
     const html = drawn(rows);
-    expect(html.match(new RegExp(`>${frontEn.invite.takeBack}<`, "g"))).toHaveLength(1);
+    expect(html.match(new RegExp(`>${frontEn.invite.takeBack}<`, "g"))).toHaveLength(2);
+    // Whom one was for that opens no more is kept nowhere: that it was for anybody is not said.
+    expect(html.match(new RegExp(`>${frontEn.invite.anyone}<`, "g"))).toHaveLength(1);
     expect(html).toContain(frontEn.invite.only("bob"));
     expect(html).toContain('href="/operator/w/north"');
     expect(html).toContain(frontEn.one.limits.unknownSet("vast"));
@@ -172,6 +176,25 @@ describe("an operator's invitations", () => {
   it("have the place where the link is said on the page before there is one", () => {
     const form = drawn(<InviteForm sets={[]} busy={false} onSubmit={nothing} />);
     expect(form).toContain('<p class="sc-visually-hidden" role="status"></p>');
+  });
+
+  it("say when somebody was sent away with one, and what whoever reads it can do", () => {
+    const rowsOf = (refused: OperatorInvitation["refused"]) => (
+      <InvitationRows
+        items={[{ ...invitation, refused }]}
+        hrefOf={(slug) => `/operator/w/${slug}`}
+        busy={false}
+        onTakeBack={nothing}
+      />
+    );
+    const { refused } = frontEn.invite;
+    expect(drawn(rowsOf(null))).not.toContain(refused.at);
+    const html = drawn(rowsOf({ at: "2031-05-02T08:00:00.000Z", why: "no_room" }));
+    expect(html).toContain(refused.at);
+    expect(html).toContain('dateTime="2031-05-02T08:00:00.000Z"');
+    expect(html).toContain(refused.why.no_room);
+    const korean = drawnIn(KOREAN, rowsOf({ at: NOW, why: "server" }));
+    expect(korean).toContain(frontKo.invite.refused.why.server);
   });
 
   it("show the link of the one just made, once and to be copied", () => {

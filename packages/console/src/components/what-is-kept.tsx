@@ -118,7 +118,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
           title={operated.title}
           rows={[
             ...operated.rows,
-            { name: operated.yours.name, says: operated.yours.says(INVITATION_KEPT_DAYS) },
+            { name: operated.invited.name, says: operated.invited.says(INVITATION_KEPT_DAYS) },
           ]}
         />
       )}

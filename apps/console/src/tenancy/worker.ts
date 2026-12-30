@@ -4,7 +4,7 @@ import type { Config, WorkspacesConfig } from "../config/config.js";
 import { SERVING_CONNECT_MS } from "../db/client.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { settleIdentities } from "../db/control/identities.js";
-import { sweepInvitations } from "../db/control/invitations.js";
+import { forgetInvitedOver, sweepInvitations } from "../db/control/invitations.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
@@ -516,11 +516,16 @@ export async function startWorkspacesWorker(
     !beginning.has(row.id) &&
     (!isAwake(row, clock.now().getTime()) || full());
 
-  /** Takes away the invitations that ended long enough ago; what fails is the next pass's work. */
+  /** Takes from the invitations that are over whom they were for, and away the ones that ended long enough ago; what fails is the next pass's work. */
   const sweepOver = async (): Promise<void> => {
+    if (kept === undefined) {
+      return;
+    }
     try {
-      const before = new Date(clock.now().getTime() - INVITATION_KEPT_MS);
-      if (kept !== undefined && (await sweepInvitations(kept, before)) > 0) {
+      const now = clock.now();
+      await forgetInvitedOver(kept, now);
+      const before = new Date(now.getTime() - INVITATION_KEPT_MS);
+      if ((await sweepInvitations(kept, before)) > 0) {
         logger.info("invitations that ended long ago were removed");
       }
     } catch (error) {

@@ -803,7 +803,13 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Several hosts, or `host` (a socket's path is given so), `hostaddr`, `port`, `user`, `password`, `dbname` or `service` among its parameters, are refused at boot: the console makes each workspace's own address from this one, and signs in to a workspace's database as that workspace's user alone.
   Any other parameter is the database driver's to read or to ignore, as it ignores `database`.
   It keeps which workspaces there are, the host each answers at, and, sealed under `AUTH_SECRET`, what opens each one's own database; and the record of what the operator did.
-  It keeps no person, no session, no token and nothing a workspace holds: those are in the workspace's database.
+  It keeps nobody's token and nothing a workspace holds: those are in the workspace's database.
+  Of people it keeps these:
+  - Of whoever operates the deployment, the login, its provider and that provider's id for the account, for good, since the record names who did what; and while they are signed in, twelve hours at most, the hash of what their browser holds.
+  - Which account signs in to which workspace, by the provider and its id for the account, until the `worker` next looks at the workspace once they are out of it, or until the workspace is deleted.
+  - Of an invitation made for one login, that login, until the invitation is used, taken back or over; and of one that was used, the provider's id for the account that used it, until that account signs in to the workspace it made, or the workspace is deleted.
+    What an operator noted on an invitation, which may name somebody, stays until that workspace is deleted.
+    The row goes a month after the invitation's end, with whatever is left in it.
 - **A database and a user a workspace**, at the control database's server, both under one name drawn at random (`cw_` and sixteen digits), which says nothing of whose it is.
   The database is its user's alone: every other user of the server is refused at it, another workspace's among them, and so is each workspace's user at the control database.
   It is copied from `template0`: nothing a user left in `template1` or the maintenance database, which every user of a server may open, comes into it.
@@ -942,6 +948,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A session in its database that is a superuser's, a person's at a terminal or a backup under way, is not the control database's role's to end: the step waits five seconds for it to leave, and then says so with the statement that ends it.
   Until then `admin workspace list` and `check` say it is being taken away, and what is left of it.
   - **What is left** is the operator's record, which nothing rewrites: one line of the deletion with the workspace's id and the moment, and the lines before it, which hold its short name and its host.
+    The row of the invitation it was made by stays too, until a month after the invitation's end, as the hash of its link and the workspace's id, with nobody's login or account and without its note.
     The console reaches nothing else: the backups you keep of the server and of the bucket, a bucket's older versions of an object where it keeps versions, and a log you send elsewhere hold what they held until you let them go.
 - **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.
   A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
@@ -1006,9 +1013,11 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   The link is shown once and kept as its hash; one that was lost is taken back, and another made.
   Whoever opens it signs in, gives a name and a label, and is the first administrator of the workspace made while they watch, at the host `WORKSPACE_HOST_PATTERN` makes of the label: without that setting nobody is invited.
   A link makes one workspace.
+  Every link that still opens is on the page, whoever made it and however many were made since; the ones that do not come after them, a page at a time, and say which workspace they made and not who did.
   One that stopped half-way is gone on with by whoever began it, from the same link, or by an operator in their place, who names its administrator then.
   Labels somebody would take for the deployment itself (`www`, `api`, `admin` and the like) are refused as taken ones are, and so are those programs ask by themselves for how they are set up (`wpad`, `autodiscover`, `mta-sts` and the like) and one that begins with `xn--`; an operator may still use them.
   Where the database server has fewer connections free than `WORKSPACE_CONNECTION_LIMIT`, the making is refused before anything is begun, and the link stays good: give the server room, and tell them.
+  The page says beside the invitation that this happened and when, and the log how many were free and how many are needed.
 - **The record** of all of it, from the pages and from these words alike, is read there, and only ever added to.
 
 ### The front door's pages

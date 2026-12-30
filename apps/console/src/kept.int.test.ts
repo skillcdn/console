@@ -3,8 +3,10 @@ import { ENGLISH, KOREAN } from "@skillcdn/console";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { controlDrizzleOf } from "./db/control/client.js";
 import { CONSOLE_SCHEMAS } from "./plugins/sql.js";
 import { boardOf } from "./testing/api.js";
+import { deploymentOf } from "./testing/workspaces.js";
 
 // The page of what the console keeps (ADR-0347) against the database it speaks of: every table
 // of the console's schemas, read from the catalog, stands here with the rows of the page that
@@ -17,10 +19,13 @@ import { boardOf } from "./testing/api.js";
 // What it holds: that nothing of these is kept without having been placed by someone who read
 // the page. What it does not hold, and stays for a reader: that the words of a row are true of
 // what is placed under it, and the columns of the board's own tables, which are what a member
-// wrote. It reads a workspace's own database: the control database of a deployment with several
-// workspaces holds what its operator did to a workspace, and no member.
+// wrote. The control database of a deployment with several workspaces is read beside a workspace's
+// own: it holds which accounts are in which workspace, whom an invitation is for and who used it,
+// and the operators themselves, who are members of nothing by it and to whom the page is not
+// addressed: `deploy/README.md` says what is kept of them.
 
 const h = boardOf(process.env.TEST_DATABASE_URL);
+const deployment = deploymentOf(process.env.TEST_DATABASE_URL);
 
 const kept = ENGLISH.messages.kept;
 
@@ -29,6 +34,7 @@ const row = (group: string, name: string) => `${group} / ${name}`;
 const person = (name: string) => row(kept.person.title, name);
 const agent = (name: string) => row(kept.agent.title, name);
 const outside = (name: string) => row(kept.outside.title, name);
+const operated = (name: string) => row(kept.operated.title, name);
 
 const WHO = person("Who you are");
 const HERE = person("What you are here");
@@ -443,9 +449,48 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
   },
 };
 
+const MINE = operated("Which workspaces are yours");
+const INVITED = operated("An invitation to make a workspace");
+/** Of whoever operates the deployment, and of no member: the page is a workspace's. */
+const OPERATORS = "of whoever operates the deployment, which deploy/README.md says";
+
+/** Every table of the control database, with every column of those that keep something of anybody, under the row of the page that says it. */
+const CONTROL: Readonly<Record<string, Placed | Readonly<Record<string, readonly string[]>>>> = {
+  "public.workspaces": {
+    none: "the workspace: its name, its address, where its database is and what opens it",
+  },
+  "public.workspace_identities": {
+    [MINE]: ["provider", "account_id"],
+    [WORKSPACE]: ["workspace_id"],
+  },
+  "public.workspace_invitations": {
+    [INVITED]: ["for_provider", "for_login", "note", "used_by_provider", "used_by_account_id"],
+    [WORKSPACE]: ["limit_set", "workspace_id"],
+    [BARE]: [
+      "id",
+      "code_hash",
+      "created_at",
+      "expires_at",
+      "revoked_at",
+      "last_refused_at",
+      "last_refused_why",
+    ],
+  },
+  "public.operators": { none: OPERATORS },
+  "public.operator_sessions": { none: OPERATORS },
+  "public.operator_audit": {
+    none: "what an operator did to a workspace, with names and counts of it, and no login of a member",
+  },
+  "public.meta": { none: "facts of the deployment by their keys: which schema a rollout is at" },
+  "drizzle.__drizzle_control_migrations": { none: "the record of the migrations that ran" },
+};
+
 /** The columns of a table, as the catalog has them. */
-async function columnsOf(table: string): Promise<string[]> {
-  const found = await drizzleOf(h.database).execute<{ name: string }>(sql`
+async function columnsOf(
+  table: string,
+  database: Pick<ReturnType<typeof drizzleOf>, "execute"> = drizzleOf(h.database),
+): Promise<string[]> {
+  const found = await database.execute<{ name: string }>(sql`
     select a.attname as name
     from pg_attribute a
     where a.attrelid = ${table}::regclass and a.attnum > 0 and not a.attisdropped`);
@@ -545,6 +590,29 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
         // A row the page has: one of what is kept, which the table stands under too, or one
         // that says when or how it goes.
         expect([...rows, ...GOES], `${table}: ${label}`).toContain(label);
+      }
+    }
+  });
+
+  it("places every table of the control database too, and every column that keeps something of anybody", async () => {
+    const control = controlDrizzleOf(deployment.control);
+    const found = await control.execute<{ key: string }>(sql`
+      select n.nspname || '.' || c.relname as key
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where c.relkind in ('r', 'p') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')`);
+    expect(found.rows.map((one) => one.key).sort()).toEqual(Object.keys(CONTROL).sort());
+    const said = [...kept.operated.rows, kept.operated.invited].map((one) => operated(one.name));
+    expect(KOREAN.messages.kept.operated.rows).toHaveLength(kept.operated.rows.length);
+    for (const [table, placed] of Object.entries(CONTROL)) {
+      if ("none" in placed) {
+        continue;
+      }
+      const listed = Object.values(placed).flat();
+      expect(await columnsOf(table, control), table).toEqual([...listed].sort());
+      for (const label of Object.keys(placed)) {
+        if (label !== BARE && label !== WORKSPACE) {
+          expect(said, `${table}: ${label}`).toContain(label);
+        }
       }
     }
   });

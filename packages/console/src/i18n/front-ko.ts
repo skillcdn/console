@@ -336,8 +336,16 @@ export const frontKo: FrontWords = {
     none: "아직 없습니다.",
     anyone: "링크를 받은 누구나",
     only: (login) => `${login} 계정만`,
+    noWorkspace: "워크스페이스 없음",
     madeAt: "만든 때",
     until: "만료",
+    refused: {
+      at: "쓰지 못한 때",
+      why: {
+        no_room: "데이터베이스 서버에 워크스페이스를 하나 더 만들 연결이 남아 있지 않습니다.",
+        server: "서버가 만들기를 거절했습니다. 이유는 이 콘솔의 로그에 있습니다.",
+      },
+    },
     takeBack: "초대 취소",
     takenBack: "초대를 취소했습니다.",
     takeBackOf: (which, madeAt) => `초대 취소: ${which}, 만든 때 ${madeAt}`,

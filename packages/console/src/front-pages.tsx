@@ -746,7 +746,11 @@ function RecordPage(props: OperatorPageProps & { readonly search: string }) {
 function InvitationsPage(props: OperatorPageProps) {
   const words = useFrontWords().invite;
   const { client, keeper } = props;
-  const read = useCallback((signal: AbortSignal) => client.invitations(signal), [client]);
+  const [pages, setPages] = useState(1);
+  const read = useCallback(
+    async (signal: AbortSignal) => ({ ...(await client.invitations(pages, signal)), pages }),
+    [client, pages],
+  );
   const list = useRead(keeper, read);
   const making = useAction();
   const taking = useAction();
@@ -765,7 +769,7 @@ function InvitationsPage(props: OperatorPageProps) {
       <p className="sc-lead">{words.lead}</p>
       <Said>{taken === undefined ? undefined : words.takenBack}</Said>
       <Answered read={list}>
-        {({ items, sets, possible }) => (
+        {({ items, next, sets, possible, pages: shown }) => (
           <div className="sc-operator-panes">
             {possible ? (
               <InviteForm
@@ -790,6 +794,11 @@ function InvitationsPage(props: OperatorPageProps) {
                   setAsked(id);
                   void taking.act(() => client.takeBack(id));
                 }}
+              />
+              <ShowMore
+                rest={next === null ? 0 : undefined}
+                busy={shown !== pages && list.failed === undefined}
+                onMore={() => setPages(shown + 1)}
               />
             </Pane>
           </div>

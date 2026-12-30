@@ -1,5 +1,10 @@
 import type { SignInFailure } from "../api.js";
-import type { InvitationStanding, WorkspaceServed, WorkspaceStanding } from "../front-door.js";
+import type {
+  InvitationRefusal,
+  InvitationStanding,
+  WorkspaceServed,
+  WorkspaceStanding,
+} from "../front-door.js";
 
 // The words of the front door's own pages (ADR-0367), in English: of a deployment that holds
 // several workspaces, and of nobody who runs one console by itself, which is why they are in a
@@ -348,8 +353,18 @@ export const frontEn = {
     none: "None yet.",
     anyone: "For whoever has the link",
     only: (login: string) => `For ${login}`,
+    /** Of one that made no workspace that is there, and opens no more. */
+    noWorkspace: "No workspace",
     madeAt: "Made",
     until: "Open until",
+    /** When somebody with the link could not use it though it opens, and why. */
+    refused: {
+      at: "Could not be used",
+      why: {
+        no_room: "The database server has too few connections left for another workspace.",
+        server: "The server refused to make a workspace. The deployment's log says why.",
+      } satisfies Record<InvitationRefusal, string>,
+    },
     takeBack: "Take it back",
     takenBack: "The invitation is taken back.",
     /** What the button of one row is called, which begins as it reads: by its note or whom it is for, and when it was made. */
