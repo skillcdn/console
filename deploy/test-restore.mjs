@@ -271,12 +271,19 @@ function freePort() {
   });
 }
 
-/** The first commands of a page after a mark in it, as whoever keeps a console reads them. */
-function commandsOf(page, mark) {
+/** What a page says from a mark in it on, and nothing where the mark is not there. */
+function pageFrom(page, mark) {
   const guide = readFileSync(join(here, page), "utf8").replaceAll("\r\n", "\n");
   const at = guide.indexOf(mark);
-  const commands = /\n *```sh\n([\s\S]*?)\n *```\n/u.exec(at < 0 ? "" : guide.slice(at))?.[1];
-  expect(commands !== undefined, `${page} names no commands after "${mark.trim()}"`);
+  return at < 0 ? "" : guide.slice(at);
+}
+
+/** The first commands of a page after a mark in it, as whoever keeps a console reads them. */
+function commandsOf(page, mark, language = "sh") {
+  const commands = new RegExp(`\\n *\`\`\`${language}\\n([\\s\\S]*?)\\n *\`\`\`\\n`, "u").exec(
+    pageFrom(page, mark),
+  )?.[1];
+  expect(commands !== undefined, `${page} names no ${language} after "${mark.trim()}"`);
   return commands;
 }
 
@@ -413,10 +420,12 @@ function refuses() {
 
 /** A workspace's copy becomes the board of an installation that never knew the workspace's role. */
 function copy() {
-  const taking = commandsOf("moving.md", "**Copy its database**");
+  const step = "**Copy its database**";
+  const taking = commandsOf("moving.md", step);
   const name = /--dbname=(cw_[0-9a-f]{16}) /u.exec(taking)?.[1];
   expect(name !== undefined, `moving.md copies no workspace's database: ${taking}`);
-  // The board as it was at the backup, in a database that is the workspace's own role's.
+  // The board as it was at the backup, in a database that is the workspace's own role's, which is
+  // the control database's role's to give, as where the deployment made it.
   must(
     `docker exec -i "$RIG_BOX" bash -o pipefail`,
     "no workspace was made",
@@ -424,12 +433,21 @@ function copy() {
      pg_dump -U console -d console --exclude-schema=rig_plugin --format=custom | pg_restore -U console -d ${name} --role=${name} --no-owner --no-privileges --exit-on-error &&
      psql -X -q -U console -d ${name} -v ON_ERROR_STOP=1 -c "delete from rig.notes where at = 2"`,
   );
+  ask(
+    "postgres",
+    `alter role ${name} nosuperuser; create role console_control createrole; grant ${name} to console_control with admin true, inherit false, set false`,
+  );
+  // As the page has it: a role made for the copy, the copy, and the role dropped again.
+  ask("postgres", commandsOf("moving.md", step, "sql"));
   must(
-    `docker exec -i -e PGUSER=console "$RIG_BOX" ${taking.trim()}`,
+    `docker exec -i "$RIG_BOX" ${taking.trim()}`,
     "the guide's command took no copy of a workspace",
   );
+  const dropping = /`(DROP ROLE [a-z_]+;)`/u.exec(pageFrom("moving.md", step))?.[1];
+  expect(dropping !== undefined, "moving.md does not say how the copy's role is dropped");
+  ask("postgres", dropping);
   must(
-    `docker exec -i "$RIG_BOX" psql -X -q -U console -d postgres -v ON_ERROR_STOP=1 -c "drop database ${name}" -c "drop role ${name}"`,
+    `docker exec -i "$RIG_BOX" psql -X -q -U console -d postgres -v ON_ERROR_STOP=1 -c "drop database ${name}" -c "drop role ${name}, console_control"`,
     "the workspace was not removed",
   );
   refused(
