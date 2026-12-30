@@ -344,8 +344,14 @@ describe("what a plugin that means harm takes of the machine and of the process 
       const answers = came.mock.calls.map(([what]) => what).filter(({ rows }) => rows === 19_000);
       expect(answers).toHaveLength(8);
       expect(answers[0]?.values).toBe(19_000 * 40);
-      // Two seconds and more of the thread, and a second may be taken at once: turns were waited for.
-      expect(waited.mock.results.some(({ value }) => value !== undefined)).toBe(true);
+      // Two seconds and more of the thread were counted, which a slow machine spreads over so long
+      // that they are its share. With two more at once it is past that anywhere, and its next call
+      // waits for its turn.
+      const share = came.mock.contexts[0];
+      share?.came({ bytes: 0, values: 2_000 * 3_000 });
+      waited.mockClear();
+      expect(await queried(north, "select 1 as n")).toEqual([{ got: expect.anything() }]);
+      expect(waited.mock.results.some(({ value }) => value instanceof Promise)).toBe(true);
     } finally {
       came.mockRestore();
       waited.mockRestore();

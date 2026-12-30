@@ -100,11 +100,13 @@ describe.concurrent("a command run to its end", () => {
     // on a busy machine before the end reaches it.
     // On Windows it is detached: Node ends any other with the process that started it.
     const parent = `const child=require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},60000)"],{stdio:"ignore",windowsHide:true,detached:process.platform==="win32"});process.stdout.write("started "+child.pid+"\\n");setTimeout(()=>{},60000);`;
+    // The time is one in which it has long started the other: Windows' command ends what it finds
+    // as it looks, and one started between its look and the end of the first is found by nobody.
     const began = Date.now();
-    const end = await node(parent, { timeoutMs: 1500 });
+    const end = await node(parent, { timeoutMs: 6000 });
     expect(end.timedOut).toBe(true);
     expect(end.code === 0).toBe(false);
-    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(Date.now() - began).toBeLessThan(20_000);
     const started = Number(/^started (\d+)$/m.exec(end.output)?.[1]);
     expect(started).toBeGreaterThan(0);
     const stands = (): boolean => {
@@ -117,7 +119,7 @@ describe.concurrent("a command run to its end", () => {
     };
     // On Windows a command of the system's walks down to it, which takes its time on a busy machine.
     await test.expect.poll(stands, { timeout: 20_000 }).toBe(false);
-  }, 40_000);
+  }, 60_000);
 
   // What a command starts in its group may hold none of its pipes, and then the pipes close the
   // moment the command itself is gone. Held with a shell where the system has groups; on Windows
