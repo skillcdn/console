@@ -388,7 +388,7 @@ describe.concurrent("the runner", () => {
     await until("the source to be told anew", () => heard.length === 2);
     expect(heard[1]).toBe(`plans:4 ${AT}`);
     expect(log).toContain(
-      "what the account says of where it listens and whom it hears was read again (console agent listen, console agent hear): 1 place, 0 writers",
+      "what the account says of where it listens and whom it hears was read again: 1 place, 0 writers",
     );
     // A heartbeat that counts the same number reads nothing again.
     await sleep(120);

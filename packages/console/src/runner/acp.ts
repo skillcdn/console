@@ -149,7 +149,7 @@ const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? v
  */
 export function acpServers(
   options: Pick<StartOptions, "browser">,
-  host: Pick<DriverHost, "platform" | "self" | "home" | "configHome">,
+  host: Pick<DriverHost, "platform" | "self" | "home" | "configHome" | "handed">,
 ): Json[] {
   const place = host.self === undefined ? undefined : host.configHome;
   const server = drivesBrowser(options.browser)
@@ -167,6 +167,7 @@ export function acpServers(
           env: Object.entries({
             ...server.env,
             ...(place === undefined || place.length === 0 ? {} : { XDG_CONFIG_HOME: place }),
+            ...(host.self === undefined ? {} : host.handed),
           }).map(([name, value]) => ({ name, value })),
         },
       ];

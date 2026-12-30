@@ -32,7 +32,7 @@ The agent is woken only where a run failed or wrote something, as the entry says
 - **A run.**
   The program is started in the desk, with no shell: a pipe, a redirection or a variable in a word is not expanded, and an account that wants one names the shell as the program or writes a script in its desk; on Windows a `.cmd` file is not started this way.
   Nothing is on its standard input.
-  Its environment is the runner's own with what a session is handed of the account's store as variables (`secrets.env`); no file of `secrets.files` is written for it.
+  Its environment is the runner's own with what a session is handed as variables: of the account's store (`secrets.env`), and the console and the account a command goes to by itself ([cli/signing-in.md](../cli/signing-in.md)); no file of `secrets.files` is written for it.
 - **The clock.**
   A job that never ran runs when the runner starts, and then every `every` minutes from start to start, by the runner's own clock: no turn and no heartbeat waits for a run.
   A run still going when the next is due is not started again; the one due is skipped and counted.

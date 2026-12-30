@@ -365,6 +365,15 @@ export function withoutLogin(
   };
 }
 
+/**
+ * Where a runner says to every session it starts which console a command goes to that nothing
+ * else names one for, and as which account: its own, whatever the default login of the machine
+ * is. A wake's commands are written by the console, which knows of no machine, and are typed as
+ * they stand. Never a token: the login kept for the two is.
+ */
+export const DEFAULT_URL_VARIABLE = "CONSOLE_DEFAULT_URL";
+export const DEFAULT_ACCOUNT_VARIABLE = "CONSOLE_DEFAULT_ACCOUNT";
+
 /** Where a command is told which console to talk to, in the order the first one found wins. */
 export type AddressSource = "flag" | "environment" | "directory" | "default";
 
@@ -379,7 +388,31 @@ export interface Lookup {
   /** What `.skillcdn-console.json` says of the console and the account, when it does. */
   readonly directoryUrl?: string | undefined;
   readonly directoryAccount?: string | undefined;
+  /** `CONSOLE_DEFAULT_URL`, as an origin, and `CONSOLE_DEFAULT_ACCOUNT`, in the default login's place. */
+  readonly defaultUrl?: string | undefined;
+  readonly defaultAccount?: string | undefined;
   readonly credentials: Credentials | undefined;
+}
+
+/** The console a command goes to where no flag, no environment's pair and no directory names one. */
+const usualConsoleOf = (lookup: Pick<Lookup, "defaultUrl" | "credentials">): string | undefined =>
+  lookup.defaultUrl ?? defaultConsoleOf(lookup.credentials ?? EMPTY_CREDENTIALS);
+
+/**
+ * The account a command acts as at a console, where something names one: the flag, wherever it
+ * goes; what the directory says, and what a runner's session was handed, at the console each of
+ * them speaks of and at no other, where the same person signs in as somebody else.
+ */
+export function accountNamedAt(
+  url: string,
+  lookup: Omit<Lookup, "flagUrl" | "envUrl" | "envToken">,
+): string | undefined {
+  const { directoryAccount, directoryUrl = usualConsoleOf(lookup) } = lookup;
+  return (
+    lookup.flagAccount ??
+    (directoryUrl === url ? directoryAccount : undefined) ??
+    (lookup.defaultUrl === url ? lookup.defaultAccount : undefined)
+  );
 }
 
 export type Resolution =
@@ -418,7 +451,7 @@ export type Resolution =
 
 /**
  * Which console a command talks to, and with what (ADR-0027). The address comes first: the
- * flag, else the environment, else the directory, else the default login. The token is then
+ * flag, else the environment, else the directory, else the default. The token is then
  * the one for that address and no other: the environment's token where its address is that
  * one, else the login kept for it, for the account named or the one account there.
  */
@@ -439,11 +472,11 @@ export function resolveLogin(lookup: Lookup): Resolution {
         ? ["environment", envUrl]
         : lookup.directoryUrl !== undefined
           ? ["directory", lookup.directoryUrl]
-          : ["default", defaultConsoleOf(credentials)];
+          : ["default", usualConsoleOf(lookup)];
   if (url === undefined) {
     return { ok: false, reason: "nothing" };
   }
-  const account = lookup.flagAccount ?? lookup.directoryAccount;
+  const account = accountNamedAt(url, lookup);
   if (envUrl !== undefined && envToken !== undefined && envUrl === url) {
     return { ok: true, url, token: envToken, account, source, via: "environment" };
   }

@@ -1097,19 +1097,27 @@ describe("the acp driver", () => {
 
     // Where the command's sign-in is kept elsewhere than in the account's home, the relay is
     // told the place, a path and nothing else: an agent may start it with none of the runner's
-    // variables. A place left empty is none.
+    // variables. A place left empty is none. The same of the runner's own console and account,
+    // where another login may be the default of the machine.
+    const handed = { CONSOLE_DEFAULT_URL: "https://b.example", CONSOLE_DEFAULT_ACCOUNT: "mira" };
     for (const [configHome, env] of [
-      ["/srv/mira/config", [{ name: "XDG_CONFIG_HOME", value: "/srv/mira/config" }]],
-      ["", []],
+      ["/srv/mira/config", { XDG_CONFIG_HOME: "/srv/mira/config", ...handed }],
+      ["", handed],
     ] as const) {
       const placed = agentThat();
-      const elsewhere = driverFor(placed, undefined, undefined, { ...machine, configHome }).start({
+      const host = { ...machine, configHome, handed };
+      const elsewhere = driverFor(placed, undefined, undefined, host).start({
         ...OPTIONS,
         browser: "headless",
       });
       await until(elsewhere, [], isType("running"));
       expect(placed.of("session/new").map((one) => one.params)).toEqual([
-        { cwd: "/home/mira/desk", mcpServers: [{ ...relay(), env }] },
+        {
+          cwd: "/home/mira/desk",
+          mcpServers: [
+            { ...relay(), env: Object.entries(env).map(([name, value]) => ({ name, value })) },
+          ],
+        },
       ]);
       await elsewhere.stop();
     }
@@ -1130,6 +1138,7 @@ describe("the acp driver", () => {
     const bare = driverFor(plain, undefined, undefined, {
       platform: "linux",
       configHome: "/srv/mira/config",
+      handed,
     }).start({
       ...OPTIONS,
       browser: "headless",

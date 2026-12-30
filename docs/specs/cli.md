@@ -13,7 +13,7 @@ What holds for every command is below; read it, then the page of the command at 
 
 | Page | What it answers |
 |---|---|
-| [Signing in](cli/signing-in.md) | `login`, `logins`, `logout`, `whoami`, `manager`, `projects`, `use`; which console, account and project a command works in (`CONSOLE_URL`, `CONSOLE_PROJECT`, `.skillcdn-console.json`); `--self` |
+| [Signing in](cli/signing-in.md) | `login`, `logins`, `logout`, `whoami`, `manager`, `projects`, `use`; which console, account and project a command works in (`CONSOLE_URL`, `CONSOLE_PROJECT`, `.skillcdn-console.json`, a runner's `CONSOLE_DEFAULT_URL`); `--self` |
 | [Tasks, goals and notifications](cli/tasks-and-goals.md) | `work`, `notifications`, `notify`, `tasks`, `task` with `new`, `edit`, `pass`, `back`, `follow`, `archive`; `goals`, `goal` |
 | [Working a task: runs, files and decisions](cli/runs-and-decisions.md) | `take`, `report`, `hand-in`, `comment`, `file`, `ask`, `decision`, `answer`, `decisions`, `finish`, `fail`, `abandon`, `runs`, `run`; which run a command means (`--run`); how long a decision is waited for |
 | [Skills](cli/skills.md) | `skills` and `skill`: the listing, a folder, `--search`, `--rows`, `--code`, `--kinds`, a long skill in parts (`--cursor`), `--file`, whose pack is read, the notes on it |

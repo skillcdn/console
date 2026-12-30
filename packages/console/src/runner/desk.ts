@@ -444,6 +444,11 @@ export interface PersonDeskInput {
   /** The console they are a member of: its address, and what the workspace is called. */
   readonly console: { readonly url: string; readonly workspace: string };
   /**
+   * What a command of the console typed in the desk says to go to that console, `--url` and its
+   * address, where the machine it is made on goes to another by itself; empty where not.
+   */
+  readonly says?: string | undefined;
+  /**
    * The language to write to the person in, as a tag (`ko`): the one the console knows them to
    * read in, else the workspace's. Left out where neither is known, and the desk says none.
    */
@@ -529,7 +534,7 @@ The instructions of ${name}'s desk, for whichever agent works here. Keep it true
 
 ## Who I am
 
-I am ${name} (\`${inCode(input.person.login)}\`), a member of ${plain(input.console.workspace)} (${input.console.url}). An agent that works here acts as me on that console, through the \`console\` command I signed in, and no further.${language === undefined ? "" : ` Write to me in ${language}.`}
+I am ${name} (\`${inCode(input.person.login)}\`), a member of ${plain(input.console.workspace)} (${input.console.url}). An agent that works here acts as me on that console, through the \`console\` command I signed in, and no further.${input.says === undefined || input.says.length === 0 ? "" : ` Every command of it typed here says \`${inCode(input.says)}\`: another console may be the default of the machine.`}${language === undefined ? "" : ` Write to me in ${language}.`}
 
 ## Where the work is
 

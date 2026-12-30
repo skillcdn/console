@@ -1279,6 +1279,31 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(half.files.get(UNIT)).toContain("<string>/srv/desks/mira</string>");
   });
 
+  it("leaves its console the default here, signed in before or not, and every other login as it was", async () => {
+    // What the account runs outside a session of its runner names no console: a machine signed
+    // in to another one since would send it there.
+    const other = {
+      url: "https://other.test",
+      account: "mira",
+      token: "cns_a_other",
+      agent: undefined,
+      since: undefined,
+      self: undefined,
+    };
+    const before = memoryStore({ default: other.url, logins: [other, ...KEPT.logins] });
+    const run = await consoleOf().cli(LINE, {
+      machine: fakeMachine().machine,
+      store: before.store,
+    });
+    expect(run.out()).toContain("This command is signed in as @mira here already.");
+    expect(before.kept()?.default).toBe(ORIGIN);
+    expect(before.kept()?.logins).toEqual([other, ...KEPT.logins]);
+    const anew = memoryStore({ default: other.url, logins: [other] });
+    await consoleOf().cli(LINE, { machine: fakeMachine().machine, store: anew.store });
+    expect(anew.kept()?.default).toBe(ORIGIN);
+    expect(anew.kept()?.logins).toHaveLength(2);
+  });
+
   it("clones the desk an account pushed before, with its own token and never on a command line", async () => {
     const pushed = {
       "GET /api/v1/agents/me/secrets": {

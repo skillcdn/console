@@ -34,7 +34,8 @@ Run on Windows 11 by the driver alone, with no runner around it, on 2026-11-12 a
 
 ## An agent over `acp` and the browser
 
-- **The browser** is named with the session, begun or gone on with, in the protocol's shape for a server the agent starts itself, which every agent of the protocol is to take: `chrome-devtools`, the command and its words as the `claude` driver names them, and of the runner's variables `XDG_CONFIG_HOME` alone, where it is set: a path, by which the relay finds the command's sign-in.
+- **The browser** is named with the session, begun or gone on with, in the protocol's shape for a server the agent starts itself, which every agent of the protocol is to take: `chrome-devtools`, the command and its words as the `claude` driver names them.
+  Of the runner's variables it is named `XDG_CONFIG_HOME`, where it is set, a path by which the relay finds the command's sign-in, and `CONSOLE_DEFAULT_URL` and `CONSOLE_DEFAULT_ACCOUNT`, by which it takes the runner's own among several.
   The session the driver opens to ask what an agent offers is named none.
   Nothing of the agent's own configuration is read or written, and the protocol has no word for a server that did not start: an agent whose own configuration names a browser's server has two, of which one has the profile, and a session whose server did not start says nothing of it.
   An account that keeps a browser of its own arrangement names `"none"`.

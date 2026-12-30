@@ -45,6 +45,7 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   Under a driver that begins no conversation from here, `claude-cloud`, neither begins one: the session `cloud.session` names goes on, and the agent is told so.
 - `secrets`: which secrets of the account's store the runner hands a session, as environment variables and as files of mode 600 under the desk's ignored `work/`, written at the session's start and removed at its end, or at once where the session does not begin.
   A variable's name is a variable's, a file's path stays under `work/`, and a secret's name is one the store could hold; a name that is none of these is refused.
+  A session has two variables more, whatever `secrets` says: `CONSOLE_DEFAULT_URL` and `CONSOLE_DEFAULT_ACCOUNT`, the runner's own console and the account's login there, by which a command typed in it goes there and not to the default login of the machine ([cli/signing-in.md](../cli/signing-in.md)); not under a driver whose product works on another machine.
   Whatever they name, the runner reads every value of the store, when a session starts and when the store says one changed, to take them out of what it reports.
   Fifty variables and fifty files at the most.
 - `cloud`: where a product works that works on a machine the runner cannot reach ([A desk away](a-desk-away.md)), for a driver of such a product, as `{ "environment": "...", "session": "...", "repository": "owner/name" }`, each key left out where nothing is to be said.

@@ -307,7 +307,8 @@ Here too a source may give its own sentence for a refusal (`says`).
 **Both are handed** a secret of the account's store, the network and who wrote a message as the console says it, and, where the command runs at the desk or in a folder under it, what the source keeps as the runner last wrote it (`kept`, `work/runner-kept-<source>.json`), to be read and written back nowhere.
 
 A read and a sending are handed what makes a command the account runs next (`line`): it adds `--url` and `--account` where a command typed there without them would go elsewhere, and a source writes every command of the console it names in its answer through it.
-So is every command that a wake, a session's message or the runner's log names ([ADR-0186](../../adr/cli.md)): a runner started at another console than the default of its machine names that console on each, and any other, one that runs at the console among them, adds nothing.
+So is every command that a wake or a session's message names ([ADR-0186](../../adr/cli.md)), and in a session it adds nothing: the runner's own console and account are the default there, whatever the machine's is ([ADR-0027](../../adr/sign-in.md)), as they are for the commands the console writes itself.
+Only at a desk whose directory is bound to another console does it name the runner's.
 
 A source whose messenger holds less in a message than one sending takes sends the words as several ([ADR-0326](../../adr/messenger-discord.md)), and answers in how many (`parts`).
 Where it stopped among them, it answers how many stand, the last of them and the words not sent (`stands`), which the command keeps as it keeps words a check refused and sends with `--again` after what stands.

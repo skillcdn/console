@@ -171,7 +171,13 @@ export const drivesBrowser = (browser: string | undefined): boolean =>
  * asks the store as the account the runner is signed in as. Names alone: no value of one is
  * said to a product.
  */
-export const RELAY_SIGN_IN_VARIABLES = ["XDG_CONFIG_HOME", "CONSOLE_URL", "CONSOLE_TOKEN"] as const;
+export const RELAY_SIGN_IN_VARIABLES = [
+  "XDG_CONFIG_HOME",
+  "CONSOLE_URL",
+  "CONSOLE_TOKEN",
+  "CONSOLE_DEFAULT_URL",
+  "CONSOLE_DEFAULT_ACCOUNT",
+] as const;
 
 /**
  * What a driver says on the session's record where its product said that the browser's server

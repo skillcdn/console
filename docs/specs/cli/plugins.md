@@ -31,3 +31,4 @@ Some commands need more than their row:
 - `plugin <key> skills [<folder>|<file>]`, `plugin <key> skills --search "<words>" [--path <folder>]`, `plugin <key> skills --rows|--code [<folder>|<file>]`, `plugin <key> skill <path>`, `plugin <key> skill --file <path> [--offset <n>] [--limit <n>]`:
   it asks `GET /api/v1/plugins/<key>/skills`, `.../skills/one`, `.../skills/file`, `.../skills/browse`, `.../skills/find`, `.../skills/rows`, `.../skills/code`, as `skills` and `skill` ask a project's.
 - `plugin <key> secret <name> [--key <key>] [--remove]`: the value is typed unseen at the terminal, or read from standard input when piped or redirected from a file, never an argument; it is sealed and shown never.
+  Given nothing, the command says the line that redirects a file: on Windows by the system's own shell (`cmd /c "… < file"`), since PowerShell has no `<` and writes what it pipes anew, unless the shell is Git's.

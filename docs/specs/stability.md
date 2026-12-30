@@ -40,7 +40,7 @@ A field of an answer that takes one of a few words keeps to those words, and a f
 
 ### The `console` command
 
-Of [the command](cli.md): its commands and their forms, the options and what they mean, the exit codes, the variables it reads (`CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_PROJECT`), and what `--json` prints: the console's answer, or an answer the command puts together of several, kept alike.
+Of [the command](cli.md): its commands and their forms, the options and what they mean, the exit codes, the variables it reads (`CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_PROJECT`, and a runner's `CONSOLE_DEFAULT_URL` and `CONSOLE_DEFAULT_ACCOUNT`), and what `--json` prints: the console's answer, or an answer the command puts together of several, kept alike.
 The files it keeps are read by every later release as an earlier one wrote them: the logins in `skillcdn-console/credentials.json` under the configuration directory, and a directory's `.skillcdn-console.json` ([signing in](cli/signing-in.md)).
 A new command, a new form and a new option are additions.
 

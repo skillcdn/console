@@ -195,13 +195,17 @@ import { joined, own } from "./answers.js";
 import { allKept, callsCameTo } from "./calls.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import {
+  accountNamedAt,
   type CredentialStore,
   type Credentials,
   CredentialsError,
+  DEFAULT_ACCOUNT_VARIABLE,
+  DEFAULT_URL_VARIABLE,
   defaultConsoleOf,
   EMPTY_CREDENTIALS,
   fitsFile,
   keepsNothing,
+  type Lookup,
   lasts,
   loginsAt,
   type PendingConnection,
@@ -353,8 +357,8 @@ import { skillPathIn } from "./skill-path.js";
 import {
   type AtHand,
   atHand,
-  flagNamesOf,
   flagsToRun,
+  flagsWhereUnbound,
   formsToRun,
   goingTo,
   lineForAnother,
@@ -564,6 +568,17 @@ async function secretGiven(io: CliIo, prompt: string): Promise<string> {
   const given = io.readSecret === undefined ? await io.readStdin() : await io.readSecret(prompt);
   return given.replace(/\r?\n$/, "");
 }
+
+/**
+ * A line that hands a command a file on its standard input, as it is. PowerShell refuses `<`, and
+ * what it pipes into a program it writes anew, in another encoding and with a line's end after
+ * it: on Windows the redirection is the system's own shell's, which each shell there starts, but
+ * for the one of Git, which reads `<` itself and `/c` as a path.
+ */
+const fromFile = (io: CliIo, line: string): string =>
+  io.machine?.platform === "win32" && io.env.MSYSTEM === undefined
+    ? `cmd /c "${line} < file"`
+    : `${line} < file`;
 
 type OptionSpec = Readonly<
   Record<string, { readonly type: "string" | "boolean"; readonly multiple?: boolean }>
@@ -890,6 +905,7 @@ async function open(io: CliIo, values: Values): Promise<Session> {
     envToken: io.env.CONSOLE_TOKEN,
     directoryUrl: directoryOrigin(directory),
     directoryAccount: directory?.account,
+    ...handedDefault(io.env),
     credentials,
   });
   if (!resolved.ok) {
@@ -899,7 +915,7 @@ async function open(io: CliIo, values: Values): Promise<Session> {
     throw failed(wordsOf(resolved));
   }
   const { url, token } = resolved;
-  goingTo(url, resolved.account);
+  goingTo(url, resolved.account, resolved.via);
   // Moments are printed in the workspace's time zone as the login kept it (ADR-0035); the
   // environment's pair keeps nothing, and they stay as the API gives them.
   setMomentZone(
@@ -1516,18 +1532,20 @@ async function keep(
   // A machine signed in to another console before goes on working at that one, and a command
   // typed next without `--url` goes there: said here, and carried by the lines below.
   goingTo(url, person.login);
-  const usual = defaultConsoleOf(next);
+  const usual = handedDefault(io.env).defaultUrl ?? defaultConsoleOf(next);
   const standing = usual === url ? ", the default console here" : "";
-  const flags = flagsToRun("console tasks");
-  const there = commandLine("", flags) ?? ` ${flagNamesOf(flags)}`;
+  const there = flagsWhereUnbound();
+  const pair = io.env.CONSOLE_TOKEN === undefined ? undefined : readsAsOrigin(io.env.CONSOLE_URL);
   const elsewhere =
-    usual === url
-      ? there.length === 0
-        ? ""
-        : `Another account is signed in at it here: a command says${there}, or its directory is bound to this one.\n`
-      : usual === undefined
-        ? `No console is the default here: a command says${there}, or its directory is bound to this one.\n`
-        : `The default console here stays ${usual}: a command goes there unless it says${there}, or its directory is bound to this one.\n`;
+    pair !== undefined
+      ? `CONSOLE_URL and CONSOLE_TOKEN are set in the environment, and go before a login: a command goes to ${pair} with that token${there.length === 0 ? "" : ` unless it says${there}`}, until both are unset.\n`
+      : usual === url
+        ? there.length === 0
+          ? ""
+          : `Another account is signed in at it here: a command says${there}, or its directory is bound to this one.\n`
+        : usual === undefined
+          ? `No console is the default here: a command says${there}, or its directory is bound to this one.\n`
+          : `The default console here stays ${usual}: a command goes there unless it says${there}, or its directory is bound to this one.\n`;
   // Last, what holds where, never a next step: the line once said to bind this directory
   // next, and a folder that is no checkout of a project's repository, a desk or a home
   // directory, was bound to a project because it said so.
@@ -1557,7 +1575,11 @@ const login: Command = async (args, io) => {
     false,
   );
   const credentials = await loadCredentials(io);
-  const wanted = text(values, "url") ?? io.env.CONSOLE_URL ?? credentials?.default;
+  const wanted =
+    text(values, "url") ??
+    io.env.CONSOLE_URL ??
+    handedDefault(io.env).defaultUrl ??
+    credentials?.default;
   if (wanted === undefined) {
     throw misuse(
       `Say where the console is: ${lineToRun("console login --url https://console.example.com")}`,
@@ -1778,9 +1800,11 @@ const logout: Command = async (args, io) => {
   // one console signed in to; and the account the same way, where the console has several.
   const consoles = [...new Set(credentials.logins.map((login) => login.url))];
   const flag = text(values, "url");
+  const handed = handedDefault(io.env);
   const url =
     flag === undefined
       ? (directoryOrigin(directory) ??
+        handed.defaultUrl ??
         credentials.default ??
         (consoles.length === 1 ? consoles[0] : undefined))
       : originOf(flag);
@@ -1789,7 +1813,13 @@ const logout: Command = async (args, io) => {
       `Several consoles are signed in here; say which: ${lineToRun("console logout --url <origin>")}. ${lineToRun("console logins")} lists them.`,
     );
   }
-  const account = text(values, "account") ?? directory?.account;
+  const account = accountNamedAt(url, {
+    flagAccount: text(values, "account"),
+    directoryUrl: directoryOrigin(directory),
+    directoryAccount: directory?.account,
+    ...handed,
+    credentials,
+  });
   const at = loginsAt(credentials, url);
   const chosen = account === undefined ? at : at.filter((login) => login.account === account);
   const [login] = chosen;
@@ -3957,7 +3987,7 @@ async function pluginSecret(
   );
   if (value.length === 0) {
     throw misuse(
-      `Type the value at the prompt, or redirect a file into it: ${lineToRun(`console plugin ${client.key} secret ${name}${key === undefined ? "" : ` --key ${key}`}`)} < file. Never give it on the command line or through echo, which a shell keeps; the console seals it and shows it never.`,
+      `Type the value at the prompt, or redirect a file into it: ${fromFile(io, lineToRun(`console plugin ${client.key} secret ${name}${key === undefined ? "" : ` --key ${key}`}`))}. Never give it on the command line or through echo, which a shell keeps; the console seals it and shows it never.`,
     );
   }
   await client.setSecret(name, value, key);
@@ -6562,6 +6592,13 @@ const runner: Command = async (args, io) => {
     return { ok: true as const, config, text: written ?? "", settings };
   };
   type Good = ReturnType<typeof goodOf>;
+  // What the account's sessions type goes to this console as this account, whatever the default
+  // of the machine: the server's own lines say neither, and so need not the runner's.
+  const handed = { defaultUrl: session.url, defaultAccount: me.person.login };
+  const sessionEnv = {
+    [DEFAULT_URL_VARIABLE]: handed.defaultUrl,
+    [DEFAULT_ACCOUNT_VARIABLE]: handed.defaultAccount,
+  };
   /** The driver a runner is begun with. The settings were held to the drivers this command has as they were read. */
   const driverFor = (config: RunnerConfig): Driver => {
     const driverOf = modules.drivers.get(config.driver);
@@ -6578,6 +6615,7 @@ const runner: Command = async (args, io) => {
       self: host.self,
       home: host.home,
       configHome: io.env.XDG_CONFIG_HOME,
+      handed: sessionEnv,
       scratch: host.scratch,
       cloud: config.cloud,
     });
@@ -6659,6 +6697,8 @@ const runner: Command = async (args, io) => {
           host.platform,
           host.keeper,
         ).catch(() => undefined);
+  const typing = atHand();
+  const inSessions = typing && { ...typing, env: { ...typing.env, ...handed } };
   const installer = installerOf(io, host);
   const installs = installer === undefined ? undefined : oneInstall(installer);
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
@@ -6669,6 +6709,7 @@ const runner: Command = async (args, io) => {
       config: read.config,
       account: person.id,
       own,
+      sessionEnv,
       reconfigured: async (said) => {
         // The file is looked at with every heartbeat, as before; the console is asked again
         // only where its last answer said the settings were said anew since this runner read
@@ -6918,7 +6959,10 @@ const runner: Command = async (args, io) => {
       }
       return stands;
     },
-    start: runnerOf,
+    start: (read) => {
+      const runner = runnerOf(read);
+      return { run: () => withAtHand(inSessions, () => runner.run()), stop: () => runner.stop() };
+    },
     stopped,
   });
   // What the runner installs itself is let end before the process is left: a package manager puts
@@ -10099,6 +10143,11 @@ async function signInAsAccount(
     const client = clientOf(io, url, kept.token);
     const me = await client.me().catch(() => undefined);
     if (me !== undefined && isAccount(me)) {
+      // The default console here, as a sign-in below leaves it: what the account runs outside a
+      // session of its runner goes to its own console too.
+      if (credentials.default !== url) {
+        await io.store.save({ ...credentials, default: url });
+      }
       io.stdout(`This command is signed in as @${handle} here already.\n`);
       return client;
     }
@@ -10595,6 +10644,8 @@ const desk: Command = async (args, io) => {
   const input = {
     person: { name: person.name ?? person.login, login: person.login },
     console: { url: session.url, workspace: me.workspace.name },
+    // What a command typed in the desk says to go to that console, where this one was made with it.
+    says: flagsWhereUnbound().trim(),
     // The language to write to them in (A-F6): theirs, else the workspace's, else none is said.
     language: readingLanguage(me) ?? undefined,
   };
@@ -12281,7 +12332,10 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "client.too_new":
       return `Install the console's version: ${updateWords(io, seen.version)}; or ask the console's operator to update the console.\n`;
     case "auth.required":
-      return `The token is not one the console knows, any more or at all. A person signs the command in again: ${lineToRun("console login")}\n`;
+      // The environment's pair goes before a login, which would change nothing while it is set.
+      return atHand()?.going?.via === "environment"
+        ? `The token in CONSOLE_TOKEN is not one the console knows, any more or at all. Set one it knows; or unset CONSOLE_URL and CONSOLE_TOKEN, and a person signs the command in: ${lineToRun(`console login --url ${seen.refusedAt}`)}\n`
+        : `The token is not one the console knows, any more or at all. A person signs the command in again: ${lineToRun("console login")}\n`;
     case "auth.deactivated":
       return `Tell the person: they are taken back in on the People page, by an administrator or by their organization, and this token works again then. ${lineToRun("console logout")} forgets it here meanwhile.\n`;
     case "auth.not_admitted":
@@ -12427,6 +12481,14 @@ function flagsTyped(words: readonly string[]): AtHand["typed"] {
   };
 }
 
+/** What a runner handed this session in the default login's place, where it is one of a runner's. */
+const handedDefault = (env: CliIo["env"]): Pick<Lookup, "defaultUrl" | "defaultAccount"> => {
+  const url = readsAsOrigin(env[DEFAULT_URL_VARIABLE]);
+  return url === undefined
+    ? {}
+    : { defaultUrl: url, defaultAccount: env[DEFAULT_ACCOUNT_VARIABLE] };
+};
+
 /** What a directory says, its console as an origin, where it reads as one. */
 const boundTo = (settings: DirectorySettings | undefined): DirectorySettings | undefined =>
   settings === undefined ? undefined : { ...settings, url: readsAsOrigin(settings.url) };
@@ -12446,6 +12508,7 @@ async function atHandOf(io: CliIo, words: readonly string[]): Promise<AtHand> {
       url: readsAsOrigin(io.env.CONSOLE_URL),
       token: io.env.CONSOLE_TOKEN,
       project: io.env.CONSOLE_PROJECT,
+      ...handedDefault(io.env),
     },
   };
   if (Object.values(typed).some((value) => value !== undefined)) {

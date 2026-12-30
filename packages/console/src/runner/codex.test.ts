@@ -492,7 +492,13 @@ describe("the codex driver", () => {
   const relay = (...more: string[]): Json => ({
     command: "/opt/node/bin/node",
     args: ["/opt/console/cli.js", "runner", "browser", ...more],
-    env_vars: ["XDG_CONFIG_HOME", "CONSOLE_URL", "CONSOLE_TOKEN"],
+    env_vars: [
+      "XDG_CONFIG_HOME",
+      "CONSOLE_URL",
+      "CONSOLE_TOKEN",
+      "CONSOLE_DEFAULT_URL",
+      "CONSOLE_DEFAULT_ACCOUNT",
+    ],
     cwd: DESK,
     enabled: true,
   });

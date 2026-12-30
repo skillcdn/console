@@ -6,6 +6,7 @@ import type { FetchLike } from "../client.js";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { matchRoute } from "../router.js";
 import { linesOf } from "../runner/lines.js";
+import { fakeChild } from "../runner/testing/child.js";
 import { claudeCloud } from "../runner/testing/claude-cloud.js";
 import { codexCloud } from "../runner/testing/codex-cloud.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
@@ -19,8 +20,12 @@ import {
   fakeConsole,
   harness,
   MISSING,
+  memoryDirectory,
+  memoryStore,
   NO_LISTENS,
   ORIGIN,
+  OTHER,
+  one,
   refusalOf,
   SIGNED_IN,
 } from "./testing/cli.js";
@@ -1268,6 +1273,119 @@ describe("the runner on the command line (ADR-0085)", () => {
     // It went on: the stream of its signals was asked for, and no sooner than the console said.
     expect(after.map((one) => one.key)).toContain("GET /api/v1/agents/me/signals/stream?after=0");
     expect(Math.min(...after.map((one) => one.at)) - (asked[refused]?.at ?? 0)).toBe(120_000);
+  });
+
+  it("hands its session its own console as the default, so that what the server's wake says is typed as it stands", async () => {
+    // The account's runner is at `ORIGIN`, on a machine whose default is another console.
+    const logins = [
+      ...one(OTHER, "cns_t_other", "carol").logins,
+      ...one(ORIGIN, "cns_s_mira", "acme-mira").logins.map((kept) => ({ ...kept, self: true })),
+    ];
+    const { store } = memoryStore({ default: OTHER, logins });
+    const wake = {
+      number: 5,
+      kind: "wake",
+      by: PERSON,
+      agent: null,
+      plugin: null,
+      source: "board",
+      key: "#7",
+      text: 'A comment on #7 in web. Read it: console task 7 --project web. To answer there, naming them with @: console comment 7 --project web "<words>"',
+      set: null,
+      attachments: [],
+      at: WHEN,
+    };
+    const { fetch } = fakeConsole(
+      {
+        "GET /api/v1/me": { body: MIRA },
+        ...settingsOf(),
+        "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+        "GET /api/v1/agents/me/listens": NO_LISTENS,
+        "GET /api/v1/agents/me/signals/stream?after=4": {
+          file: new TextEncoder().encode(`event: signal\ndata: ${JSON.stringify(wake)}\n\n`),
+        },
+        "PUT /api/v1/agents/me/runner": {
+          body: {
+            latest: 5,
+            delivered: 4,
+            settings: { model: null, effort: null },
+            state: "running",
+            listens: 0,
+          },
+        },
+        "POST /api/v1/agents/me/sessions": {
+          body: {
+            id: idOf(41),
+            month: "2026-12",
+            startedAt: WHEN,
+            endedAt: null,
+            ended: null,
+            product: { driver: "claude", name: "Claude Code", version: null, tried: true },
+            model: null,
+            effort: null,
+            resumed: false,
+            machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+            events: 0,
+            lastEventAt: null,
+            away: false,
+            older: null,
+          },
+        },
+      },
+      { unlisted: true },
+    );
+    const stop = Promise.withResolvers<void>();
+    /** Each product that was started with an input to speak to: what it was handed, and what it was told. */
+    const products: { env: Readonly<Record<string, string>>; sent: string[] }[] = [];
+    const run = cliAt(fetch, ["runner", "--url", ORIGIN, "--account", "acme-mira"], {
+      env: {},
+      store,
+      directory: memoryDirectory().store,
+      hostname: "mac-mini",
+      now: () => Date.now(),
+      sleep: () => wait(20),
+      runner: host({
+        spawn: (_command, args, options) => {
+          const product = fakeChild({
+            closed: () => product.exits(0),
+            signalled: () => product.exits(0),
+          });
+          if (args.includes("--version")) {
+            product.exits(0);
+          } else {
+            products.push({ env: options.env, sent: product.sent });
+          }
+          return product.child;
+        },
+        untilStopped: () => stop.promise,
+      }),
+    });
+    await expect
+      .poll(() => products.flatMap((one) => one.sent).join("\n"), { timeout: 10_000 })
+      .toContain("console task 7 --project web");
+    const [session] = products.filter((one) => one.sent.join("\n").includes("console task 7"));
+    // Where its commands go, and never a token.
+    expect(session?.env).toEqual({
+      CONSOLE_DEFAULT_URL: ORIGIN,
+      CONSOLE_DEFAULT_ACCOUNT: "acme-mira",
+    });
+    // The runner's own words beside the wake say no more than the server's: they go there too.
+    expect(session?.sent.join("\n")).not.toContain("--url");
+    // Typed there as it is written, the wake's command reaches the runner's console as the account.
+    const asked: string[] = [];
+    const typed = harness({
+      env: session?.env ?? {},
+      store,
+      directory: memoryDirectory().store,
+      fetch: async (url, init) => {
+        asked.push(`${new URL(url).origin} ${new Headers(init?.headers).get("authorization")}`);
+        return new Response("{}", { status: 404 });
+      },
+    });
+    await runCli(["task", "7", "--project", "web"], typed.io);
+    expect([...new Set(asked)]).toEqual([`${ORIGIN} Bearer cns_s_mira`]);
+    stop.resolve();
+    await run;
   });
 
   it("hands a driver whose product works elsewhere the session the account's settings name, and a folder of its own for its calls (ADR-0383)", async () => {

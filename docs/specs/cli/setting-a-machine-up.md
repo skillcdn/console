@@ -25,7 +25,7 @@ After the guide:
    inside a daemon, or in a shell of an account nobody is logged in as, `open` ends well and opens nothing, so there the command runs nothing and says to open the address, as on a machine without a screen.
    It then asks the console who it is: anyone but the invited account, a person who answered by mistake say, and the command gives that sign-in up at the console, keeps nothing and sets nothing up.
    A command that is the account's already signs in again nowhere.
-   What it keeps is the account's session, as the default console of the OS account.
+   What it keeps is the account's session, and either way this console is the default of the OS account from then on.
 3. **It settles the desk**: `--desk <dir>`, else this directory where it holds a `runner.json`, else `desk` in the OS account's home.
    First it settles the account's product, which is its setting and no word of the desk ([ADR-0385](../../adr/agent-settings.md)): the one `--driver` names is put in place of another the console keeps, and a line says from which, to which, and that a runner of the account on another machine takes it as well; with none named, the product found is said where the settings name none.
    What was found is not said over a desk that was there and whose file the console has not taken: that file says what the account ran in.

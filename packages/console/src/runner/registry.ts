@@ -85,6 +85,11 @@ export interface DriverHost {
    */
   readonly configHome?: string | undefined;
   /**
+   * What the runner hands every session of its own console and account, by the names of the
+   * variables: an address and a login, never a token, for the same drivers.
+   */
+  readonly handed?: Readonly<Record<string, string>> | undefined;
+  /**
    * Makes a folder of the driver's own (`Scratch`), for a driver whose product works on a
    * machine the runner cannot reach. Left out by a host that touches no machine: such a driver
    * then runs its command in the desk, and hands over no picture.

@@ -25,13 +25,23 @@ export interface AtHand {
     readonly url?: string | undefined;
     readonly token?: string | undefined;
     readonly project?: string | undefined;
+    /** What a runner hands its sessions in the default login's place: a console, and the account there. */
+    readonly defaultUrl?: string | undefined;
+    readonly defaultAccount?: string | undefined;
   };
   /** What the working directory is bound to, its console as an origin. */
   directory?: DirectorySettings | undefined;
   /** The logins kept on this machine. */
   credentials?: Credentials | undefined;
   /** The console the command turned out to go to, and the account there, once it knows. */
-  going?: { readonly url: string; readonly account: string | undefined } | undefined;
+  going?:
+    | {
+        readonly url: string;
+        readonly account: string | undefined;
+        /** Where its token is from, where it is signed in. */
+        readonly via?: "environment" | "login" | undefined;
+      }
+    | undefined;
 }
 
 const hand = new AsyncLocalStorage<AtHand | undefined>();
@@ -48,10 +58,14 @@ export function withAtHand<T>(at: AtHand | undefined, work: () => T): T {
 export const atHand = (): AtHand | undefined => hand.getStore();
 
 /** Says where the command goes, as soon as it is known: the lines printed after go there too. */
-export function goingTo(url: string, account?: string | undefined): void {
+export function goingTo(
+  url: string,
+  account?: string | undefined,
+  via?: "environment" | "login" | undefined,
+): void {
   const at = hand.getStore();
   if (at !== undefined) {
-    at.going = { url, account };
+    at.going = { url, account, via };
   }
 }
 
@@ -97,8 +111,11 @@ function reached(
   flags: { readonly url?: string | undefined; readonly account?: string | undefined },
 ): { readonly url: string | undefined; readonly account: string | undefined } {
   if (name === "login") {
-    // A sign-in is asked for where the flag, the environment or the default login says.
-    return { url: flags.url ?? at.env.url ?? at.credentials?.default, account: undefined };
+    // A sign-in is asked for where the flag, the environment or the default says.
+    return {
+      url: flags.url ?? at.env.url ?? at.env.defaultUrl ?? at.credentials?.default,
+      account: undefined,
+    };
   }
   const found = resolveLogin({
     flagUrl: flags.url,
@@ -107,6 +124,8 @@ function reached(
     ...(name === "logout" ? {} : { envUrl: at.env.url, envToken: at.env.token }),
     directoryUrl: at.directory?.url,
     directoryAccount: at.directory?.account,
+    defaultUrl: at.env.defaultUrl,
+    defaultAccount: at.env.defaultAccount,
     credentials: at.credentials,
   });
   return {
@@ -160,6 +179,20 @@ export function flagsToRun(command: string): readonly string[] {
     reached(at, name, { url: named }).account === account
     ? flags
     : [...flags, "--account", account];
+}
+
+/**
+ * What a command needs beside it in a folder that is bound to nothing to go where the command at
+ * hand does, as it is typed after one: for a sentence about such a folder, whatever this one is
+ * bound to. Empty where it needs nothing.
+ */
+export function flagsWhereUnbound(): string {
+  const at = hand.getStore();
+  const flags =
+    at === undefined
+      ? []
+      : hand.run({ ...at, directory: undefined }, () => flagsToRun("console tasks"));
+  return commandLine("", flags) ?? ` ${flagNamesOf(flags)}`;
 }
 
 /** The flags among those words, said in a sentence: `--project and --url`. */

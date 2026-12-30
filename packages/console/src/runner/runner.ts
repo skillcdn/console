@@ -459,6 +459,11 @@ export interface RunnerOptions {
    * rules of its own. Nothing where it cannot be read; left out, a session is started without.
    */
   readonly own?: (() => Promise<Own | undefined>) | undefined;
+  /**
+   * What every session and every job is handed as its environment beside the secrets the
+   * settings name: where the account's own command goes. Never a secret. Left out, nothing.
+   */
+  readonly sessionEnv?: Readonly<Record<string, string>> | undefined;
   readonly machine: { readonly name: string; readonly os: string; readonly user: string };
   /** What keeps this runner running, as it was found when it started (ADR-0292); left out where nothing says. */
   readonly kept?: RunnerKept | undefined;
@@ -2571,7 +2576,7 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       written.push(path);
     }
-    return { env, written };
+    return { env: { ...env, ...options.sessionEnv }, written };
   };
 
   /** Begins a session: the product started, and the console told. Nothing where either could not be. */
@@ -5482,7 +5487,7 @@ export function createRunner(options: RunnerOptions): Runner {
                 env[variable] = value;
               }
             }
-            return env;
+            return { ...env, ...options.sessionEnv };
           },
           redact: () => redact,
           raise: async (key, text) => {
@@ -5576,7 +5581,7 @@ export function createRunner(options: RunnerOptions): Runner {
           listens = read;
           if (said) {
             log(
-              `what the account says of where it listens and whom it hears was read again (${lineToRun("console agent listen")}, ${lineToRun("console agent hear")}): ${counted(read.items.length, "place")}, ${counted(read.writers?.length ?? 0, "writer")}`,
+              `what the account says of where it listens and whom it hears was read again: ${counted(read.items.length, "place")}, ${counted(read.writers?.length ?? 0, "writer")}`,
             );
           }
         },

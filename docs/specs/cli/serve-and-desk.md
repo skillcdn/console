@@ -44,6 +44,7 @@ How a console is built from the package is in the [package's README](../../../pa
 
 `console desk [<directory>] [--web]` writes a person's desk ([ADR-0115](../../adr/desks.md), [ADR-0122](../../adr/desks.md)): a folder of their own that their agent begins in, and that they make a repository of at their own git account.
 It asks the console who the command is signed in as and writes the package's template for them ([runner.md](../runner/the-desk.md)), which is the least: `README.md`, `AGENTS.md`, `CLAUDE.md` and `.gitignore`, and nothing under `records/`, `web/` or `work/`, each of which is there once it is used.
+Where a command typed in a folder bound to nothing would go to another console than this one, `AGENTS.md` says so in one sentence, with the `--url` every command of it typed there says.
 Each file is written only where no file of that name is there, into `desk` in the current directory, as an agent account's desk is called, or into the directory named, `.` for the current one.
 It says which files it wrote and which it left as they were.
 

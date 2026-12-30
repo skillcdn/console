@@ -429,6 +429,8 @@ export async function loadRecordsRoot(directory: string): Promise<RecordsRoot> {
  * was made to resolve here.
  */
 export function createServeHandler(options: ServeOptions): ServeHandler {
+  // Made here, where the command that serves says where it goes, and not as a page asks.
+  const recordsHow = `${lineToRun("console serve --records <dir>")} serves a desk's.`;
   const hosts = new Set([
     `${LOOPBACK}:${options.port}`,
     `localhost:${options.port}`,
@@ -467,11 +469,7 @@ export function createServeHandler(options: ServeOptions): ServeHandler {
         );
       }
       return options.records === undefined
-        ? json(
-            404,
-            "records.not_served",
-            `No records are served here. ${lineToRun("console serve --records <dir> serves")} a desk's.`,
-          )
+        ? json(404, "records.not_served", `No records are served here. ${recordsHow}`)
         : options.records.respond(request);
     }
     if (options.web !== undefined) {

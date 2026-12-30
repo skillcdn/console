@@ -234,6 +234,29 @@ describe("a person's desk on the command line (ADR-0115)", () => {
     expect(japanese.files.get("/work/desk/AGENTS.md")).toContain("Write to me in Japanese.");
   });
 
+  it("says in the desk, in one sentence, what its commands name where the machine goes to another console by itself", async () => {
+    // Nothing binds the desk, so what its agent types there goes to the default of the machine.
+    const both = memoryStore({
+      default: "https://other.test",
+      logins: [
+        ...one("https://other.test", "cns_a_other", "alice").logins,
+        ...one(ORIGIN, "cns_a_token", "alice@acme.example").logins,
+      ],
+    }).store;
+    const told = `Every command of it typed here says \`--url ${ORIGIN}\`: another console may be the default of the machine.`;
+    const at = fakeFiles("/work");
+    await consoleFor(ALICE).cli(`desk --url ${ORIGIN}`, { store: both, machine: at.machine });
+    expect(at.files.get("/work/desk/AGENTS.md")).toContain(` and no further. ${told}\n`);
+    // Where this console is the default, the flag typed says nothing more, and neither does the desk.
+    const only = fakeFiles("/work");
+    await consoleFor(ALICE).cli(`desk --url ${ORIGIN}`, {
+      store: signedIn(),
+      machine: only.machine,
+    });
+    expect(only.files.get("/work/desk/AGENTS.md")).toContain(" and no further.\n");
+    expect(only.files.get("/work/desk/AGENTS.md")).not.toContain("--url");
+  });
+
   it("writes into the directory named, this one as a full stop, and takes at most one", async () => {
     const here = fakeFiles("/work/mine");
     const dot = await consoleFor(ALICE).cli("desk .", {

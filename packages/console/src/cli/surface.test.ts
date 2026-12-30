@@ -5,6 +5,7 @@ import { KEEPER_VARIABLE } from "../runner/types.js";
 import { expectRecorded } from "../testing/surface.js";
 import { COMPOSED_ANSWERS } from "./answers.js";
 import { COMMAND_WORDS, EXIT, GLOBAL_OPTIONS, runCli } from "./cli.js";
+import { DEFAULT_ACCOUNT_VARIABLE, DEFAULT_URL_VARIABLE } from "./credentials.js";
 import { COMMAND_HELP } from "./help.js";
 import { PLUGIN_EXIT, PLUGIN_USAGE } from "./plugin-cli.js";
 import { harness } from "./testing/cli.js";
@@ -284,7 +285,7 @@ describe("the surface of the command", () => {
   });
 
   it("reads of the environment the variables that are recorded", async () => {
-    const read = new Set<string>([KEEPER_VARIABLE]);
+    const read = new Set<string>([KEEPER_VARIABLE, DEFAULT_URL_VARIABLE, DEFAULT_ACCOUNT_VARIABLE]);
     for (const [, text] of [...(await sourcesOf("cli")), ...(await sourcesOf("runner"))]) {
       for (const match of text.matchAll(/\benv\.([A-Z][A-Za-z0-9_]*)/g)) {
         read.add(match[1] ?? "");

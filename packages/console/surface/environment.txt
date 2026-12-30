@@ -2,6 +2,8 @@
 # sources read them (src/cli, src/runner). The console's own begin CONSOLE_ and are kept
 # by name and meaning; the others are the system's, read to find a place or a program.
 
+CONSOLE_DEFAULT_ACCOUNT
+CONSOLE_DEFAULT_URL
 CONSOLE_PROJECT
 CONSOLE_RUNNER_KEEPER
 CONSOLE_TOKEN
@@ -10,6 +12,7 @@ CONSOLE_URL
 CLAUDECODE
 CLAUDE_CODE_REMOTE_SESSION_ID
 MANAGERPID
+MSYSTEM
 PATH
 SystemRoot
 WAYLAND_DISPLAY
