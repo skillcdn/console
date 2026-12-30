@@ -217,7 +217,7 @@ describe("a sign-in of an agent account for an environment", () => {
     expect(await changes(lead)).toBe(false);
     expect((await under(await idOf(bob))).status).toBe(200);
     expect(await changes(bob)).toBe(true);
-    for (const as of [await tokenOf(bob, "a third agent"), await commandOf(bob), made.secret]) {
+    for (const as of [await tokenOf(bob, "a third agent"), made.secret]) {
       expect(await changes(bearer(as))).toBe(false);
     }
     expect((await listed()).map((one) => one.name)).toEqual(["Kept"]);

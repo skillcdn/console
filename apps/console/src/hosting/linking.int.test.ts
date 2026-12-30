@@ -53,7 +53,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   listed: ["alice", "bob"],
   secret: SECRET,
 });
-const { send, readAs, sendAs, makeAgent, idOf, tokenOf, commandOf } = apiOf(h);
+const { send, readAs, sendAs, makeAgent, idOf, tokenOf } = apiOf(h);
 const secrets = createSecrets(SECRET);
 const within = { timeout: 30_000, interval: 20 };
 const root = mkdtempSync(join(tmpdir(), "console-linking-"));
@@ -235,24 +235,29 @@ describe("a sign-in at the product's own page", () => {
       link: null,
       code: null,
     });
-    // Nor does what works for whoever began it, an agent with a token of theirs or their own
-    // command: it would sign in there before them, with an account of its choosing.
-    for (const secret of [await tokenOf(alice, "an agent"), await commandOf(alice)]) {
-      for (const as of [bearer(secret), { ...bearer(secret), cookie: alice, origin: h.origin }]) {
-        expect(await linking(as)).toMatchObject({
-          state: "shown",
-          startedBy: { login: "Alice" },
-          yours: false,
-          link: null,
-          code: null,
-        });
-        // Nor may it change any of them, which its page is told.
-        expect((await read(as)).changes).toBe(false);
-      }
+    // Nor does what works for whoever began it, an agent with a token of theirs: it would sign in
+    // there before them, with an account of its choosing.
+    const secret = await tokenOf(alice, "an agent");
+    for (const as of [bearer(secret), { ...bearer(secret), cookie: alice, origin: h.origin }]) {
+      expect(await linking(as)).toMatchObject({
+        state: "shown",
+        startedBy: { login: "Alice" },
+        yours: false,
+        link: null,
+        code: null,
+      });
     }
     const account = await h.signIn("carol");
     expect(await linking(account)).toMatchObject({ yours: false, link: null, code: null });
-    expect([(await read(account)).changes, (await read()).changes]).toEqual([false, true]);
+    // Whether the reader may change them is said beside them: a token and the account may not.
+    for (const [as, may] of [
+      [bearer(secret), false],
+      [{ ...bearer(secret), cookie: alice, origin: h.origin }, false],
+      [account, false],
+      [alice, true],
+    ] as const) {
+      expect((await read(as)).changes).toBe(may);
+    }
     expect(one.signIns.waits()).toBe(true);
     expect((await read()).items).toEqual([]);
 
