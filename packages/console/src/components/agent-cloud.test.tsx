@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HOSTED_DRIVERS, type RestAgentHosting } from "../agent-hosting.js";
-import { LEFT_BEHIND } from "../agent-move.js";
+import type { RestAgentMove } from "../agent-move.js";
 import type { AgentSettings } from "../agent-settings.js";
 import { ENGLISH, KOREAN, type LanguagePack } from "../i18n/index.js";
 import type { RestProductSignIn, RestProductSignIns } from "../product-sign-in.js";
@@ -41,6 +41,7 @@ describe("how far an account is on its way into the cloud", () => {
       heard: false,
       signIns: NONE,
       answered: false,
+      move: null,
       ...over,
     });
     return [standing, driver, [...done].join(" "), next];
@@ -104,24 +105,37 @@ describe("how far an account is on its way into the cloud", () => {
     ]);
   });
 
-  it("leaves an account on its machine until its place is named, and says so of one that had one", () => {
+  it("leaves an account on its machine until it is asked to move, and goes on by what is there", () => {
+    const move = { to: "cloud", driver: "codex-cloud", stands: "preparing" } as const;
     const signIns = linked(signIn("claude-cloud"));
     // Its product stays its product where that one has a cloud, and none is guessed at else.
     expect(of({ heard: true })).toEqual(["moves", "claude-cloud", "", "where"]);
     expect(of({ heard: true, settings: { driver: "codex" } })[1]).toBe("codex-cloud");
     expect(of({ heard: true, settings: { driver: "acp" } })[1]).toBe("codex-cloud");
-    expect(of({ heard: true, signIns, wentOn: true })).toEqual([
+    expect(of({ heard: true, signIns, move: { ...move, driver: "claude-cloud" } })).toEqual([
       "moves",
       "claude-cloud",
       "where sign_in",
       "desk",
     ]);
-    // It was in the cloud before: what it had there is named still, and it is not there.
+    // The product it was asked to move with is the one the steps are of, whatever is chosen since.
+    expect(of({ heard: true, picked: "claude-cloud", move })[1]).toBe("codex-cloud");
+    // It was in the cloud before: what it had there is named still, and it is not there. A move
+    // that was made, or that goes the other way, is none that is under way.
     const back = { runs: "machine", driver: "codex", cloud: PLACED.cloud } as const;
     const codex = linked(signIn("codex-cloud"));
-    expect(
-      of({ heard: true, settings: back, signIns: codex, wentOn: true, answered: true }),
-    ).toEqual(["moves", "codex-cloud", "where sign_in desk", "place"]);
+    expect(of({ heard: true, settings: back, signIns: codex, move, answered: true })).toEqual([
+      "moves",
+      "codex-cloud",
+      "where sign_in desk place",
+      "first",
+    ]);
+    for (const other of [
+      { ...move, stands: "moved" },
+      { ...move, to: "machine" },
+    ] as const) {
+      expect(of({ heard: true, settings: back, signIns: codex, move: other })[3]).toBe("where");
+    }
   });
 
   it("keeps the product that was begun with, over what the page was opened with", () => {
@@ -162,18 +176,35 @@ const drawPage = drawer(AgentCloud, {
   signIns: NONE,
   answered: false,
   host: "console.acme.example:8443",
-  origin: "https://console.acme.example",
+  move: null,
+  unheard: false,
   environments: true,
   signIn: (driver) => <p>{`sign-in of ${driver}`}</p>,
   variables: <p>the variables</p>,
   talk: <p>the talk</p>,
   onChange: taken,
   onAsk: taken,
+  onMove: taken,
+  onCallOff: taken,
 });
 /** What a person reads of a drawing, an apostrophe as they see one. */
 const readOf = (html: string): string => textOf(html).trim().replaceAll("&#x27;", "'");
 const wordsOf = (pack: LanguagePack) => pack.messages.agents.page.cloud;
+const MOVE: RestAgentMove = {
+  to: "cloud",
+  driver: "codex-cloud",
+  askedBy: ALICE,
+  askedAt: HEARD,
+  stands: "preparing",
+  saidAt: null,
+  brought: [],
+  stays: [],
+  needs: [],
+  waits: ["sign_in", "place"],
+  movedAt: null,
+};
 const words = wordsOf(ENGLISH);
+const its = ENGLISH.messages.agents.page.move;
 /** The step that is open, by its title, and how many are. */
 const openStep = (html: string): string | undefined => {
   expect(count(html, "<details open")).toBeLessThanOrEqual(1);
@@ -416,30 +447,57 @@ describe("the page an account is set up in the cloud on", () => {
     expect(readOf(placed).split(words.place.unsigned)).toHaveLength(2);
   });
 
-  it("names what stays on the machine of one that moves, and moves it only with a sign-in that is good", () => {
+  it("asks one on a machine to move with one press, and keeps its place for when it is ready", () => {
     const moving = { heard: true, settings: { driver: "codex" } } as const;
     const page = readOf(drawPage(moving));
-    for (const left of LEFT_BEHIND.machine) {
-      expect(page).toContain(words.left.machine[left]);
-    }
     expect(page).toContain(words.where.moves);
-    expect(page).toContain(words.place.move);
-    expect(page).toContain(words.place.signInFirst);
-    // It keeps the desk it has: none is made for it.
+    expect(page).toContain(its.ask.cloud);
+    expect(page).toContain(its.about);
+    expect(readOf(drawPage({ ...moving, hosting: { ...UP, up: false } }))).not.toContain(
+      its.ask.cloud,
+    );
+    const asked = readOf(drawPage({ ...moving, move: MOVE }));
+    expect(asked).toContain(its.preparing);
+    expect(asked).not.toContain(its.ask.cloud);
+    // All is there, and it is on its machine still: nothing is written to it as if it were not.
+    const settings = { driver: "codex", cloud: PLACED.cloud } as const;
+    const ready = { ...MOVE, stands: "ready", waits: [] };
+    const waiting = drawPage({ ...moving, settings, signIns, move: ready });
+    expect(readOf(waiting)).toContain(its.soon);
+    expect(waiting).not.toContain("the talk");
+    // Every step before its first word is done, and what it waits for is the move.
+    expect(readOf(waiting)).toContain(words.first.moves);
+    expect(readOf(waiting)).not.toContain(words.first.before);
+    // It keeps the desk it has: none is made for it, and no other is offered.
     expect(page).toContain(words.desk.along);
     expect(page).not.toContain(words.desk.make);
-    expect(readOf(drawPage({ ...moving, signIns }))).not.toContain(words.place.signInFirst);
+    expect(page).not.toContain(words.desk.hint);
+    // And its place is made with that one, once it is known which it is.
+    expect(page).toContain(words.place.deskFirst);
+    expect(page).not.toContain(words.place.codex.make);
+    expect(readOf(waiting)).toContain(words.place.codex.make);
   });
 
-  it("leads one that is there back to a machine, and names what stays at the product", () => {
-    const page = readOf(drawPage({}));
-    for (const left of LEFT_BEHIND.cloud) {
-      expect(page).toContain(words.left.cloud[left]);
-    }
-    expect(page).toContain(words.back.press);
+  it("leads one that is there back to a machine, and says what it brought and what stayed", () => {
+    expect(readOf(drawPage({}))).toContain(its.ask.machine);
+    // What was made for its environment outlives the move, and is a person's to end.
+    expect(readOf(drawPage({}))).toContain(its.environments);
+    expect(readOf(drawPage({ environments: false }))).not.toContain(its.environments);
+    const back = drawPage({ move: { ...MOVE, to: "machine" } });
+    expect(back.split("<details").at(-1)).toMatch(/^ open="">/);
+    expect(readOf(back)).toContain(its.preparing);
+    const moved = { ...MOVE, stands: "moved", stays: ["The logs of the old machine"] };
+    const page = drawPage({ move: moved });
+    expect(readOf(page)).toContain("The logs of the old machine");
+    expect(readOf(page)).toContain(its.ask.machine);
+    // Moved back, what it said of the cloud is read there too, and no word of a move before.
+    const on = { settings: { driver: "codex" }, heard: true };
+    const came = readOf(drawPage({ ...on, move: { ...moved, to: "machine" } }));
+    expect(came).toContain("The logs of the old machine");
+    expect(readOf(drawPage({ ...on, move: moved }))).not.toContain("The logs of the old machine");
     // With no login it cannot sign in on a machine: it is given one first, by whoever may.
     const none = { login: noLoginOf("mira") };
-    expect(readOf(drawPage(none))).not.toContain(words.back.press);
+    expect(readOf(drawPage(none))).not.toContain(its.ask.machine);
     expect(readOf(drawPage(none))).toContain(words.back.administrator);
     const giving = readOf(drawPage({ ...none, giveLogin: <p>give one</p> }));
     expect(giving).toContain("give one");
@@ -448,7 +506,7 @@ describe("the page an account is set up in the cloud on", () => {
     expect(readOf(drawPage({ settings: {} }))).not.toContain(words.back.title);
   });
 
-  it("has every word of every product and of all that stays, in both languages", () => {
+  it("has every word of every product, in both languages", () => {
     for (const pack of [ENGLISH, KOREAN]) {
       const its = wordsOf(pack);
       for (const said of [
@@ -460,8 +518,6 @@ describe("the page an account is set up in the cloud on", () => {
       ]) {
         expect(Object.keys(said).sort()).toEqual([...HOSTED_DRIVERS].sort());
       }
-      expect(Object.keys(its.left.machine).sort()).toEqual([...LEFT_BEHIND.machine].sort());
-      expect(Object.keys(its.left.cloud).sort()).toEqual([...LEFT_BEHIND.cloud].sort());
       for (const driver of HOSTED_DRIVERS) {
         const page = drawPage({ settings: { runs: "hosted", driver }, signIns }, pack);
         expect(readOf(page)).not.toMatch(/undefined|\[object/);

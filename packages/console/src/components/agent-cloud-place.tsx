@@ -43,7 +43,7 @@ export interface CloudPlaceProps {
   readonly word: string;
   /** The console's host, which the place has to reach. */
   readonly host: string;
-  /** Whether it works on a machine until its place is named here. */
+  /** Whether it works on a machine still, and moves once it is ready. */
   readonly moves: boolean;
   /** The variables of its environment, made by one press and shown this once. */
   readonly variables: ReactNode;

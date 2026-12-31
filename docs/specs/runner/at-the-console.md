@@ -97,8 +97,9 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
   It is not counted among those that wait for something, which an administrator is shown, and one that is out is said to be out alone.
 - **The product's computers reach the console over the internet**: at an address that is good on one computer alone, `localhost` say, the step says that no answer would come.
   A tunnel's address is refused by Codex's own network ([the driver](the-codex-cloud-driver.md#what-was-seen-run-and-what-was-not)): for a trial too the console has a domain of its own.
-- **An account at work on a machine** opens the same page from its settings: the first step names what stays behind, and offers to have the account look at its machine itself; the place is named and the account moved by one press at the fourth, and until then its runner goes on.
-- **The way back** stands at the page's end, with what stays at the product; an account with no login is given one there first, by an administrator.
+- **An account at work on a machine** opens the same page from its settings: one press has it get ready and move ([below](#moving-between-a-machine-and-the-cloud)), the steps make its place meanwhile, and until it moves its runner goes on.
+  Its desk is the one it has: it names the repository as it gets ready, and its place is made once that is known, or once whoever made the place named it on the page.
+- **The way back** stands at the page's end, one press as well; an account with no login is given one there first, by an administrator.
 
 ## Moving between a machine and the cloud
 

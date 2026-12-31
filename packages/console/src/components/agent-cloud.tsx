@@ -6,7 +6,7 @@ import {
   type RestAgentHosting,
   worksInCloud,
 } from "../agent-hosting.js";
-import { cloudDriverOf, moveChange } from "../agent-move.js";
+import { type AgentMoveTo, cloudDriverOf, moveChange, type RestAgentMove } from "../agent-move.js";
 import {
   type AgentSettings,
   cloudSessionAddress,
@@ -21,10 +21,11 @@ import {
 import { useWords } from "../i18n/index.js";
 import type { RestProductSignIns } from "../product-sign-in.js";
 import { agentHref } from "../router.js";
+import { hasLogin } from "../schemas.js";
 import { CLOUD_SETUP } from "../setup-guide.js";
-import { CloudMove, CloudMoveBack } from "./agent-cloud-move.js";
 import { CloudPlace } from "./agent-cloud-place.js";
 import { AgentHostingLine } from "./agent-hosting.js";
+import { AgentMove, AgentMoveSaid } from "./agent-move.js";
 import { Field } from "./field.js";
 import { type Step, StepForm, StepList, StepParts, StepPress } from "./step-list.js";
 import { Button, Callout, LinkButton, shownName, Time } from "./ui.js";
@@ -35,7 +36,8 @@ import { Button, Callout, LinkButton, shownName, Time } from "./ui.js";
 // else can: links the product, makes an empty repository and a place at the product's page, and
 // says the first word. The agent there does the rest by one line (`setup-cloud.ts`), and it is
 // what it then says of itself at the console that this page reads. An account at work on a
-// machine moves by the same steps, and by one change of its settings at the fourth (ADR-0392).
+// machine is asked to move at the first of them, and goes by itself once it is ready and has its
+// place (ADR-0392, `agent-move.tsx`).
 
 /** The steps, in the order they are taken: its product, that one's sign-in, its desk, the place it works at, a word and its answer. */
 export const CLOUD_STEPS = ["where", "sign_in", "desk", "place", "first"] as const;
@@ -59,10 +61,10 @@ export interface CloudSetup {
 
 /**
  * How far an account is: read off what the console holds and nothing else, but for the product
- * `picked` on the page, that whoever moves one `wentOn` past what stays on its machine, and
- * that its repository was `made`. The desk is done once the agent said where it is, and not by
- * its answering: one that found no repository there answers too. Until then it is the agent's to
- * do, and holds nobody up who made the repository.
+ * `picked` on the page and that its repository was `made`. The desk is done once the agent said
+ * where it is, and not by its answering: one that found no repository there answers too. Until
+ * then it is the agent's to do, and holds nobody up who made the repository, or who moves one and
+ * named the repository it has.
  */
 export function cloudSetupOf(of: {
   readonly settings: AgentSettings;
@@ -71,21 +73,24 @@ export function cloudSetupOf(of: {
   readonly signIns: Pick<RestProductSignIns, "items" | "linking">;
   /** Whether it has finished a turn with this product in its cloud. */
   readonly answered: boolean;
+  /** The last move asked for of it (ADR-0392). */
+  readonly move: Pick<RestAgentMove, "to" | "driver" | "stands"> | null;
   readonly picked?: HostedDriver | undefined;
-  readonly wentOn?: boolean | undefined;
   readonly made?: boolean | undefined;
 }): CloudSetup {
   const { settings, heard, signIns } = of;
   const kept = settings.driver;
   const here = settings.runs === "hosted" && worksInCloud(kept);
   const standing = here ? "here" : heard && settings.runs !== "hosted" ? "moves" : "fresh";
+  const move = of.move?.to === "cloud" && of.move.stands !== "moved" ? of.move : undefined;
   // What is linked or being linked says which product was chosen before the page was left.
   const linked = [...signIns.items, ...(signIns.linking === null ? [] : [signIns.linking])]
     .map((item) => item.driver)
     .find(worksInCloud);
   const driver: HostedDriver = here
     ? kept
-    : (of.picked ??
+    : ((worksInCloud(move?.driver) ? move?.driver : undefined) ??
+      of.picked ??
       (worksInCloud(kept) ? kept : undefined) ??
       linked ??
       (heard || kept !== undefined ? cloudDriverOf(kept) : undefined) ??
@@ -93,11 +98,11 @@ export function cloudSetupOf(of: {
   const { cloud } = settings;
   const placed = namesPlace(driver, cloud);
   const stands: Readonly<Record<CloudStep, boolean>> = {
-    where: here || (standing === "moves" && of.wentOn === true),
+    where: here || (standing === "moves" && move !== undefined),
     sign_in: signIns.items.some((item) => item.driver === driver && item.standing === "good"),
     desk: cloud?.repository !== undefined,
-    // One on a machine may name the place it had before it left the cloud: it is not there yet.
-    place: here && placed,
+    // One on a machine names it before it goes there, or had it before it left the cloud.
+    place: placed && standing !== "fresh",
     first: here && of.answered,
   };
   return {
@@ -143,8 +148,6 @@ function Brought(props: {
   /** Whether what is kept already may be sent as it is: an account that moves takes a place it had. */
   readonly again?: boolean | undefined;
   readonly busy: boolean;
-  /** Why it is not taken now, beside what was typed. */
-  readonly held?: ReactNode;
   readonly onKeep: (value: string) => Promise<boolean>;
 }) {
   const [typed, setTyped] = useState<string | undefined>(undefined);
@@ -179,15 +182,11 @@ function Brought(props: {
           />
         )}
       </Field>
-      {props.held}
       <div className="sc-agent-invitation-actions">
         <Button
           type="submit"
           disabled={
-            props.busy ||
-            props.held !== undefined ||
-            value === undefined ||
-            (value === props.kept && props.again !== true)
+            props.busy || value === undefined || (value === props.kept && props.again !== true)
           }
         >
           {props.save}
@@ -221,10 +220,15 @@ export interface AgentCloudProps {
   readonly talk: ReactNode;
   /** The way to give it a login, for whoever may; left out for anybody else. */
   readonly giveLogin?: ReactNode;
+  /** The last move asked for of it; `null` where none is. */
+  readonly move: RestAgentMove | null;
+  /** Whether nothing is heard of it where it works now. */
+  readonly unheard: boolean;
+  /** Asks it to get ready and to move, or calls that off. */
+  readonly onMove: (to: AgentMoveTo, driver: string | undefined) => Promise<boolean>;
+  readonly onCallOff: () => Promise<boolean>;
   /** Changes its settings, the keys said and no other; answers whether they were taken. */
   readonly onChange: (settings: RestAgentSettingsInput["settings"]) => Promise<boolean>;
-  /** The console's address, which a command for the account names. */
-  readonly origin: string;
   /** Tells the account something, in the words of whoever pressed; answers whether it was told. */
   readonly onAsk: (text: string) => Promise<boolean>;
 }
@@ -236,12 +240,11 @@ export function AgentCloud(props: AgentCloudProps) {
   const { handle, settings, hosting, onChange } = props;
   const busy = props.busy === true;
   const [picked, setPicked] = useState<HostedDriver | undefined>(undefined);
-  const [wentOn, setWentOn] = useState(false);
   const [left, setLeft] = useState(false);
   /** The repository that was made for it, by the address a person brought. */
   const [made, setMade] = useState(() => broughtRepositories.get(handle));
   const [asked, setAsked] = useState(false);
-  const setup = cloudSetupOf({ ...props, picked, wentOn, made: made !== undefined });
+  const setup = cloudSetupOf({ ...props, picked, made: made !== undefined });
   const { standing, driver, done, next } = setup;
   const { cloud } = settings;
   const moves = standing === "moves";
@@ -268,6 +271,27 @@ export function AgentCloud(props: AgentCloudProps) {
     const settled = moveChange(settings, to, said);
     return settled === undefined ? Promise.resolve(false) : change(settled);
   };
+  const { move } = props;
+  const going = moves && done.has("where");
+  /** The move itself, the one way or the other. */
+  const moving = (to: AgentMoveTo, held?: ReactNode) => (
+    <AgentMove
+      to={to}
+      move={move}
+      unheard={props.unheard}
+      environments={props.environments}
+      busy={busy}
+      held={held}
+      onAsk={() => {
+        pressed.current = true;
+        void props.onMove(to, to === "cloud" ? driver : undefined).then((taken) => {
+          pressed.current &&= taken;
+        });
+      }}
+      onNow={() => void go(to, to === "cloud" ? { driver } : {}).then((taken) => setLeft(taken))}
+      onCallOff={() => void props.onCallOff()}
+    />
+  );
   // The agent's own word stands in the place of what a person brought.
   const named = cloud?.repository;
   const repository = named ?? made;
@@ -289,7 +313,7 @@ export function AgentCloud(props: AgentCloudProps) {
             {...field}
             className="sc-input"
             value={chosen}
-            disabled={busy}
+            disabled={busy || going}
             onChange={(event) => setPicked(event.target.value as HostedDriver)}
           >
             {HOSTED_DRIVERS.map((name) => (
@@ -301,19 +325,7 @@ export function AgentCloud(props: AgentCloudProps) {
         )}
       </Field>
       {moves ? (
-        <CloudMove
-          handle={handle}
-          settings={settings}
-          origin={props.origin}
-          driver={chosen}
-          busy={busy}
-          wentOn={wentOn}
-          onGoOn={() => {
-            pressed.current = true;
-            setWentOn(true);
-          }}
-          onAsk={props.onAsk}
-        />
+        moving("cloud", hosting.up ? undefined : <p className="sc-note">{words.down}</p>)
       ) : (
         <div className="sc-agent-invitation-actions">
           <Button
@@ -331,11 +343,11 @@ export function AgentCloud(props: AgentCloudProps) {
   const bring = (
     <Brought
       label={words.desk.address}
-      hint={words.desk.hint}
+      hint={moves ? undefined : words.desk.hint}
       kept={repository ?? ""}
       read={repositoryPasted}
       problem={words.desk.problem}
-      save={moves ? words.where.goOn : words.desk.made}
+      save={moves ? words.place.save : words.desk.made}
       again
       busy={busy}
       onKeep={(value) => {
@@ -392,20 +404,14 @@ export function AgentCloud(props: AgentCloudProps) {
         kept={cloud?.[key] ?? ""}
         read={key === "environment" ? environmentPasted : sessionPasted}
         problem={words.place.problems[driver] ?? ""}
-        save={
-          moves ? words.place.move : key === "environment" ? words.place.begin : words.place.save
-        }
-        again={standing !== "here"}
+        save={key === "environment" && !moves ? words.place.begin : words.place.save}
+        again={standing === "fresh"}
         busy={busy}
-        // One at work on a machine is not taken from it before it can begin here.
-        held={
-          moves && !done.has("sign_in") ? (
-            <p className="sc-note">{words.place.signInFirst}</p>
-          ) : moves && !hosting.up ? (
-            <p className="sc-note">{words.down}</p>
-          ) : undefined
-        }
         onKeep={async (value) => {
+          // One at work on a machine goes by itself once it is ready: here its place is named.
+          if (moves) {
+            return await change({ cloud: { ...cloud, [key]: value } });
+          }
           const taken = await go("cloud", { driver, cloud: { [key]: value } });
           // A session was begun with the first word at the product's page. In an environment
           // nobody has said it yet, and the agent begins with it.
@@ -420,24 +426,29 @@ export function AgentCloud(props: AgentCloudProps) {
       )}
     </>
   );
-  const place = (
-    <CloudPlace
-      driver={driver}
-      called={called}
-      repository={repository}
-      word={word}
-      host={props.host}
-      moves={moves}
-      variables={props.variables}
-      brought={brought}
-    />
-  );
+  const place =
+    // Its environment is made with the repository it has, and nobody here knows its name.
+    moves && repository === undefined ? (
+      <p className="sc-note">{words.place.deskFirst}</p>
+    ) : (
+      <CloudPlace
+        driver={driver}
+        called={called}
+        repository={repository}
+        word={word}
+        host={props.host}
+        moves={moves}
+        variables={props.variables}
+        brought={brought}
+      />
+    );
 
   const at =
     key === "environment"
       ? environmentAddress(cloud?.environment)
       : cloudSessionAddress(cloud?.session);
-  const before = (["where", "sign_in", "place"] as const).every((step) => done.has(step));
+  // One on a machine answers from there until it moved, however far its place is.
+  const before = !moves && (["where", "sign_in", "place"] as const).every((step) => done.has(step));
   const signedIn = props.signIns.items.find((item) => item.driver === driver);
   // What keeps it from its work and is none of the steps: those say it themselves, sooner than
   // the console looks again.
@@ -483,10 +494,10 @@ export function AgentCloud(props: AgentCloudProps) {
           </>
         ) : done.has("first") ? (
           words.desk.lacking
-        ) : next !== "desk" && done.has("sign_in") ? (
-          words.desk.waits
         ) : moves ? (
           words.desk.along
+        ) : next !== "desk" && done.has("sign_in") ? (
+          words.desk.waits
         ) : (
           words.desk.body
         ),
@@ -508,7 +519,13 @@ export function AgentCloud(props: AgentCloudProps) {
     },
     first: {
       title: words.first.title,
-      body: done.has("first") ? words.first.done : before ? words.first.body : words.first.before,
+      body: done.has("first")
+        ? words.first.done
+        : before
+          ? words.first.body
+          : moves
+            ? words.first.moves
+            : words.first.before,
       // Nothing is written to one that would not begin; what was said stands on its page.
       more: before ? (
         <>
@@ -532,12 +549,16 @@ export function AgentCloud(props: AgentCloudProps) {
       done: done.has(step),
       ...rest,
       // Folded and still there: what was typed, and a sign-in that is shown once, outlive the step.
-      more: more !== undefined && more !== null && (
-        <details open={step === next || (step === "first" && next === undefined)}>
-          <summary className="sc-agent-hand-over-fold sc-note">{words.toDo}</summary>
-          {more}
-        </details>
-      ),
+      more:
+        moves && step === "where"
+          ? more
+          : more !== undefined &&
+            more !== null && (
+              <details open={step === next || (step === "first" && next === undefined)}>
+                <summary className="sc-agent-hand-over-fold sc-note">{words.toDo}</summary>
+                {more}
+              </details>
+            ),
     };
   });
   return (
@@ -570,14 +591,20 @@ export function AgentCloud(props: AgentCloudProps) {
           {words.besides.body} <a href={agentHref(handle, "settings")}>{words.besides.goOn}</a>
         </p>
       </div>
+      {move?.stands === "moved" && (move.to === "cloud") === (standing === "here") && (
+        <AgentMoveSaid move={move} />
+      )}
       {standing === "here" && (
-        <CloudMoveBack
-          login={props.login}
-          settings={settings}
-          busy={busy}
-          giveLogin={props.giveLogin}
-          onMove={() => void go("machine", {}).then((taken) => setLeft(taken))}
-        />
+        // Open for as long as it is asked to go: whoever comes back reads how far it is.
+        <details open={move?.to === "machine" && move.stands !== "moved"}>
+          <summary className="sc-agent-hand-over-fold sc-note">{words.back.title}</summary>
+          {moving(
+            "machine",
+            hasLogin(props.login)
+              ? undefined
+              : (props.giveLogin ?? <p>{words.back.administrator}</p>),
+          )}
+        </details>
       )}
     </div>
   );

@@ -12,7 +12,7 @@ import type { Page } from "playwright";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { drizzleOf } from "../db/client.js";
 import { sayRole } from "../db/queries/hosting.js";
-import { workspaces } from "../db/schema.js";
+import { agentMoves, workspaces } from "../db/schema.js";
 import { browserOn, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
@@ -407,7 +407,7 @@ describe("an account that moves", () => {
     });
   });
 
-  it("goes on at its machine through every step, and moves by one change once it can begin there", async () => {
+  it("gets ready on its machine while its place is made, and moves by itself once both are there", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     const changes: unknown[] = [];
     page.on("request", (request) => {
@@ -418,50 +418,77 @@ describe("an account that moves", () => {
     await page.goto(`${console_.origin}/agents/nell/cloud`);
     await standsAt(page, WHERE);
     const where = step(page, WHERE);
-    // What stays on the machine is said before anything is pressed.
-    expect(await where.textContent()).toContain("Files that git leaves out");
-    await where.getByRole("button", { name: "Go on" }).click();
+    await where.getByRole("button", { name: "Move it to the cloud" }).click();
     await standsAt(page, SIGN_IN);
-    expect((await settingsOf(page, "nell")).settings).toEqual({ driver: "codex" });
+    await where.getByText("It gathers what goes along.").waitFor();
+    // Its sign-in and its place are not there: it is not taken from its machine, now or later.
+    expect(await where.getByRole("button", { name: "Move it now" }).isDisabled()).toBe(true);
 
-    // Its place is known already and its sign-in is not: it is not taken from its machine.
-    await step(page, PLACE).locator("summary").first().click();
-    const form = pasted(page, PLACE).last();
-    await form.locator("input").fill("e2e-environment");
-    const move = form.getByRole("button", { name: "Move it there" });
-    expect(await move.isDisabled()).toBe(true);
+    // Its place is made with the desk it has: whoever does not wait for it names that here.
     await linkElsewhere(page, "nell");
     await standsAt(page, DESK);
+    expect(await pasted(page, PLACE).count()).toBe(0);
     const desk = pasted(page, DESK);
     await desk.locator("input").fill("git@github.com:acme/desk-nell.git");
-    await desk.getByRole("button", { name: "Go on" }).click();
+    await desk.getByRole("button", { name: "Keep it" }).click();
     await standsAt(page, PLACE);
     expect((await settingsOf(page, "nell")).settings).toEqual({ driver: "codex" });
-    expect(await form.locator("input").inputValue()).toBe("e2e-environment");
-    changes.length = 0;
-    await move.click();
+
+    // It names it itself as it gets ready, and says so by its command: the page goes on by itself.
+    const headers = await commandOf("dana");
+    for (const [method, path, body] of [
+      ["PATCH", "settings", { settings: { cloud: { repository: "acme/desk-nell" } } }],
+      [
+        "PUT",
+        "move/prepared",
+        { brought: ["Its notes: notes/ in the desk"], stays: [], needs: [] },
+      ],
+    ] as const) {
+      const said = await fetch(`${console_.origin}${agentPath("me", ...path.split("/"))}`, {
+        method,
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(said.ok, path).toBe(true);
+    }
+    await where.getByText("It moves by itself once this is there.").waitFor();
+    await step(page, DESK).getByRole("link", { name: "acme/desk-nell" }).waitFor();
+    const form = pasted(page, PLACE).last();
+    await form.locator("input").fill("e2e-environment");
+    await form.getByRole("button", { name: "Keep it" }).click();
     await standsAt(page, FIRST);
+    await expect
+      .poll(async () => (await settingsOf(page, "nell")).settings, { timeout: 20_000 })
+      .toEqual({
+        runs: "hosted",
+        driver: "codex-cloud",
+        cloud: { repository: "acme/desk-nell", environment: "e2e-environment" },
+      });
+    // The page named its place, and the console moved it there.
     expect(changes).toHaveLength(1);
-    expect((await settingsOf(page, "nell")).settings).toEqual({
-      runs: "hosted",
-      driver: "codex-cloud",
-      cloud: { environment: "e2e-environment" },
-    });
+    expect(JSON.stringify(changes)).not.toContain('"runs"');
+    await page.getByText("What goes along and what stays").click();
+    await page.getByText("Its notes: notes/ in the desk").waitFor();
     await page.context().close();
   });
 
-  it("goes back to a machine from the same page, with what stays at the product said", async () => {
+  it("goes back to a machine from the same page, at once where nobody waits for it", async () => {
+    // Its runner began there, and told it first what it brought: until then it goes back as it stands.
+    await drizzleOf(console_.harness.database).update(agentMoves).set({ owes: null });
     const page = await signedIn(BROWSER_ADMIN);
     await page.goto(`${console_.origin}/agents/nell/cloud`);
     await standsAt(page, FIRST);
     await page.getByText("To have it work on a machine").click();
     await page.getByRole("button", { name: "Move it to a machine" }).click();
+    await page.getByText("It gathers what goes along.").waitFor();
+    expect((await settingsOf(page, "nell")).settings.runs).toBe("hosted");
+    await page.getByRole("button", { name: "Move it now" }).click();
     await page.getByText("It works on a machine now. Where none is set up").waitFor();
     const { settings } = await settingsOf(page, "nell");
     expect(settings.runs).not.toBe("hosted");
     expect(settings.driver).toBe("codex");
-    // The place it had is told of still, for the day it goes there again.
-    expect(settings.cloud).toEqual({ environment: "e2e-environment" });
+    // The desk's repository is told of still: it is the account's wherever it works.
+    expect(settings.cloud).toMatchObject({ repository: "acme/desk-nell" });
     await page.context().close();
   });
 

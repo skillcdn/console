@@ -96,18 +96,30 @@ For Claude Code, [its app at GitHub](https://github.com/apps/claude/installation
 
 ## Moving one to the cloud, or back
 
-An account moves with its name, its work, its secrets, its messengers and every message that waits ([moving](/docs/specs/runner/at-the-console.md#moving-between-a-machine-and-the-cloud)).
-Its conversation does not, nor what stands on the machine alone; and another console it is signed in at from there wakes it in the cloud no more.
+An account moves with its name, its work, its secrets, its messengers, its sign-ins at other consoles and every message that waits ([moving](/docs/specs/runner/at-the-console.md#moving-between-a-machine-and-the-cloud)).
+Its conversation does not, and a new one begins.
 
-1. **Have it look first.** On its Settings, "Set it up in the cloud, step by step", the first step says what stays behind and tells the account to look; it runs `console agent move me --to cloud --check` at its desk, pushes what should come along and answers with what does not.
-2. **Go through the same steps.** Its product and its desk stay; it goes on working where it is.
-   Its desk lacks what a desk away has: the first word there writes it, and tells the agent what its own `AGENTS.md` is to say.
-3. **Name the place and press "Move it there",** the fourth step. Its runner on the machine finishes the turn it is in and stands back; the console's own goes on within a minute or two.
-   Leave the runner's service on the machine as it is until the first answer came: it stands back, and asks once a minute whether the account is its again. Then [take it out](#the-runners-service-on-the-machine), or leave it for the way back.
+**Its supervisor presses once:** "Move it to the cloud" on the page `<console>/agents/<handle>/cloud`, or `console agent move <handle> --to cloud`.
+The account gets ready by itself; meanwhile make its place there, by the steps of the same page.
+Its desk is the repository it has: it says which one as it gets ready, and its place is made with that.
+What a desk there has and its own lacks, it writes itself as it begins there.
+It asks for help in one list, on that page and as a notification: see to it, then "Done, go on".
+Once it is ready and has its place it moves by itself, after one more look where it worked on meanwhile, and goes on within a minute or two.
+"Move it now" waits for neither, and leaves behind what it has not brought along; "Call it off" ends it.
 
-Back to a machine the way stands at the end of the same page: an account made with no login is given one there first, by an administrator, and a machine that never ran it is set up from [an invitation](the-account-and-the-invitation.md).
-One whose service is still there goes on by itself within a minute; one whose service was taken out has it put back first.
-`console agent move <handle> --to cloud|machine` does both for a supervisor, with `--check` to see before.
+**Asked to move, the account** runs `console agent move me --prepare` in its desk, and does what that says:
+
+- Push everything, in every checkout: what is not finished on a branch of its own.
+- A secret git leaves out goes into the secret store, notes and what your product remembers into files of the desk, a job into a wake that comes again.
+- What is large or odd goes where you judge right, for a time or for good; what can be made again stays.
+- What you cannot do, ask for at once and whole: `console agent move me --needs "<what>" --needs "<what>"`.
+- Then `console agent move me --ready --brought "<what>: <where it lies>" --stays "<what>"`. Name a thing and its place, never a secret's value.
+
+The console's first word to you there says those lines again: put back what you brought, clear what was only for the move, and see to what stayed.
+
+Back to a machine it is the same press at the end of the same page, or `--to machine`: an account made with no login is given one there first, by an administrator, and a machine that never ran it is set up from [an invitation](the-account-and-the-invitation.md).
+Leave the runner's service on the machine as it is until the first answer from the cloud came: it stands back, and asks once a minute whether the account is its again.
+Then take it out, or leave it for the way back; one that was taken out is put back first.
 
 ### The runner's service on the machine
 

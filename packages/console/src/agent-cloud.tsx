@@ -188,14 +188,24 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
     },
     [client, handle],
   );
+  const readMove = useCallback(
+    (signal: AbortSignal) => client.agentMove(handle, signal),
+    [client, handle],
+  );
+  const move = useRead(keeper, readMove, { on });
   const settings = useRead(keeper, readSettings, { on });
   const hosting = useRead(keeper, readHosting, { on });
   const signIns = useRead(keeper, readSignIns, { on });
   const environments = useRead(keeper, readEnvironments, { on });
   const answered = useRead(keeper, readAnswered, { on });
   const kept = settings.value;
-  if (kept === undefined || hosting.value === undefined || signIns.value === undefined) {
-    const failed = [settings, hosting, signIns].some((read) => read.failed !== undefined);
+  if (
+    kept === undefined ||
+    hosting.value === undefined ||
+    signIns.value === undefined ||
+    move.value === undefined
+  ) {
+    const failed = [settings, hosting, signIns, move].some((read) => read.failed !== undefined);
     return failed ? (
       <Callout tone="danger">{words.live.couldNotLoad}</Callout>
     ) : (
@@ -223,7 +233,8 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
         signIns={found}
         answered={answered.value?.has(kept.settings.driver ?? "") === true}
         host={here?.host ?? ""}
-        origin={here?.origin ?? ""}
+        move={move.value.move}
+        unheard={agent.state?.state === "unheard"}
         environments={
           environments.value?.items.some((environment) => environment.standing === "good") ?? true
         }
@@ -263,6 +274,7 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
             await client.setAgentSettings(handle, settingsSaid(kept, said)).finally(() => {
               settings.again();
               hosting.again();
+              move.again();
             });
             props.onChanged();
           })
@@ -272,6 +284,10 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
             await client.sendSignal(handle, { kind: "tell", text });
           })
         }
+        onMove={(to, driver) =>
+          act(() => client.askAgentMove(handle, { to, driver }).finally(move.again))
+        }
+        onCallOff={() => act(() => client.callOffAgentMove(handle).finally(move.again))}
       />
     </>
   );

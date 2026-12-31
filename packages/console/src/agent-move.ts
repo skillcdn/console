@@ -23,51 +23,6 @@ export type AgentMoveTo = (typeof AGENT_MOVES)[number];
 export const MOVE_NEEDS = ["hosting", "sign_in", "place", "login", "machine"] as const;
 export type MoveNeed = (typeof MOVE_NEEDS)[number];
 
-/**
- * What stays where an account leaves: at its machine, work that was not pushed (`work`), files
- * git leaves out (`ignored`), the product's memory outside the desk (`memory`), what was added
- * to the product there, its MCP servers, skills and settings (`product`), the jobs the runner
- * runs (`jobs`), what the browser is signed in at (`browser`), the other consoles its command is
- * signed in at, of which a runner that is away asks nothing (`consoles`, ADR-0394), and secrets
- * handed to a session as variables and files, which it reads itself in the cloud (`secrets`); in
- * the cloud, what was not pushed there (`work`), the environment with what its setup installed
- * and its session of the account (`environment`), and a turn at work (`turn`); and either way the
- * conversation.
- */
-export const LEFT_BEHIND = {
-  machine: [
-    "work",
-    "ignored",
-    "memory",
-    "product",
-    "jobs",
-    "browser",
-    "consoles",
-    "secrets",
-    "conversation",
-  ],
-  cloud: ["work", "environment", "turn", "conversation"],
-} as const;
-export type LeftBehind = (typeof LEFT_BEHIND)[AgentMoveTo][number];
-
-/**
- * What stays behind at one change of the settings, in the order it is said, by what of it
- * changes: where the product works, all that is there; the runner leaving a machine, its jobs;
- * and with another product the conversation. Nothing where the account works there already.
- */
-export function staysBehind(
-  settings: AgentSettings,
-  change: { readonly runs: "hosted" | "machine"; readonly driver: string },
-): readonly LeftBehind[] {
-  const from = worksInCloud(settings.driver);
-  const moves = from !== worksInCloud(change.driver);
-  const leaves = settings.runs !== "hosted" && change.runs === "hosted";
-  const others = change.driver !== (settings.driver ?? "claude");
-  return (from ? (["jobs", ...LEFT_BEHIND.cloud] as const) : LEFT_BEHIND.machine).filter((what) =>
-    what === "jobs" ? leaves : what === "conversation" ? others : moves,
-  );
-}
-
 /** The driver of the same product at its provider, for one on a machine: the default driver where none is named. */
 export const cloudDriverOf = (driver: string | undefined): HostedDriver | undefined =>
   worksInCloud(driver)

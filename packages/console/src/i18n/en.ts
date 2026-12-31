@@ -3210,19 +3210,11 @@ export const en = {
           title: "Its product",
           body: "Each product works at its own provider.",
           moves:
-            "It works on a machine now, and goes on there until it has its place in the cloud, the fourth of these steps.",
+            "It works on a machine now, and goes on there until it is ready and has its place in the cloud, the fourth of these steps.",
           product: "Product",
           choose: "Let it work there",
           change: "Change the product",
-          goOn: "Go on",
           done: (product: string) => `It works with ${product}.`,
-          stays: "What stays on its machine",
-          look: "The account can look at its machine itself and push what should come along. It answers on its page.",
-          ask: "Have it look",
-          asked: "It was asked.",
-          /** What the account is told, by whoever presses: the command names the console it was pressed at. */
-          text: (origin: string) =>
-            `You are to move to your product's cloud. Look at what would stay on your machine: run console agent move me --to cloud --check --url ${origin} at your desk. Push what should come along, and write into the desk what should last of this conversation. There you work in a checkout of the desk, on a computer that may be a new one every time: make its AGENTS.md say so. Then say in your answer what is left behind.`,
         },
         signIn: {
           title: "The sign-in of its product",
@@ -3234,7 +3226,7 @@ export const en = {
           body: "A private repository of its own, for whatever is to last. You make it empty, and the account puts everything into it itself.",
           /** Of one that works on a machine, and has its desk already. */
           along:
-            "It keeps the desk it has: the repository at GitHub, reached by your sign-in at the product.",
+            "It keeps the desk it has, a repository at GitHub that your sign-in at the product reaches. It says which one as it gets ready, or you name it here.",
           make: "Make the repository",
           form: "Open the form at GitHub",
           /** What of GitHub's own form is not filled in, by its labels, which it has in English. */
@@ -3353,8 +3345,6 @@ export const en = {
           } as Readonly<Record<string, string>>,
           save: "Keep it",
           begin: "Keep it and begin",
-          move: "Move it there",
-          signInFirst: "A sign-in of its product comes first: link it above.",
           deskFirst: "Its desk comes first: bring the repository's address above.",
           done: {
             "codex-cloud": "It is connected.",
@@ -3368,6 +3358,7 @@ export const en = {
           title: "A first word",
           body: "The console begins it at once, so it may be at work already. Its answer comes here, and you can write to it below.",
           before: "Once the steps before this one are done.",
+          moves: "Once it has moved.",
           done: "It has answered.",
           /** What the account is told first of all: the one line that sets its desk up. */
           word: (line: string, does: string) =>
@@ -3388,37 +3379,56 @@ export const en = {
         },
         back: {
           title: "To have it work on a machine",
-          stays: "What stays at the product",
-          press: "Move it to a machine",
           moved:
             "It works on a machine now. Where none is set up for it, make its invitation under Settings.",
           administrator: "It has no login to sign in with there: an administrator gives it one.",
         },
-        /** What stays where an account leaves, by what `agent-move.ts` calls it. */
-        left: {
-          machine: {
-            work: "Work that was not pushed, in its desk and in the projects it has there",
-            ignored: "Files that git leaves out",
-            memory: "What its product remembers outside the desk",
-            product: "What was added to its product there: MCP servers, skills and settings",
-            jobs: "The jobs its runner runs there: none of them runs in the cloud",
-            browser: "What its browser there is signed in at",
-            consoles:
-              "The other consoles it is signed in at: nothing of them reaches it in the cloud",
-            secrets: "Secrets handed to its sessions: it reads each from the console itself there",
-            conversation: "The conversation: a new one begins",
-          },
-          cloud: {
-            work: "Work that was not pushed from there",
-            environment:
-              "The environment, with the sign-in made for it: end that under Settings once nothing works there",
-            turn: "A turn at work: the account moves once it is over",
-            conversation: "The conversation: a new one begins",
-          },
-        } as {
-          readonly machine: Readonly<Record<string, string>>;
-          readonly cloud: Readonly<Record<string, string>>;
-        },
+      },
+      /** Moving an account between a machine and its product's cloud (ADR-0392): it gets ready by itself. */
+      move: {
+        ask: {
+          cloud: "Move it to the cloud",
+          machine: "Move it to a machine",
+        } as Readonly<Record<string, string>>,
+        about:
+          "The account gets ready by itself: it pushes its work, puts secrets into its store and writes down what it has to remember. It asks you only for what it cannot do. Once it is ready and has its place there, it moves by itself.",
+        unheard: {
+          cloud:
+            "Its machine is not heard of. It gets ready once that is back. Moved at once, it leaves behind whatever is on that machine alone.",
+          machine:
+            "It is not heard of in the cloud. It gets ready once it is back. Moved at once, it leaves behind whatever was not pushed there.",
+        } as Readonly<Record<string, string>>,
+        stands: { preparing: "Getting ready", help: "Needs help", ready: "Ready" },
+        preparing: "It gathers what goes along.",
+        /** Of one that worked on after it said that it is ready; the moment it said so follows. */
+        again:
+          "It worked on after it was ready, and looks again before it moves. Nothing was looked at since",
+        helps: "It cannot do this by itself:",
+        helped: "Done, go on",
+        soon: "It moves in a moment.",
+        readyBut: "It moves by itself once this is there.",
+        lacks: "Still missing there:",
+        /** What is missing where it goes, by what `agent-move.ts` calls it. */
+        waits: {
+          hosting:
+            "This console does not run agent accounts now: whoever operates it starts its runner role",
+          sign_in: "The sign-in of its product",
+          place: "The place it works in",
+          login: "A login of its own to sign in with there: an administrator gives it one",
+          machine: "A machine that is set up for it: make its invitation under Settings",
+        } as Readonly<Record<string, string>>,
+        now: "Move it now",
+        nowMeans: "Moved now, it leaves behind what it has not brought along yet.",
+        environments:
+          "The sign-in made for its environment stays good: end it under Settings once the account works on its machine.",
+        callOff: "Call it off",
+        /** What the account said of it, of one that is to move or that moved. */
+        said: (moved: boolean): string =>
+          moved ? "What went along and what stayed" : "What goes along and what stays",
+        brought: (_moved: boolean): string => "It brought:",
+        stays: (moved: boolean): string => (moved ? "This stayed behind:" : "This stays behind:"),
+        /** Of one that moved: what it had asked a person for. */
+        open: "It had asked for this, and nobody saw to it before it moved:",
       },
       notFound: {
         title: "No such agent account",
