@@ -161,6 +161,8 @@ describe("a sign-in to approve (ADR-0331)", () => {
       seeded: true,
       host: "id.example.com",
       within: "store.example.com",
+      place: null,
+      to: null,
       at: HEARD,
     };
     const seen = drawn(

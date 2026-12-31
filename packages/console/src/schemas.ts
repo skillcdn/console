@@ -2715,6 +2715,10 @@ export const restAgentSecretAccessSchema = z.object({
   /** The sign-in that was approved or taken back, as its approval says it; `null` for anything else done. */
   host: z.nullable(z.string()),
   within: z.nullable(z.string()),
+  /** Where a value was `said` (ADR-0398): `/projects/<key>` or another part of the console, or a messenger; `null` for anything else done. */
+  place: z.nullable(z.string()),
+  /** The member it was said to there; `null` where it was to nobody alone, and for anything else done. */
+  to: z.nullable(restPersonSchema),
   at: instant,
 });
 export type RestAgentSecretAccess = z.infer<typeof restAgentSecretAccessSchema>;

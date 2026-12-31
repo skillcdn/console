@@ -894,6 +894,8 @@ export function registerAgentSecretsRest(
         seeded: line.seeded,
         host: line.signIn?.host ?? null,
         within: line.signIn?.within ?? null,
+        place: line.place ?? null,
+        to: line.to === undefined ? null : restPerson(line.to),
         at: line.at.toISOString(),
       })),
       more: listed.more,

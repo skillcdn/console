@@ -1,5 +1,6 @@
 import type { SecretAccess } from "@skillcdn/console/api";
 import { and, asc, count, desc, eq, isNull, lt } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Secrets } from "../../auth/secrets.js";
 import { DomainError, MemberOutError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -59,6 +60,10 @@ export interface SecretAccessRecord {
   readonly seeded: boolean;
   /** The sign-in approved or taken back (ADR-0331); none for anything else done. */
   readonly signIn: SignInAt | undefined;
+  /** Where the account let the value through in words of its own (ADR-0398); none for anything else done. */
+  readonly place: string | undefined;
+  /** The member it was said to there, where it was to one. */
+  readonly to: PersonRecord | undefined;
   readonly at: Date;
 }
 
@@ -67,6 +72,9 @@ export interface SignInAt {
   readonly host: string;
   readonly within: string;
 }
+
+/** Whom a value was said to, beside who said it. */
+const readers = alias(people, "readers");
 
 const columns = {
   name: agentSecrets.name,
@@ -135,6 +143,8 @@ export async function note(
     readonly actor: Actor;
     readonly seeded: boolean;
     readonly signIn?: SignInAt | undefined;
+    readonly place?: string | undefined;
+    readonly toId?: string | undefined;
     readonly now: Date;
   },
 ): Promise<void> {
@@ -148,6 +158,8 @@ export async function note(
     seeded: access.seeded,
     host: access.signIn?.host ?? null,
     within: access.signIn?.within ?? null,
+    place: access.place ?? null,
+    toId: access.toId ?? null,
     createdAt: access.now,
   });
 }
@@ -435,11 +447,14 @@ export async function listSecretAccesses(
         seeded: agentSecretAccesses.seeded,
         host: agentSecretAccesses.host,
         within: agentSecretAccesses.within,
+        place: agentSecretAccesses.place,
         createdAt: agentSecretAccesses.createdAt,
         by: personColumns(people),
+        to: personColumns(readers),
       })
       .from(agentSecretAccesses)
       .leftJoin(people, eq(people.id, agentSecretAccesses.actorId))
+      .leftJoin(readers, eq(readers.id, agentSecretAccesses.toId))
       .where(where)
       .orderBy(desc(agentSecretAccesses.id))
       .limit(page.limit + 1),
@@ -457,6 +472,8 @@ export async function listSecretAccesses(
         row.host === null || row.within === null
           ? undefined
           : { host: row.host, within: row.within },
+      place: row.place ?? undefined,
+      to: row.to === null ? undefined : toPerson(row.to),
       at: row.createdAt,
     })),
     more: rows.length > page.limit,

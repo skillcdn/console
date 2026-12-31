@@ -4124,7 +4124,7 @@ export const en = {
         record: {
           title: "Secret record",
           intro:
-            "Who put in, read or removed which secret, or approved a sign-in with it, and through which agent, the newest first; never a value.",
+            "Who put in, read, sent or removed which secret, or approved a sign-in with it, and through which agent, the newest first; never a value.",
           empty: "Nothing was done to its secrets yet.",
           loading: "Reading the record",
           couldNotLoad: "The record could not be read.",

@@ -129,6 +129,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         seeded: false,
         host: null,
         within: null,
+        place: null,
+        to: null,
         at: WHEN,
       },
       {
@@ -140,6 +142,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         seeded: true,
         host: null,
         within: null,
+        place: null,
+        to: null,
         at: WHEN,
       },
       {
@@ -151,6 +155,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         seeded: true,
         host: null,
         within: null,
+        place: null,
+        to: null,
         at: WHEN,
       },
     ];
@@ -183,6 +189,39 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(seen).toContain("never a value");
       // The lines before these are read on asking, where the record has any.
       expect(seen).not.toContain("<button");
+    });
+
+    it("says where the account let a value of its own through in what it wrote (ADR-0398)", () => {
+      const [read] = lines;
+      if (read === undefined) {
+        throw new Error("the record has a line");
+      }
+      const said = [
+        { place: "slack", to: ALICE },
+        { place: "discord", to: null },
+        // A messenger another module listens at goes by the module's name.
+        { place: "chat", to: null },
+        { place: "/projects/web", to: null },
+        { place: "/agents", to: ALICE },
+        { place: "/agents", to: null },
+        { place: "/decisions", to: null },
+      ];
+      const seen = drawn(
+        <AgentSecretAccessList
+          accesses={said.map((where, id) => ({ ...read, id, action: "said", ...where }))}
+        />,
+      );
+      expect(
+        [...seen.matchAll(/<span class="sc-agent-approval-pair">([^<]*)<\/span>/g)].map(
+          ([, where]) => where,
+        ),
+      ).toEqual(["Slack · Alice Example", "Discord", "chat", "web", "Alice Example", "Decisions"]);
+      expect(seen).toContain(
+        '<span class="sc-badge sc-badge-warning sc-badge-kind-state">sent</span>',
+      );
+      expect(drawn(<AgentSecretAccessList accesses={[read]} />)).not.toContain(
+        "sc-agent-approval-pair",
+      );
     });
 
     it("reads the lines before these on asking, and says a read of them that failed (ADR-0275)", () => {

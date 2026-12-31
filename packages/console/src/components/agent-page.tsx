@@ -4311,9 +4311,31 @@ export interface AgentSecretAccessListProps {
 }
 
 /**
+ * Where a value was let through, by the page's own names (ADR-0398): a messenger, a project by its
+ * key, the decisions; nothing for what is sent to an agent account, which is said by who that is.
+ */
+function placeSaid(place: string, all: Messages): string | undefined {
+  const sources: Readonly<Record<string, string>> = all.agents.page.settings.runs.sources;
+  const [, first, second] = place.split("/");
+  switch (first) {
+    case undefined:
+      return sources[place] ?? place;
+    case "projects":
+      return second;
+    case "agents":
+      return undefined;
+    case "decisions":
+      return all.nav.decisions;
+    default:
+      return place;
+  }
+}
+
+/**
  * The account's record of its secret store (ADR-0087), a row each, the newest first: which
- * secret, what was done to it, a value put in, read or removed, who did it and through which
- * agent, and when. As the console answers it to the account's supervisors, and never a value.
+ * secret, what was done to it, a value put in, read or removed, or let through in the agent's
+ * own words, where and to whom (ADR-0398), who did it and through which agent, and when. As the
+ * console answers it to the account's supervisors, and never a value.
  */
 export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
   const all = useWords();
@@ -4325,35 +4347,44 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
         <p className="sc-field-hint">{words.empty}</p>
       ) : (
         <ul className="sc-divided sc-agent-secret-list" aria-label={words.title}>
-          {props.accesses.map((line) => (
-            <li key={line.id} className="sc-small sc-agent-secret">
-              <code>{line.name}</code>
-              {line.host !== null && line.within !== null && (
-                <span className="sc-agent-approval-pair">
-                  {line.within} · {all.agents.page.settings.approvals.box(line.host)}
-                </span>
-              )}
-              <span className="sc-muted">
-                {line.by === null ? words.someone : shownName(line.by, all.people.removed)}
-                {line.agent !== null && (
-                  <>
-                    {" "}
-                    <span
-                      className="sc-feed-agent"
-                      title={shownAgentName(line.agent, all.people.anAgent)}
-                    >
-                      {all.feed.as(shownAgent(line.agent, all.people.anAgent))}
-                    </span>
-                  </>
+          {props.accesses.map((line) => {
+            const where = [
+              line.place === null ? undefined : placeSaid(line.place, all),
+              line.to === null ? undefined : shownName(line.to, all.people.removed),
+            ].filter((one) => one !== undefined);
+            return (
+              <li key={line.id} className="sc-small sc-agent-secret">
+                <code>{line.name}</code>
+                {line.host !== null && line.within !== null && (
+                  <span className="sc-agent-approval-pair">
+                    {line.within} · {all.agents.page.settings.approvals.box(line.host)}
+                  </span>
                 )}
-                {" · "}
-                <Time iso={line.at} />
-              </span>
-              <Badge tone={ACCESS_TONES[line.action]} kind="state">
-                {words.action[line.action]}
-              </Badge>
-            </li>
-          ))}
+                {where.length > 0 && (
+                  <span className="sc-agent-approval-pair">{where.join(" · ")}</span>
+                )}
+                <span className="sc-muted">
+                  {line.by === null ? words.someone : shownName(line.by, all.people.removed)}
+                  {line.agent !== null && (
+                    <>
+                      {" "}
+                      <span
+                        className="sc-feed-agent"
+                        title={shownAgentName(line.agent, all.people.anAgent)}
+                      >
+                        {all.feed.as(shownAgent(line.agent, all.people.anAgent))}
+                      </span>
+                    </>
+                  )}
+                  {" · "}
+                  <Time iso={line.at} />
+                </span>
+                <Badge tone={ACCESS_TONES[line.action]} kind="state">
+                  {words.action[line.action]}
+                </Badge>
+              </li>
+            );
+          })}
         </ul>
       )}
       {props.more === true && props.onMore !== undefined && (
