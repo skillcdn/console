@@ -201,6 +201,8 @@ describe("the name of a workspace whose deployment keeps it elsewhere", () => {
 
   it("is the new one where something is built while an administrator changes it", async () => {
     let late: Promise<unknown> | undefined;
+    // With something to write beside the name, so that nothing but the wait keeps the old one out.
+    await drizzleOf(database()).update(workspaces).set({ configuredName: "Initech" });
     await names("Initech One", "Initech Two", {
       ...elsewhere,
       change: async (name) => {

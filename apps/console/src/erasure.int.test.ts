@@ -886,6 +886,7 @@ describe("an agent account erased", () => {
 
       // What its store, its wakes and its other accounts hold, as their routes would write them.
       const now = clock.now();
+      await db().update(people).set({ cameAt: now }).where(eq(people.id, quillId));
       await db().insert(agentSecrets).values({
         personId: quillId,
         name: QUILL.secret,
@@ -1101,7 +1102,11 @@ describe("an agent account erased", () => {
   it("has no page, and keeps its handle from any later account", async () => {
     expect((await get(alice, agentPath(QUILL.handle))).status).toBe(404);
     const [left] = await db().select().from(people).where(eq(people.id, quillId));
-    expect(left).toMatchObject({ handle: null, erasedHandle: handleDigest(QUILL.handle) });
+    expect(left).toMatchObject({
+      handle: null,
+      erasedHandle: handleDigest(QUILL.handle),
+      cameAt: null,
+    });
     const again = await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "acme-wren",

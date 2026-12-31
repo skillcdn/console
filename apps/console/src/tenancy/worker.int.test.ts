@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { REST_ROUTES } from "@skillcdn/console/api";
 import { Client } from "pg";
@@ -15,8 +18,10 @@ import {
   workspaceNameOf,
 } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
+import { openPluginCatalogue } from "../plugins/catalogue.js";
 import { buildApiUnit } from "../roles/api.js";
 import { buildWorkerUnit } from "../roles/worker.js";
+import { writePluginsDir } from "../testing/plugins.js";
 import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
 import { accountOf, erasingIn, signedInTo } from "../testing/workspace-people.js";
 import { workspacesOf } from "../testing/workspaces.js";
@@ -670,6 +675,7 @@ describe("the worker, over the workspaces of a deployment", () => {
       at(row, async (session) => (await session.query("select name from workspaces")).rows);
     await used("awake", "now");
     const seen: unknown[] = [];
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
     await working({
       build: async (config, logger, shared) => {
         const its = new URL(config.database.url).pathname.slice(1) === row.databaseName;
@@ -682,21 +688,27 @@ describe("the worker, over the workspaces of a deployment", () => {
         const unit = await buildWorkerUnit(config, logger, shared);
         if (its && seen.length === 0) {
           seen.push(await nameNow());
-          // What serves its pages, built from the same reading, writes no older name either.
-          const pages = await buildApiUnit(
-            { ...config, plugins: { ...config.plugins, dir: undefined } },
-            logger,
-            { signInElsewhere: true, nameElsewhere: elsewhere },
-          );
+          // What serves its pages, built from the same reading, writes no older name either: nor
+          // do its plugins, which are the first there to ask which workspace it is.
+          const plugins = { ...config.plugins, dir: await writePluginsDir(root, []) };
+          const catalogue = await openPluginCatalogue({ plugins, hostsAtMost: 1, logger });
+          const pages = await buildApiUnit({ ...config, plugins }, logger, {
+            signInElsewhere: true,
+            nameElsewhere: elsewhere,
+            plugins: { catalogue, holder: row.id },
+          });
+          seen.push(await nameNow());
           await pages.fetch(new Request(`${config.auth?.publicUrl}${REST_ROUTES.me}`));
           seen.push(await nameNow());
           await pages.close();
+          await catalogue.close();
         }
         return unit;
       },
     });
-    await vi.waitFor(() => expect(seen).toHaveLength(2), within);
-    expect(seen).toEqual([[{ name: "Awake Harbor" }], [{ name: "Awake Harbor" }]]);
+    await vi.waitFor(() => expect(seen).toHaveLength(3), within);
+    expect(seen).toEqual(Array.from({ length: 3 }, () => [{ name: "Awake Harbor" }]));
     await elsewhere.change({ from: "Awake Harbor", to: row.name });
+    await rm(root, { recursive: true, force: true });
   });
 });

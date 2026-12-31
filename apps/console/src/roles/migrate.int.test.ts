@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 import { REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -244,6 +245,38 @@ describe("the migrate role, with a plugin in the image", () => {
         "an enabled plugin will not run after this",
       );
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("tells the board of a plugin left behind with no path of the server, and the log with it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    try {
+      const dir = await writePluginsDir(root, [
+        { name: "console-plugin-ledger", dir: LEDGER_PLUGIN_DIR },
+      ]);
+      const its = join(dir, "node_modules/console-plugin-ledger");
+      const { server } = JSON.parse(await readFile(join(its, "console-plugin.json"), "utf8")) as {
+        server: string;
+      };
+      await writeFile(join(its, server), 'import "./gone.js";');
+      await behind();
+      const lines = await migrate({ PLUGINS_DIR: dir });
+      const said = "the server module did not load for its upgrades: ";
+      const line = lines.find(({ msg }) => String(msg).startsWith(said));
+      const place = JSON.stringify(await realpath(its)).slice(1, -1);
+      expect(JSON.stringify(line)).toContain(place);
+      const [told] = await drizzleOf(h.database)
+        .select({ data: events.data })
+        .from(events)
+        .where(eq(events.kind, "plugin.failed"))
+        .orderBy(desc(events.id))
+        .limit(1);
+      expect(told?.data.problem).toMatch(new RegExp(`^${said}.*gone\\.js`, "s"));
+      expect(JSON.stringify(told)).not.toContain(place);
+      expect(JSON.stringify(told)).not.toContain(pathToFileURL(await realpath(its)).href);
+    } finally {
+      await leftAt("0.3.0", 3);
       await rm(root, { recursive: true, force: true });
     }
   }, 120_000);
