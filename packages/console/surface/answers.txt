@@ -30,6 +30,7 @@ console rules --json: ...
 console rules --json: mark
 console take --json: run
 console take --json: task
+console take --json: decisions
 console take --json: comments
 console take --json: rules
 console take, its rules --json: workspace
@@ -44,6 +45,7 @@ console task --json: follow
 console task new --take --json: written
 console task new --take --json: run
 console task new --take --json: task
+console task new --take --json: decisions
 console task new --take --json: comments
 console task new --take --json: rules
 console task new --take, written and not taken --json: written

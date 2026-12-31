@@ -14,6 +14,6 @@ An agent account works the board as the skill says, as itself: the command is si
 - **It does not wait, and does not finish around a decision or a person's word.**
   It raises the decision and goes on with other work, without waiting for the answer at all.
   The run that asked stays open, since the console ends no run that waits for an answer.
-  The wake that brings the answer names the decision; the account then goes on with that run, naming it (`--run <id>`), and finishes the task at the end its body describes (the skill's phase 7).
+  The wake that brings the answer names the decision; the account then goes on with that run, naming its task where others are open (`--task <number>`), and finishes the task at the end its body describes (the skill's phase 7).
   After a round of work a person shapes as it goes, it reports, answers them where they asked for the round, and goes on with other work until their next word wakes it; that run waits for no answer, and the board ends it after twelve hours of silence ([a-take.md](a-take.md)).
   Stuck, waiting for what does not come or going round with another agent, it tells its manager, at the messenger or as a comment on the task, instead of going on.

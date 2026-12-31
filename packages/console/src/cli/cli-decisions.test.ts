@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MAX_OPTION_LABEL_LENGTH, MAX_QUESTION_LENGTH } from "../limits.js";
+import { aRunBrief, idOf } from "../testing/fixtures.js";
 import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
 import {
   ANSWERED,
   BOB,
+  COMMENT,
   DECISION,
   ME,
   PERSON,
@@ -65,10 +67,9 @@ describe("the console command", () => {
     });
     // Raised, and nothing asked of the console after: nobody waits sixty seconds where nobody sits.
     expect(calls.map((call) => call.key)).toEqual([OPEN_RUNS, `POST ${IN}/decisions`]);
-    expect(h.out()).toContain(`Decision ${DECISION.id} raised on run ${RUN.id}`);
-    expect(h.out()).toContain(`decision id: ${DECISION.id}`);
+    expect(h.out()).toContain(`Asked alice, on your run on #7: decision ${DECISION.id}\n`);
     expect(h.out()).toContain(
-      `The answer wakes you: go on with other work meanwhile, and with this run when it comes (--run ${RUN.id}). The run stays open while the decision waits.`,
+      `The answer wakes you: go on with other work meanwhile, and with #7 when it comes. The run stays open while the decision waits.`,
     );
     expect(h.out()).not.toContain("Keep waiting with");
     expect(h.out()).not.toContain("--wait 100");
@@ -113,7 +114,7 @@ describe("the console command", () => {
         ]),
       ),
     };
-    const words = `The answer wakes you: go on with other work meanwhile, and with this run when it comes (--run ${RUN.id}). The run stays open while the decision waits.`;
+    const words = `The answer wakes you: go on with other work meanwhile, and with #7 when it comes. The run stays open while the decision waits.`;
     // A wait of five seconds, on a clock that passes them: the console is asked once and has no answer.
     let clock = 0;
     const waited = fakeConsole(table);
@@ -180,7 +181,7 @@ describe("the console command", () => {
       exit: EXIT.waiting,
     });
     expect(account.out()).toBe(
-      `Decision ${DECISION.id} still waits for a person. The answer wakes you: go on with other work meanwhile, and with its run when it comes (--run ${RUN.id}). The run stays open while the decision waits.\n`,
+      `Decision ${DECISION.id} still waits for a person. The answer wakes you: go on with other work meanwhile, and with #7 when it comes. The run stays open while the decision waits.\n`,
     );
     // A decision raised about a task with no run (ADR-0255) names no run that waits.
     const about = await fakeConsole({
@@ -242,6 +243,9 @@ describe("the console command", () => {
     const about = { ...DECISION, run: null, decider: bob, deciders: [bob] };
     const table = {
       [`GET ${IN}/tasks/7`]: { body: up },
+      [OPEN_RUNS]: pageOf({ ...RUN, taskId: idOf(17), taskNumber: 17 }),
+      "GET /api/v1/me": { body: ME },
+      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: pageOf(),
       "GET /api/v1/people?login=bob": peopleOf(bob),
       [`POST ${IN}/decisions`]: { status: 201, body: about },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: {
@@ -251,9 +255,12 @@ describe("the console command", () => {
     const ask = ["ask", "Which?", "--option", "a", "--option", "b", "--to", "bob", "--task", "7"];
     const { calls, cli } = fakeConsole(table);
     const h = await cli(ask);
-    // No run is looked for: the task is read for its id, and the decision is about it alone.
+    // No run of the asker is open on it: the decision is about the task alone.
     expect(calls.map((call) => call.key)).toEqual([
       `GET ${IN}/tasks/7`,
+      OPEN_RUNS,
+      "GET /api/v1/me",
+      `GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`,
       "GET /api/v1/people?login=bob",
       `POST ${IN}/decisions`,
       `GET ${IN}/decisions/${DECISION.id}?wait=50`,
@@ -264,14 +271,12 @@ describe("the console command", () => {
       taskId: TASK.id,
       deciderIds: [bob.id],
     });
-    expect(h.out().split("\n").slice(0, 5)).toEqual([
-      `Decision ${DECISION.id} raised about task #7; it waits for bob, and no run waits with it.`,
-      `decision id: ${DECISION.id}`,
+    expect(h.out().split("\n").slice(0, 4)).toEqual([
+      `Asked bob, about #7: decision ${DECISION.id}`,
       `page: ${ORIGIN}/projects/web/decisions/${DECISION.id}`,
-      "  1) Keep it",
-      "  2) Change it",
+      `Answered: 2) Change it, by bob at ${WHEN_SAID}`,
+      "Note: Carefully.",
     ]);
-    expect(h.out()).toContain("Answered: 2) Change it, by bob");
     // An agent account is told what the answer wakes it for: the verdict, where the task is up
     // for review, which it stays while the decision waits.
     const mira = { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" };
@@ -317,12 +322,9 @@ describe("the console command", () => {
       `Decision ${DECISION.id} still waits for a person. Keep waiting with: console decision ${DECISION.id} --wait 100, as often as needed.`,
     );
     expect(attended.out()).not.toContain("the run waits");
-    // A run and a task are two ways to ask, and one is said: nothing is sent.
+    // A run is named by its task or by its id, and one of them is said: nothing is sent.
     const both = fakeConsole(table);
-    await both.refuses(
-      [...ask, "--run", RUN.id],
-      "--run asks from a run of yours, which then waits",
-    );
+    await both.refuses([...ask, "--run", RUN.id], "Say one of --task and --run");
     expect(both.calls).toEqual([]);
   });
 
@@ -336,7 +338,7 @@ describe("the console command", () => {
       exit: EXIT.failed,
     });
     expect(h.err()).toBe(
-      "run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>; or ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>\n",
+      "run.none: no run of yours is open in this project. Take a task first: console take <number>; or ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>\n",
     );
     // Another command on a run is told nothing of it.
     const report = await none.cli("report x", { exit: EXIT.failed });
@@ -355,8 +357,9 @@ describe("the console command", () => {
       options: [{ label: "Keep it" }, { label: "Change it" }],
       runId: RUN.id,
     });
-    expect(h.out()).toContain(`Decision ${DECISION.id} raised on run ${RUN.id}`);
-    expect(h.out()).toContain("  2) Change it");
+    expect(h.out()).toContain(`Asked alice, on your run on #7: decision ${DECISION.id}\n`);
+    // Its options are what whoever asked has just written, and are not said back.
+    expect(h.out()).not.toContain("  2) Change it");
     expect(h.out()).toContain("Answered: 2) Change it, by bob");
     expect(h.out()).toContain("Note: Carefully.");
 
@@ -397,7 +400,7 @@ describe("the console command", () => {
       runId: RUN.id,
       deciderIds: [BOB.id],
     });
-    expect(a.out()).toContain(`the run waits for ${BOB.login}.`);
+    expect(a.out()).toContain(`Asked ${BOB.login}, on your run on #${TASK.number}: decision `);
     // Several people (ADR-0057): --to given again, the ids sent together, the first of them as before.
     const CAROL = {
       ...BOB,
@@ -424,7 +427,7 @@ describe("the console command", () => {
       runId: RUN.id,
       deciderIds: [BOB.id, CAROL.id],
     });
-    expect(both.out()).toContain("the run waits for bob, carol.");
+    expect(both.out()).toContain("Asked bob, carol, on your run on #7: decision ");
     await addressed.refuses(
       "ask Which? --option a --option b --to none",
       "Say whom the decision is for: --to",
@@ -464,7 +467,9 @@ describe("the console command", () => {
     const parts = (form as FormData).getAll("file");
     expect(parts.map((part) => (part as File).name)).toEqual(["a.png"]);
     expect(parts.map((part) => (part as File).type)).toEqual(["image/png"]);
-    expect(h.out()).toContain(`Decision ${DECISION.id} raised on run ${RUN.id}, with 1 file;`);
+    expect(h.out()).toContain(
+      `Asked alice, with 1 file, on your run on #7: decision ${DECISION.id}\n`,
+    );
     // The decision read back names each file with the command that reads it.
     const read = await cli(`decision ${DECISION.id}`, io);
     expect(read.out()).toContain(`file: a.png (4 bytes, image/png): console file ${file.id}`);
@@ -594,7 +599,7 @@ describe("the console command", () => {
       runId: RUN.id,
       cost: "40 dollars a month",
     });
-    expect(h.out()).toContain("waits for bob.");
+    expect(h.out()).toContain("Asked bob, on your run on #7: decision ");
     expect(h.err()).toBe("");
     const read = await cli(`decision ${DECISION.id}`);
     expect(read.out()).toContain("\ncost: 40 dollars a month\n");
@@ -750,6 +755,118 @@ describe("the console command", () => {
     await refuses(`file ${TASK.id} --decision ${DECISION.id}`, "file.not_found", {
       exit: EXIT.failed,
     });
+  });
+
+  it("reads a file of a task by its name, the newest of that name, as a comment prints it", async () => {
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const file = (nth: number, name: string) => ({
+      id: idOf(nth),
+      file: { name, size: 4, contentType: "image/png", sha256: "ab".repeat(32) },
+    });
+    const image = fileOf(bytes, "image/png", 'attachment; filename="look.png"');
+    const ONE = { kind: "file", url: null, label: null };
+    const LATER = "2026-10-09T11:00:00.000Z";
+    const { calls, cli, refuses } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`GET ${IN}/tasks/${TASK.id}/follow`]: { body: { on: true, usual: true, all: false } },
+      [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
+      [`GET ${IN}/tasks/${TASK.id}/comments`]: {
+        body: {
+          items: [
+            { ...COMMENT, files: [file(81, "look.png")] },
+            {
+              ...COMMENT,
+              id: idOf(61),
+              files: [file(82, "look.png"), file(83, "a & b.png"), file(88, "draft.md")],
+            },
+          ],
+        },
+      },
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf({
+        ...aRunBrief({ id: idOf(20), person: PERSON }),
+        artifacts: [
+          { ...file(84, "notes.md"), ...ONE, createdAt: WHEN },
+          { ...file(85, "notes.md"), ...ONE, createdAt: LATER },
+          // As a Mac writes it: each syllable in its parts.
+          { ...file(86, "회의록.md".normalize("NFD")), ...ONE, createdAt: LATER },
+          { ...file(87, "draft.md"), ...ONE, createdAt: LATER },
+        ],
+      }),
+      ...Object.fromEntries([82, 85, 86, 87].map((nth) => [`GET ${IN}/files/${idOf(nth)}`, image])),
+    });
+    // The name is printed where it means that file: not for an older one of the same name, nor
+    // where a shell would read it as more than one word, which is another member's to write.
+    const task = (await cli("task 7 --comments all")).out();
+    expect(task).toContain(`file look.png (4 bytes): console file ${idOf(81)}\n`);
+    expect(task).toContain("file look.png (4 bytes): console file 7 look.png\n");
+    expect(task).toContain(`file a & b.png (4 bytes): console file ${idOf(83)}\n`);
+    // Nor where a run handed in a newer one of that name, whether or not the runs are printed.
+    const byId = `file draft.md (4 bytes): console file ${idOf(88)}\n`;
+    expect(task).toContain(byId);
+    expect((await cli("task 7")).out()).toContain(byId);
+    const { written, writeBytes } = memoryFiles();
+    const asked = async (line: string | readonly string[]) => {
+      calls.length = 0;
+      const said = await cli(line, { writeBytes });
+      return { read: calls.at(-1)?.key, err: said.err() };
+    };
+    // The newest of the name, wherever it was put, with the others named: a thing is handed in
+    // again under the name it had, and an older one judged in its place is the wrong one.
+    const draft = await asked("file 7 draft.md");
+    expect(draft.read).toBe(`GET ${IN}/files/${idOf(87)}`);
+    expect(draft.err).toBe(
+      `2 files on #7 are called draft.md. This is the newest, handed in by alice, 2026-10-09 11:00Z; before it:\n  console file ${idOf(88)}  in a comment of bob, ${WHEN_SAID}\n`,
+    );
+    const look = await asked("file 7 look.png");
+    expect(look.read).toBe(`GET ${IN}/files/${idOf(82)}`);
+    expect(look.err).toContain(`  console file ${idOf(81)}  in a comment of bob, `);
+    // Of what was handed in twice the newest too.
+    const notes = await asked("file 7 notes.md --out it.md");
+    expect(notes.read).toBe(`GET ${IN}/files/${idOf(85)}`);
+    expect(notes.err).toContain(`  console file ${idOf(84)}  handed in by alice, `);
+    // Typed as people type it, a name kept in parts is that name; and one of a kind says nothing.
+    const korean = await asked(["file", "7", "회의록.md".normalize("NFC")]);
+    expect(korean).toEqual({ read: `GET ${IN}/files/${idOf(86)}`, err: "" });
+    expect(written.map((one) => one.path)).toContain("it.md");
+    await refuses(
+      "file 7 other.png",
+      "file.not_found: no file called other.png is on #7. It has: ",
+      { exit: EXIT.failed },
+    );
+    await refuses("file 7 look.png more", "Say which file: console file <id>");
+    await refuses(`file 7 look.png --decision ${DECISION.id}`, "Say which file");
+  });
+
+  it("names the five latest of the older files of a name, and counts the rest", async () => {
+    const one = (nth: number) => ({
+      ...COMMENT,
+      id: idOf(40 + nth),
+      createdAt: `2026-10-09T0${nth}:00:00.000Z`,
+      files: [
+        {
+          id: idOf(90 + nth),
+          file: { name: "look.png", size: 4, contentType: "image/png", sha256: "ab".repeat(32) },
+        },
+      ],
+    });
+    const { cli } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`GET ${IN}/tasks/${TASK.id}/comments`]: {
+        body: { items: [1, 2, 3, 4, 5, 6, 7, 8].map(one) },
+      },
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(),
+      [`GET ${IN}/files/${idOf(98)}`]: fileOf(
+        new Uint8Array([1, 2, 3, 4]),
+        "image/png",
+        'attachment; filename="look.png"',
+      ),
+    });
+    const { writeBytes } = memoryFiles();
+    const lines = (await cli("file 7 look.png", { writeBytes })).err().trimEnd().split("\n");
+    expect(lines.slice(1).map((line) => line.trim().split("  ")[0])).toEqual([
+      ...[97, 96, 95, 94, 93].map((nth) => `console file ${idOf(nth)}`),
+      "and 2 older",
+    ]);
   });
 
   it("writes what followed a decision, and reads the record", async () => {

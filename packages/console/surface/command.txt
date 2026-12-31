@@ -60,6 +60,7 @@ console abandon
 console abandon --file
 console abandon --run
 console abandon --summary
+console abandon --task
 console agent <handle|me>
 console agent <handle|me> --account
 console agent <handle|me> --avatar
@@ -164,6 +165,7 @@ console agent wake me --every
 console agent wake me --file
 console agent wake me --in
 console agent wake me --key
+console agent wake me --list
 console agent wake me --on
 console agents
 console answer <id>
@@ -206,6 +208,7 @@ console decisions --mine
 console decisions --offset
 console decisions --open
 console decisions --raised
+console decisions --task
 console desk
 console desk --web
 console desk check
@@ -228,14 +231,19 @@ console fail
 console fail --file
 console fail --run
 console fail --summary
+console fail --task
 console file <id>
 console file <id> --decision
 console file <id> --out
 console file <id> --preview
+console file <task number> <name>
+console file <task number> <name> --out
+console file <task number> <name> --preview
 console finish
 console finish --file
 console finish --run
 console finish --summary
+console finish --task
 console goal <id>
 console goal edit <id>
 console goal edit <id> --body
@@ -261,6 +269,7 @@ console goals --state
 console hand-in <https url | file path>
 console hand-in <https url | file path> --label
 console hand-in <https url | file path> --run
+console hand-in <https url | file path> --task
 console login
 console login --agent
 console login --default
@@ -313,6 +322,7 @@ console plugin <key>
 console plugin <key> <command>
 console plugin <key> <command> --file
 console plugin <key> <command> --run
+console plugin <key> <command> --task
 console plugin <key> capabilities
 console plugin <key> capabilities --consent
 console plugin <key> close-notice <notice>
@@ -397,13 +407,10 @@ console project pack-token <key> --stdin
 console project restore <key>
 console projects
 console projects --archived
-console report
-console report -
-console report - --run
-console report --file
-console report --run
 console report <markdown>
+console report <markdown> --file
 console report <markdown> --run
+console report <markdown> --task
 console rules
 console rules write
 console rules write --base
@@ -479,6 +486,7 @@ console take <number|id> --over
 console take <number|id> --rules
 console task <number|id>
 console task <number|id> --brief
+console task <number|id> --comments
 console task archive
 console task archive --goal
 console task archive <number|id>
@@ -518,6 +526,7 @@ console task pass <number|id>
 console task pass <number|id> --file
 console task restore <number|id>
 console tasks
+console tasks --all
 console tasks --archived
 console tasks --category
 console tasks --due

@@ -24,7 +24,7 @@ what is news, a task of yours moved, changed or passed its review, begins no tur
 
 A comment wakes you on a task that is yours, and on any task where it names you (`names you`, [ADR-0338](/docs/adr/decisions-and-notifications.md)): then it is your word that is asked for.
 Its wake carries the comment ([ADR-0166](/docs/adr/messenger.md)): the console's own lines under your session's mark, and what the member wrote in a block, as their words, whom the header names.
-A long one is cut, and the first line says so; `console task <number> --project <key>` reads it whole, with the rest of what was said on the task.
+A long one is cut, and the first line says so; `console task <number> --comments 1 --project <key>` reads it whole, and a larger number what was said before it.
 
 ## Coming back to something
 

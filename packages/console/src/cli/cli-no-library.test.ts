@@ -35,6 +35,8 @@ describe("the command where the library of a pack's reads does not load (ADR-017
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT] } },
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(),
+      [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
       [OPEN_RUNS]: pageOf(RUN),
       "POST /api/v1/agents/mira/invitation": {
         status: 201,
@@ -55,9 +57,9 @@ describe("the command where the library of a pack's reads does not load (ADR-017
     // asked for: they are mocked away here, and the line is whole.
     const took = harness({ fetch, env: UNBOUND });
     expect(await withoutTheLibrary(["take", "7", "--project", "web"], took.io)).toBe(EXIT.ok);
-    expect(took.out()).toContain(`Run ${RUN.id} began on #7 Fix the parser`);
+    expect(took.out()).toContain("Your run on #7 began");
     expect(took.out()).toContain(
-      "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
+      "\nBegin with the job's skill: console skill <path> --project web where the task names one, else the one for this kind of job, where console skills --kinds --project web says the pack has any. Where none fits, go on.\n",
     );
     expect(took.err()).toBe("");
     // Where a word of it has no spelling every shell takes, each command names the flag it wants
@@ -71,7 +73,7 @@ describe("the command where the library of a pack's reads does not load (ADR-017
       EXIT.ok,
     );
     expect(unspelled.out()).toContain(
-      "\nFirst, the job's skill: console skill <path> (with --account as this command was given, quoted for your shell) for the one the task names; else console skills --kinds (with --account as this command was given, quoted for your shell) says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
+      "\nBegin with the job's skill: console skill <path> (with --account as this command was given, quoted for your shell) where the task names one, else the one for this kind of job, where console skills --kinds (with --account as this command was given, quoted for your shell) says the pack has any. Where none fits, go on.\n",
     );
     // The invitation is made and its line written: said, with the file as a word of a line.
     const invited = harness({

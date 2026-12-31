@@ -137,6 +137,7 @@ import {
 import { jobsKeptFile, jobsKeptOf } from "../runner/jobs.js";
 import { keptBy } from "../runner/kept.js";
 import { deskName, quotedLines, sizeOf } from "../runner/message.js";
+import { MESSAGES_UNLESS_SAID } from "../runner/messenger-words.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import { ownReader } from "../runner/own.js";
@@ -261,6 +262,7 @@ import {
 import { documentationLine } from "./documentation.js";
 import {
   calledOf,
+  dayInWorkspace,
   deciderLogins,
   formatAgent,
   formatAgentLine,
@@ -284,7 +286,6 @@ import {
   formatMore,
   formatNotificationSettings,
   formatNotifications,
-  formatOptions,
   formatOutside,
   formatOutsiderErased,
   formatOutsiderSoFar,
@@ -320,6 +321,7 @@ import {
   formatTask,
   formatTaskBrief,
   formatTaskChanged,
+  formatTaskComments,
   formatTaskFollow,
   formatTaskLine,
   formatTaskNumbered,
@@ -335,6 +337,8 @@ import {
   formatWorkspaceUsage,
   formatWriterLine,
   gathersWhere,
+  type HandedIn,
+  handedInBy,
   type KeeperCalled,
   localized,
   moment,
@@ -345,6 +349,7 @@ import {
   rulesMark,
   setMomentHere,
   setMomentZone,
+  type TaskNeighbours,
   UNCALLED_AT_MOST,
   WORKSPACE_PUBLIC,
 } from "./format.js";
@@ -353,6 +358,7 @@ import {
   formTyped,
   held,
   helpFor,
+  MEANT_BY,
   nearestCommands,
   ownSkillPath,
   usage,
@@ -669,19 +675,26 @@ function dashedNumbers(args: readonly string[], options: OptionSpec): string[] {
 }
 
 /** The options that name the one thing a command is about: with nothing after one, it names none. */
-const NAMING: readonly string[] = ["run", "project", "url", "account"];
+const NAMING: readonly string[] = ["run", "task", "project", "url", "account"];
 
-function parse(args: readonly string[], options: OptionSpec, allowPositionals = true) {
-  const parsed = parsedOf(args, options, allowPositionals);
-  // `--run "$RUN"` with a variable that is empty: asked of the console, it was an address of
-  // nothing, and the answer said only that nothing is there.
+/**
+ * Refuses an option that names one thing and was given nothing, `--run "$RUN"` with a variable
+ * that is empty: asked of the console, it was an address of nothing, and the answer said only
+ * that nothing is there.
+ */
+function nothingNamed(values: Readonly<Record<string, unknown>>): void {
   const empty = NAMING.find((name) => {
-    const value = parsed.values[name];
+    const value = values[name];
     return typeof value === "string" && value.trim() === "";
   });
   if (empty !== undefined) {
     throw misuse(`--${empty} was given nothing: say which after it, or leave it out.`);
   }
+}
+
+function parse(args: readonly string[], options: OptionSpec, allowPositionals = true) {
+  const parsed = parsedOf(args, options, allowPositionals);
+  nothingNamed(parsed.values);
   return parsed;
 }
 
@@ -899,8 +912,26 @@ function sourceWords(source: ProjectSource): string {
   }
 }
 
-const noProject = (): string =>
-  `Say which project: --project <key>, CONSOLE_PROJECT in the environment, or ${lineToRun("console use <key>")} once in this directory. ${lineToRun("console projects")} lists the projects you may work in.`;
+/** How many projects are named to whoever named none. */
+const PROJECTS_NAMED_AT_MOST = 12;
+
+/**
+ * What a command in a project says where none was named: the projects there are to name, since
+ * a list asked for next is one more request, and the line that names one for every command here.
+ * Where the console does not say them, the line that asks it.
+ */
+async function noProject(client: ConsoleClient): Promise<string> {
+  // Whatever kept the console from saying them, the command's own refusal is what is told.
+  const projects = await client.projects().catch(() => undefined);
+  const keys = projects?.items.map((one) => one.key) ?? [];
+  const named = keys.slice(0, PROJECTS_NAMED_AT_MOST).join(", ");
+  const more = keys.length - PROJECTS_NAMED_AT_MOST;
+  const list =
+    keys.length === 0
+      ? `<key>, one that ${lineToRun("console projects")} lists.`
+      : `<key>: ${named}${more > 0 ? ` and ${more} more (${lineToRun("console projects")})` : ""}.`;
+  return `Say which project, --project ${list} For every command in this folder: ${lineToRun("console use <key>")}.`;
+}
 
 /** What the command keeps, or nothing; a file that cannot be read stops the command, and is never written over. */
 async function loadCredentials(io: CliIo): Promise<Credentials | undefined> {
@@ -1026,7 +1057,7 @@ async function open(io: CliIo, values: Values): Promise<Session> {
     async project() {
       const named = projectNamed();
       if (named === undefined) {
-        throw failed(noProject());
+        throw failed(await noProject(client));
       }
       // A key typed on the command is in front of whoever typed it; one the directory or the
       // environment named is not, and is said with the refusal.
@@ -1085,7 +1116,80 @@ function answer(io: CliIo, session: Session, value: unknown, words: () => string
   io.stdout(session.json ? `${JSON.stringify(value, null, 2)}\n` : `${words()}\n`);
 }
 
-/** The run a command on a run means: the one named, else the one open run of this token in the project. */
+/** An id as the console gives one. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A task as typed, without the mark every answer prints its number under: `#4` is 4. */
+const unmarked = (ref: string): string => ref.trim().replace(/^#(?=\d+$)/, "");
+
+/** A task of the project, as it was typed. */
+const taskTyped = (project: ProjectClient, ref: string): Promise<RestTask> =>
+  project.task(unmarked(ref));
+
+/** The task `--task` names, by its number or its id; what is neither is refused before the console is asked, with nothing advised of it. */
+function taskNamed(values: Values): string | undefined {
+  const given = text(values, "task");
+  if (given === undefined) {
+    return undefined;
+  }
+  const ref = unmarked(given);
+  if (/^\d{1,9}$/.test(ref) && Number(ref) > 0) {
+    return String(Number(ref));
+  }
+  if (!ID.test(ref)) {
+    throw misuse(
+      `Not a task: ${given}. --task takes its number, as ${lineToRun("console tasks")} prints it, or its id.`,
+    );
+  }
+  return ref.toLowerCase();
+}
+
+/** A task as the command was given it, by its number or its id. */
+const taskGiven = (ref: string): string => (/^[0-9]+$/.test(ref) ? `#${ref}` : `the task ${ref}`);
+
+/** Words with commas between them, and `or` before the last. */
+const oneOf = (words: readonly string[]): string =>
+  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
+
+/** The runs on a task named by its number or its id, among some that were read. */
+const runsOn = (runs: readonly RestRunBrief[], ref: string): readonly RestRunBrief[] =>
+  runs.filter((run) => String(run.taskNumber) === ref || run.taskId === ref);
+
+/** That several open runs may be meant, with what says which: each one's task, or, where they are on one task, each one's id. */
+function severalRuns(runs: readonly RestRunBrief[]): CliExit {
+  const tasks = [...new Set(runs.map((run) => run.taskNumber))].sort((a, b) => a - b);
+  return failed(
+    tasks.length > 1
+      ? `run.ambiguous: runs of yours are open on ${tasks.map((number) => `#${number}`).join(", ")}. Say which task: ${oneOf(tasks.map((number) => `--task ${number}`))}.`
+      : [
+          `run.ambiguous: ${runs.length} runs of yours are open on #${tasks[0]}. Say which:`,
+          ...runs.map(
+            (run) =>
+              `  --run ${run.id}  begun ${moment(run.startedAt)}, ${run.reportCount} report${run.reportCount === 1 ? "" : "s"}, last heard ${moment(run.lastHeardAt)}`,
+          ),
+        ].join("\n"),
+  );
+}
+
+/** The options that say which run a command is on, which every command on a run takes. */
+const RUN_OPTIONS: OptionSpec = { run: { type: "string" }, task: { type: "string" } };
+
+/** What a command names its run by: its id (`--run`), its task (`--task`), or neither; never both. */
+function runNamed(values: Values): { given: string | undefined; ref: string | undefined } {
+  const given = text(values, "run");
+  const ref = taskNamed(values);
+  if (given !== undefined && ref !== undefined) {
+    throw misuse(
+      "Say one of --task and --run: --task <number|id> is your open run on that task, --run <id> a run by its id",
+    );
+  }
+  return { given, ref };
+}
+
+/**
+ * The run a command on a run means: the one named by its id (`--run`), the one open run of this
+ * token on the task named (`--task`), else its one open run in the project.
+ */
 async function currentRun(
   session: Session,
   project: ProjectClient,
@@ -1093,13 +1197,14 @@ async function currentRun(
   /** What the command does with no run at all, where it has such a form: said after the refusal. */
   otherwise = "",
 ): Promise<string> {
-  const given = text(values, "run");
+  const { given, ref } = runNamed(values);
   if (given !== undefined) {
     return given;
   }
   // The brief form: a command on a run asks which run is open every time, and needs no report
   // of it, where a long run has many.
-  const { items } = await project.runBriefs({ open: true, mine: true });
+  const { items: open_ } = await project.runBriefs({ open: true, mine: true });
+  const items = ref === undefined ? open_ : runsOn(open_, ref);
   const [only] = items;
   if (only !== undefined && items.length === 1) {
     return only.id;
@@ -1109,24 +1214,45 @@ async function currentRun(
     // person's agents, or before the command was signed in again, is open all the same, and
     // goes on by its id. It is named before any word of taking, since a take of its task with
     // --over would end it, a run that waits for a decision included.
-    const theirs = await openRunsOfThePerson(session, project);
+    const others = await openRunsOfThePerson(session, project);
+    const theirs = ref === undefined ? others : runsOn(others, ref);
+    const where = ref === undefined ? "in this project" : `on ${taskGiven(ref)}`;
     if (theirs.length > 0) {
-      const one = theirs.length === 1;
+      throw begunElsewhere(theirs, where, otherwise);
+    }
+    const over = ref === undefined ? undefined : await lastRunOn(project, ref);
+    if (over !== undefined) {
       throw failed(
-        [
-          `run.none: no run begun through this agent is open in this project; ${theirs.length} of yours begun through another agent, or before a new sign-in, ${one ? "is" : "are"} open:`,
-          ...theirs.map((run) => `  ${formatRunLine(run)}`),
-          `Go on with ${one ? "it" : "one of them"}: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.${otherwise === "" ? "" : ` Or${otherwise}`}`,
-        ].join("\n"),
+        `run.over: your run on #${over.taskNumber} is over: ${over.status} at ${moment(over.endedAt ?? over.lastHeardAt)}. What is to be added to the task now is a comment: ${lineToRun(`console comment ${over.taskNumber} "<markdown>"`)}. To work on it again begins another run: ${lineToRun(`console take ${over.taskNumber}`)}`,
       );
     }
     throw failed(
-      `run.none: no run of yours is open in this project. Take a task first: ${lineToRun("console take <number>")}; or name a run: --run <id>${otherwise === "" ? "" : `; or${otherwise}`}`,
+      `run.none: no run of yours is open ${where}. Take ${ref === undefined ? "a task" : "it"} first: ${lineToRun(`console take ${ref ?? "<number>"}`)}${open_.length === 0 ? "" : `. Yours are open on ${open_.map((run) => `#${run.taskNumber}`).join(", ")}`}${otherwise === "" ? "" : `; or${otherwise}`}`,
     );
   }
-  throw failed(
-    `run.ambiguous: several runs of yours are open in this project; say which with --run <id>:\n${items.map((run) => `  ${formatRunLine(run)}`).join("\n")}`,
+  throw severalRuns(items);
+}
+
+/** That a run of the asker's is open and was begun through another agent of theirs, or before a new sign-in: which, and how to go on with it. */
+function begunElsewhere(theirs: readonly RestRunBrief[], where: string, otherwise = ""): CliExit {
+  const one = theirs.length === 1;
+  return failed(
+    [
+      `run.none: no run begun through this agent is open ${where}; ${theirs.length} of yours begun through another agent, or before a new sign-in, ${one ? "is" : "are"} open:`,
+      ...theirs.map((run) => `  ${formatRunLine(run)}`),
+      `Go on with ${one ? "it" : "one of them"}: add --run <id> to the command. A run is its person's, whichever of their agents began it; a take of its task ends it only with --over.${otherwise === "" ? "" : ` Or${otherwise}`}`,
+    ].join("\n"),
   );
+}
+
+/**
+ * The latest run of this token on a task, where it is over: what a command that is said again
+ * after its answer was lost meant. A task that is not there is refused as one is anywhere.
+ */
+async function lastRunOn(project: ProjectClient, ref: string): Promise<RestRunBrief | undefined> {
+  const { id } = await project.task(ref);
+  const { items } = await project.runBriefs({ task: id, mine: true, limit: 1 });
+  return items[0]?.endedAt == null ? undefined : items[0];
 }
 
 /**
@@ -1217,8 +1343,8 @@ function goalStateOf(value: string | undefined): GoalState | undefined {
   return found;
 }
 
-/** Today by this machine's clock, as a day. */
-const todayOf = (io: CliIo): string => dayOfDate(new Date(io.now()));
+/** Today, as a day: by the workspace's clock, as every moment is printed, where the login kept its zone; else by this machine's. */
+const todayOf = (io: CliIo): string => dayInWorkspace(io.now()) ?? dayOfDate(new Date(io.now()));
 
 /**
  * A day as a flag takes one: `2026-10-24`, `today`, `tomorrow`, or `+<n>` days from today; and
@@ -2113,7 +2239,7 @@ async function rememberZone(io: CliIo, session: Session, zone: string | undefine
  * an agent given work in chat reads nothing else before it begins.
  */
 const workedByTaking = (): string =>
-  `A task is worked by taking it, nothing read first: ${lineToRun("console take <number>")} begins your run and prints the task, the board's rules and a run's commands. Work with no task: ${lineToRun('console task new "<title>" --take')}.`;
+  `A task is worked by taking it, nothing read first: ${lineToRun("console take <number>")} prints the task, the rules and a run's commands. Work with no task: ${lineToRun('console task new "<title>" --take')}.`;
 
 const whoami: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
@@ -2191,9 +2317,15 @@ const whoami: Command = async (args, io) => {
         // account's desk names none, and the command's help sends an agent here for where the
         // skill is. The skill's path stands last, with nothing after it, to be copied as it is.
         io.skillsDir === undefined
-          ? `${workedByTaking()} The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.`
-          : `${workedByTaking()} The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: ${ownSkillPath(io.skillsDir)}`,
-        `This command is ${io.version ?? "of a version it does not know"}${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}; ${consoleWords}.`,
+          ? `${workedByTaking()} For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.`
+          : `${workedByTaking()} For what a take leaves unsaid, the skill working-the-board: ${ownSkillPath(io.skillsDir)}`,
+        // Of one version there is nothing to say but that; how the command is installed is what
+        // an update needs, and `--json` has it.
+        ...(io.version !== undefined && io.version === me.console.version
+          ? [`The console and this command are ${io.version}.`]
+          : [
+              `This command is ${io.version ?? "of a version it does not know"}${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}; ${consoleWords}.`,
+            ]),
         ...(verdict === "behind"
           ? [`A newer command exists. Update it: ${updateWords(io, me.console.version)}`]
           : verdict === "ahead"
@@ -2321,6 +2453,7 @@ const tasks: Command = async (args, io) => {
   const parsed = parse(args, {
     state: { type: "string" },
     open: { type: "boolean" },
+    all: { type: "boolean" },
     mine: { type: "boolean" },
     unassigned: { type: "boolean" },
     category: { type: "string" },
@@ -2339,8 +2472,20 @@ const tasks: Command = async (args, io) => {
       "Say one: --mine for the tasks you work on, or --unassigned for those nobody works on",
     );
   }
+  if (on(values, "open") && on(values, "all")) {
+    throw misuse("Say one: the open ones are listed as it is, and --all lists every one");
+  }
   const page = pageOf(values);
   const session = await open(io, values);
+  // One's own tasks where no project is named are those of every project, which is one's plate:
+  // what was asked is answered, and nothing narrower, whose words the plate does not take.
+  // --json is a listing of a project's, and nothing else is given for it.
+  const narrows = Object.keys(values).some(
+    (name) => !["mine", "open", "url", "account"].includes(name),
+  );
+  if (on(values, "mine") && !narrows && session.projectNamed() === undefined) {
+    return await ownPlate(io, session);
+  }
   const project = await session.project();
   // What is due: a day, or the words for the usual windows; overdue keeps only the open ones.
   const due = text(values, "due");
@@ -2354,9 +2499,18 @@ const tasks: Command = async (args, io) => {
           ? await endOfWeek(io, session, today)
           : (dayOf(io, due) ?? undefined);
   const worker = on(values, "mine") ? ((await personIdOf(session, "me")) ?? undefined) : undefined;
+  // The open ones, unless what was asked says otherwise: a board fills with what is done, which
+  // whoever asks for the tasks does not mean. A search looks through all, since whether a thing
+  // was done is what one is asked for, and the ones put away are done or dropped.
+  const openUnlessSaid =
+    state === undefined &&
+    search === undefined &&
+    !on(values, "all") &&
+    !on(values, "open") &&
+    !on(values, "archived");
   const filter = {
     ...(state === undefined ? {} : { state }),
-    ...(on(values, "open") || due === "overdue" ? { open: true } : {}),
+    ...(openUnlessSaid || on(values, "open") || due === "overdue" ? { open: true } : {}),
     ...(worker === undefined ? {} : { worker }),
     ...(on(values, "unassigned") ? { unassigned: true } : {}),
     ...(text(values, "category") === undefined ? {} : { category: text(values, "category") }),
@@ -2372,9 +2526,13 @@ const tasks: Command = async (args, io) => {
   // A search that finds nothing says how it looked: every word must be in a title, so three
   // words find nothing where one of them finds the task, and an agent that read "No tasks."
   // wrote the same work a second time.
+  // What was left out is said, and the line that lists it: another flag of the command at hand.
+  const left = openUnlessSaid && due !== "overdue" ? "--all lists those done or dropped too." : "";
   const none =
     search === undefined
-      ? "No tasks."
+      ? left === ""
+        ? "No tasks."
+        : `No open tasks. ${left}`
       : /\s/.test(search.trim())
         ? `No tasks: no title holds every word of "${search.trim()}". Fewer words find more: one word of the thing's name, in the language the board is written in.`
         : `No tasks: no title holds "${search.trim()}".`;
@@ -2382,24 +2540,35 @@ const tasks: Command = async (args, io) => {
     found.items.length === 0
       ? none
       : found.items.map(formatTaskLine).join("\n") +
-        formatMore(found.more, page.limit, page.offset),
+        formatMore(found.more, page.limit, page.offset) +
+        (left === "" ? "" : `\nOnly the open ones: ${left}`),
   );
   return EXIT.ok;
 };
+
+/** Prints what is on the plate of whoever the command acts as, across their projects. */
+async function ownPlate(io: CliIo, session: Session): Promise<number> {
+  const found = await session.client.work();
+  // Whose the plate is, for `your` and for whoever else judges: a login says it, and of a token
+  // of the environment the console does.
+  const login = session.json
+    ? undefined
+    : (session.account ?? (await answeredOrNothing(session.client.me()))?.person?.login);
+  answer(io, session, found, () => formatWork(found, { today: todayOf(io), login }));
+  return EXIT.ok;
+}
 
 const work: Command = async (args, io) => {
   const { values } = parse(args, { person: { type: "string" } }, false);
   const session = await open(io, values);
   const login = text(values, "person");
   if (login === undefined) {
-    const found = await session.client.work();
-    answer(io, session, found, () => formatWork(found));
-    return EXIT.ok;
+    return await ownPlate(io, session);
   }
   // Another person's plate: the console decides whether it is the asker's to see.
   const whose = await personOf(session, login);
   const found = await session.client.personWork(whose.id);
-  answer(io, session, found, () => formatPersonWork(whose, found));
+  answer(io, session, found, () => formatPersonWork(whose, found, todayOf(io)));
   return EXIT.ok;
 };
 
@@ -2814,6 +2983,12 @@ async function readSkills(
       owner,
       words: toolWords,
     });
+  }
+  // No pack at all, asked whether it has skills for a kind of work: that is an answer, and the
+  // work goes on. Refused, an agent asked a second time.
+  if (kinds && listing.status === "none") {
+    say(listing, () => "No pack of skills here: go on without one.");
+    return EXIT.ok;
   }
   // A pack that does not answer: said as that, which a folder or a search would meet too.
   if (pack === undefined) {
@@ -3306,7 +3481,6 @@ const skillNoteUsage = (): string =>
     'console skill note <id> --done "<what changed>"',
     'console skill note <id> --drop "<why nothing was>"',
   );
-const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What a note says, given as a word or, as `-`, on standard input: something, after its edges are trimmed. */
 async function noteWords(io: CliIo, given: string): Promise<string> {
@@ -3345,7 +3519,7 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
       positionals,
       `Say which note, by its id as ${lineToRun("console skills --notes")} lists it: ${skillNoteUsage()}`,
     );
-    if (!NOTE_ID.test(id)) {
+    if (!ID.test(id)) {
       throw misuse(
         `Not a note's id: ${id}. ${lineToRun("console skills --notes")} lists the notes with their ids.`,
       );
@@ -3464,7 +3638,66 @@ function splitWords(
     values[name] = next;
     index += 1;
   }
+  nothingNamed(values);
   return { values, words };
+}
+
+/**
+ * What a plugin's command is typed with that is the command's own, and the run it names:
+ * `--task` too, the asker's run by its task as on every command on a run, unless the plugin's
+ * command has an argument of that name, which is then what was meant.
+ */
+async function splitPluginWords(
+  session: Session,
+  client: PluginClient,
+  name: string,
+  rest: readonly string[],
+): Promise<{ values: Values; words: string[]; run: string | undefined }> {
+  if (!rest.some((word) => word === "--task" || word.startsWith("--task="))) {
+    const split = splitWords(rest, PLUGIN_COMMAND_FLAGS);
+    return { ...split, run: text(split.values, "run") };
+  }
+  const detail = await client.get();
+  const takes = detail.operations.find((one) => one.name === name)?.args ?? {};
+  if (Object.hasOwn(takes, "task")) {
+    const split = splitWords(rest, PLUGIN_COMMAND_FLAGS);
+    return { ...split, run: text(split.values, "run") };
+  }
+  const split = splitWords(rest, { ...PLUGIN_COMMAND_FLAGS, task: "string" });
+  return { ...split, run: await runAtThePlugin(session, detail, split.values) };
+}
+
+/**
+ * The run a plugin's command names: by its id, or by its task, which is one of the plugin's board
+ * project, wherever the command is run. The console takes no other for it, nor one begun through
+ * another sign-in, so that none is offered here.
+ */
+async function runAtThePlugin(
+  session: Session,
+  { key, board }: RestPluginDetail,
+  values: Values,
+): Promise<string | undefined> {
+  const { ref, given } = runNamed(values);
+  if (ref === undefined) {
+    return given;
+  }
+  if (board === null) {
+    throw failed(
+      `run.none: the plugin ${key} has no board project, so a command of its is on no run. Say it without --task.`,
+    );
+  }
+  const { items } = await session.client.project(board.key).runBriefs({ open: true, mine: true });
+  const [only, ...more] = runsOn(items, ref);
+  if (more.length > 0) {
+    throw severalRuns(runsOn(items, ref));
+  }
+  if (only === undefined) {
+    const there = (await session.projectKey()) === board.key ? "" : ` --project ${board.key}`;
+    throw failed(
+      `run.none: no run begun through this sign-in is open on ${taskGiven(ref)} of ${board.key}, the board project of the plugin ${key}, whose runs alone its commands are on. ${items.length === 0 ? "" : `Yours there are open on ${items.map((run) => `#${run.taskNumber}`).join(", ")}. `}Say it without --task, or take that task first: ${lineToRun(`console take ${ref}${there}`)}`,
+    );
+  }
+  return only.id;
 }
 
 const pluginUsage = (): string =>
@@ -3637,7 +3870,8 @@ async function pluginInvoke(
   name: string,
   rest: readonly string[],
 ): Promise<number> {
-  const { values, words } = splitWords(rest, PLUGIN_COMMAND_FLAGS);
+  // The run before anything is sent: a file goes up for no command that is then refused.
+  const { values, words, run } = await splitPluginWords(session, client, name, rest);
   const stdin = words.includes("-");
   const filePath = text(values, "file");
   if (filePath !== undefined && stdin) {
@@ -3667,7 +3901,6 @@ async function pluginInvoke(
     files.push(uploaded.handle);
   }
   const project = await session.projectKey();
-  const run = text(values, "run");
   const result = await client.invoke({
     argv: [name, ...words.filter((word) => word !== "-")],
     ...(files.length === 0 ? {} : { files }),
@@ -4379,7 +4612,11 @@ async function taskFieldsOf(
   const reviewerId = await personIdOf(session, text(values, "reviewer"));
   const parent = text(values, "parent");
   const parentId =
-    parent === undefined ? undefined : parent === "none" ? null : (await project.task(parent)).id;
+    parent === undefined
+      ? undefined
+      : parent === "none"
+        ? null
+        : (await taskTyped(project, parent)).id;
   return {
     ...(state === undefined ? {} : { state }),
     ...(priority === undefined ? {} : { priority }),
@@ -4437,7 +4674,8 @@ const newTask: Command = async (args, io) => {
     // the body, which the caller has just typed (ADR-0218). A task taken at once says its head
     // in the task's own lines below, once.
     const page = await taskPage(session, made.number);
-    answer(io, session, made, () => formatTaskWritten(made, page));
+    const near = session.json ? {} : await neighboursOf(project, made);
+    answer(io, session, made, () => formatTaskWritten(made, page, near));
     return EXIT.ok;
   }
   // The number first, before the take is asked for: whatever becomes of the take, the task is
@@ -4494,13 +4732,14 @@ const editTask: Command = async (args, io) => {
       "Say what to change: --title, --body, --state, --priority, --category, --goal, --starts, --due, --worker, --reviewer or --parent; none clears a field.",
     );
   }
-  const found = await project.task(ref);
+  const found = await taskTyped(project, ref);
   const changed = await project.updateTask(found.id, patch);
   const page = await taskPage(session, changed.number);
   // The fields sent, and the task's head as it stands now: never its body, which is either
   // what the caller has just typed or what it did not ask to read (ADR-0218).
   const sent = Object.keys(patch);
-  answer(io, session, changed, () => formatTaskChanged(changed, sent.map(fieldWord), page));
+  const near = session.json ? {} : await neighboursOf(project, changed);
+  answer(io, session, changed, () => formatTaskChanged(changed, sent.map(fieldWord), page, near));
   return EXIT.ok;
 };
 
@@ -4525,7 +4764,7 @@ const taskArchive: Command = async (args, io) => {
     );
     return EXIT.ok;
   }
-  const found = await project.task(positionals[0] ?? "");
+  const found = await taskTyped(project, positionals[0] ?? "");
   const archived = await project.archiveTask(found.id);
   answer(io, session, archived, () => formatTaskLine(archived));
   return EXIT.ok;
@@ -4540,7 +4779,7 @@ const taskRestore: Command = async (args, io) => {
   );
   const session = await open(io, values);
   const project = await session.project();
-  const found = await project.task(ref);
+  const found = await taskTyped(project, ref);
   const restored = await project.restoreTask(found.id);
   answer(io, session, restored, () => formatTaskLine(restored));
   return EXIT.ok;
@@ -4571,7 +4810,7 @@ const taskVerdict =
     }
     const session = await open(io, values);
     const project = await session.project();
-    const found = await project.task(ref);
+    const found = await taskTyped(project, ref);
     const given = await project.giveVerdict(found.id, { verdict, ...(said ? { words } : {}) });
     const calls = await callsOf(io, session, project, given.comment);
     // A verdict is held to no answer (ADR-0255): where a decision about the task still waits,
@@ -4625,6 +4864,50 @@ function formAfterTask(args: readonly string[]): string | undefined {
   return undefined;
 }
 
+/** How many of a task's comments `--comments` asks for, or every one; nothing where it is not said. */
+function commentsAsked(said: string | undefined): number | "all" | undefined {
+  if (said === undefined || said === "all") {
+    return said;
+  }
+  if (!/^[1-9][0-9]{0,5}$/.test(said)) {
+    throw misuse(`Not a number of comments, or all: ${said}`);
+  }
+  return Number(said);
+}
+
+/** What runs handed in on a task whose comments are printed without them, asked for where a comment has a file: one of its name may be newer. */
+const handedInBeside = async (
+  project: ProjectClient,
+  found: RestTask,
+  comments: readonly RestComment[],
+): Promise<HandedIn[]> =>
+  comments.some((comment) => comment.files.length > 0)
+    ? handedInBy((await project.runBriefs({ task: found.id })).items)
+    : [];
+
+/**
+ * What a task is part of and works towards, so that both are printed by name. One the console
+ * refuses, as it does a goal that is no more, is printed by its id: it is no reason to print
+ * nothing of the task.
+ */
+async function neighboursOf(project: ProjectClient, found: RestTask): Promise<TaskNeighbours> {
+  const known = async <T>(reading: Promise<T> | undefined): Promise<T | undefined> => {
+    try {
+      return await reading;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return undefined;
+      }
+      throw error;
+    }
+  };
+  const [parent, goal] = await Promise.all([
+    known(found.parentId === null ? undefined : project.task(found.parentId)),
+    known(found.goalId === null ? undefined : project.goal(found.goalId)),
+  ]);
+  return { parent, goal };
+}
+
 const task: Command = async (args, io) => {
   if (args[0] === "new") {
     return newTask(args.slice(1), io);
@@ -4648,22 +4931,30 @@ const task: Command = async (args, io) => {
   if (misplaced !== undefined) {
     throw misuse(misplaced);
   }
-  const { values, positionals } = parse(args, { brief: { type: "boolean" } });
+  const { values, positionals } = parse(args, {
+    brief: { type: "boolean" },
+    comments: { type: "string" },
+  });
   const ref = theOne(
     positionals,
-    `Say which task: ${lineToRun("console task <number|id> [--brief]")}`,
+    `Say which task: ${lineToRun("console task <number|id> [--comments <n|all>|--brief]")}`,
   );
+  const most = commentsAsked(text(values, "comments"));
+  if (most !== undefined && on(values, "brief")) {
+    throw misuse("--brief prints no comment's words, and --comments nothing else: say one of them");
+  }
   const session = await open(io, values);
   const project = await session.project();
-  const found = await project.task(ref);
+  const found = await taskTyped(project, ref);
   // In brief (ADR-0218), for a reader whose question is where the task stands: its head, what
   // waits on it, its latest run and how much was said, within a bound. Of the words printed
   // alone: --json is the console's answer, whole with the flag as without it.
   if (on(values, "brief") && !session.json) {
-    const [waiting, runs, comments] = await Promise.all([
+    const [waiting, runs, comments, near] = await Promise.all([
       project.decisions({ task: found.id, open: true }),
       project.runBriefs({ task: found.id, limit: 1 }),
       project.comments(found.id),
+      neighboursOf(project, found),
     ]);
     const page = await taskPage(session, found.number);
     const brief = formatTaskBrief(found, {
@@ -4671,12 +4962,21 @@ const task: Command = async (args, io) => {
       run: runs.items[0],
       comments: comments.items,
       page,
+      near,
       whole: lineToRun(`console task ${found.number}`),
     });
     io.stdout(`${brief}\n`);
     return EXIT.ok;
   }
-  const [decisions, runs, comments, follow] = await Promise.all([
+  // Some of the comments, for a reader who holds the task: nothing else of it is read. As
+  // with --brief, --json is the whole answer.
+  if (most !== undefined && !session.json) {
+    const { items } = await project.comments(found.id);
+    const handedIn = await handedInBeside(project, found, items);
+    io.stdout(`${formatTaskComments(found, items, most, handedIn)}\n`);
+    return EXIT.ok;
+  }
+  const [decisions, runs, comments, follow, near] = await Promise.all([
     project.decisions({ task: found.id }),
     // The runs are a line each, with their reports counted: the brief form, unless --json asks
     // for the console's own answer.
@@ -4684,6 +4984,7 @@ const task: Command = async (args, io) => {
     project.comments(found.id),
     // Whether the task tells the member anything (ADR-0157).
     project.taskFollow(found.id),
+    session.json ? {} : neighboursOf(project, found),
   ]);
   const page = await taskPage(session, found.number);
   answer(
@@ -4696,7 +4997,7 @@ const task: Command = async (args, io) => {
       comments: comments.items,
       follow,
     }),
-    () => formatTask(found, decisions.items, runs.items, comments.items, page, follow),
+    () => formatTask(found, { ...near, page, follow, decisions, runs, comments: comments.items }),
   );
   return EXIT.ok;
 };
@@ -4853,7 +5154,7 @@ const following =
     );
     const session = await open(io, values);
     const project = await session.project();
-    const found = await project.task(ref);
+    const found = await taskTyped(project, ref);
     const kept = await project.followTask(found.id, turned);
     answer(io, session, kept, () => formatTaskFollow(found, kept));
     return EXIT.ok;
@@ -4946,7 +5247,7 @@ const comment: Command = async (args, io) => {
   const files = await attachmentsOf(io, paths);
   const session = await open(io, values);
   const project = await session.project();
-  const task = await project.task(ref);
+  const task = await taskTyped(project, ref);
   const written = await project.comment(task.id, { body, files });
   // The words are the caller's own, and are not printed back (ADR-0218): whom they name is.
   const calls = await callsOf(io, session, project, written);
@@ -4973,6 +5274,9 @@ async function attachmentsOf(io: CliIo, paths: readonly string[]): Promise<FileU
   }
   return files;
 }
+
+/** How many older files of one name are said by their line. */
+const NAMESAKES_AT_MOST = 5;
 
 /** The names Windows keeps for its devices, with any ending or none: a file of one is no file there. */
 const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
@@ -5006,17 +5310,96 @@ export function savedName(name: string, fallback = "file"): string {
  * command works in or one it does not name. With `--preview <size>`, a picture's preview at that
  * size in its place (ADR-0287), and the file itself where the console draws none.
  */
+/**
+ * The id of a file of a task by the name it is shown under: the newest of that name, whether it
+ * was put in a comment or a run handed it in, since a thing is handed in again under its name.
+ * Where there are several, standard error says which this is and names the others with whose and
+ * when each is and the line that reads it. A name is compared by what it says, however its
+ * letters are put together: one machine keeps an accent, or a syllable of Hangul, in parts.
+ */
+async function fileOfTask(
+  io: CliIo,
+  project: ProjectClient,
+  ref: string,
+  name: string,
+): Promise<string> {
+  const found = await taskTyped(project, ref);
+  const [comments, runs] = await Promise.all([
+    project.comments(found.id),
+    project.runBriefs({ task: found.id }),
+  ]);
+  // The newest first; of one moment, what was handed in, as the line under a comment has it.
+  const files = [
+    ...runs.items.flatMap((run) =>
+      run.artifacts.toReversed().flatMap((artifact) =>
+        artifact.file === null
+          ? []
+          : [
+              {
+                id: artifact.id,
+                name: artifact.file.name,
+                at: artifact.createdAt,
+                whose: `handed in by ${calledOf(run.person)}`,
+              },
+            ],
+      ),
+    ),
+    ...comments.items.toReversed().flatMap((comment) =>
+      comment.files.map((attached) => ({
+        id: attached.id,
+        name: attached.file.name,
+        at: comment.createdAt,
+        whose: `in a comment of ${calledOf(comment.author)}`,
+      })),
+    ),
+  ].sort((one, other) => Date.parse(other.at) - Date.parse(one.at));
+  const [newest, ...older] = files.filter(
+    (one) => one.name.normalize("NFC") === name.normalize("NFC"),
+  );
+  if (newest !== undefined) {
+    const said = (one: typeof newest): string => `${one.whose}, ${moment(one.at)}`;
+    if (older.length > 0) {
+      io.stderr(
+        [
+          `${older.length + 1} files on #${found.number} are called ${name}. This is the newest, ${said(newest)}; before it:`,
+          ...older
+            .slice(0, NAMESAKES_AT_MOST)
+            .map((one) => `  ${lineToRun(`console file ${one.id}`)}  ${said(one)}`),
+          ...(older.length > NAMESAKES_AT_MOST
+            ? [`  and ${older.length - NAMESAKES_AT_MOST} older`]
+            : []),
+          "",
+        ].join("\n"),
+      );
+    }
+    return newest.id;
+  }
+  const names = [...new Set(files.map((one) => one.name))];
+  throw failed(
+    `file.not_found: no file called ${name} is on #${found.number}. ${names.length === 0 ? "It has none." : `It has: ${names.join(", ")}.`}`,
+  );
+}
+
 const file: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     out: { type: "string" },
     decision: { type: "string" },
     preview: { type: "string" },
   });
-  const id = theOne(
-    positionals,
-    `Say which file: ${lineToRun("console file <id> [--decision <id>] [--preview <size>] [--out <path>]")}`,
-  );
   const decisionId = text(values, "decision");
+  const [first, called, ...rest] = positionals;
+  if (
+    first === undefined ||
+    rest.length > 0 ||
+    (called !== undefined && decisionId !== undefined)
+  ) {
+    throw misuse(
+      `Say which file: ${formsToRun(
+        "console file <id> [--decision <id>] [--preview <size>] [--out <path>]",
+        "console file <task number> <name> [--preview <size>] [--out <path>]",
+      )}`,
+    );
+  }
   const asked = text(values, "preview");
   const edge = asked === undefined ? undefined : Number(asked);
   if (edge !== undefined && !isPreviewEdge(edge)) {
@@ -5024,6 +5407,10 @@ const file: Command = async (args, io) => {
   }
   const session = await open(io, values);
   const project = decisionId === undefined ? await session.project() : undefined;
+  const id =
+    called === undefined || project === undefined
+      ? first
+      : await fileOfTask(io, project, first, called);
   const preview =
     edge === undefined
       ? undefined
@@ -5076,6 +5463,7 @@ interface Taking {
   value: {
     run: RestRun;
     task: RestTask;
+    decisions: readonly unknown[];
     comments: readonly unknown[];
     rules: Record<string, unknown>;
   };
@@ -5095,7 +5483,7 @@ interface Taking {
  * nothing of the library that reads a pack (ADR-0186).
  */
 function skillStep(): string {
-  return `First, the job's skill: ${lineToRun("console skill <path>")} for the one the task names; else ${lineToRun("console skills --kinds")} says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.`;
+  return `Begin with the job's skill: ${lineToRun("console skill <path>")} where the task names one, else the one for this kind of job, where ${lineToRun("console skills --kinds")} says the pack has any. Where none fits, go on.`;
 }
 
 /** Begins a run on a task, as the agent `--agent` names where it is said: the take itself. */
@@ -5127,26 +5515,32 @@ async function taking(
 ): Promise<Taking> {
   // The rules come with the run, as they read for the person: everything from here acts
   // within them (ADR-0023); the task is read again, as it stands now that it is taken.
-  const [ruling, me, taken, comments, openRuns] = await Promise.all([
+  // What was decided about the task and how the run before this one ended are read with it: a
+  // task is worked by taking it, nothing read first, so whoever goes on with what somebody
+  // began meets here what they were told, or asks it again. One written just now has neither.
+  const [ruling, me, taken, comments, openRuns, decided, runs] = await Promise.all([
     project.rules(),
     session.client.me(),
-    project.task(ref),
+    taskTyped(project, ref),
     project.comments(found.id),
     project.runBriefs({ open: true, mine: true }),
+    body === "whole" ? project.decisions({ task: found.id }) : { items: [], total: 0 },
+    body === "whole" ? project.runBriefs({ task: found.id }) : { items: [], more: false },
   ]);
   // Taking a task with a run open on it ends that run (ADR-0020), where the take was told to
   // (`--over`): said when it happened.
   const tookOver =
-    went === "began" && found.openRuns > 0
-      ? " A run that was open on it is over now: the board cannot know whether its agent still ran, so taking it was deciding."
-      : "";
+    went === "began" && found.openRuns > 0 ? " The run that was open on it is over now." : "";
   // Another run of this token open in the project makes every command on a run ask which
-  // (currentRun): said here, with the id to say, before the first report runs into it.
+  // (currentRun): said here, before the first report runs into it. The lines at the end name the
+  // task whether or not there is another: one of them said again once this run is over, since
+  // its answer was lost say, is then told so, and never ends or reports on another run.
   const others = openRuns.items.filter((item) => item.id !== run.id);
   const elsewhere =
     others.length === 0
       ? ""
-      : `\nOther runs of yours are open in this project (${others.map((item) => `#${item.taskNumber}`).join(", ")}): say which run on report, hand-in, ask, finish and fail, --run ${run.id} for this one.`;
+      : ` Yours are open on ${others.map((item) => `#${item.taskNumber}`).join(", ")} too: each command names its task.`;
+  const which = ` --task ${found.number}`;
   const rules = {
     workspace: forPerson(ruling.workspace, readingLanguage(me)),
     project: forPerson(ruling.project, readingLanguage(me)),
@@ -5166,33 +5560,48 @@ async function taking(
     held === undefined ? [] : [held === mark ? formatRulesLeftOut(mark) : formatRulesChanged(held)];
   const ruled = held === mark ? [] : [formatRules(rules, language), ""];
   const page = await taskPage(session, taken.number);
+  const near = session.json ? {} : await neighboursOf(project, taken);
+  // Those that are over: this run is said above, and none other is open on what was taken.
+  const before = { ...runs, items: runs.items.filter((item) => item.endedAt !== null) };
   const first = skillStep();
   return {
     value: {
       run,
       task: taken,
+      decisions: decided.items,
       comments: comments.items,
       rules: own("console take, its rules", { ...rules, mark }),
     },
     words: () =>
       [
         went === "began"
-          ? `Run ${run.id} began on #${found.number} ${found.title}, as "${run.agent}" for ${calledOf(run.person)}. The task is in progress and theirs.${tookOver}${elsewhere}`
-          : `Run ${run.id} on #${found.number} ${found.title} goes on: it was open, begun through this sign-in at ${moment(run.startedAt)} as "${run.agent}" for ${calledOf(run.person)}, and no run began.${run.waitingFor === null ? "" : ` It waits for decision ${run.waitingFor}: ${lineToRun(`console decision ${run.waitingFor}`)} reads it.`}${elsewhere}`,
-        // The ids on a line of their own, each named: a run's and a task's begin alike, and a
-        // task has a number for people as well.
-        `run id: ${run.id}  task id: ${found.id}  (task #${found.number})`,
+          ? `Your run on #${found.number} began, as "${run.agent}" for ${calledOf(run.person)}.${tookOver}${elsewhere}`
+          : `Your run on #${found.number} goes on: it was begun through this sign-in at ${moment(run.startedAt)}, as "${run.agent}" for ${calledOf(run.person)}, and no other began.${run.waitingFor === null ? "" : ` It waits for decision ${run.waitingFor}: ${lineToRun(`console decision ${run.waitingFor}`)} reads it.`}${elsewhere}`,
         ...answered,
         "",
-        formatTask(taken, undefined, undefined, comments.items, page, undefined, body),
+        formatTask(taken, {
+          ...near,
+          page,
+          decisions: decided,
+          runs: before,
+          comments: comments.items,
+          handedIn: handedInBy(runs.items),
+          most: "all",
+          body,
+        }),
         "",
         ...ruled,
         first,
-        `Say how it goes: ${lineToRun('console report "<what you found or did>"')}. Hand in what you make: ${lineToRun("console hand-in <https url | file path>")}.`,
+        "Then, as it goes:",
+        `  ${lineToRun(`console report "<what you found or did>"${which}`)}`,
+        `  ${lineToRun(`console hand-in <https url | file path>${which}`)}`,
+        `  ${lineToRun(`console ask "<question>" --option "<a>" --option "<b>"${which}`)}  where a person must decide`,
+        `  ${lineToRun(`console comment ${found.number} "<markdown>"`)}  a word for the task's people that is no report`,
         // The finish is said as what it is for and never as how a session closes (ADR-0246):
         // read as "End with", it ended the run of a session that had done one round of what a
         // person asked, and put the task up for review while they went on shaping the work.
-        `Ask when a person must decide: ${lineToRun('console ask "<question>" --option "..." --option "..."')}. A word for the task's people that is not a report: ${lineToRun('console comment <number> "<markdown>"')}. At the end the task describes: ${lineToRun('console finish --summary "<what was done, what is left>"')}. Work a person shapes as it goes ends on their word, not when a request is done.`,
+        `  ${lineToRun(`console finish --summary "<what was done, what is left>"${which}`)}  at the end the task describes`,
+        "Work a person shapes as it goes ends on their word, not when a request is done.",
       ].join("\n"),
   };
 }
@@ -5261,7 +5670,7 @@ const take: Command = async (args, io) => {
   );
   const session = await open(io, values);
   const project = await session.project();
-  const found = await project.task(ref);
+  const found = await taskTyped(project, ref);
   const going = await openRunGoesOn(session, project, found, args, values);
   const run = going ?? (await runOn(project, found, values));
   const took = await taking(
@@ -5281,7 +5690,7 @@ const take: Command = async (args, io) => {
 const report: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     file: { type: "string" },
-    run: { type: "string" },
+    ...RUN_OPTIONS,
   });
   if (positionals.length > 1) {
     throw misuse(`Say the report as one argument: ${lineToRun('console report "<markdown>"')}`);
@@ -5301,7 +5710,7 @@ const report: Command = async (args, io) => {
     session,
     run,
     () =>
-      `Reported on run ${run.id}: ${run.reports.length} report${run.reports.length === 1 ? "" : "s"} so far.`,
+      `Reported on #${run.taskNumber}: ${run.reports.length} report${run.reports.length === 1 ? "" : "s"} so far.`,
   );
   return EXIT.ok;
 };
@@ -5331,7 +5740,7 @@ const soFar = (count: number): string => `${count} artifact${count === 1 ? "" : 
 const handIn: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     label: { type: "string" },
-    run: { type: "string" },
+    ...RUN_OPTIONS,
   });
   const what = theOne(
     positionals,
@@ -5352,7 +5761,7 @@ const handIn: Command = async (args, io) => {
       io,
       session,
       run,
-      () => `Handed in ${what} on run ${run.id}: ${soFar(run.artifacts.length)}`,
+      () => `Handed in ${what} on #${run.taskNumber}: ${soFar(run.artifacts.length)}`,
     );
     return EXIT.ok;
   }
@@ -5375,7 +5784,7 @@ const handIn: Command = async (args, io) => {
     session,
     run,
     () =>
-      `Handed in the file ${name} (${bytes.byteLength} bytes) on run ${run.id}: ${soFar(run.artifacts.length)}`,
+      `Handed in the file ${name} (${bytes.byteLength} bytes) on #${run.taskNumber}: ${soFar(run.artifacts.length)}`,
   );
   return EXIT.ok;
 };
@@ -5385,19 +5794,19 @@ const ask: Command = async (args, io) => {
     option: { type: "string", multiple: true },
     body: { type: "string" },
     file: { type: "string" },
-    run: { type: "string" },
-    task: { type: "string" },
+    ...RUN_OPTIONS,
     wait: { type: "string" },
     to: { type: "string", multiple: true },
     attach: { type: "string", multiple: true },
     cost: { type: "string" },
   });
   // A decision is asked from a run, which then waits, or about a task the asker holds no run
-  // on (ADR-0255), as whoever judges it does: one of the two, and the command guesses neither.
-  const about = text(values, "task");
+  // on (ADR-0255), as whoever judges it does. `--task` is the task either way: by the asker's
+  // run on it where there is one, as on every command of a run.
+  const about = taskNamed(values);
   if (about !== undefined && text(values, "run") !== undefined) {
     throw misuse(
-      "Say one of --run and --task: --run asks from a run of yours, which then waits; --task asks about a task you hold no run on.",
+      "Say one of --task and --run: --task <number|id> asks by your open run on that task, or about the task where you hold none; --run <id> by a run named by its id",
     );
   }
   const question = theOne(
@@ -5441,16 +5850,34 @@ const ask: Command = async (args, io) => {
   const session = await open(io, values);
   const project = await session.project();
   // The task asked about, read for its id and for where it stands; else the run that asks.
-  const task = about === undefined ? undefined : await project.task(about);
+  const named = about === undefined ? undefined : await project.task(about);
+  const held =
+    named === undefined
+      ? []
+      : runsOn((await project.runBriefs({ open: true, mine: true })).items, named.id);
+  if (held.length > 1) {
+    throw severalRuns(held);
+  }
+  // Asked about the task alone, a run of the asker's that another of their agents began would
+  // stay open and wait for nothing.
+  const theirs =
+    named === undefined || held.length > 0
+      ? []
+      : runsOn(await openRunsOfThePerson(session, project), named.id);
+  if (theirs.length > 0) {
+    throw begunElsewhere(theirs, `on #${named?.number}`);
+  }
+  const task = held.length === 0 ? named : undefined;
   const runId =
-    task === undefined
+    held[0]?.id ??
+    (task === undefined
       ? await currentRun(
           session,
           project,
           values,
           " ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>",
         )
-      : undefined;
+      : undefined);
   // Whom the decision is for (ADR-0042, ADR-0057): the person the agent works for, unless --to
   // names others of the project, each once; several, and any of them may answer.
   const deciderIds: string[] = [];
@@ -5478,7 +5905,7 @@ const ask: Command = async (args, io) => {
   io.stdout(
     session.json
       ? `${JSON.stringify(raised, null, 2)}\n`
-      : `Decision ${raised.id} raised ${task === undefined ? `on run ${runId}${withFiles}; the run waits for ${deciderLogins(raised)}.` : `about task #${task.number}${withFiles}; it waits for ${deciderLogins(raised)}, and no run waits with it.`}\ndecision id: ${raised.id}\n${pageLine(await decisionPage(session, raised.id))}\n${formatOptions(raised)}\n`,
+      : `Asked ${deciderLogins(raised)}${withFiles}, ${task === undefined ? "on your run on" : "about"} #${raised.taskNumber}: decision ${raised.id}\n${pageLine(await decisionPage(session, raised.id))}\n`,
   );
   // An agent account is attended by nobody, and the answer wakes it (ADR-0085): it waits at no
   // terminal unless it asked to, and is told to go on with other work, where an attended
@@ -5494,7 +5921,7 @@ const ask: Command = async (args, io) => {
     raised.raisedBy.kind !== "agent"
       ? undefined
       : task === undefined
-        ? `The answer wakes you: go on with other work meanwhile, and with this run when it comes (--run ${runId}). The run stays open while the decision waits.`
+        ? `The answer wakes you: go on with other work meanwhile, and with #${raised.taskNumber} when it comes. The run stays open while the decision waits.`
         : `The answer wakes you: go on with other work meanwhile, and with ${judged ? `the verdict on #${task.number} when it comes. The task stays in review while the decision waits.` : `#${task.number} when it comes.`}`;
   if (wakes !== undefined && text(values, "wait") === undefined) {
     if (!session.json) {
@@ -5712,7 +6139,7 @@ const decision: Command = async (args, io) => {
   // wait for a decision an account raised, and is told how to keep waiting.
   const wakes =
     signedInAsItself(session) && found.raisedBy.login === session.account
-      ? `Decision ${found.id} still waits for a person. The answer wakes you: go on with other work meanwhile${found.run === null ? "." : `, and with its run when it comes (--run ${found.run.id}). The run stays open while the decision waits.`}`
+      ? `Decision ${found.id} still waits for a person. The answer wakes you: go on with other work meanwhile${found.run === null ? "." : `, and with ${found.taskNumber === null ? "its run" : `#${found.taskNumber}`} when it comes. The run stays open while the decision waits.`}`
       : undefined;
   return settle(io, session, waiter, found, seconds, false, wakes);
 };
@@ -5975,10 +6402,11 @@ const newGoal: Command = async (args, io) => {
   );
   const state = goalStateOf(text(values, "state"));
   const category = categoryOf(text(values, "category"));
-  const startsOn = dayOf(io, text(values, "starts"));
-  const dueOn = dayOf(io, text(values, "due"));
   const body = await bodyOf(io, values, text(values, "body"));
   const session = await open(io, values);
+  // Counted from the workspace's today, which the login knows.
+  const startsOn = dayOf(io, text(values, "starts"));
+  const dueOn = dayOf(io, text(values, "due"));
   const project = await session.project();
   const made = await project.createGoal({
     title,
@@ -6001,6 +6429,7 @@ const editGoal: Command = async (args, io) => {
   const title = text(values, "title");
   const state = goalStateOf(text(values, "state"));
   const category = categoryOf(text(values, "category"), true);
+  const session = await open(io, values);
   const startsOn = dayOf(io, text(values, "starts"), true);
   const dueOn = dayOf(io, text(values, "due"), true);
   const body = await bodyOf(io, values, text(values, "body"));
@@ -6017,7 +6446,6 @@ const editGoal: Command = async (args, io) => {
       "Say what to change: --title, --body, --state, --category, --starts or --due; none clears a category or a day.",
     );
   }
-  const session = await open(io, values);
   const project = await session.project();
   const changed = await project.updateGoal(id, patch);
   // The fields sent, and the goal's head as it stands now: never its body (ADR-0218).
@@ -6053,11 +6481,18 @@ const decisions: Command = async (args, io) => {
       open: { type: "boolean" },
       mine: { type: "boolean" },
       raised: { type: "boolean" },
+      task: { type: "string" },
       ...PAGE_OPTIONS,
     },
     false,
   );
   const page = pageOf(values);
+  const ref = taskNamed(values);
+  if (ref !== undefined && (on(values, "mine") || on(values, "raised"))) {
+    throw misuse(
+      `--mine and --raised are of every project, and --task is of one: ${lineToRun(`console decisions --task ${ref}`)}`,
+    );
+  }
   const session = await open(io, values);
   const open_ = on(values, "open") ? { open: true } : {};
   if (on(values, "mine") || on(values, "raised")) {
@@ -6077,7 +6512,8 @@ const decisions: Command = async (args, io) => {
     return EXIT.ok;
   }
   const project = await session.project();
-  const found = await project.decisions({ ...open_, ...page });
+  const about = ref === undefined ? {} : { task: (await project.task(ref)).id };
+  const found = await project.decisions({ ...about, ...open_, ...page });
   answer(io, session, found, () =>
     found.items.length === 0
       ? "No decisions."
@@ -6128,12 +6564,12 @@ async function sayEnded(
   if (!session.json) {
     try {
       const task = await project.task(run.taskId);
-      words = `Run ${run.id} ${status}; task #${task.number} is ${task.state} now${verdictWaited(task, run)}`;
+      words = `Run on #${task.number} ${status}; the task is ${task.state} now${verdictWaited(task, run)}`;
     } catch (error) {
       // Said before the console's own words for what failed, which follow as on any command:
       // the run is over whatever became of the reading, and is not to be ended again.
       io.stderr(
-        `Run ${run.id} ${status}, and where that left task #${run.taskNumber} was not read. The run is over: do not end it again. ${lineToRun(`console task ${run.taskNumber}`)} shows the task. What the reading ended on:\n`,
+        `Run on #${run.taskNumber} ${status}, and where that left the task was not read. The run is over: do not end it again. ${lineToRun(`console task ${run.taskNumber}`)} shows the task. What the reading ended on:\n`,
       );
       throw error;
     }
@@ -6146,7 +6582,7 @@ const ending =
   async (args, io) => {
     const { values } = parse(
       args,
-      { summary: { type: "string" }, file: { type: "string" }, run: { type: "string" } },
+      { summary: { type: "string" }, file: { type: "string" }, ...RUN_OPTIONS },
       false,
     );
     const summary = await bodyOf(io, values, text(values, "summary"));
@@ -6165,10 +6601,10 @@ const abandon: Command = async (args, io) => {
   const { values, positionals } = parse(args, {
     summary: { type: "string" },
     file: { type: "string" },
-    run: { type: "string" },
+    ...RUN_OPTIONS,
   });
-  if (positionals.length > 1) {
-    throw misuse(`Say which run: ${lineToRun("console abandon [<run id>]")}`);
+  if (positionals.length > 1 || (positionals.length === 1 && text(values, "task") !== undefined)) {
+    throw misuse(`Say which run: ${lineToRun("console abandon --task <number|id>")}, or its id`);
   }
   const summary = await bodyOf(io, values, text(values, "summary"));
   const session = await open(io, values);
@@ -6196,7 +6632,7 @@ const runs: Command = async (args, io) => {
   const page = pageOf(values);
   const session = await open(io, values);
   const project = await session.project();
-  const ref = text(values, "task");
+  const ref = taskNamed(values);
   const taskId = ref === undefined ? undefined : (await project.task(ref)).id;
   // The person's own, as `tasks --mine` has them: whichever of their agents began a run, which
   // its line names. The API's `mine` is one token's, and a new sign-in would lose the rest.
@@ -6222,7 +6658,7 @@ const runUsage = (): string =>
 
 const run: Command = async (args, io) => {
   const { values, positionals } = parse(args, { task: { type: "string" } });
-  const ofTask = text(values, "task");
+  const ofTask = taskNamed(values);
   if (positionals.length > 1 || (positionals.length === 0) === (ofTask === undefined)) {
     throw misuse(runUsage());
   }
@@ -7909,6 +8345,7 @@ const OWN_WAKE_FLAGS: OptionSpec = {
   every: { type: "string" },
   key: { type: "string" },
   cancel: { type: "boolean" },
+  list: { type: "boolean" },
 };
 
 const ownWakeUsage = (): string =>
@@ -7916,6 +8353,7 @@ const ownWakeUsage = (): string =>
     'console agent wake me ["<words>"] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]',
     'console agent wake me "<words>" --every <day|monday,…|month|4h> --at <HH:MM> --key <name>',
     "console agent wake me --cancel [--key <name>]",
+    "console agent wake me --list",
   )}`;
 
 /**
@@ -8102,6 +8540,23 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
     );
   }
   const session = await openOwn(io, values);
+  if (on(values, "list")) {
+    if (
+      words !== undefined ||
+      Object.keys(values).some((name) => OWN_WAKE_FLAGS[name] !== undefined && name !== "list")
+    ) {
+      throw misuse(ownWakeUsage());
+    }
+    const kept = await session.client.ownWakes("me");
+    answer(io, session, kept, () =>
+      kept.items.length === 0
+        ? "No wake is kept for later."
+        : kept.items
+            .map((one) => formatOwnWakeLine(one, lineToRun("console agent wake me --list --json")))
+            .join("\n"),
+    );
+    return EXIT.ok;
+  }
   if (on(values, "cancel")) {
     const named = key ?? OWN_WAKE_KEY;
     const { waiting } = await session.client.cancelOwnWake(named);
@@ -8553,12 +9008,11 @@ const agentMessagesUsage = (): string =>
   `Say where, as a wake's header names it after messenger: ${lineToRun("console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>] [--full]")}`;
 
 /**
- * How much of a place is read where the command says nothing of it: the latest few messages, and
- * the beginning of a long one. An account that looks what was said last read twenty, whole, and
+ * How much of a message is read where the command says nothing of it, of the latest few
+ * (`MESSAGES_UNLESS_SAID`): the beginning of a long one. An account that looks what was said last read twenty, whole, and
  * cut the answer itself, then read again for what it had cut off. What was written after a
  * moment is asked for as all of it, and is read as far as the source reads.
  */
-const MESSAGES_UNLESS_SAID = 5;
 const MESSAGE_CUT_AT = 600;
 
 // What was said where a wake from the messenger was raised (ADR-0163): the latest messages of the
@@ -12300,7 +12754,7 @@ const person: Command = async (args, io) => {
     );
     // By the id an erasure answered too, for one that is finished: nobody finds them by a name.
     const idOf = async (session: Session): Promise<string> =>
-      NOTE_ID.test(word) ? word : (await personOf(session, word)).id;
+      ID.test(word) ? word : (await personOf(session, word)).id;
     if (callsOff) {
       const session = await open(io, values);
       const kept = await session.client.callOffErasure(await idOf(session));
@@ -12834,6 +13288,12 @@ function notCommand(
   forms: readonly string[] = formsEndingIn(word),
   near: readonly string[] = nearestCommands(word),
 ): CliExit {
+  const instead = held(MEANT_BY, word);
+  if (instead !== undefined) {
+    return misuse(
+      `Not a command: ${word}. ${instead.map((line) => lineToRun(line)).join("  or  ")}`,
+    );
+  }
   const meant =
     forms.length > 0
       ? ` It is a form: ${forms.join(", ")}.`
@@ -13324,6 +13784,7 @@ function followed(io: CliIo, at: AtHand): Pick<CliIo, "store" | "directory"> {
 /** Runs the command and answers with its exit code. What it prints goes through `io`. */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   setMomentHere(io.now(), io.timeZone);
+  setMomentZone(undefined);
   const at = await atHandOf(io, argv.slice(1));
   return withAtHand(at, () => runWith(argv, { ...io, ...followed(io, at) }));
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { aProjectRef, idOf } from "../testing/fixtures.js";
 import { type CliIo, EXIT } from "./cli.js";
 import {
+  ANSWERED,
   BOB,
   CATEGORY,
   COMMENT,
@@ -8,6 +10,7 @@ import {
   GOAL,
   ME,
   PERSON,
+  PROJECT,
   RUN,
   TASK,
   WHEN,
@@ -20,6 +23,7 @@ import {
   memoryStore,
   OPEN_RUNS,
   ORIGIN,
+  one,
   pageOf,
   peopleOf,
   refusalOf,
@@ -39,10 +43,12 @@ describe("the plan on the command line", () => {
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks?open=true&worker=${PERSON.id}&dueBy=2026-10-10&limit=50&offset=0&brief=true`]:
         pageOf({ ...TASK, dueOn: "2026-10-01" }),
-      [`GET ${IN}/tasks?category=engineering&goal=${GOAL.id}&limit=50&offset=0&brief=true`]:
+      [`GET ${IN}/tasks?open=true&category=engineering&goal=${GOAL.id}&limit=50&offset=0&brief=true`]:
         pageOf(),
-      [`GET ${IN}/tasks?dueBy=2026-10-17&limit=50&offset=0&brief=true`]: pageOf(TASK),
-      [`GET ${IN}/tasks?unassigned=true&limit=50&offset=0&brief=true`]: pageOf(TASK),
+      [`GET ${IN}/tasks?category=engineering&limit=50&offset=0&brief=true`]: pageOf(),
+      [`GET ${IN}/tasks?state=done&limit=50&offset=0&brief=true`]: pageOf(),
+      [`GET ${IN}/tasks?open=true&dueBy=2026-10-17&limit=50&offset=0&brief=true`]: pageOf(TASK),
+      [`GET ${IN}/tasks?open=true&unassigned=true&limit=50&offset=0&brief=true`]: pageOf(TASK),
       [`GET ${IN}/tasks?q=fix+parser&limit=50&offset=0&brief=true`]: pageOf(TASK),
       [`GET ${IN}/tasks?open=true&q=fix+parser&limit=50&offset=0&brief=true`]: pageOf(TASK),
       [`GET ${IN}/tasks?q=docs+README+typo&limit=50&offset=0&brief=true`]: pageOf(),
@@ -62,13 +68,28 @@ describe("the plan on the command line", () => {
     const narrow = await cli(`tasks --category engineering --goal ${GOAL.id}`, {
       now: () => NOON,
     });
-    expect(narrow.out()).toBe("No tasks.\n");
+    // The open ones, and that they are (ADR-0218): what is done is asked for, by --all, by its
+    // state, or by a search, which looks through all.
+    expect(narrow.out()).toBe("No open tasks. --all lists those done or dropped too.\n");
+    const all = await cli("tasks --category engineering --all", { now: () => NOON });
+    expect(all.out()).toBe("No tasks.\n");
+    const done = await cli("tasks --state done", { now: () => NOON });
+    expect(done.out()).toBe("No tasks.\n");
+    await refuses("tasks --open --all", "Say one: the open ones are listed as it is", {
+      now: () => NOON,
+    });
     await cli("tasks --due week", { now: () => NOON });
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/tasks?dueBy=2026-10-17&limit=50&offset=0&brief=true`);
+    expect(calls.at(-1)?.key).toBe(
+      `GET ${IN}/tasks?open=true&dueBy=2026-10-17&limit=50&offset=0&brief=true`,
+    );
     await refuses("tasks --due soon", "Not a day: soon", { now: () => NOON });
     const nobodys = await cli("tasks --unassigned", { now: () => NOON });
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/tasks?unassigned=true&limit=50&offset=0&brief=true`);
-    expect(nobodys.out()).toBe("#7  ready  high  Fix the parser  (owner alice)\n");
+    expect(calls.at(-1)?.key).toBe(
+      `GET ${IN}/tasks?open=true&unassigned=true&limit=50&offset=0&brief=true`,
+    );
+    expect(nobodys.out()).toBe(
+      "#7  ready  high  Fix the parser  (owner alice)\nOnly the open ones: --all lists those done or dropped too.\n",
+    );
     await refuses("tasks --mine --unassigned", "--unassigned", { now: () => NOON });
     // The words of a title find a task, as a parent is found (ADR-0037); blank words are no search.
     const searched = await cli('tasks --search "fix parser"', { now: () => NOON });
@@ -164,7 +185,7 @@ describe("the plan on the command line", () => {
     });
     // After the number, the task's plan as the console wrote it.
     expect(h.out()).toBe(
-      `Task #7 written: Fix the parser\ntask id: ${TASK.id}\nstate: ready  priority: high  owner: alice  workers: nobody\npage: https://console.test/projects/web/tasks/7\ndue: 2026-10-24\n`,
+      `Task #7 written: Fix the parser\nready, high, due 2026-10-24 · owner alice · no workers\npage: https://console.test/projects/web/tasks/7\n`,
     );
     const edit = await cli("task edit 7 --due none --worker me --category none", {
       now: () => NOON,
@@ -177,7 +198,7 @@ describe("the plan on the command line", () => {
     // What a change answers (ADR-0218): the fields sent, by the words of their flags, then
     // the task's head as it stands now, and nothing of its body.
     expect(edit.out()).toBe(
-      `Changed on #7: category, due, workers.\n#7 Fix the parser\nstate: ready  priority: high  owner: alice  workers: alice, bob\nid: ${TASK.id}\npage: https://console.test/projects/web/tasks/7\n`,
+      `Changed on #7: category, due, workers.\n#7 Fix the parser\nready, high · owner alice · workers alice, bob\npage: https://console.test/projects/web/tasks/7\n`,
     );
     const rewritten = await cli('task edit 7 --title "Fix it" --body - --parent 3 --goal none', {
       now: () => NOON,
@@ -189,6 +210,18 @@ describe("the plan on the command line", () => {
       goalId: null,
       parentId,
     });
+    // What it is part of and works towards is said by name, as the task read says it.
+    const placed = fakeConsole({
+      [`POST ${IN}/tasks`]: { status: 201, body: { ...TASK, parentId, goalId: GOAL.id } },
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`PATCH ${IN}/tasks/${TASK.id}`]: { body: { ...TASK, parentId, goalId: GOAL.id } },
+      [`GET ${IN}/tasks/${parentId}`]: { body: { ...TASK, id: parentId, number: 3 } },
+      [`GET ${IN}/goals/${GOAL.id}`]: { body: GOAL },
+    });
+    for (const line of ['task new "Fix it"', "task edit 7 --priority high"]) {
+      const { out } = await placed.cli(line);
+      expect(out(), line).toContain(`\npart of: #3 Fix the parser\ngoal: ${GOAL.title}\n`);
+    }
     expect(rewritten.out().split("\n")[0]).toBe("Changed on #7: title, body, goal, parent.");
     expect(rewritten.out()).not.toContain("It fails on empty input.");
     // --json is the task as the console answered it, whole, as before.
@@ -251,8 +284,10 @@ describe("the plan on the command line", () => {
   });
 
   it("lists the categories, and what is on one's plate across the projects", async () => {
-    const { cli } = fakeConsole({
+    const { cli, refuses } = fakeConsole({
       "GET /api/v1/categories": pageOf(CATEGORY),
+      "GET /api/v1/me": { body: ME },
+      "GET /api/v1/projects": { body: { items: [PROJECT] } },
       "GET /api/v1/work": {
         body: {
           tasks: [
@@ -313,23 +348,75 @@ describe("the plan on the command line", () => {
     expect(list.out()).toBe("engineering  Engineering  (blue)\n");
     // No project is needed: the plate spans them all.
     const plate = await cli("work", { env: UNBOUND });
-    expect(plate.out()).toContain("tasks you work on:");
-    expect(plate.out()).toContain("  web  #7  ready  high  Fix the parser");
-    expect(plate.out()).toContain("decisions waiting for you: none");
-    // What is up for their verdict, between the two (ADR-0215), with the commands that give one.
-    expect(plate.out()).toContain(
-      "\n\nup for your verdict, given with console task pass or console task back:\n  ops  #9  in_review  high  Ship the release",
+    // What waits for the reader first: the decisions, what is up for their verdict (ADR-0215)
+    // with the commands that give one, then the tasks.
+    expect(plate.out()).toBe(
+      [
+        "No decision waits for you.",
+        "",
+        "up for your verdict, given with console task pass or console task back:",
+        "  ops #9  high  Ship the release",
+        "",
+        "tasks you work on:",
+        "  web #7  ready, high  Fix the parser",
+        "",
+      ].join("\n"),
     );
-    expect(plate.out().indexOf("up for your verdict")).toBeGreaterThan(
-      plate.out().indexOf("tasks you work on:"),
-    );
-    expect(plate.out().indexOf("up for your verdict")).toBeLessThan(
-      plate.out().indexOf("decisions waiting for you"),
-    );
+    // Asked for as one's own tasks with no project named, which is the same question; narrowed,
+    // or for a script, it is a project's listing, and the command asks which.
+    expect((await cli("tasks --mine", { env: UNBOUND })).out()).toBe(plate.out());
+    expect((await cli("tasks --mine --open", { env: UNBOUND })).out()).toBe(plate.out());
+    await refuses("tasks --mine --due week", "Say which project", {
+      env: UNBOUND,
+      exit: EXIT.failed,
+    });
+    await refuses("tasks --mine --json", "Say which project", { env: UNBOUND, exit: EXIT.failed });
     // What was closed is for the week on the plate's page: the words keep to the open tasks, the JSON carries it.
     expect(plate.out()).not.toContain("#6");
     const asJson = await cli("work --json", { env: UNBOUND });
     expect(JSON.parse(asJson.out()).closed).toHaveLength(1);
+  });
+
+  it("counts today by the workspace's clock, in what is late as in a day that is typed", async () => {
+    // At one moment it is the 12th where the first is and the 10th where the second is: one of
+    // them is another day than this machine's, wherever the test runs.
+    for (const [timeZone, today, late] of [
+      ["Pacific/Kiritimati", 12, true],
+      ["Pacific/Pago_Pago", 10, false],
+    ] as const) {
+      const due = { ...TASK, dueOn: "2026-10-11" };
+      const { calls, cli } = fakeConsole({
+        "GET /api/v1/work": {
+          body: {
+            tasks: [{ project: aProjectRef(), task: due }],
+            closed: [],
+            reviews: [],
+            decisions: [],
+            runs: [],
+          },
+        },
+        [`POST ${IN}/tasks`]: { status: 201, body: due },
+        [`POST ${IN}/goals`]: { status: 201, body: GOAL },
+        [`GET ${IN}/tasks?open=true&dueBy=2026-10-${String(today - 1).padStart(2, "0")}&limit=50&offset=0&brief=true`]:
+          pageOf(),
+      });
+      const kept = one(ORIGIN, "cns_t_secret");
+      const at = {
+        now: () => Date.UTC(2026, 9, 11, 10, 30),
+        env: { CONSOLE_PROJECT: "web" },
+        store: memoryStore({
+          ...kept,
+          logins: kept.logins.map((login) => ({ ...login, timeZone })),
+        }).store,
+      };
+      const plate = (await cli("work", at)).out();
+      expect(plate.includes("due 2026-10-11 and late"), timeZone).toBe(late);
+      await cli("task new x --due today", at);
+      expect(calls.at(-1)?.body, timeZone).toMatchObject({ dueOn: `2026-10-${today}` });
+      await cli("goal new x --due tomorrow", at);
+      expect(calls.at(-1)?.body, timeZone).toMatchObject({ dueOn: `2026-10-${today + 1}` });
+      expect((await cli("tasks --due overdue", at)).out()).toBe("No tasks.\n");
+    }
   });
 
   it("shows another person's plate by their login, for whoever oversees them", async () => {
@@ -365,7 +452,13 @@ describe("the plan on the command line", () => {
                 glyph: null,
                 icon: null,
               },
-              task: { ...TASK, number: 9, state: "in_review", title: "Ship the release" },
+              task: {
+                ...TASK,
+                id: "0199c4d8-0000-7000-8000-000000000032",
+                number: 9,
+                state: "in_review",
+                title: "Ship the release",
+              },
             },
           ],
         },
@@ -373,12 +466,10 @@ describe("the plan on the command line", () => {
     });
     const seen = await cli("work --person Bob", { env: UNBOUND });
     expect(seen.out()).toContain("tasks bob works on:");
-    expect(seen.out()).toContain("  web  #7  ready  high  Fix the parser");
+    expect(seen.out()).toContain("  web #7  ready, high  Fix the parser");
     expect(seen.out()).not.toContain("decisions waiting");
     // What waits for their verdict, for whoever oversees them (ADR-0253), after their tasks.
-    expect(seen.out()).toContain(
-      "\n\nup for bob's verdict:\n  ops  #9  in_review  high  Ship the release",
-    );
+    expect(seen.out()).toContain("\n\nup for bob's verdict:\n  ops #9  high  Ship the release");
     await refuses("work --person dave", "Nobody of the workspace is called dave", { env: UNBOUND });
   });
 });
@@ -386,7 +477,9 @@ describe("the plan on the command line", () => {
 describe("a page at a time", () => {
   it("asks for a page of the tasks, the decisions and the runs, and says when there is more", async () => {
     const { calls, cli, refuses } = fakeConsole({
-      [`GET ${IN}/tasks?limit=1&offset=1&brief=true`]: { body: { more: true, items: [TASK] } },
+      [`GET ${IN}/tasks?open=true&limit=1&offset=1&brief=true`]: {
+        body: { more: true, items: [TASK] },
+      },
       [`GET ${IN}/decisions?open=true&limit=50&offset=0`]: pageOf(DECISION),
       [`GET ${IN}/runs?open=true&limit=2&offset=0&brief=true`]: {
         body: { more: true, items: [RUN] },
@@ -401,7 +494,7 @@ describe("a page at a time", () => {
     expect(runs.out()).toContain(`last heard ${WHEN_SAID}`);
     expect(runs.out()).toContain("... more: --offset 2");
     expect(calls.map((call) => call.key)).toEqual([
-      `GET ${IN}/tasks?limit=1&offset=1&brief=true`,
+      `GET ${IN}/tasks?open=true&limit=1&offset=1&brief=true`,
       `GET ${IN}/decisions?open=true&limit=50&offset=0`,
       `GET ${IN}/runs?open=true&limit=2&offset=0&brief=true`,
     ]);
@@ -492,6 +585,141 @@ describe("the archive on the command line (ADR-0029)", () => {
   });
 });
 
+// What a reader who has only its number is told of a task (ADR-0218): where it stands, what is
+// asked and what waits on it whole, the latest of the rest, and the line that reads each rest.
+describe("a task read on the command line", () => {
+  const said = (nth: number, body = `Word ${nth}.`) => ({
+    ...COMMENT,
+    id: idOf(700 + nth),
+    agent: null,
+    files: [],
+    body,
+  });
+  const PARENT = { ...TASK, id: idOf(11), number: 3, title: "The importer" };
+  const FINISHED = { ...RUN, id: idOf(901), status: "finished", endedAt: WHEN, reportCount: 1 };
+  // Over while it waited for an answer: it waits for nothing now, and no line says that it does.
+  const FAILED = { ...FINISHED, id: idOf(902), status: "failed", waitingFor: DECISION.id };
+  const { reports: _reports, ...AT_WORK } = { ...RUN, reportCount: 2 };
+  const decided = (nth: number) => ({ ...ANSWERED, id: idOf(800 + nth) });
+  const reading = (over: Record<string, unknown> = {}, comments: readonly unknown[] = []) => ({
+    [`GET ${IN}/tasks/7`]: { body: { ...TASK, ...over } },
+    [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
+    [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(),
+    [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: comments } },
+    [`GET ${IN}/tasks/${TASK.id}/follow`]: { body: { on: true, usual: true, all: false } },
+  });
+
+  it("says where it stands, what waits on it whole and the latest decided, the runs at work, and what it is part of by name", async () => {
+    const { cli } = fakeConsole({
+      ...reading({ parentId: PARENT.id, goalId: GOAL.id, dueOn: "2026-10-24" }),
+      [`GET ${IN}/tasks/${PARENT.id}`]: { body: PARENT },
+      [`GET ${IN}/goals/${GOAL.id}`]: { body: GOAL },
+      [`GET ${IN}/decisions?task=${TASK.id}`]: {
+        body: {
+          items: [DECISION, decided(1), decided(2), decided(3), decided(4)],
+          more: true,
+          total: 9,
+        },
+      },
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(AT_WORK, FAILED, FINISHED),
+    });
+    const read = await cli("task 7");
+    const line = (nth: number) =>
+      `decided by bob: Keep the old behaviour? -> Change it, and says: Carefully. (console decision ${idOf(800 + nth)})`;
+    expect(read.out()).toBe(
+      [
+        "#7 Fix the parser",
+        "ready, high, due 2026-10-24 · owner alice · no workers",
+        "page: https://console.test/projects/web/tasks/7",
+        "part of: #3 The importer",
+        `goal: ${GOAL.title}`,
+        "",
+        "It fails on empty input.",
+        "",
+        `waits for alice since ${WHEN_SAID}, asked by Claude Code for alice: Keep the old behaviour? (console decision ${DECISION.id})`,
+        line(1),
+        line(2),
+        line(3),
+        "5 more decided: console decisions --task 7",
+        `run open: Claude Code for alice, 2 reports, 0 artifacts, last heard ${WHEN_SAID} (console run ${RUN.id})`,
+        `last run failed: Claude Code for alice, 1 report, 0 artifacts (console run ${FAILED.id})`,
+        "1 run before it: console runs --task 7",
+        "",
+        "no comments",
+        "",
+      ].join("\n"),
+    );
+    // What the console refuses to name is said by its id, and the task is read all the same.
+    const unnamed = await fakeConsole({
+      ...reading({ goalId: GOAL.id }),
+      [`GET ${IN}/goals/${GOAL.id}`]: refusalOf(404, "goal.not_found", "No goal has that id."),
+    }).cli("task 7");
+    expect(unnamed.out()).toContain(`\ngoal: ${GOAL.id}\n`);
+  });
+
+  it("prints the latest comments and says which they are and how all are read, and every one where they are few", async () => {
+    const few = await fakeConsole(reading({}, [said(1), said(2)])).cli("task 7");
+    expect(few.out()).toContain(
+      `\ncomments:\n1 · bob, ${WHEN_SAID}\n    Word 1.\n2 · bob, ${WHEN_SAID}\n    Word 2.\n`,
+    );
+    const many = Array.from({ length: 12 }, (_, at) => said(at + 1, "word ".repeat(100)));
+    const latest = await fakeConsole(reading({}, many)).cli("task 7");
+    expect(latest.out()).toContain(
+      `\ncomments 11 to 12 of 12 (all: console task 7 --comments all):\n11 · bob, `,
+    );
+    expect(latest.out()).not.toContain("\n10 · bob");
+    // The latest is printed whatever it holds, and whole.
+    const long = await fakeConsole(reading({}, [said(1), said(2, "word ".repeat(1_000))])).cli(
+      "task 7",
+    );
+    expect(long.out()).toContain("\ncomment 2 of 2 (all: console task 7 --comments all):\n2 · ");
+    expect(long.out().length).toBeGreaterThan(5_000);
+  });
+
+  it("prints as many comments as are asked for, under a line of where the task stands, and reads nothing else of it", async () => {
+    const comments = { body: { items: [said(1), said(2), said(3)] } };
+    const { calls, cli, refuses } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: {
+        body: { ...TASK, dueOn: "2026-10-24", openDecisions: 1, openRuns: 2 },
+      },
+      [`GET ${IN}/tasks/${TASK.id}/comments`]: comments,
+    });
+    const two = await cli("task 7 --comments 2");
+    expect(two.out()).toBe(
+      [
+        "#7 Fix the parser · ready, due 2026-10-24, 1 decision waiting, 2 runs open",
+        "comments 2 to 3 of 3 (all: console task 7 --comments all):",
+        `2 · bob, ${WHEN_SAID}`,
+        "    Word 2.",
+        `3 · bob, ${WHEN_SAID}`,
+        "    Word 3.",
+        "",
+      ].join("\n"),
+    );
+    const every = await cli("task 7 --comments all");
+    expect(every.out()).toContain("\ncomments:\n1 · bob");
+    // For a program it is the console's answer, whole with the flag as without it.
+    const asJson = await fakeConsole({
+      ...reading({}, [said(1), said(2), said(3)]),
+      [`GET ${IN}/runs?task=${TASK.id}`]: pageOf(),
+    }).cli("task 7 --comments 1 --json");
+    expect(JSON.parse(asJson.out())).toMatchObject({
+      task: { body: TASK.body },
+      comments: [{ body: "Word 1." }, { body: "Word 2." }, { body: "Word 3." }],
+    });
+    expect((await cli("task 7 --comments 40")).out()).toContain("\ncomments:\n1 · bob");
+    const asked = calls.length;
+    for (const wrong of ["0", "-1", "some", "1.5"]) {
+      await refuses(
+        ["task", "7", `--comments=${wrong}`],
+        `Not a number of comments, or all: ${wrong}`,
+      );
+    }
+    await refuses("task 7 --comments 2 --brief", "say one of them");
+    expect(calls).toHaveLength(asked);
+  });
+});
+
 describe("what the board told a member, on the command line (ADR-0157)", () => {
   it("reads a task in brief: its head, what waits on it, its latest run and how much was said, within a bound (ADR-0218)", async () => {
     const ENDED = {
@@ -514,18 +742,23 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(h.out()).toBe(
       [
         "#7 Fix the parser",
-        "state: in_review  priority: high  owner: alice  workers: nobody",
-        `id: ${TASK.id}`,
+        "in_review, high · owner alice · no workers",
         "page: https://console.test/projects/web/tasks/7",
         "decisions waiting: 1",
         `  ${DECISION.id}  Keep the old behaviour?  (asked by Claude Code for alice, at ${WHEN_SAID})`,
         `latest run: ${RUN.id}  finished  Claude Code for alice  task #7  (3 reports, 0 artifacts)`,
         `  ended: ${WHEN_SAID}  summary: The parser refuses an empty file now. Left: the import of a folder.`,
         `comments: 2, the last by bob at ${WHEN_SAID}`,
-        "Whole, with its body, its discussion and every run: console task 7",
+        "Its body and its latest comments: console task 7",
         "",
       ].join("\n"),
     );
+    const placed = await fakeConsole({
+      ...routes,
+      [`GET ${IN}/tasks/7`]: { body: { ...TASK, goalId: GOAL.id } },
+      [`GET ${IN}/goals/${GOAL.id}`]: { body: GOAL },
+    }).cli("task 7 --brief");
+    expect(placed.out()).toContain(`\ngoal: ${GOAL.title}\n`);
     // Never the body, nor a comment's words; and nothing is asked of its notifications.
     expect(h.out()).not.toContain("It fails on empty input.");
     expect(h.out()).not.toContain("Which screen");
@@ -542,7 +775,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       store: memoryStore(TWO_CONSOLES).store,
     });
     expect(quiet.out()).toContain(
-      `\ndecisions waiting: none\nruns: none\ncomments: none\nWhole, with its body, its discussion and every run: console task 7 --project web --url ${ORIGIN} --account alice\n`,
+      `\ndecisions waiting: none\nruns: none\ncomments: none\nIts body and its latest comments: console task 7 --project web --url ${ORIGIN} --account alice\n`,
     );
     // What it cuts, and its bound, are held by format.test.ts.
     // --json is the console's answer, whole with the flag as without it.
@@ -657,10 +890,10 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     // Nothing was asked of the console, and what is neither is answered as before.
     expect(calls).toEqual([]);
     expect(await said("task", "12", "--bogus")).toContain(
-      "Not an option of this command: --bogus. Its own are --brief;",
+      "Not an option of this command: --bogus. Its own are --brief, --comments;",
     );
     expect(await said("task", "12", "13")).toContain(
-      "Say which task: console task <number|id> [--brief]",
+      "Say which task: console task <number|id> [--comments <n|all>|--brief]",
     );
   });
 });
@@ -672,11 +905,11 @@ describe("this week on the command line (ADR-0039)", () => {
     const nothing = pageOf();
     const monday = fakeConsole({
       "GET /api/v1/me": { body: { ...ME, workspace: { ...ME.workspace, weekStart: "monday" } } },
-      [`GET ${IN}/tasks?dueBy=2026-10-11&limit=50&offset=0&brief=true`]: nothing,
+      [`GET ${IN}/tasks?open=true&dueBy=2026-10-11&limit=50&offset=0&brief=true`]: nothing,
     });
     await monday.cli("tasks --due week", { now: () => NOON });
     expect(monday.calls.at(-1)?.key).toBe(
-      `GET ${IN}/tasks?dueBy=2026-10-11&limit=50&offset=0&brief=true`,
+      `GET ${IN}/tasks?open=true&dueBy=2026-10-11&limit=50&offset=0&brief=true`,
     );
     // Left to the device, a British machine's week begins on Monday, whatever language its
     // person reads in; with no machine to ask, a Korean week begins on Sunday and ends on the 17th.
@@ -686,11 +919,11 @@ describe("this week on the command line (ADR-0039)", () => {
     ] as const) {
       const korean = fakeConsole({
         "GET /api/v1/me": { body: { ...ME, language: "ko" } },
-        [`GET ${IN}/tasks?dueBy=${dueBy}&limit=50&offset=0&brief=true`]: nothing,
+        [`GET ${IN}/tasks?open=true&dueBy=${dueBy}&limit=50&offset=0&brief=true`]: nothing,
       });
       await korean.cli("tasks --due week", { now: () => NOON, locale });
       expect(korean.calls.at(-1)?.key).toBe(
-        `GET ${IN}/tasks?dueBy=${dueBy}&limit=50&offset=0&brief=true`,
+        `GET ${IN}/tasks?open=true&dueBy=${dueBy}&limit=50&offset=0&brief=true`,
       );
     }
   });
@@ -727,22 +960,20 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
       reviewerId: BOB.id,
     });
     // The head names the reviewer where there is one, after the workers.
-    expect(written.out()).toContain(
-      "state: ready  priority: high  owner: alice  workers: nobody  reviewer: bob\n",
-    );
+    expect(written.out()).toContain("ready, high · owner alice · no workers · reviewer bob\n");
     expect(written.err()).toBe("");
     const mine = await cli("task edit 7 --reviewer me");
     expect(calls.at(-1)?.body).toEqual({ reviewerId: PERSON.id });
     expect(mine.out().split("\n").slice(0, 3)).toEqual([
       "Changed on #7: reviewer.",
       "#7 Fix the parser",
-      "state: ready  priority: high  owner: alice  workers: nobody  reviewer: alice",
+      "ready, high · owner alice · no workers · reviewer alice",
     ]);
     // none: its owner judges it again, and the head says nothing of a reviewer.
     const cleared = await cli("task edit 7 --reviewer none");
     expect(calls.at(-1)?.body).toEqual({ reviewerId: null });
-    expect(cleared.out()).toContain("owner: alice  workers: nobody\n");
-    expect(cleared.out()).not.toContain("reviewer:");
+    expect(cleared.out()).toContain("owner alice · no workers\n");
+    expect(cleared.out()).not.toContain("reviewer ");
     expect(cleared.err()).toBe("");
   });
 
@@ -861,18 +1092,18 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     };
     // A reviewer is named: theirs, an agent account by its handle.
     expect(await ended(["finish"], { ...UP, reviewer: NOOR })).toBe(
-      `Run ${RUN.id} finished; task #7 is in_review now, and waits for @noor's verdict.\n`,
+      `Run on #7 finished; the task is in_review now, and waits for @noor's verdict.\n`,
     );
     // Nobody is named: the owner's, where the run was another member's.
     expect(await ended(["fail"], { ...UP, owner: BOB }, "failed")).toBe(
-      `Run ${RUN.id} failed; task #7 is in_review now, and waits for bob's verdict.\n`,
+      `Run on #7 failed; the task is in_review now, and waits for bob's verdict.\n`,
     );
     // The run was the judge's own: nobody is asked. Whether a member passes work they did is
     // the project's rules' to say (ADR-0227), and where they say nothing a reviewer
     // is named, one they name or else the manager, by the line that is whole.
     const own = await ended(["finish"], UP);
     expect(own).toBe(
-      `Run ${RUN.id} finished; task #7 is in_review now. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit 7 --reviewer <member>\n`,
+      `Run on #7 finished; the task is in_review now. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit 7 --reviewer <member>\n`,
     );
     expect(own.length).toBeLessThanOrEqual(700);
     const named = ["finish", "--project", "web"];
@@ -881,7 +1112,7 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
     );
     // Not up for review: the line as it was.
     expect(await ended(["finish"], { ...UP, state: "in_progress", reviewer: NOOR })).toBe(
-      `Run ${RUN.id} finished; task #7 is in_progress now.\n`,
+      `Run on #7 finished; the task is in_progress now.\n`,
     );
   });
 });

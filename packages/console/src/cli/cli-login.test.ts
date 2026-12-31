@@ -744,7 +744,7 @@ describe("the console command", () => {
     );
     // Its desk names no project, and the help sends an agent here for where the skill is.
     expect(who.out()).toContain(
-      "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.",
+      'A task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run\'s commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.',
     );
     // A login without --self asks for nothing in particular: an agent's token, as it always was.
     await cli(`login --url ${ORIGIN}`, { store: memoryStore().store, hostname: "laptop" });
@@ -817,17 +817,26 @@ describe("the console command", () => {
 
   it("works in the project the flag, the environment or the directory names, and says so when none does", async () => {
     const { calls, cli } = fakeConsole({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: pageOf(TASK),
-      "GET /api/v1/projects/ops/tasks?limit=50&offset=0&brief=true": pageOf(),
-      "GET /api/v1/projects/dir/tasks?limit=50&offset=0&brief=true": pageOf(),
+      [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: pageOf(TASK),
+      "GET /api/v1/projects/ops/tasks?open=true&limit=50&offset=0&brief=true": pageOf(),
+      "GET /api/v1/projects/dir/tasks?open=true&limit=50&offset=0&brief=true": pageOf(),
+      "GET /api/v1/projects": {
+        body: { items: [PROJECT, { ...PROJECT, key: "ops", name: "Ops" }] },
+      },
     });
     await cli("tasks --project ops");
-    expect(calls.at(-1)?.key).toBe("GET /api/v1/projects/ops/tasks?limit=50&offset=0&brief=true");
+    expect(calls.at(-1)?.key).toBe(
+      "GET /api/v1/projects/ops/tasks?open=true&limit=50&offset=0&brief=true",
+    );
     await cli("tasks", { env: UNBOUND, directory: memoryDirectory({ project: "dir" }).store });
-    expect(calls.at(-1)?.key).toBe("GET /api/v1/projects/dir/tasks?limit=50&offset=0&brief=true");
+    expect(calls.at(-1)?.key).toBe(
+      "GET /api/v1/projects/dir/tasks?open=true&limit=50&offset=0&brief=true",
+    );
     const none = await cli("tasks", { env: UNBOUND, exit: EXIT.failed });
-    expect(none.err()).toContain("console use <key>");
-    expect(none.err()).toContain("--project <key>");
+    // The projects there are to name, so that no list is asked for next.
+    expect(none.err()).toBe(
+      "Say which project, --project <key>: web, ops. For every command in this folder: console use <key>.\n",
+    );
   });
 
   it("lists the projects, and keeps the one to work in with the directory", async () => {
@@ -888,7 +897,7 @@ describe("the console command", () => {
       [`GET ${IN}`]: { body: PROJECT },
     }).cli("whoami");
     expect(who.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run's commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n`,
     );
   });
 });
@@ -928,7 +937,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     ],
   };
   const tasks = {
-    [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: pageOf(TASK),
+    [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: pageOf(TASK),
   };
 
   it("sends a token only to the console that issued it, as the directory, the flag or the default names it", async () => {
@@ -1330,7 +1339,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
 
   describe("the project a directory names (ADR-0112)", () => {
     const LINES =
-      "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
+      'A task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run\'s commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n';
     const table = { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } };
     const pair = UNBOUND;
     const found = { store: memoryDirectory({ project: "web" }).store };

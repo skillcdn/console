@@ -29,7 +29,7 @@ and one raised to the very version being made unless such an entry says that it 
 It refuses a pending entry, too, that names a value the floor does not stand at, since the changelog would then say that something is refused which is not.
 
 The console's policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
-`console whoami` says both versions and the floor.
+`console whoami` says both versions and, where they differ, the floor.
 
 ## What every answer says
 

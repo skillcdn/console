@@ -68,6 +68,14 @@ const readTask = async (cookie: string, id: string) =>
 const readRun = async (cookie: string, id: string) =>
   await readAs(restRunSchema, cookie, `${IN}/runs/${id}`);
 
+/** The one run open on a task of the project: a command says a run by its task, and not by its id. */
+const openRunOn = async (number: number): Promise<string> => {
+  const listed = await console_(["runs", "--task", String(number), "--open", "--json"]);
+  const { items } = JSON.parse(listed.out) as { items: { id: string }[] };
+  expect(items).toHaveLength(1);
+  return items[0]?.id ?? "";
+};
+
 /** What the working directory says of the project, kept in memory. */
 function memoryDirectory(initial?: { project: string; url?: string | undefined }) {
   let kept = initial;
@@ -200,7 +208,9 @@ describe("the command line", () => {
   });
 
   it("works a task from taking it to finishing it, as its person, with a person deciding meanwhile", async () => {
-    expect((await console_(["tasks"])).out).toBe("No tasks.\n");
+    expect((await console_(["tasks"])).out).toBe(
+      "No open tasks. --all lists those done or dropped too.\n",
+    );
     const task = await writeTask(bob, {
       title: "Fix the parser",
       body: "It fails on empty input.",
@@ -214,14 +224,22 @@ describe("the command line", () => {
     expect(taken.code, taken.err).toBe(EXIT.ok);
     expect(taken.out).toContain('as "Claude Code on the laptop" for Alice');
     expect(taken.out).toContain("It fails on empty input.");
-    const runId = /Run ([0-9a-f-]{36}) began/.exec(taken.out)?.[1] ?? "";
-    expect(runId).not.toBe("");
+    // A run is said by its task: its id is in the listing of runs and in --json.
+    expect(taken.out).toContain(`Your run on #${task.number} began, as `);
+    const runId = await openRunOn(task.number);
+    expect(taken.out).not.toContain(runId);
     expect(await readTask(bob, task.id)).toMatchObject({ state: "in_progress", openRuns: 1 });
+
+    // The plate says that a run is open on it, and whose it is.
+    const plate = await console_(["work"]);
+    expect(plate.out).toContain(
+      `  web #${task.number}  in_progress, your run is open  Fix the parser\n`,
+    );
 
     // Reporting and handing in find the one open run on their own.
     const reported = await console_(["report", "# Found it\n\nThe parser trusts its input."]);
     expect(reported.code, reported.err).toBe(EXIT.ok);
-    expect(reported.out).toBe(`Reported on run ${runId}: 1 report so far.\n`);
+    expect(reported.out).toBe(`Reported on #${task.number}: 1 report so far.\n`);
     const handed = await console_([
       "hand-in",
       "https://github.com/acme/app/pull/3",
@@ -235,7 +253,7 @@ describe("the command line", () => {
     // A file is handed in as its bytes, and the console keeps it.
     const file = await console_(["hand-in", "report.md", "--label", "the report"]);
     expect(file.code, file.err).toBe(EXIT.ok);
-    expect(file.out).toMatch(/^Handed in the file report\.md \(\d+ bytes\) on run /);
+    expect(file.out).toMatch(/^Handed in the file report\.md \(\d+ bytes\) on #\d+/);
     expect(file.out).toContain("2 artifacts so far.");
     const nowhere = await console_(["hand-in", "missing.bin"]);
     expect(nowhere.code).toBe(EXIT.failed);
@@ -265,7 +283,7 @@ describe("the command line", () => {
     ]);
     expect(asked.code, asked.err).toBe(EXIT.waiting);
     expect(asked.out).toContain("still waits for a person");
-    const decisionId = /Decision ([0-9a-f-]{36}) raised/.exec(asked.out)?.[1] ?? "";
+    const decisionId = /^Asked .*: decision ([0-9a-f-]{36})\n/.exec(asked.out)?.[1] ?? "";
     expect(decisionId).not.toBe("");
     expect(await readRun(bob, runId)).toMatchObject({ status: "waiting", waitingFor: decisionId });
 
@@ -304,8 +322,14 @@ describe("the command line", () => {
     expect(outOfReach.code).toBe(EXIT.failed);
     expect(outOfReach.err).toContain("decision.not_found");
     const taskShown = await console_(["task", String(task.number)]);
-    expect(taskShown.out).toContain("answered 2");
-    expect(taskShown.out).toContain(`${runId}  running  Claude Code on the laptop for Alice`);
+    const decided = `decided by bob: Keep the old behaviour? -> Change it, and says: Change it, carefully. (console decision ${decisionId})`;
+    expect(taskShown.out).toContain(decided);
+    // Whoever goes on with the task by taking it meets there what was decided.
+    const goesOn = await console_(["take", String(task.number)]);
+    expect(goesOn.code, goesOn.err).toBe(EXIT.ok);
+    expect(goesOn.out).toContain(decided);
+    expect(taskShown.out).toContain("run open: Claude Code on the laptop for Alice, 1 report");
+    expect(taskShown.out).toContain(`(console run ${runId})`);
 
     // Finishing: the task goes up for review, and there is no open run to report on any more.
     const finished = await console_([
@@ -316,7 +340,7 @@ describe("the command line", () => {
     expect(finished.code, finished.err).toBe(EXIT.ok);
     // Bob wrote the task and it names no reviewer: its verdict is his (ADR-0215).
     expect(finished.out).toBe(
-      `Run ${runId} finished; task #${task.number} is in_review now, and waits for bob's verdict.\n`,
+      `Run on #${task.number} finished; the task is in_review now, and waits for bob's verdict.\n`,
     );
     expect(await readTask(bob, task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
     const late = await console_(["report", "late"]);
@@ -384,7 +408,7 @@ describe("the command line", () => {
     expect(unbound.out).toContain("; no project named here\n");
     const who = await console_(["whoami"]);
     expect(who.out).toBe(
-      `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from ${CONSOLE_AT_LEAST} on.\n`,
+      `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run's commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from ${CONSOLE_AT_LEAST} on.\n`,
     );
   });
 
@@ -487,7 +511,7 @@ describe("the command line", () => {
     // The first line says what follows, before any text (ADR-0119, ADR-0120): here, that the
     // project and the organization add nothing, with the mark of the rules as they stand.
     expect(start.out).toMatch(
-      /^Rules [0-9a-f]{8}: this project and the organization add nothing; the console's follow \(\d+ characters\)\. Now that they are read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
+      /^Rules [0-9a-f]{8}: the console's, and nothing is added to them\. Once read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
     );
     const bare = /^Rules ([0-9a-f]{8}): /.exec(start.out)?.[1] ?? "";
     const written = await console_([
@@ -503,17 +527,17 @@ describe("the command line", () => {
     expect(taken.code, taken.err).toBe(EXIT.ok);
     // What the project adds stands first now, under a line that says so, then the console's.
     expect(taken.out).toMatch(
-      /\nRules [0-9a-f]{8}: this project's additions first \(\d+ characters\), then the console's \(\d+ characters\), the earlier holding where they differ; the organization adds nothing\. Now that they are read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
+      /\nRules [0-9a-f]{8}: what this project adds, then the console's\. Where they differ, the earlier holds\. Once read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
     );
     expect(taken.out).toMatch(
-      /Ask before pushing\.[\s\S]*# Rules for agents on this board[\s\S]*Say how it goes/,
+      /Ask before pushing\.[\s\S]*# Rules for agents on this board[\s\S]*Then, as it goes:/,
     );
     // Given up, the task is back as the take found it, an idea, and the command says where it
     // is from what the console answers once the run is over.
     const left = await console_(["abandon"]);
     expect(left.code, left.err).toBe(EXIT.ok);
     expect(left.out).toMatch(
-      new RegExp(`^Run [0-9a-f-]{36} abandoned; task #${task.number} is idea now\\.\\n$`),
+      new RegExp(`^Run on #${task.number} abandoned; the task is idea now\\.\\n$`),
     );
     // The mark changed with the project's rules: a take that names the mark of before gets the
     // rules whole and is told so; one that names the mark they have now gets a line in their place.
@@ -538,7 +562,7 @@ describe("the command line", () => {
     expect(held.out).toContain(
       "\nRules " +
         mark +
-        ": left out, since they stand as this session read them. console rules prints them.\n\n#",
+        ": as this session read them, and left out. console rules prints them.\n\n#",
     );
     expect(held.out).not.toContain("Ask before pushing.");
     expect(held.out).not.toContain("# Rules for agents on this board");
@@ -548,7 +572,7 @@ describe("the command line", () => {
     expect(failed.code, failed.err).toBe(EXIT.ok);
     expect(failed.out).toMatch(
       new RegExp(
-        `^Run [0-9a-f-]{36} failed; task #${task.number} is in_review now\\. Nobody is asked for its verdict, since you judge it and did the work\\. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit ${task.number} --reviewer <member>\\n$`,
+        `^Run on #${task.number} failed; the task is in_review now\\. Nobody is asked for its verdict, since you judge it and did the work\\. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit ${task.number} --reviewer <member>\\n$`,
       ),
     );
     // A member's agent may not write them; the workspace's take an administrator, which nobody here is.
@@ -566,7 +590,7 @@ describe("the command line", () => {
     );
     // Put away, the rules are the ones of before, and so is their mark.
     const after = await console_(["rules"]);
-    expect(after.out).toContain("this project and the organization add nothing");
+    expect(after.out).toContain("the console's, and nothing is added to them.");
     expect(after.out.startsWith(`Rules ${bare}: `)).toBe(true);
   });
 
@@ -587,12 +611,12 @@ describe("the command line", () => {
     expect(both.code, both.err).toBe(EXIT.ok);
     // What task new prints, the number first, then what a take prints.
     const number =
-      /^Task #(\d+) written: Do what the chat asked for\ntask id: \S+\nRun \S+ began on #(\d+) Do what the chat asked for, /.exec(
+      /^Task #(\d+) written: Do what the chat asked for\nYour run on #\1 began, as "/.exec(
         both.out,
       )?.[1] ?? "";
     expect(number).not.toBe("");
     expect(both.out).toContain(
-      `\nRules ${mark}: left out, since they stand as this session read them. console rules prints them.\n\n#${number} Do what the chat asked for`,
+      `\nRules ${mark}: as this session read them, and left out. console rules prints them.\n\n#${number} Do what the chat asked for`,
     );
     // The body this command has just written is not printed back: a line stands in its place
     // (ADR-0218), and the task read by its number has it.
@@ -601,7 +625,7 @@ describe("the command line", () => {
       `\nbody: as this command wrote it, left out here; console task ${number} prints it\n`,
     );
     expect((await console_(["task", number])).out).toContain("\n\nAs the person said.\n");
-    expect(both.out).toContain("Say how it goes");
+    expect(both.out).toContain("Then, as it goes:");
     // Written ready and taken: in progress now, with the one run open on it.
     const read = JSON.parse((await console_(["task", number, "--json"])).out) as {
       task: { state: string; openRuns: number };
@@ -640,7 +664,7 @@ describe("the command line", () => {
     const task = await writeTask(alice, { title: "Write the docs" });
     const taken = await console_(["take", task.id, "--agent", "Codex"]);
     expect(taken.code, taken.err).toBe(EXIT.ok);
-    const runId = /Run ([0-9a-f-]{36}) began/.exec(taken.out)?.[1] ?? "";
+    const runId = await openRunOn(task.number);
     const notYours = await console_(["report", "mine?", "--run", runId], bobToken);
     expect(notYours.code).toBe(EXIT.failed);
     expect(notYours.err).toContain("run.not_yours");
@@ -660,7 +684,7 @@ describe("the command line", () => {
     expect(lost.err).not.toContain("console take");
     const found = await console_(["report", "Still at it.", "--run", runId], again);
     expect(found.code, found.err).toBe(EXIT.ok);
-    expect(found.out).toContain(`Reported on run ${runId}`);
+    expect(found.out).toContain(`Reported on #${task.number}: `);
     // A take ends no run open on the task unasked. Bob's agent, told the number, is refused,
     // with whose the run is and since when, and the line that takes the task all the same; so
     // is Alice's second agent, which is told to go on with it by its id. Nothing is ended.
@@ -681,7 +705,7 @@ describe("the command line", () => {
     const resumed = await console_(["take", String(task.number)]);
     expect(resumed.code, resumed.err).toBe(EXIT.ok);
     expect(resumed.out).toMatch(
-      new RegExp(`^Run ${runId} on #${task.number} Write the docs goes on: it was open, `),
+      new RegExp(`^Your run on #${task.number} goes on: it was begun through this sign-in at `),
     );
     const runsNow = JSON.parse(
       (await console_(["runs", "--task", String(task.number), "--json"])).out,
@@ -690,7 +714,7 @@ describe("the command line", () => {
     // Told to, Bob's agent takes it: Alice's run ends as taken over, and that is said.
     const over = await console_(["take", String(task.number), "--over"], bobToken);
     expect(over.code, over.err).toBe(EXIT.ok);
-    expect(over.out).toContain("A run that was open on it is over now");
+    expect(over.out).toContain("The run that was open on it is over now");
     const whoami = await console_(["whoami"], bobToken);
     // The whole of what it says is held above, on Alice's.
     expect(whoami.out).toContain(
@@ -730,13 +754,15 @@ describe("the command line", () => {
     const number = /Task #(\d+) written/.exec(written.out)?.[1] ?? "";
     const shown = await console_(["task", number]);
     expect(shown.out).toContain(
-      `category: engineering  goal: ${goalId}  starts: 2026-10-20  due: 2026-10-24`,
+      "\nidea, category engineering, starts 2026-10-20, due 2026-10-24 · owner Alice · workers Alice\n",
     );
-    expect(shown.out).toContain("workers: Alice");
+    expect(shown.out).toContain("\ngoal: Ship v1\n");
     const narrowed = await console_(["tasks", "--category", "engineering", "--mine"]);
     expect(narrowed.out).toContain(`#${number}`);
     expect(narrowed.out).toContain("engineering; due 2026-10-24");
-    expect((await console_(["tasks", "--category", "design"])).out).toBe("No tasks.\n");
+    expect((await console_(["tasks", "--category", "design"])).out).toBe(
+      "No open tasks. --all lists those done or dropped too.\n",
+    );
     const goal = await console_(["goal", goalId]);
     expect(goal.out).toContain("progress: 0/1 done");
     expect(goal.out).toContain(`#${number}`);
@@ -748,8 +774,16 @@ describe("the command line", () => {
       `Changed on #${number}: state, due.`,
       `#${number} Plan the launch`,
     ]);
-    expect(edited.out).toContain("done: ");
-    expect(edited.out).not.toContain("due:");
+    expect(edited.out).toMatch(
+      /\ndone since \S+ \S+, category engineering, starts 2026-10-20 · owner Alice/,
+    );
+    expect(edited.out).not.toContain("due 2026");
+    // Done, it is out of the listing, which says so, and in it where all are asked for.
+    const open = await console_(["tasks", "--category", "engineering"]);
+    expect(open.out).toBe("No open tasks. --all lists those done or dropped too.\n");
+    expect((await console_(["tasks", "--category", "engineering", "--all"])).out).toContain(
+      `#${number}  done`,
+    );
     const reached = await console_(["goal", "edit", goalId, "--state", "done"]);
     expect(reached.code, reached.err).toBe(EXIT.ok);
     expect(reached.out).toContain("state: done");
@@ -759,7 +793,9 @@ describe("the command line", () => {
     // The plate spans the projects and needs none named.
     const plate = await console_(["work"], aliceToken, { project: undefined });
     expect(plate.code, plate.err).toBe(EXIT.ok);
-    expect(plate.out).toContain("decisions waiting");
+    expect(plate.out).toContain("No decision waits for you.");
+    // A task up for one's verdict is said there, and not again among one's tasks.
+    expect(plate.out.match(/ web #1 {2}/g)).toHaveLength(1);
     // Bob works in the project and may not set its roadmap; and what is not a plan is refused.
     const bobToken = await tokenOf(bob, "Codex on the desk");
     const refused = await console_(["goal", "new", "Bob's own"], bobToken);

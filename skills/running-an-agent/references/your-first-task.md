@@ -92,7 +92,7 @@ What it rests on:
 Do everything you can yourself, and ask for help only with what you cannot do.
 That you ask as a decision (`console ask`), of whoever can do it and of your manager where you do not know who: the question in a line, and the exact values and what to hand back in its body (`--body` or `--file`), since a question is at most 500 characters; then go on with the rest.
 A decision is asked on a run: write a task for your setup in a project you are in and take it in one command (`console task new "Set up @<handle>" --project <key> --take`; `console projects` lists them), and ask on its run.
-The answer wakes you, and you go on with the run that asked (`--run <id>`).
+The answer wakes you, and you go on with the run that asked (`--task <number>` where you have others open).
 Where you are in no project yet, say what you need in your answer to the message, which your supervisors read on your page, and ask it once you are in one.
 When nothing of it waits on anyone, say to your manager what is set up and what is not, and finish the task you wrote, where you wrote one.
 Your own address is the one you sign in to the console with, where that is an address; where it is a login at a git host, ask which address an invitation is to go to, and make none up.

@@ -154,7 +154,7 @@ const COMMON_REFUSALS = [
 
 /** How a command on a run finds its run, and what it says when it cannot: the command's own refusals. */
 const RUN_AMBIGUOUS =
-  "run.ambiguous: several runs of yours are open in the project; say which with --run <id>";
+  "run.ambiguous: several runs of yours are open in the project; say which with --task <number|id>";
 const RUN_CHOICE = [
   "run.none: no run begun through this agent is open in the project. Where a run of yours begun through another agent, or before a new sign-in, is open there, the refusal names it: go on with it by --run <id>, and do not take its task again, which would end it. Where none is: take a task first",
   RUN_AMBIGUOUS,
@@ -167,7 +167,8 @@ const RUN_REFUSALS = [
 ];
 
 /** What every command on a run says of the run it acts on. */
-const ON_THE_RUN = "On your one open run in the project, or the one --run <id> names.";
+const ON_THE_RUN =
+  "On your one open run in the project; where several are open, --task <number|id> says which.";
 
 const MARKDOWN = `Markdown, up to ${MAX_BODY_LENGTH} characters`;
 
@@ -572,18 +573,18 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   tasks: {
     usage:
-      'tasks [--state <state>] [--open] [--mine] [--category <key>] [--goal <id>] [--due <day|today|week|overdue>] [--unassigned] [--search "<words>"] [--archived] [--limit <n>] [--offset <n>]',
+      'tasks [--open|--all|--state <state>] [--mine] [--category <key>] [--goal <id>] [--due <day|today|week|overdue>] [--unassigned] [--search "<words>"] [--archived] [--limit <n>] [--offset <n>]',
     synopsis:
-      "The tasks on the board, newest first, narrowed by state, worker, category, goal, due day or words of the title.",
-    about: `The tasks on the board, newest first: number, state, priority, title, who owns and who works on each, its category and its due day, and what waits on it. --open keeps the ones not done or dropped, --mine those you work on, --unassigned those nobody works on (not with --mine), --category and --goal those sorted into one, --due those due by a day: today, this week (through its last day, the week beginning as the workspace says, console workspace, or as your language has it), or overdue (the open ones past their day), --search those whose title has every word given, whatever the case, every bare word being of the search, and the task of that number for a number (12 or #12): how a task is found by its title, as a parent or otherwise. The tasks put away (ADR-0029) are left out unless --archived asks for them alone. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on; a last line says when there is more. States: idea, ready, in_progress, in_review, done, dropped.`,
+      "The open tasks on the board, newest first, or those of a state, a worker, a category, a goal, a due day or words of the title.",
+    about: `The tasks on the board, newest first: number, state, priority, title, who owns and who works on each, its category and its due day, and what waits on it. The open ones: --all lists those done or dropped too, --state those of one state, and a search looks through all. --mine keeps those you work on, --unassigned those nobody works on (not with --mine), --category and --goal those sorted into one, --due those due by a day: today, this week (through its last day, the week beginning as the workspace says, console workspace, or as your language has it), or overdue (the open ones past their day), --search those whose title has every word given, whatever the case, every bare word being of the search, and the task of that number for a number (12 or #12): how a task is found by its title, as a parent or otherwise. The tasks put away (ADR-0029) are left out unless --archived asks for them alone. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on; a last line says when there is more. States: idea, ready, in_progress, in_review, done, dropped.`,
     limits: [`search: 1 to ${MAX_SEARCH_LENGTH} characters`],
   },
   task: {
-    usage: "task <number|id> [--brief]",
+    usage: "task <number|id> [--comments <n|all>|--brief]",
     synopsis:
-      "One task in full, or in brief; or one written, changed, judged, put away, brought back, or its notifications turned on or off.",
+      "One task, its latest comments with it, or in brief; or one written, changed, judged, put away, brought back, or its notifications turned on or off.",
     about:
-      "One task in full: its plan (category, goal, start and due days), what happened to it, the decisions about it, the runs on it, each with when its agent was last heard from, and the discussion on it, each comment whole with its files; with the address of its page, which a person told of the task is given to open, and whether its notifications are on for you.\n\n--brief is for when the question is where the task stands: its head, the decisions that wait on it, its latest run and how it ended, how many comments it has and when the last was written, within a bound whatever the task carries, and never its body or a comment's words.",
+      "One task: where it stands, its page, its body, the decisions that wait on it and the last ones made, the runs open on it, and its latest comments, as many as are quickly read. The line over the comments says which these are and how all are read, where some are left out.\n\n--comments <n|all> prints that many of the latest comments, or every one, under one line of where the task stands: for a reader who has the body. --brief is for when the question is where the task stands: what waits on it, its latest run and how it ended, how many comments it has, and never its body or a comment's words.",
     refusals: ["task.not_found: no task has that number or id"],
     forms: {
       new: {
@@ -739,7 +740,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       wake: {
         usage:
-          'agent wake <handle> ["<words>"|--file <path>]  |  agent wake <handle> --cancel --key <name>  |  agent wake me ["<words>"|--file <path>] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me ["<words>"|--file <path>] --every <rhythm> [--on <n>] [--at <HH:MM>] --key <name>  |  agent wake me --cancel [--key <name>]',
+          'agent wake <handle> ["<words>"|--file <path>]  |  agent wake <handle> --cancel --key <name>  |  agent wake me ["<words>"|--file <path>] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me ["<words>"|--file <path>] --every <rhythm> [--on <n>] [--at <HH:MM>] --key <name>  |  agent wake me --cancel [--key <name>]  |  agent wake me --list',
         synopsis:
           "Says there is something to do: a supervisor's wake, or the account's own, once or repeatedly.",
         about: [
@@ -1274,7 +1275,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "The console's rules and what the organization and the project add; rules write writes an addition, for whoever may.",
     about:
-      "What agents are asked on this board (ADR-0023, ADR-0120), under a first line that says what follows (ADR-0119): the mark of the rules, which parts there are and how many characters each is, who adds nothing, and that a take in this session leaves them out with console take <number> --rules <mark>. Then the parts, what differs first and what always holds last: what this project adds; a section Plugins, which names the plugins bound to the project that you hold a role in, or at the workspace every plugin you may use, a line each with the sentence its manifest gives agents and where to start: console plugin <key>; what the organization adds; and the console's rules, which always hold and which nobody edits. Where they differ the earlier part holds, and none takes back what the console's rules say never happens. The mark is the same for the same rules, and another once a rule changed, for another project's and in another language. rules write writes what this project adds, for an owner, or with --workspace what the organization adds, for an administrator; none puts what was added away. With --base, the write is refused if what was added has moved on since that version; with --base 0, if something is added already. Without a project named, rules shows what the organization adds and the console's rules alone.",
+      "What agents are asked on this board (ADR-0023, ADR-0120), under a first line that says what follows (ADR-0119): the mark of the rules, which parts there are, and that a take in this session leaves them out with console take <number> --rules <mark>. Then the parts, what differs first and what always holds last: what this project adds; a section Plugins, which names the plugins bound to the project that you hold a role in, or at the workspace every plugin you may use, a line each with the sentence its manifest gives agents and where to start: console plugin <key>; what the organization adds; and the console's rules, which always hold and which nobody edits. Where they differ the earlier part holds, and none takes back what the console's rules say never happens. The mark is the same for the same rules, and another once a rule changed, for another project's and in another language. rules write writes what this project adds, for an owner, or with --workspace what the organization adds, for an administrator; none puts what was added away. With --base, the write is refused if what was added has moved on since that version; with --base 0, if something is added already. Without a project named, rules shows what the organization adds and the console's rules alone.",
     limits: [
       `body: Markdown, up to ${MAX_RULES_LENGTH} characters: what is added, and nothing of the console's rules`,
     ],
@@ -1291,13 +1292,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   plugin: {
     usage:
-      "plugin <key>  |  plugin <key> help [<command>]  |  plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--run <id>]",
+      "plugin <key>  |  plugin <key> help [<command>]  |  plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--task <number|id>|--run <id>]",
     synopsis:
       "One plugin: what it is for and its commands; a command run as you; its records, events and skills; its settings, for an administrator.",
     about: [
       "One plugin of this console, by its key. Alone: what it is for, the sentence for agents, your roles in it, and one line per command and query you may run. help [<command>] says one of them in full: its arguments, their types and bounds, and its refusals.",
       "<command> [<args>] runs the command or the query as the person whose token you hold. An argument is given by its place when positional, else as --<name> <value> or --<name>=<value>; a boolean as --<name> alone; a list as the flag given again, or with commas between; a day as YYYY-MM-DD; a person by login, or me; a project by key; a file by --file <path>, or - for standard input, uploaded first. What the command says is printed, a query's answer as JSON, a file it answers saved under its name; --json prints it whole.",
-      "A command that raised a decision prints its id and exits with 3: console decision <id> --wait 100 waits for the answer. The event the command leaves names your open run in the plugin's board project, --run <id> saying which when several are open.",
+      "A command that raised a decision prints its id and exits with 3: console decision <id> --wait 100 waits for the answer. The event the command leaves names your open run in the plugin's board project; --task <number> says which.",
     ].join("\n\n"),
     limits: [
       "a command line: up to 200 words of up to 50,000 characters each; one file, up to the file bound (console help hand-in), with the plugin's files capability",
@@ -1362,8 +1363,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   report: {
-    usage:
-      "report <markdown> [--run <id>]  |  report --file <path> [--run <id>]  |  report - [--run <id>]",
+    usage: "report <markdown>|--file <path>|- [--task <number|id>|--run <id>]",
     synopsis: "Says how the work goes, in Markdown, on the open run.",
     about: `Says how the work goes, in Markdown: what was found, what was done, what is next. With - the report is read from standard input. ${ON_THE_RUN}`,
     limits: [
@@ -1373,7 +1373,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     refusals: [...RUN_REFUSALS, "run.too_many_reports: the run carries as many as one may"],
   },
   "hand-in": {
-    usage: "hand-in <https url | file path> [--label <words>] [--run <id>]",
+    usage: "hand-in <https url | file path> [--label <words>] [--task <number|id>|--run <id>]",
     synopsis: "Hands in what was made: an https link, or a file from this machine.",
     about: `Hands in what was made: a link (a branch, a pull request, a document, a page), or a file from this machine, which the console keeps and shows on the task; a picture is shown there small and large, and a report that names it as ![words](its name) shows it where the words are. ${ON_THE_RUN}`,
     limits: [
@@ -1392,7 +1392,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   ask: {
     usage:
-      'ask "<question>" --option "<label>" --option "<label>" [...] [--body <markdown>|--file <path>] [--attach <path>]... [--to <member|me>]... [--cost "<what>"] [--wait <seconds>] [--run <id>|--task <number|id>]',
+      'ask "<question>" --option "<label>" --option "<label>" [...] [--body <markdown>|--file <path>] [--attach <path>]... [--to <member|me>]... [--cost "<what>"] [--wait <seconds>] [--task <number|id>|--run <id>]',
     synopsis:
       "Raises a decision a person must make, with options, and waits a while for the answer.",
     about: [
@@ -1400,7 +1400,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "It is for the person you work for unless --to names others of the project (ADR-0042); anyone of it may still answer, and the first answer ends it (ADR-0057).\n--cost is an agent account's, for what costs money or cannot be undone (ADR-0374): how much and for what, or what. Its supervisors and whom they named answer that, and nobody else: leave --to out: the console asks them.\n--attach puts a file on the decision: a picture the body names as ![words](its name) is shown there, the rest after the body (ADR-0055).",
       "It waits 60 seconds for the answer unless --wait says otherwise, and exits with 3 if it is still to come: wait on with console decision <id> --wait 100, within what your shell gives one command. Signed in as an agent account, it exits with 3 at once unless --wait is said: the answer wakes the account, which goes on with other work.",
       "An answer of their own is one more option, marked own; act on it as given.",
-      `${ON_THE_RUN} --task <number|id> asks about a task you hold no run on, one up for your verdict say (ADR-0255): no run waits; give the verdict after the answer.`,
+      `${ON_THE_RUN} A task you hold no run on, one up for your verdict say, is asked about by --task: no run waits; give the verdict after the answer.`,
     ].join("\n\n"),
     limits: [
       `question: one line, up to ${MAX_QUESTION_LENGTH} characters; options: ${MIN_OPTIONS} to ${MAX_OPTIONS}, each one line up to ${MAX_OPTION_LABEL_LENGTH}; body: ${MARKDOWN}`,
@@ -1409,7 +1409,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       `at most ${MAX_DECISIONS_PER_PROJECT} decisions in one project`,
     ],
     refusals: [
-      "run.none: no run begun through this agent is open in the project: go on with the one the refusal names by --run <id>, never by taking its task again, which would end it; else take a task first, or ask with --task",
+      "run.none: no run begun through this agent is open in the project: go on with the one the refusal names by --run <id>, never by taking its task again; else take a task first, or ask with --task",
       RUN_AMBIGUOUS,
       "decision.invalid_run: the run is not yours, or is over; task.not_found: --task names no task",
       "decision.invalid_decider: one named may not work here; decision.too_many_deciders, decision.too_many: past the limits; decision.for_supervisors: --to names one who does not answer a --cost",
@@ -1456,26 +1456,27 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   decisions: {
-    usage: "decisions [--open] [--mine|--raised] [--limit <n>] [--offset <n>]",
+    usage: "decisions [--open] [--task <number|id>|--mine|--raised] [--limit <n>] [--offset <n>]",
     synopsis: "The decisions on the board, the waiting first; or your own across the projects.",
-    about: `The decisions on the board, the waiting first, each with who asked it, whom it is for and when it was asked; --open keeps only those. --mine lists the decisions addressed to you instead (ADR-0042), and --raised those you asked of someone else, through your agent or yourself, each across the projects you may see with its project's key; neither needs a project. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on.`,
+    about: `The decisions on the board, the waiting first, each with who asked it, whom it is for and when it was asked; --open keeps only those, --task those about one task. --mine lists the decisions addressed to you instead (ADR-0042), and --raised those you asked of someone else, through your agent or yourself, each across the projects you may see with its project's key; neither needs a project. A page at a time: ${DEFAULT_PAGE_LIMIT} unless --limit says otherwise, from --offset on.`,
   },
   finish: {
-    usage: 'finish [--summary "<markdown>"|--file <path>] [--run <id>]',
+    usage: 'finish [--summary "<markdown>"|--file <path>] [--task <number|id>|--run <id>]',
     synopsis: "Ends the run: done and handed in; the task goes up for review.",
     about: `Ends the run: the work is done and handed in, and the task goes up for review, unless another run is open on it; the command says the state it is in, and whose verdict it waits for (ADR-0215). The summary says what was done and what is left; the result itself goes in a last report before, which may be much longer. ${ON_THE_RUN}`,
     limits: [`summary: ${`Markdown, up to ${MAX_SUMMARY_LENGTH} characters`}`],
     refusals: RUN_REFUSALS,
   },
   fail: {
-    usage: 'fail [--summary "<markdown>"|--file <path>] [--run <id>]',
+    usage: 'fail [--summary "<markdown>"|--file <path>] [--task <number|id>|--run <id>]',
     synopsis: "Ends the run: the work could not be done.",
     about: `Ends the run: the work could not be done, and the task goes up for review, for a person to look at why (ADR-0114). The summary says why, and what is left. The command then reads the task and says the state it is in, and whose verdict it waits for: it is left in progress where a person moved it meanwhile or another run is open on it. ${ON_THE_RUN}`,
     limits: [`summary: Markdown, up to ${MAX_SUMMARY_LENGTH} characters`],
     refusals: RUN_REFUSALS,
   },
   abandon: {
-    usage: 'abandon [<run id>|--run <id>] [--summary "<markdown>"|--file <path>]',
+    usage:
+      'abandon [<run id>|--task <number|id>|--run <id>] [--summary "<markdown>"|--file <path>]',
     synopsis: "Leaves a run and gives its task back.",
     about:
       "Leaves a run, one taken by mistake or one that will not come back: the task goes back to the state the take found it in (ADR-0114), unless a person moved it meanwhile. The command then reads the task and says the state it is in. A person gives up this way on a run of theirs, and an owner of the project on anyone's.",
@@ -1519,10 +1520,11 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   file: {
-    usage: "file <id> [--decision <id>] [--preview <size>] [--out <path>]",
-    synopsis: "Reads a file of the project, or of a decision, to this machine, by its id.",
+    usage:
+      "file <id> [--decision <id>] [--preview <size>] [--out <path>]  |  file <task number> <name> [--preview <size>] [--out <path>]",
+    synopsis: "Reads a file of the project, or of a decision, to this machine.",
     about:
-      "Reads a file of the project from the console and writes it on this machine: one a run handed in, one put in a comment or on a decision, or one attached to a page, by the id the task, the run, the decision or the page shows. With --decision <id>, a file put on that decision, read at the decision's own address (ADR-0068): wherever the decision is, in this project or in one this directory does not name, as console decision reaches it and names the command for each of its files. With --preview <size> (512, 1024, 1600 or 2048), a picture's preview drawn by the console in its place, a PNG or a JPEG that long on its longer side at most, to look at with fewer bytes; the file itself where none is drawn, said so. Written under its own name in the working directory, at --out <path>, or into --out <directory>. Then look at it with your own tools.",
+      "Reads a file of the project from the console and writes it on this machine: one a run handed in, one put in a comment or on a decision, or one attached to a page, by the id the run, the decision or the page shows, or by a task's number and the file's name, the newest of that name in its comments, else among what its runs handed in. With --decision <id>, a file put on that decision, read at the decision's own address (ADR-0068): wherever the decision is, in this project or in one this directory does not name, as console decision reaches it and names the command for each of its files. With --preview <size> (512, 1024, 1600 or 2048), a picture's preview drawn by the console in its place, a PNG or a JPEG that long on its longer side at most, to look at with fewer bytes; the file itself where none is drawn, said so. Written under its own name in the working directory, at --out <path>, or into --out <directory>. Then look at it with your own tools.",
     refusals: [
       "file.not_found: no file of this project has that id, or, with --decision, none of that decision that reaches you",
     ],
@@ -1793,7 +1795,7 @@ secret.in_words says.
 A listing (tasks, decisions, runs) is a page at a time: --limit <n> and --offset <n>, and a last
 line says when there is more. A Markdown body given as - is read from standard input.
 Commands on a run (report, hand-in, ask, finish, fail) act on your one open run in the project;
-with several open, --run <id> says which.
+with several open, --task <n> says which.
 A member, a person or an agent account, is named (<member>) by login, by @handle, an agent
 account's, or by the handle alone where no login is spelled so: a word that is one member's
 login and another's handle is the login's. An agent command takes its account by handle, with
@@ -1963,6 +1965,27 @@ export function formsEndingIn(word: string): string[] {
     .map(([name]) => `${name} ${word}`)
     .sort((one, other) => one.localeCompare(other));
 }
+
+/**
+ * What agents typed for a command that is none, by the record of what they met and by the fresh
+ * ones that tried the command, and the line that does it: a word near no command is answered with
+ * nothing otherwise, and costs a page of help. No name of its own is made for any of them.
+ */
+export const MEANT_BY: Readonly<Record<string, readonly string[]>> = {
+  search: ['console tasks --search "<words>"', 'console docs --search "<words>"'],
+  comments: ["console task <number> --comments <n|all>"],
+  review: ["console task pass <number>", 'console task back <number> "<what is left>"'],
+  verdict: ["console task pass <number>", 'console task back <number> "<what is left>"'],
+  attach: ['console comment <number> "<words>" --attach <path>', "console hand-in <path>"],
+  page: ["console doc <path>", "console docs"],
+  pages: ["console docs"],
+  done: ['console finish --summary "<what was done, and what is left>"'],
+  close: [
+    "console task pass <number>",
+    'console finish --summary "<what was done, and what is left>"',
+  ],
+  assign: ["console task edit <number> --worker <member>"],
+};
 
 /** How many single-letter edits turn one word into another, up to `most`; more is `most + 1`. */
 export function editsBetween(one: string, other: string, most: number): number {

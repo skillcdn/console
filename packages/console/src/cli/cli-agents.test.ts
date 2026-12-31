@@ -1160,6 +1160,32 @@ describe("configuring, as the person", () => {
       });
     });
 
+    it("is listed with the others kept for later, once or again", async () => {
+      const kept = {
+        key: "deploy",
+        text: "Look at the deploy.",
+        at: "2026-11-20T03:40:00.000Z",
+        createdAt: "2026-11-20T03:10:00.000Z",
+      };
+      const { cli, refuses } = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "GET /api/v1/agents/me/wakes": { body: { items: [kept] } },
+      });
+      const listed = await cli("agent wake me --list", at);
+      expect(listed.out()).toBe("to come  deploy  11-20 03:40Z  Look at the deploy.\n");
+      const json = await cli("agent wake me --list --json", at);
+      expect(JSON.parse(json.out())).toEqual({ items: [kept] });
+      await refuses("agent wake me --list --in 30", "Say when, or nothing for now", at);
+      await refuses("agent wake me words --list", "Say when, or nothing for now", at);
+      const none = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "GET /api/v1/agents/me/wakes": { body: { items: [] } },
+      });
+      expect((await none.cli("agent wake me --list", at)).out()).toBe(
+        "No wake is kept for later.\n",
+      );
+    });
+
     it("is asked for as it is said before the console is asked for it", async () => {
       const { calls, cli, refuses } = waking();
       // What is not said right is asked for before the console is.

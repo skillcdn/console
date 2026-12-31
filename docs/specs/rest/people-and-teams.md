@@ -101,10 +101,11 @@ Where they waited to be erased, that is called off by it ([Erasing a member](era
 
 ## `GET /api/v1/people/<id>/work`
 
-`{ "tasks": [{ "project", "task" }, ...], "closed": [{ "project", "task" }, ...], "reviews": [{ "project", "task" }, ...] }`: what is on another person's plate, for whoever oversees them: an administrator, or an owner of a project the person is in (everyone of the workspace is in a project open to it; a private one holds those listed), signed in or through their agent.
+`{ "tasks": [{ "project", "task" }, ...], "closed": [{ "project", "task" }, ...], "reviews": [{ "project", "task" }, ...], "runs": [<run>, ...] }`: what is on another person's plate, for whoever oversees them: an administrator, or an owner of a project the person is in (everyone of the workspace is in a project open to it; a private one holds those listed), signed in or through their agent.
 The open tasks the person is at work on, the sooner due first and those with no day last, and as `closed` those of them done or dropped and not yet put away;
 and as `reviews` the tasks that are up for the person's verdict ([ADR-0253](../../adr/runs-and-reviews.md)), as the asker's own plate has them, so that whoever oversees a member sees what waits on them;
 all within the projects the asker may see and no other, each with its project; the decisions are left out, since they wait for anyone.
+`runs` says who is at work on the tasks answered, as the asker's own plate has it.
 `auth.forbidden` for anyone else; `person.not_found` for an id that is nobody's.
 `?brief=true` leaves the tasks' bodies out, as it does on the asker's own plate, and carries `reviewing` as that plate does.
 

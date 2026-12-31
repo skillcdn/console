@@ -81,6 +81,7 @@ A form of `task` typed after the task it is of (`console task 12 edit --state do
 where a word of the line has no spelling every shell takes, a sentence says it in place of the line ([ADR-0218](../adr/cli.md)).
 A word that is no command and is the last word of a form names the forms that end in it, each as it is typed after `console`, by their command's name (`Not a command: write. It is a form: doc write, rules write. console help lists the commands.`), so that a form typed without its command is typed again whole.
 A form is the word a usage has directly after its command's name, with a page of its own or without one; a form typed as a flag (`skills --search`) or after a key (`plugin <key> records`) ends in no word typed at the top, and is not among them.
+A word that is tried for what another command does, `search`, `review` or `comments` say, is answered with the line to type (`Not a command: search. console tasks --search "<words>"  or  console docs --search "<words>"`).
 Any other word that is no command names the nearest commands there are, three at the most (`Not a command: taks. Nearest: take, tasks, task. console help lists the commands.`).
 `console help <word>` and `<word> --help` answer such a word the same.
 All of these end with `2`, and ask the console nothing.

@@ -3774,19 +3774,33 @@ const projectRef = z.object({
 });
 
 /**
+ * A run open on a task of a plate: whose it is, by which agent, and the decision it waits for,
+ * or `null`.
+ */
+const plateRun = z.object({
+  taskId: uuid,
+  person: restPersonSchema,
+  agent: z.string(),
+  waitingFor: z.nullable(uuid),
+});
+
+/**
  * `GET /api/v1/work`: what is on the asker's plate across the projects they may see (ADR-0019):
  * the open tasks they work on, and the decisions that wait for their answer (ADR-0042), each
  * with its project; and, for the week on the plate, `closed`, the tasks they work on that are
  * done or dropped and not yet put away. `reviews` is the tasks that are up for the asker's
  * verdict (ADR-0215): in review, and theirs to judge as the reviewer a task names or, where it
  * names none who may judge it, as its owner; the longest in review first. What the asker
- * reviews later is answered in the brief form alone (`restWorkBriefSchema`).
+ * reviews later is answered in the brief form alone (`restWorkBriefSchema`). `runs` is the runs
+ * open on those tasks, the first to begin first: a plate says what is at work with no read of
+ * each task. A console of before 0.9 says none.
  */
 export const restWorkSchema = z.object({
   tasks: z.array(z.object({ project: projectRef, task: restTaskSchema })),
   closed: z.array(z.object({ project: projectRef, task: restTaskSchema })),
   reviews: z.array(z.object({ project: projectRef, task: restTaskSchema })),
   decisions: z.array(z.object({ project: projectRef, decision: restDecisionSchema })),
+  runs: z.optional(z.array(plateRun)),
 });
 export type RestWork = z.infer<typeof restWorkSchema>;
 
@@ -3825,6 +3839,7 @@ export const restPersonWorkSchema = z.object({
   tasks: restWorkSchema.shape.tasks,
   closed: restWorkSchema.shape.closed,
   reviews: restWorkSchema.shape.reviews,
+  runs: restWorkSchema.shape.runs,
 });
 export type RestPersonWork = z.infer<typeof restPersonWorkSchema>;
 

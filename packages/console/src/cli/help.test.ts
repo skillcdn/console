@@ -80,7 +80,7 @@ describe("the help of the command (ADR-0167)", () => {
     [
       // A command on a run says how the run is named, and what it refuses when it cannot tell.
       "report",
-      "console report <markdown> [--run <id>]\nconsole report --file <path> [--run <id>]\nconsole report - [--run <id>]\n\n",
+      "console report <markdown>|--file <path>|- [--task <number|id>|--run <id>]\n\n",
       ["run.ambiguous: several runs of yours are open"],
     ],
     ["login", "console login", ["--token-stdin: a token made by hand on the Agents page"]],
@@ -211,7 +211,7 @@ describe("the help of the command (ADR-0167)", () => {
 
   it("prints a page's forms a line each, and names the forms that have a page of their own", () => {
     const task = pageOf("task");
-    expect(task.startsWith("console task <number|id> [--brief]\n\n")).toBe(true);
+    expect(task.startsWith("console task <number|id> [--comments <n|all>|--brief]\n\n")).toBe(true);
     // What the brief read is for is said in a sentence (ADR-0218).
     expect(task).toContain("--brief is for when the question is where the task stands");
     expect(task).toContain("Its other forms, each in full with console help task <form>:");

@@ -13,6 +13,7 @@ import {
   restPeopleSchema,
   restPersonWorkBriefSchema,
   restPersonWorkSchema,
+  restRunSchema,
   restTaskSchema,
   restTasksSchema,
   restWorkBriefSchema,
@@ -572,6 +573,42 @@ describe("the schedule and the roadmap", () => {
         item.task.title,
       ]),
     ).toContainEqual(["docs", "Mine in the docs"]);
+  });
+
+  it("say the runs open on the tasks a plate shows, and on no task the asker may not see (ADR-0218)", async () => {
+    const aliceId = await personId("Alice");
+    const tasksOf = async (path: string) =>
+      (await readAs(restTasksSchema, alice, path)).items.map((item) => item.id);
+    const [sooner] = await tasksOf(`${IN}/tasks?q=${encodeURIComponent("Mine, sooner")}`);
+    const docs = projectPath("docs");
+    const [hidden] = await tasksOf(`${docs}/tasks?q=${encodeURIComponent("Mine in the docs")}`);
+    const begun = async (project: string, taskId: string | undefined) =>
+      await sendAs(
+        restRunSchema,
+        alice,
+        "POST",
+        `${project}/runs`,
+        { taskId, agent: "Codex" },
+        201,
+      );
+    await begun(IN, sooner);
+    await begun(docs, hidden);
+    const own = await readAs(restWorkSchema, alice, REST_ROUTES.work);
+    expect(own.runs).toHaveLength(2);
+    expect(own.runs).toContainEqual({
+      taskId: sooner,
+      person: expect.objectContaining({ id: aliceId }),
+      agent: "Codex",
+      waitingFor: null,
+    });
+    expect(own.runs?.map((run) => run.taskId)).toContain(hidden);
+    // Bob oversees her by a project of his: the run on what is not his to see is not said either.
+    const seen = await readAs(restPersonWorkSchema, bob, personWorkPath(aliceId));
+    expect(seen.runs?.map((run) => run.taskId)).toEqual([sooner]);
+    // The pages read the plate brief, and ask for the runs themselves.
+    for (const path of [REST_ROUTES.work, personWorkPath(aliceId)]) {
+      expect(await (await get(alice, `${path}?brief=true`)).json()).not.toHaveProperty("runs");
+    }
   });
 
   it("address a decision to several people, each of whom finds it as their own, the first answer ending it (ADR-0057)", async () => {

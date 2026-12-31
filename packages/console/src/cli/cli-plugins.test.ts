@@ -760,6 +760,60 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     await refuses("plugin hello greet world --project", "--project needs a value");
   });
 
+  it("names the run a command is for by its task too, unless the plugin's command takes a task itself", async () => {
+    const BOARD_RUNS = "GET /api/v1/projects/hello-board/runs?open=true&mine=true&brief=true";
+    const operation = (name: string, args: Record<string, unknown>) => ({
+      name,
+      kind: "command",
+      about: "A command.",
+      args,
+      roles: null,
+    });
+    const { calls, cli, refuses } = fakeConsole({
+      [`GET ${AT}`]: {
+        body: {
+          ...DETAIL,
+          board: { key: "hello-board", name: "Hello board" },
+          operations: [
+            operation("greet", {}),
+            operation("plan", {
+              task: { type: "text", about: "Which.", optional: false, positional: false, max: 20 },
+            }),
+          ],
+        },
+      },
+      // The project of the folder has a run on a task of that number too, which is no run the
+      // console takes for a command of the plugin's.
+      [OPEN_RUNS]: pageOf({ ...RUN, id: DECISION.id }),
+      [BOARD_RUNS]: pageOf(RUN),
+      [`POST ${AT}/invoke`]: { body: INVOKED },
+    });
+    for (const task of [["--task", "7"], ["--task=#7"]]) {
+      await cli(["plugin", "hello", "greet", "world", ...task]);
+      expect(calls.at(-1)?.body).toEqual({ argv: ["greet", "world"], project: "web", run: RUN.id });
+    }
+    await cli("plugin hello plan --task 7");
+    expect(calls.at(-1)?.body).toEqual({ argv: ["plan", "--task", "7"], project: "web" });
+    await refuses(["plugin", "hello", "greet", "--run", ""], "--run was given nothing");
+    await refuses(["plugin", "hello", "greet", "--task", ""], "--task was given nothing");
+    await refuses(`plugin hello greet --task 7 --run ${RUN.id}`, "Say one of --task and --run");
+    // None on that task there: said of the plugin's board project, with the line that takes the
+    // task there and not the one of that number here. No file went up for it.
+    calls.length = 0;
+    await refuses(
+      "plugin hello greet --task 8 --file notes.md",
+      "run.none: no run begun through this sign-in is open on #8 of hello-board, the board project of the plugin hello, whose runs alone its commands are on. Yours there are open on #7. Say it without --task, or take that task first: console take 8 --project hello-board\n",
+      { exit: EXIT.failed, readBytes: async () => new Uint8Array([1]) },
+    );
+    expect(calls.map((call) => call.key)).toEqual([`GET ${AT}`, BOARD_RUNS]);
+    // A plugin with no board project has no run for its commands to be on.
+    await fakeConsole({ [`GET ${AT}`]: { body: DETAIL } }).refuses(
+      "plugin hello greet --task 7",
+      "run.none: the plugin hello has no board project, so a command of its is on no run. Say it without --task.\n",
+      { exit: EXIT.failed },
+    );
+  });
+
   it("says what a plugin requires and what it can go without, and turns the optional ones on and off (ADR-0060)", async () => {
     const OPTIONAL = {
       ...DETAIL,
@@ -1081,6 +1135,8 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/runs`]: { status: 201, body: RUN },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
+      [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(),
       [OPEN_RUNS]: pageOf(RUN),
     });
     const h = await cli("rules");
@@ -1088,7 +1144,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       "## Plugins\n\n- hello (Hello): Keeps greetings as records; greet someone with greet. Start with console plugin hello.\n- leave (Leave): Leave requests and their approval. Start with console plugin leave.",
     );
     const taken = await cli("take 7");
-    expect(taken.out()).toMatch(/Ask before pushing\.[\s\S]*## Plugins[\s\S]*Say how it goes/);
+    expect(taken.out()).toMatch(/Ask before pushing\.[\s\S]*## Plugins[\s\S]*Then, as it goes:/);
     // The workspace's rules alone, with every plugin the person may use; none named, nothing said.
     const bare = fakeConsole({
       "GET /api/v1/rules": { body: { ...RULES.workspace, plugins: [] } },

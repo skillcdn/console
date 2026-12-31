@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { COMMAND_WORDS, EXIT } from "./cli.js";
-import { COMMAND_HELP, HELP_BOUNDS, helpFor } from "./help.js";
+import { COMMAND_HELP, HELP_BOUNDS, helpFor, MEANT_BY } from "./help.js";
 import type { Install } from "./install.js";
 import { ME, PROJECT, TASK } from "./testing/board.js";
 import { cliAt, fakeConsole, IN, memoryNotices, ORIGIN, pageOf, refusalOf } from "./testing/cli.js";
@@ -59,7 +59,7 @@ describe("the console command", () => {
       report
         .out()
         .startsWith(
-          "console report <markdown> [--run <id>]\nconsole report --file <path> [--run <id>]\nconsole report - [--run <id>]\n\n",
+          "console report <markdown>|--file <path>|- [--task <number|id>|--run <id>]\n\n",
         ),
     ).toBe(true);
     // A form has a page of its own, and --help after a form opens it.
@@ -119,7 +119,7 @@ describe("the console command", () => {
     // An option that is none of the command's: those it takes, so that the next try needs no
     // page, and the page for the rest. The parser's own advice on other things is not said.
     expect(await said("tasks", "--bogus")).toBe(
-      "Not an option of this command: --bogus. Its own are --state, --open, --mine, --unassigned, --category, --goal, --due, --search, --archived, --limit, --offset; --json, --project, --url and --account go with every command.\nIts forms and flags: console help tasks\n",
+      "Not an option of this command: --bogus. Its own are --state, --open, --all, --mine, --unassigned, --category, --goal, --due, --search, --archived, --limit, --offset; --json, --project, --url and --account go with every command.\nIts forms and flags: console help tasks\n",
     );
     expect(await said("categories", "--bogus")).toBe(
       "Not an option of this command: --bogus. It takes none of its own; --json, --project, --url and --account go with every command.\nIts forms and flags: console help categories\n",
@@ -149,7 +149,6 @@ describe("the console command", () => {
     // end in it, each as it is typed, and that is all it takes to type the line again.
     const forms: Readonly<Record<string, string>> = {
       write: "doc write, rules write",
-      attach: "doc attach",
       archive: "doc archive, project archive, task archive",
       restore: "doc restore, project restore, task restore",
       follow: "task follow",
@@ -194,7 +193,7 @@ describe("the console command", () => {
     // An account's own wake that was mistyped is answered with the options of its own form,
     // wherever `me` stands among them, and never with a supervisor's.
     const ownWake =
-      "Its own are --file, --in, --at, --on, --every, --key, --cancel; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
+      "Its own are --file, --in, --at, --on, --every, --key, --cancel, --list; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
     expect(await said("agent", "wake", "me", "--bogus")).toBe(
       `Not an option of this command: --bogus. ${ownWake}`,
     );
@@ -232,6 +231,24 @@ describe("the console command", () => {
     expect(await page("plugin", "hello", "records", "--help")).toBe(
       await page("help", "plugin", "records"),
     );
+    // A word agents typed for a command that is none, near no name, is answered with the line
+    // that does it, whole: their next request is that line and no page of help.
+    expect(await said("search", "parser")).toBe(
+      'Not a command: search. console tasks --search "<words>"  or  console docs --search "<words>"\n',
+    );
+    expect(await said("help", "review")).toBe(
+      'Not a command: review. console task pass <number>  or  console task back <number> "<what is left>"\n',
+    );
+    for (const [word, lines] of Object.entries(MEANT_BY)) {
+      expect(COMMAND_WORDS, word).not.toContain(word);
+      for (const line of lines) {
+        const [, command = "", form = ""] = line.split(" ");
+        expect(COMMAND_WORDS, line).toContain(command);
+        expect(await page("help", command, ...(/^[a-z]+$/.test(form) ? [form] : []))).toContain(
+          `console ${command}`,
+        );
+      }
+    }
     // What an object answers to by itself is no command, no form and no page.
     for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
       expect(await said(word)).toBe(`Not a command: ${word}. console help lists the commands.\n`);
@@ -274,7 +291,7 @@ describe("the console command", () => {
     const h = await cli("take 7", { exit: EXIT.failed });
     expect(h.err()).toBe("run.task_closed: the task is done or dropped\n");
     const out = fakeConsole({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusalOf(
+      [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: refusalOf(
         401,
         "auth.required",
         "Sign in to continue.",
@@ -285,7 +302,7 @@ describe("the console command", () => {
     expect(o.err()).toContain("console login");
     // A token the console knows, for a person who is out, is told why and what to do (ADR-0044).
     const refused = fakeConsole({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusalOf(
+      [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: refusalOf(
         403,
         "auth.deactivated",
         "The person is deactivated.",
@@ -358,8 +375,8 @@ describe("the versions of the command and the console (ADR-0025)", () => {
   };
   const IN_PROJECT: Install = { kind: "project", manager: "pnpm", root: "/work/app" };
   const NO_TASKS = {
-    [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: pageOf(),
-    [`GET ${IN}/tasks?limit=50&offset=0`]: pageOf(),
+    [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: pageOf(),
+    [`GET ${IN}/tasks?open=true&limit=50&offset=0`]: pageOf(),
   };
 
   it("names itself on every request, and says where it is installed and what the console takes", async () => {
@@ -371,7 +388,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     const h = await cli("whoami", { version: "0.1.18", userAgent, install: GLOBAL });
     expect(new Headers(calls[0]?.init?.headers).get("user-agent")).toBe(userAgent);
     expect(h.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
+      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run's commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.\nThe console and this command are 0.1.18.\n`,
     );
     expect(h.err()).toBe("");
     // Where the skill working-the-board is, as the machine writes paths, when the command knows.
@@ -382,15 +399,15 @@ describe("the versions of the command and the console (ADR-0025)", () => {
         "C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\",
     });
     expect(located.out()).toContain(
-      "\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
+      '\nA task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run\'s commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid, the skill working-the-board: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n',
     );
     // The line names nothing to read before a task (ADR-0217): no rules, which a take prints,
     // no skill to read first and no whole help. It is held to a size, the path apart: three
-    // hundred characters, which is never raised to fit.
+    // hundred characters once, and less since, which is never raised to fit.
     const second = located.out().split("\n")[1] ?? "";
     expect(second).not.toMatch(/console help(?! <command>)/);
     expect(second).not.toMatch(/console rules|[Bb]efore the first|read (it|the skill)/);
-    expect(second.slice(0, second.indexOf(" The skill: ")).length).toBeLessThanOrEqual(300);
+    expect(second.slice(0, second.indexOf(": C:")).length).toBeLessThanOrEqual(240);
     // Work given in chat has no number to take, and an agent reads nothing else before it
     // begins: the line names the command that writes a task and takes it, so that the work is
     // on the board before it is done.
@@ -489,7 +506,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
 
   it("is refused outside the range with 426, exits with 4, and says the command to run", async () => {
     const refused = (code: string, message: string) => ({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusalOf(426, code, message),
+      [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: refusalOf(426, code, message),
     });
     const old = await fakeConsole(
       refused("client.outdated", "Older than this console takes."),

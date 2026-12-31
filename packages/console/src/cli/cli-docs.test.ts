@@ -58,7 +58,7 @@ describe("the console command", () => {
     expect(h.out()).toContain("Ask before pushing.");
     // The first line says which parts follow, and carries the mark a later take names.
     expect(h.out()).toMatch(
-      /^Rules [0-9a-f]{8}: this project's additions first \(\d+ characters\), then the console's \(\d+ characters\), the earlier holding where they differ; the organization adds nothing\. Now that they are read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
+      /^Rules [0-9a-f]{8}: what this project adds, then the console's\. Where they differ, the earlier holds\. Once read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
     );
     const ruled = await cli("rules --json");
     expect(JSON.parse(ruled.out())).toMatchObject({

@@ -88,7 +88,7 @@ const commandOf = (form: string): string => {
 const OF_THE_PLUGIN = [
   "plugin <key>",
   "plugin <key> help [<command>]",
-  "plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--run <id>]",
+  "plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--task <number|id>|--run <id>]",
 ];
 /** What a form takes beside the options of every command, as it says when it is given one it has not. */
 async function takenBy(form: string): Promise<string[] | undefined> {

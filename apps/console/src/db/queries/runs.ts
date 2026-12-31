@@ -843,6 +843,39 @@ export async function findArtifact(
   return row === undefined ? undefined : toArtifact(row);
 }
 
+/** The runs open on some tasks, whatever their projects, the first to begin first: whose each is and what it waits for. */
+export async function listOpenRunsOn(
+  database: Database,
+  workspaceId: string,
+  taskIds: readonly string[],
+): Promise<
+  readonly {
+    readonly taskId: string;
+    readonly person: PersonRecord;
+    readonly agent: string;
+    readonly waitingFor: string | undefined;
+  }[]
+> {
+  if (taskIds.length === 0) {
+    return [];
+  }
+  const rows = await selectRuns(drizzleOf(database))
+    .where(
+      and(
+        eq(runs.workspaceId, workspaceId),
+        inArray(runs.taskId, [...taskIds]),
+        inArray(runs.status, [...OPEN_RUN_STATUSES]),
+      ),
+    )
+    .orderBy(asc(runs.startedAt), asc(runs.id));
+  return rows.map((row) => ({
+    taskId: row.taskId,
+    person: toPerson(row.person),
+    agent: row.agent,
+    waitingFor: row.waitingFor ?? undefined,
+  }));
+}
+
 /**
  * A page of the runs of the project, newest first: all of them, those on one task, those that
  * are open or over, those for one person, those begun with one token (which is one agent's

@@ -1237,6 +1237,70 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
   });
 
+  it("says at a messenger until when a usage limit holds by the workspace's clock, with its day", async () => {
+    const PROFILE = "https://slack.com/api/users.profile.set";
+    const at = Date.UTC(2031, 0, 1);
+    const kept = {
+      name: "slack.user_token",
+      setBy: PERSON,
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: null,
+      host: null,
+    };
+    const { fetch } = fakeConsole(
+      {
+        // Fourteen hours ahead: another day there than the machine's or the world's clock says.
+        "GET /api/v1/me": {
+          body: { ...MIRA, workspace: { ...ME.workspace, timeZone: "Pacific/Kiritimati" } },
+        },
+        ...settingsOf({ wake: ["slack"] }),
+        "GET /api/v1/agents/me/secrets": { body: { items: [kept] } },
+        "GET /api/v1/agents/me/secrets/slack.user_token": { body: { ...kept, value: "a-token" } },
+        "GET /api/v1/agents/me/listens": NO_LISTENS,
+        "PUT /api/v1/agents/me/runner": {
+          body: {
+            latest: 4,
+            delivered: 4,
+            settings: { model: null, effort: null },
+            state: "running",
+            listens: 0,
+          },
+        },
+      },
+      // What else a runner asks as it goes on is not this test's.
+      { unlisted: true },
+    );
+    const shown: string[] = [];
+    const stop = Promise.withResolvers<void>();
+    await cliAt(
+      async (url, init) => {
+        if (url !== PROFILE) {
+          return fetch(url, init);
+        }
+        shown.push(String(init?.body));
+        stop.resolve();
+        return new Response(JSON.stringify({ ok: true }));
+      },
+      "runner",
+      {
+        now: () => at,
+        runner: host({
+          untilStopped: () => stop.promise,
+          // A runner before this one met the limit, and left word of it.
+          readText: async (path) =>
+            path.replaceAll("\\", "/") === "work/runner-state.json"
+              ? JSON.stringify({
+                  delivered: 4,
+                  limited: { since: at - 60_000, until: Date.UTC(2031, 0, 5, 10, 30) },
+                })
+              : undefined,
+        }),
+      },
+    );
+    expect(shown[0]).toContain("01-06 00:30");
+  });
+
   it("asks the console nothing until the seconds it named are over, where it refused a request as one too many (ADR-0366)", async () => {
     const beat = "PUT /api/v1/agents/me/runner";
     const { fetch } = fakeConsole(

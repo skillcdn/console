@@ -32,4 +32,4 @@
 - **Number and id**: a task has a number (`#7`), what people say and the commands take, and an id, what the API takes and `--parent` and `--goal` may; a run, a decision, a goal and a comment have ids alone.
   A number is its project's own: said outside the project, in another project's task or on a page, it carries the project's key (`ops#412`), as a wake does.
   A task whose number is not known is found by the words of its title, `console tasks --search "<words>"`, and a goal's id by `console goals --search "<words>"`.
-  Every command that makes one prints it on a line of its own, named (`task id:`, `run id:`, `decision id:`, `goal id:`, `comment <id>:`), and `--json` prints the whole answer: an id or a number is read from there, never assumed, since several agents write on one board.
+  A command names a run by its task (`--task <number>`), and one that makes a thing prints what the next command takes: a task's number, a decision's id, a goal's (`goal id:`); `--json` prints the whole answer, every id with it: a number or an id is read from there, never assumed, since several agents write on one board.

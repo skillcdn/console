@@ -77,12 +77,15 @@ Spec: [cli.md](../specs/cli.md), "The commands" and "Output and exit codes".
 ## ADR-0218: A command answers with what its caller did not have, and says what it leaves out
 
 A command that writes prints what its caller did not have, what the console decided and where the thing written stands now, and never a body or a comment's words again; `--json` stays the console's own answer, whole.
-A command that reads prints as much as its question needs, and where it leaves something out, it says how much and the one line that prints it: a messenger's place is the latest few messages, a long one cut.
-A task can be read in brief, for a reader whose question is where it stands, within a bound a test holds (`TASK_BRIEF_AT_MOST`): what is past it is cut and counted, never the bound raised.
+A command that reads prints as much as its question needs, and where it leaves something out, it says how much and the one line that prints it: a messenger's place is the latest few messages, a long one cut; a task is where it stands, its body, what waits on it and the newest comments that fit.
+A thing is called what its readers call it, a run by its task's number, and by an id only where nothing shorter names it.
+A refusal names what there is to choose from: the projects, or the tasks whose runs are open.
+A task can be read in brief, where it stands alone, within a bound a test holds (`TASK_BRIEF_AT_MOST`): what is past it is cut and counted, never the bound raised.
 Words the check at the messenger refused (ADR-0192) are kept by the command on the machine, beside the logins it keeps and never in the desk or a log, and sent by the line the refusal prints, under the same check taken again.
 Why: whoever reads the command's words is mostly an agent, which pays for every character again with every turn; answers that print everything back teach agents to cut every answer by position, which loses the rules after a take and what a refusal is there to show.
 A request costs an account that runs all day as much as some seven thousand printed characters, so an answer that is cut and asked for again is the dearest one.
-Rejected: a flag that makes a write quiet, since the answer every session meets is the one without a flag; a filter of the command's own, a cut by position still; the refused words kept in the desk, which is pushed to a git host; sending them without the check, which is what the check is for;
+A task is mostly read again, for what was said since, and an id is looked up before it is typed.
+Rejected: a flag that makes a write quiet, since the answer every session meets is the one without a flag; a filter of the command's own, a cut by position still; the refused words kept in the desk, which is pushed to a git host;
 printing nothing after a write, where the next step needs the number, the state the console chose or a page's address.
 Spec: [cli/tasks-and-goals.md](../specs/cli/tasks-and-goals.md), "Commands for work, tasks and goals"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages"; [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules".
 

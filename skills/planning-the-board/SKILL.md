@@ -90,7 +90,7 @@ A goal first, for an owner: `console goal new "<title>" [--body <markdown>] [--c
 Then each task: `console task new "<title>" --body <markdown>|--file <path> --state <state> [--priority <priority>] [--category <key>] [--goal <id>] [--starts <day>] [--due <day>] [--worker <member|me>]... [--reviewer <member|me>] [--parent <number|id>]`,
 `--state` given every time, since a task written without it is an `idea`, and a body longer than a line given with `--file` from a scratch file of the run.
 `--reviewer` is given where the person said who judges the work once it is up for review: the board asks that member for the verdict, and the task's owner where none is named.
-The lines printed name the number and the id (`Task #<n> written`, `task id:`); `--json` prints the whole answer.
+The first line printed names the number (`Task #<n> written`); `--json` prints the whole answer, the id with it.
 A change is `console task edit <number> [the same flags]`, `none` clearing a field; a task that should not exist is put away, `console task archive <number>`, and `console task restore <number>` brings it back.
 `task.invalid_worker` says the person may not work in the project: listing them is a step of phase 4, which the person asks for.
 

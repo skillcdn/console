@@ -1,7 +1,8 @@
 # Reading a task before it is taken
 
 A take prints the task, so a task that is plainly `ready` and this checkout's is read there.
-To choose a task, to answer a question about one, or where a run is open on it, `console task <number>` shows it in full, with its plan, the decisions about it, the runs on it and the discussion, without taking it; where the question is only where a task stands, `console task <number> --brief` answers in a few lines, and `console run --task <number>` reads its latest run.
+To choose a task, to answer a question about one, or where a run is open on it, `console task <number>` shows where it stands, its body, what waits on it, the runs on it and the newest comments, without taking it, and says how many more there are.
+A task you have read is read again for what was said since with `console task <number> --comments <n>`; where the question is only where it stands, `console task <number> --brief` answers in a few lines, and `console run --task <number>` reads its latest run.
 Either way the task is read once, a task read before the take is not read again there, and what is read from it is where the work stands:
 
 - **Its state.**
@@ -19,7 +20,7 @@ Either way the task is read once, a task read before the take is not read again 
 - **Its plan.**
   The category, the goal it works towards (`console goal <id>`) and its days.
 - **The discussion.**
-  What people said about the task is in its comments; a picture they put in is saved with `console file <id>`.
+  What people said about the task is in its comments, all of them with `console task <number> --comments all`; a picture they put in is saved with `console file <id>`.
 - **What it links.**
   Before anything is made: `console doc <path>` for a page of the project, `console skill <path>` for a skill of the pack, every part of it where it comes in parts (a part that is not the last ends with the command for the next:
   run it before acting on any of the skill), and with no skill named, the one the pack has for a job of this kind: `console skills --kinds`, which a take names first among what to do next, says the kinds of work the pack has skills for and how one is found.

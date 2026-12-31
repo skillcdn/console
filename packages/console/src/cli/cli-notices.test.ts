@@ -397,6 +397,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   it("asks which task to follow or to mute, and says a task that is not there as the console does", async () => {
     const { calls, cli, refuses } = fakeConsole({
       [`GET ${IN}/tasks/99`]: refusalOf(404, "task.not_found", "The task was not found."),
+      "GET /api/v1/projects": refusalOf(503, "http.unavailable", "Not now."),
     });
     for (const word of ["follow", "mute"]) {
       for (const args of [
@@ -418,14 +419,19 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     }
     expect(calls).toHaveLength(0);
     await refuses("task mute 99", "task.not_found: The task was not found.", { exit: EXIT.failed });
-    // In a directory that names no project, the command says so, and asks nothing.
-    await refuses("task follow 7", "Say which project: --project <key>", {
-      exit: EXIT.failed,
-      env: UNBOUND,
-    });
+    // In a directory that names no project, the command says so, with the line that lists them
+    // where the console does not say which there are.
+    await refuses(
+      "task follow 7",
+      "Say which project, --project <key>, one that console projects lists.",
+      {
+        exit: EXIT.failed,
+        env: UNBOUND,
+      },
+    );
   });
 
-  it("says on a task whether its notifications are on, and by whose doing", async () => {
+  it("says on a task that its notifications were turned on or off by hand, and nothing where they are as the settings have them", async () => {
     const routes = {
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
@@ -448,11 +454,15 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         { on: false, usual: true, all: false },
         "notifications: off, turned off by you: you are told of it only where a comment names you",
       ],
-      [{ on: true, usual: true, all: false }, "notifications: on, as your settings have it"],
-      [{ on: false, usual: false, all: false }, "notifications: off, as your settings have it"],
+      [{ on: true, usual: true, all: false }, undefined],
+      [{ on: false, usual: false, all: false }, undefined],
     ] as const) {
       const h = await fakeConsole({ ...routes, [AT]: { body: follow } }).cli("task 7");
-      expect(h.out()).toContain(`\n${line}\n`);
+      if (line === undefined) {
+        expect(h.out()).not.toContain("notifications");
+      } else {
+        expect(h.out()).toContain(`\n${line}\n`);
+      }
     }
     // --json carries it beside the task.
     const asJson = await fakeConsole({

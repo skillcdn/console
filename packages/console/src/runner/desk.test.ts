@@ -382,7 +382,7 @@ describe("the desk's template", () => {
     // skill before a plain run (ADR-0217): its take shows it the task and the rules, and where
     // the main conversation keeps the run it is handed the work's words and the files.
     expect(page).toContain(
-      "- **The subagent takes the task.**\n  Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task.\n  It takes the task as you, once, and names its run on every command after (`--run <id>`).\n  Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it:",
+      "- **The subagent takes the task.**\n  Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task.\n  It takes the task as you, once, and names it on every command of its run after (`--task <number>`).\n  Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it:",
     );
     expect(page).toContain(
       "A task you hand over you do not take yourself: a second take begins no run and goes on with the first",

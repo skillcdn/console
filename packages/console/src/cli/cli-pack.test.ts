@@ -144,13 +144,16 @@ describe("the console command", () => {
     ]) {
       await refuses(["skills", "--kinds", ...extra], "--kinds goes alone: console skills --kinds");
     }
-    // A pack that is not there to read ends the command as refused, as every read of it does.
+    // No pack is an answer to whether it has skills for a job, and the work goes on: refused, an
+    // agent asked a second time. Every other read of it ends as refused.
     const none = fakeConsole({
       [`GET ${IN}/skills`]: {
         body: { ...LISTING, status: "none", address: null, mount: null, items: [] },
       },
     });
-    await none.refuses("skills --kinds", "No skills address", { exit: EXIT.failed });
+    const without = await none.cli("skills --kinds");
+    expect(without.out()).toBe("No pack of skills here: go on without one.\n");
+    await none.refuses("skills --search deck", "No skills address", { exit: EXIT.failed });
   });
 
   it("lists the pack as a client is told of it on connect, every skill with the documents counted, and where the console's own skills are", async () => {

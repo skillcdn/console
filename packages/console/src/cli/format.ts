@@ -44,6 +44,7 @@ import type {
   RestCategory,
   RestComment,
   RestDecision,
+  RestDecisions,
   RestDocument,
   RestDocumentSummary,
   RestDocuments,
@@ -205,6 +206,10 @@ export function moment(iso: string, reader: "here" | "elsewhere" = "here"): stri
   const own = here.zone === undefined ? undefined : clockIn(here.zone, at)?.offset;
   return `${day} ${clock.time}${reader === "here" && own === clock.offset ? "" : clock.offset}`;
 }
+
+/** Today by the workspace's own clock, where its zone is known: a day beside a moment is counted by one clock with it. */
+export const dayInWorkspace = (now: number): string | undefined =>
+  momentZone === undefined ? undefined : clockIn(momentZone, new Date(now))?.day;
 
 /** The time of an instant by the same clock, where its day is said already. */
 const timeOfMoment = (iso: string): string => clockOf(new Date(iso))?.time ?? iso;
@@ -1522,72 +1527,80 @@ export function formatTaskLine(task: RestTaskBrief): string {
   return `#${task.number}  ${task.state}  ${task.priority}  ${task.title}  (${notes.join("; ")})`;
 }
 
-/** The plan and what happened, as a line each, only where there is something to say. */
-function scheduleLines(task: RestTask): string[] {
-  const lines: string[] = [];
-  const plan = [
-    task.category === null ? undefined : `category: ${task.category.key}`,
-    task.goalId === null ? undefined : `goal: ${task.goalId}`,
-    task.startsOn === null ? undefined : `starts: ${task.startsOn}`,
-    task.dueOn === null ? undefined : `due: ${task.dueOn}`,
-  ].filter((part) => part !== undefined);
-  if (plan.length > 0) {
-    lines.push(plan.join("  "));
-  }
-  const happened = [
-    task.startedAt === null ? undefined : `started: ${moment(task.startedAt)}`,
-    task.doneAt === null ? undefined : `done: ${moment(task.doneAt)}`,
-    task.archivedAt === null ? undefined : `archived: ${moment(task.archivedAt)}`,
-  ].filter((part) => part !== undefined);
-  if (happened.length > 0) {
-    lines.push(happened.join("  "));
-  }
-  return lines;
-}
-
 /**
- * Where a task stands, as the second line of its head has it: its state, how pressing it is and
- * whose it is; and who judges it, where a reviewer is named (ADR-0215): where none is, its
- * owner does, and the line says nothing more.
+ * Where a task stands, as the second line of its head has it: its state, how pressing it is
+ * where that is not the usual, what it is sorted into and its days, whole as the options take
+ * them; whose it is and who works on it; and who judges it, where a reviewer is named
+ * (ADR-0215): where none is, its owner does, and the line says nothing more.
  */
 const standingLine = (task: RestTask, workers = logins): string =>
-  `state: ${task.state}  priority: ${task.priority}  owner: ${calledOf(task.owner)}  workers: ${task.workers.length === 0 ? "nobody" : workers(task.workers)}${task.reviewer === null ? "" : `  reviewer: ${calledOf(task.reviewer)}`}`;
+  [
+    [
+      task.doneAt === null ? task.state : `${task.state} since ${moment(task.doneAt)}`,
+      ...(task.priority === "normal" ? [] : [task.priority]),
+      ...(task.category === null ? [] : [`category ${task.category.key}`]),
+      ...(task.startsOn === null ? [] : [`starts ${task.startsOn}`]),
+      ...(task.dueOn === null ? [] : [`due ${task.dueOn}`]),
+      ...(task.archivedAt === null ? [] : [`archived ${moment(task.archivedAt)}`]),
+    ].join(", "),
+    `owner ${calledOf(task.owner)}`,
+    task.workers.length === 0 ? "no workers" : `workers ${workers(task.workers)}`,
+    ...(task.reviewer === null ? [] : [`reviewer ${calledOf(task.reviewer)}`]),
+  ].join(" · ");
 
-/**
- * The head of a task, as `console task <n>` begins: its number and title, where it stands, its
- * id and what it is part of, the address of its page and its plan, and nothing of its body, its
- * comments or its runs. What a command that wrote on a task answers with (ADR-0218): the caller
- * holds what it typed, and reads here what the task is now. `workers` says them, every one
- * where nothing else is said.
- */
-export function formatTaskHead(task: RestTask, page?: string, workers = logins): string {
-  return [
-    `#${task.number} ${task.title}`,
-    standingLine(task, workers),
-    `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
-    ...(page === undefined ? [] : [pageLine(page)]),
-    ...scheduleLines(task),
-  ].join("\n");
+/** What of a task's neighbours was read: the task it is part of and the goal it works towards. */
+export interface TaskNeighbours {
+  readonly parent?: Pick<RestTask, "number" | "title"> | undefined;
+  readonly goal?: Pick<RestGoal, "title"> | undefined;
 }
 
-/** The first two lines `console task new` prints: the number, which the next command takes, and the id. */
+/** What a task is part of and works towards, a line each: by name where it was read, by its id where not. */
+const belongsLines = (task: RestTask, near: TaskNeighbours = {}): string[] => [
+  ...(task.parentId === null
+    ? []
+    : [
+        `part of: ${near.parent === undefined ? task.parentId : `#${near.parent.number} ${near.parent.title}`}`,
+      ]),
+  ...(task.goalId === null ? [] : [`goal: ${near.goal?.title ?? task.goalId}`]),
+];
+
+/** The lines of a task's head under its first: where it stands, its page, what it belongs to. */
+const underTitle = (
+  task: RestTask,
+  page: string | undefined,
+  workers = logins,
+  near?: TaskNeighbours,
+): string[] => [
+  standingLine(task, workers),
+  ...(page === undefined ? [] : [pageLine(page)]),
+  ...belongsLines(task, near),
+];
+
+/**
+ * The head of a task, as `console task <n>` begins: its number and title, where it stands, the
+ * address of its page and what it belongs to, and nothing of its body, its comments or its runs.
+ * A task is named by its number, and its id is in `--json`. What a command that wrote on a task
+ * answers with (ADR-0218): the caller holds what it typed, and reads here what the task is now.
+ * `workers` says them, every one where nothing else is said.
+ */
+export const formatTaskHead = (
+  task: RestTask,
+  page?: string,
+  near?: TaskNeighbours,
+  workers = logins,
+): string => [`#${task.number} ${task.title}`, ...underTitle(task, page, workers, near)].join("\n");
+
+/** The first line `console task new` prints: the number, which the next command takes. */
 export const formatTaskNumbered = (task: RestTask): string =>
-  `Task #${task.number} written: ${task.title}\ntask id: ${task.id}`;
+  `Task #${task.number} written: ${task.title}`;
 
 /**
  * What `console task new` answers (ADR-0218): the number first, on a line that says the task
- * is written, its id, then the rest of its head, where it stands as the console wrote it, the
- * state among it where none was said, and never the body, which the caller has just typed.
+ * is written, then the rest of its head, where it stands as the console wrote it, the state
+ * among it where none was said, and never the body, which the caller has just typed.
  */
-export function formatTaskWritten(task: RestTask, page?: string): string {
-  return [
-    formatTaskNumbered(task),
-    standingLine(task),
-    ...(task.parentId === null ? [] : [`part of: ${task.parentId}`]),
-    ...(page === undefined ? [] : [pageLine(page)]),
-    ...scheduleLines(task),
-  ].join("\n");
-}
+export const formatTaskWritten = (task: RestTask, page?: string, near?: TaskNeighbours): string =>
+  [formatTaskNumbered(task), ...underTitle(task, page, logins, near)].join("\n");
 
 /**
  * What `console task edit` answers (ADR-0218): which fields it sent, by the words of their
@@ -1598,8 +1611,9 @@ export function formatTaskChanged(
   task: RestTask,
   fields: readonly string[],
   page?: string,
+  near?: TaskNeighbours,
 ): string {
-  return `Changed on #${task.number}: ${fields.join(", ")}.\n${formatTaskHead(task, page)}`;
+  return `Changed on #${task.number}: ${fields.join(", ")}.\n${formatTaskHead(task, page, near)}`;
 }
 
 /**
@@ -1722,30 +1736,173 @@ const saidByLines = (task: RestTask): string[] =>
 const bodyLeftOut = (task: RestTask): string =>
   `body: as this command wrote it, left out here; ${lineToRun(`console task ${task.number}`)} prints it`;
 
-/** One task in full; with the decisions about it and the runs on it, when given. */
-export function formatTask(
-  task: RestTask,
-  decisions?: readonly RestDecision[],
-  runs?: readonly (RestRunBrief | RestRun)[],
-  comments?: readonly RestComment[],
+/** The most characters `console task <n>` prints of a task's comments, the newest first counted, unless it is told how many: the newest is printed whatever it holds. */
+export const COMMENTS_UNLESS_SAID = 1_500;
+/** The most decided decisions `console task <n>` names, and the most characters it prints of what one asked and of what was answered. */
+const DECIDED_AT_MOST = 3;
+const DECIDED_WORDS_AT_MOST = 120;
+
+/** What is printed of a task beside itself: only what the command read. */
+export interface TaskPrint extends TaskNeighbours {
   /** The address of the task's page at the console, where the command knows it: what a person is given to open. */
-  page?: string,
+  readonly page?: string | undefined;
   /** Whether the task tells the member anything (ADR-0157), where the command read it. */
-  follow?: RestTaskFollow | null,
+  readonly follow?: RestTaskFollow | null;
+  /** The decisions about it, those that wait first, and how many there are. */
+  readonly decisions?: Pick<RestDecisions, "items" | "total">;
+  readonly runs?: { readonly items: readonly (RestRunBrief | RestRun)[]; readonly more: boolean };
+  readonly comments?: readonly RestComment[];
+  /** What runs handed in on it, where the runs themselves are not printed. */
+  readonly handedIn?: readonly HandedIn[];
+  /** How many of the comments, the newest: as many as `COMMENTS_UNLESS_SAID` holds where nothing is said. */
+  readonly most?: number | "all";
   /** Left out where the caller has just written it (`task new --take`, ADR-0218): a line says so in its place. */
-  body: "whole" | "left out" = "whole",
+  readonly body?: "whole" | "left out";
+}
+
+/** What waits on a task and the latest of what was decided about it, a line each, with the line that lists the rest. */
+function decisionLines(
+  task: RestTask,
+  { items, total }: Pick<RestDecisions, "items" | "total">,
+): string[] {
+  const decided = items.filter((decision) => decision.answer !== null);
+  const named = decided.slice(0, DECIDED_AT_MOST);
+  const left = total - (items.length - decided.length) - named.length;
+  const read = (decision: RestDecision) => lineToRun(`console decision ${decision.id}`);
+  return [
+    ...items
+      .filter((decision) => decision.answer === null)
+      .map(
+        (decision) =>
+          `waits for ${deciderLogins(decision)} since ${moment(decision.createdAt)}, asked by ${asker(decision)}: ${decision.question} (${read(decision)})`,
+      ),
+    ...named.map((decision) => {
+      const { answer } = decision;
+      const label = decision.options.find((option) => option.id === answer?.option)?.label;
+      const chosen = cut(label ?? answer?.option ?? "", DECIDED_WORDS_AT_MOST);
+      // What was said with an answer is where its condition stands: without it the line says
+      // more than was allowed.
+      const note = cut(answer?.note ?? "", DECIDED_WORDS_AT_MOST);
+      return `decided by ${answer === null ? "" : calledOf(answer.by)}: ${cut(decision.question, DECIDED_WORDS_AT_MOST)} -> ${chosen}${note === "" ? "" : `, and says: ${note}`} (${read(decision)})`;
+    }),
+    ...(left > 0
+      ? [`${left} more decided: ${lineToRun(`console decisions --task ${task.number}`)}`]
+      : []),
+  ];
+}
+
+/**
+ * The runs open on a task, a line each; of those that are over the latest and how it ended,
+ * since whoever judges the task reads a failure otherwise than a finish, and how many more.
+ */
+function runLines(
+  task: RestTask,
+  { items, more }: { readonly items: readonly (RestRunBrief | RestRun)[]; readonly more: boolean },
+): string[] {
+  const [last, ...before] = items.filter((run) => run.endedAt !== null);
+  return [
+    ...items
+      .filter((run) => run.endedAt === null)
+      .map(
+        (run) =>
+          `run open: ${run.agent} for ${calledOf(run.person)}, ${runNotes(run).join(", ")} (${lineToRun(`console run ${run.id}`)})`,
+      ),
+    ...(last === undefined
+      ? []
+      : [
+          `last run ${last.status}: ${last.agent} for ${calledOf(last.person)}, ${runNotes(last).join(", ")} (${lineToRun(`console run ${last.id}`)})`,
+        ]),
+    ...(before.length === 0 && !more
+      ? []
+      : [
+          `${more ? "more than " : ""}${plural(before.length, "run")} before it: ${lineToRun(`console runs --task ${task.number}`)}`,
+        ]),
+  ];
+}
+
+/**
+ * The newest of a task's comments, as many as were asked for, under a line that says which of
+ * them these are and how all are read, where some are left out. They are numbered from the
+ * first, so that a reader who holds some knows which are new.
+ */
+function commentLines(
+  task: RestTask,
+  comments: readonly RestComment[],
+  handedIn: readonly HandedIn[],
+  most: number | "all" | undefined,
+): string[] {
+  if (comments.length === 0) {
+    return ["no comments"];
+  }
+  const said = comments.map((comment, nth) =>
+    formatComment(comment, nth + 1, (file) => fileLine(task, comments, handedIn, comment, file)),
+  );
+  let first = most === "all" ? 0 : Math.max(0, said.length - (most ?? said.length));
+  if (most === undefined) {
+    let held = 0;
+    for (let nth = said.length - 1; nth >= 0; nth -= 1) {
+      held += said[nth]?.length ?? 0;
+      if (held > COMMENTS_UNLESS_SAID && nth < said.length - 1) {
+        first = nth + 1;
+        break;
+      }
+    }
+  }
+  if (first >= said.length) {
+    return [`${plural(said.length, "comment")}: ${allComments(task)}`];
+  }
+  const which =
+    first === said.length - 1
+      ? `comment ${said.length} of ${said.length}`
+      : `comments ${first + 1} to ${said.length} of ${said.length}`;
+  return [
+    first === 0 ? "comments:" : `${which} (all: ${allComments(task)}):`,
+    ...said.slice(first),
+  ];
+}
+
+/** The line that prints every comment of a task. */
+const allComments = (task: RestTask): string =>
+  lineToRun(`console task ${task.number} --comments all`);
+
+/**
+ * What `console task <n> --comments` prints, for a reader who holds the task already: one line
+ * of where it stands, what waits on it among it, and the comments that were asked for.
+ */
+export function formatTaskComments(
+  task: RestTask,
+  comments: readonly RestComment[],
+  most: number | "all",
+  handedIn: readonly HandedIn[] = [],
 ): string {
+  const stands = [
+    task.state,
+    ...(task.dueOn === null ? [] : [`due ${task.dueOn}`]),
+    ...(task.openDecisions === 0 ? [] : [`${plural(task.openDecisions, "decision")} waiting`]),
+    ...(task.openRuns === 0 ? [] : [`${plural(task.openRuns, "run")} open`]),
+  ].join(", ");
+  return [
+    `#${task.number} ${task.title} · ${stands}`,
+    ...commentLines(task, comments, handedIn, most),
+  ].join("\n");
+}
+
+/**
+ * One task, with what was read beside it: what waits on it and who works on it before the
+ * comments, of which it prints the newest and says how the rest are read (ADR-0218).
+ */
+export function formatTask(task: RestTask, print: TaskPrint = {}): string {
+  const { page, follow, decisions, runs, comments, most, handedIn, body = "whole" } = print;
   const lines = [
     `#${task.number} ${task.title}`,
-    standingLine(task),
-    `id: ${task.id}${task.parentId === null ? "" : `  part of: ${task.parentId}`}`,
-    ...(page === undefined ? [] : [pageLine(page)]),
+    ...underTitle(task, page, logins, print),
     ...saidByLines(task),
     ...(task.agent === null ? [] : [`written through: ${task.agent}`]),
-    ...(follow == null
+    // Only where the member turned it on or off for this task: as their settings have it is
+    // what they would expect.
+    ...(follow == null || !(follow.on ? follow.all : follow.usual)
       ? []
       : [`notifications: ${follow.on ? "on" : "off"}, ${toldOfTask(follow)}`]),
-    ...scheduleLines(task),
   ];
   if (task.links.length > 0) {
     lines.push("links:");
@@ -1756,59 +1913,102 @@ export function formatTask(
   if (task.body.trim().length > 0) {
     lines.push(...(body === "whole" ? ["", task.body.trimEnd()] : [bodyLeftOut(task)]));
   }
-  if (decisions !== undefined) {
-    lines.push("", decisions.length === 0 ? "decisions: none" : "decisions:");
-    for (const decision of decisions) {
-      lines.push(`  ${formatDecisionLine(decision)}`);
-    }
-  }
-  if (runs !== undefined) {
-    lines.push("", runs.length === 0 ? "runs: none" : "runs:");
-    for (const run of runs) {
-      lines.push(`  ${formatRunLine(run)}`);
-    }
+  const waits = [
+    ...(decisions === undefined ? [] : decisionLines(task, decisions)),
+    ...(runs === undefined ? [] : runLines(task, runs)),
+  ];
+  if (waits.length > 0) {
+    lines.push("", ...waits);
   }
   if (comments !== undefined) {
-    lines.push("", comments.length === 0 ? "comments: none" : "comments:");
-    for (const comment of comments) {
-      lines.push(formatComment(comment));
-    }
-  }
-  return lines.join("\n");
-}
-
-/**
- * One comment of the discussion, indented under the list: who said it, through which agent,
- * when, the whole word, and each file put in it with the command that reads it.
- */
-export function formatComment(comment: RestComment): string {
-  const who =
-    comment.agent === null
-      ? calledOf(comment.author)
-      : `${calledOf(comment.author)} as ${comment.agent}`;
-  const lines = [`  ${who}, ${moment(comment.createdAt)}, comment ${comment.id}:`];
-  if (comment.body.trim().length > 0) {
-    lines.push(indent(comment.body));
-  }
-  for (const attached of comment.files) {
     lines.push(
-      `    file: ${attached.file.name} (${attached.file.size} bytes, ${attached.file.contentType}): ${lineToRun(`console file ${attached.id}`)}`,
+      "",
+      ...commentLines(task, comments, handedIn ?? handedInBy(runs?.items ?? []), most),
     );
   }
   return lines.join("\n");
 }
 
-export function formatRunLine(run: RestRunBrief | RestRun): string {
+/**
+ * One comment of the discussion: which it is, counted from the first, who said it, through
+ * which agent and when; the whole word, set in; and each file put in it with the command that
+ * reads it. Its id, which no command takes, is in `--json`.
+ */
+function formatComment(
+  comment: RestComment,
+  nth: number,
+  read: (file: RestComment["files"][number]) => string,
+): string {
+  const who =
+    comment.agent === null
+      ? calledOf(comment.author)
+      : `${calledOf(comment.author)} as ${comment.agent}`;
+  return [
+    `${nth} · ${who}, ${moment(comment.createdAt)}`,
+    ...(comment.body.trim().length > 0 ? [indent(comment.body)] : []),
+    ...comment.files.map(
+      (attached) => `  file ${attached.file.name} (${attached.file.size} bytes): ${read(attached)}`,
+    ),
+  ].join("\n");
+}
+
+/** A file a run handed in, by what says whether a name means it: its name and when it was handed in. */
+export interface HandedIn {
+  readonly name: string;
+  readonly at: string;
+}
+
+/** The files some runs handed in. */
+export const handedInBy = (runs: readonly (RestRunBrief | RestRun)[]): HandedIn[] =>
+  runs.flatMap((run) =>
+    run.artifacts.flatMap((artifact) =>
+      artifact.file === null ? [] : [{ name: artifact.file.name, at: artifact.createdAt }],
+    ),
+  );
+
+/**
+ * The command that reads a file of a comment: by its task and its name where the name is one word
+ * of letters, digits, dots, hyphens and underscores, which every shell takes as it is, and nothing
+ * later on the task has that name, another comment's file or one a run handed in, which would be
+ * the one the name means; else by its id.
+ */
+function fileLine(
+  task: RestTask,
+  comments: readonly RestComment[],
+  handedIn: readonly HandedIn[],
+  comment: RestComment,
+  file: RestComment["files"][number],
+): string {
+  const { name } = file.file;
+  const latest = comments.flatMap((one) => one.files).findLast((one) => one.file.name === name);
+  const later = handedIn.some(
+    (one) => one.name === name && Date.parse(one.at) >= Date.parse(comment.createdAt),
+  );
+  return lineToRun(
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && latest?.id === file.id && !later
+      ? `console file ${task.number} ${name}`
+      : `console file ${file.id}`,
+  );
+}
+
+/** What a line of a run says of it: how much it reported and handed in, what it waits for, and when it was last heard from. */
+function runNotes(run: RestRunBrief | RestRun): string[] {
   // A run of a listing comes without its reports, counted (`?brief=true`); a run read whole,
   // with them.
   const reports = "reportCount" in run ? run.reportCount : run.reports.length;
   const notes = [plural(reports, "report"), plural(run.artifacts.length, "artifact")];
-  if (run.waitingFor !== null) {
-    notes.push(`waiting for decision ${run.waitingFor}`);
-  }
   if (run.endedAt === null) {
+    // A run that is over waits for nothing, though it was waiting when it ended.
+    if (run.waitingFor !== null) {
+      notes.push(`waiting for decision ${run.waitingFor}`);
+    }
     notes.push(`last heard ${moment(run.lastHeardAt)}`);
   }
+  return notes;
+}
+
+export function formatRunLine(run: RestRunBrief | RestRun): string {
+  const notes = runNotes(run);
   return `${run.id}  ${run.status}  ${run.agent} for ${calledOf(run.person)}  task #${run.taskNumber}  (${notes.join(", ")})`;
 }
 
@@ -1917,17 +2117,14 @@ export function rulesMark(
     .slice(0, 8);
 }
 
-/** How long a text of the rules is, as its first line says it. */
-const charactersOf = (text: string | null): string => `${(text ?? "").trimEnd().length} characters`;
-
 /**
- * The rules that hold, under a first line that says what follows (ADR-0119): the mark, which
- * parts there are and how long each is, and how a take in this session leaves them out.
+ * The rules that hold, under a first line that says what follows (ADR-0119): the mark, the parts
+ * in their order, which holds where they differ, and how a take in this session leaves them out.
  * What differs stands first and what always holds last (ADR-0120): what the project adds with
  * the plugins' lines, then what the organization adds, then the console's rules. An agent that
  * had read the long part once cut every later print at its head, and never saw what stood
- * after it; and where they differ it is the earlier part that holds. Who adds nothing is said
- * in a clause of the line, and has no part.
+ * after it; and where they differ it is the earlier part that holds. Who adds nothing has no
+ * part, and is not said.
  */
 export function formatRules(
   rules: RestProjectRules | RestRules,
@@ -1935,40 +2132,24 @@ export function formatRules(
 ): string {
   const parts = rulesParts(rules, language);
   const mark = rulesMark(rules, language);
-  const last = `the console's (${charactersOf(parts.console)})`;
-  const lastFollows = `the console's follow (${charactersOf(parts.console)})`;
-  const plugins = `${parts.pluginCount} plugin${parts.pluginCount === 1 ? "" : "s"}`;
-  const HOLDS = "the earlier holding where they differ";
-  /** The organization's part and the last, after whatever stood before them. */
-  const rest = (first: boolean): string =>
-    parts.added === undefined
-      ? last
-      : `the organization's${first ? " additions first" : ""} (${charactersOf(parts.added.body)}), then ${last}`;
-  let follows: string;
-  if (parts.own !== undefined) {
-    follows = `this project's additions first (${charactersOf(parts.own.body)})${parts.plugins === undefined ? "" : ` with its ${plugins}`}, then ${rest(false)}, ${HOLDS}${parts.added !== undefined ? "" : "; the organization adds nothing"}.`;
-  } else {
-    const nobody = parts.added === undefined;
-    const lead = parts.named
-      ? nobody
-        ? "this project and the organization add nothing; "
-        : "this project adds nothing; "
-      : nobody
-        ? "the organization adds nothing; "
-        : "";
-    const theirs = parts.named ? `its ${plugins}` : `the ${plugins} you may use`;
-    const body =
-      parts.plugins !== undefined
-        ? `${theirs} first, then ${parts.added === undefined ? last : `the organization's additions (${charactersOf(parts.added.body)}), then ${last}, ${HOLDS}`}`
-        : parts.added === undefined
-          ? lastFollows
-          : `${rest(true)}, ${HOLDS}`;
-    follows = `${lead}${body}${parts.named ? "." : "; no project is named here, and a project's additions stand before them where it has some."}`;
-  }
+  const named = [
+    ...(parts.own === undefined ? [] : ["what this project adds"]),
+    ...(parts.plugins === undefined
+      ? []
+      : [
+          `${plural(parts.pluginCount, "plugin")} ${!parts.named ? "you may use" : parts.own === undefined ? "bound to this project" : "bound to it"}`,
+        ]),
+    ...(parts.added === undefined ? [] : ["what the organization adds"]),
+    "the console's",
+  ];
+  const follows =
+    named.length === 1
+      ? "the console's, and nothing is added to them."
+      : `${named.join(", then ")}. Where they differ, the earlier holds.`;
   // The mark ends the line bare, so that it is copied as it is.
   const later = parts.named
-    ? ` Now that they are read, a take in this session leaves them out: ${lineToRun(`console take <number> --rules ${mark}`)}`
-    : "";
+    ? ` Once read, a take in this session leaves them out: ${lineToRun(`console take <number> --rules ${mark}`)}`
+    : " No project is named here: what one adds stands before them.";
   return [
     `Rules ${mark}: ${follows}${later}`,
     ...(parts.own === undefined
@@ -1985,7 +2166,7 @@ export function formatRules(
 
 /** What a take says, before the task, where it was told the mark the rules have (ADR-0119): they are left out. */
 export const formatRulesLeftOut = (mark: string): string =>
-  `Rules ${mark}: left out, since they stand as this session read them. ${lineToRun("console rules")} prints them.`;
+  `Rules ${mark}: as this session read them, and left out. ${lineToRun("console rules")} prints them.`;
 
 /**
  * What a take says, before the task, where it was told a mark the rules do not have (ADR-0119):
@@ -2052,21 +2233,91 @@ export function formatCategoryLine(category: RestCategory): string {
   return `${category.key}  ${category.name}  (${category.color})`;
 }
 
-/**
- * What is on a person's plate: their open tasks by project, the tasks that are up for their
- * verdict where there are any (ADR-0215), and the decisions waiting.
- */
-export function formatWork(work: RestWork): string {
-  const lines: string[] = [];
-  if (work.tasks.length === 0) {
-    lines.push("No open task is on your plate.");
-  } else {
-    lines.push("tasks you work on:");
-    for (const { project, task } of work.tasks) {
-      lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
-    }
+/** What a plate is printed with, beside itself. */
+interface PlateReader {
+  /** Today, by the workspace's clock where it is known: what a task due before it is late by. */
+  readonly today: string;
+  /** The login of whoever reads their own plate, where it is known: a run of theirs is said as theirs. */
+  readonly login?: string | undefined;
+}
+
+/** Who is at work on a task of a plate, in a few words; how many runs are open on it where the console says no more. */
+function atWork(task: RestTask, runs: RestWork["runs"], reader: PlateReader): string[] {
+  if (runs === undefined) {
+    return task.openRuns === 0 ? [] : [`${plural(task.openRuns, "run")} open`];
   }
-  const { reviews } = work;
+  const open = runs.filter((run) => run.taskId === task.id);
+  if (open.length === 0) {
+    // Said of a task that is called work and has nobody at it.
+    return task.state === "in_progress" ? ["no run"] : [];
+  }
+  return open.map((run) => {
+    const whose = run.person.login === reader.login ? "your" : `${calledOf(run.person)}'s`;
+    return `${whose} run ${run.waitingFor === null ? "is open" : "waits for a decision"}`;
+  });
+}
+
+/**
+ * One task of a plate, in a line: where it stands before what it is called, who is at work on
+ * it, what waits on it and by when it is due, so that what comes next is chosen from the list.
+ */
+function plateLine(
+  { project, task }: RestWork["tasks"][number],
+  runs: RestWork["runs"],
+  reader: PlateReader,
+  /** Whether the list is of what is up for a verdict: each is in review, for whom the list names. */
+  verdict = false,
+): string {
+  const judge = task.reviewer ?? task.owner;
+  // Those a run waits for are said with the run: what is counted beside it is every other.
+  const ofRuns = new Set(
+    (runs ?? []).flatMap((run) =>
+      run.taskId === task.id && run.waitingFor !== null ? [run.waitingFor] : [],
+    ),
+  ).size;
+  const others = task.openDecisions - ofRuns;
+  const stands = [
+    ...(verdict
+      ? []
+      : [
+          task.state === "in_review" && judge.login !== reader.login
+            ? `in_review, ${calledOf(judge)} judges`
+            : task.state,
+        ]),
+    ...atWork(task, runs, reader),
+    ...(others > 0
+      ? [`${plural(others, ofRuns === 0 ? "decision" : "other decision")} waiting`]
+      : []),
+    ...(task.dueOn === null
+      ? []
+      : [`due ${task.dueOn}${task.dueOn < reader.today ? " and late" : ""}`]),
+    ...(task.priority === "normal" ? [] : [task.priority]),
+  ];
+  return `  ${project.key} #${task.number}  ${stands.length === 0 ? "" : `${stands.join(", ")}  `}${task.title}`;
+}
+
+/** The tasks of a plate that are not up for the verdict of whose it is: those stand in a list of their own. */
+const toWorkOn = (work: Pick<RestWork, "tasks" | "reviews">): RestWork["tasks"] =>
+  work.tasks.filter(({ task }) => !work.reviews.some((review) => review.task.id === task.id));
+
+/**
+ * What is on a person's plate, what waits for them first: the decisions that wait for their
+ * answer, the tasks that are up for their verdict where there are any (ADR-0215), and their open
+ * tasks, each with who is at work on it.
+ */
+export function formatWork(work: RestWork, reader: PlateReader): string {
+  const lines: string[] =
+    work.decisions.length === 0
+      ? ["No decision waits for you."]
+      : [
+          "decisions that wait for you:",
+          ...work.decisions.map(
+            ({ project, decision }) =>
+              `  ${project.key}  ${decision.question} (asked by ${asker(decision)}${addressed(decision)}, since ${moment(decision.createdAt)}; ${lineToRun(`console decision ${decision.id}`)})`,
+          ),
+        ];
+  const { reviews, runs } = work;
+  const tasks = toWorkOn(work);
   if (reviews.length > 0) {
     // A review with a decision about its task waiting (ADR-0255) is judged after the answer:
     // said where there is one, since a session that begins here asked nothing itself.
@@ -2075,17 +2326,14 @@ export function formatWork(work: RestWork): string {
       "",
       `up for your verdict, given with ${lineToRun("console task pass")} or ${lineToRun("console task back")}${waits ? "; one with a decision waiting, after its answer" : ""}:`,
     );
-    for (const { project, task } of reviews) {
-      lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
-    }
+    lines.push(...reviews.map((one) => plateLine(one, runs, reader, true)));
   }
   lines.push(
     "",
-    work.decisions.length === 0 ? "decisions waiting for you: none" : "decisions waiting for you:",
+    ...(tasks.length === 0
+      ? ["No open task is yours to work on."]
+      : ["tasks you work on:", ...tasks.map((one) => plateLine(one, runs, reader))]),
   );
-  for (const { project, decision } of work.decisions) {
-    lines.push(`  ${project.key}  ${formatDecisionLine(decision)}`);
-  }
   return lines.join("\n");
 }
 
@@ -2097,21 +2345,18 @@ export function formatWork(work: RestWork): string {
 export function formatPersonWork(
   person: Parameters<typeof calledOf>[0],
   work: RestPersonWork,
+  today: string,
 ): string {
   const called = calledOf(person);
+  const line = (verdict: boolean) => (one: RestWork["tasks"][number]) =>
+    plateLine(one, work.runs, { today }, verdict);
+  const tasks = toWorkOn(work);
   const lines =
-    work.tasks.length === 0
-      ? [`No open task is on ${called}'s plate.`]
-      : [
-          `tasks ${called} works on:`,
-          ...work.tasks.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
-        ];
+    tasks.length === 0
+      ? [`No open task is ${called}'s to work on.`]
+      : [`tasks ${called} works on:`, ...tasks.map(line(false))];
   if (work.reviews.length > 0) {
-    lines.push(
-      "",
-      `up for ${called}'s verdict:`,
-      ...work.reviews.map(({ project, task }) => `  ${project.key}  ${formatTaskLine(task)}`),
-    );
+    lines.push("", `up for ${called}'s verdict:`, ...work.reviews.map(line(true)));
   }
   return lines.join("\n");
 }
@@ -2172,6 +2417,8 @@ export interface TaskBrief {
   readonly comments: readonly RestComment[];
   /** The address of the task's page, where the command knows it. */
   readonly page: string | undefined;
+  /** What it is part of and works towards, by name where that was read. */
+  readonly near?: TaskNeighbours | undefined;
   /** The command that reads the task whole, as a line to run. */
   readonly whole: string;
 }
@@ -2185,7 +2432,7 @@ export interface TaskBrief {
  * login may be, is cut there and counted, and the line that reads the task whole is kept.
  */
 export function formatTaskBrief(task: RestTask, brief: TaskBrief): string {
-  const lines = [formatTaskHead(task, brief.page, someOf)];
+  const lines = [formatTaskHead(task, brief.page, brief.near, someOf)];
   const waiting = Math.max(task.openDecisions, brief.waiting.length);
   lines.push(waiting === 0 ? "decisions waiting: none" : `decisions waiting: ${waiting}`);
   const named = brief.waiting.slice(0, BRIEF_DECISIONS_AT_MOST);
@@ -2214,14 +2461,14 @@ export function formatTaskBrief(task: RestTask, brief: TaskBrief): string {
       ? "comments: none"
       : `comments: ${brief.comments.length}, the last by ${calledOf(last.author)} at ${moment(last.createdAt)}`,
   );
-  const whole = `Whole, with its body, its discussion and every run: ${brief.whole}`;
+  const whole = `Its body and its latest comments: ${brief.whole}`;
   const said = lines.join("\n");
   if (said.length + 1 + whole.length <= TASK_BRIEF_AT_MOST) {
     return `${said}\n${whole}`;
   }
   // The note's count is five digits at the most, which the room kept for it allows.
   const kept = firstOf(said, Math.max(0, TASK_BRIEF_AT_MOST - whole.length - 70));
-  return `${kept}\n... cut here: ${said.length - kept.length} characters more, in the task read whole\n${whole}`;
+  return `${kept}\n... cut here: ${said.length - kept.length} characters more\n${whole}`;
 }
 
 /** The options, one a line; the person's own answer, when they wrote one, is the last and says so. */

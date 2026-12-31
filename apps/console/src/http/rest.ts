@@ -80,6 +80,7 @@ import {
   type RestTokens,
   type RestVerdict,
   type RestVersions,
+  type RestWork,
   type RestWorkBrief,
   type RestWorkspace,
   type RestWorkspacePackConnect,
@@ -279,6 +280,7 @@ import {
   type FileRecord,
   findArtifact,
   getRun,
+  listOpenRunsOn,
   listRuns,
   OPEN_RUN_STATUSES,
   RunError,
@@ -2606,6 +2608,27 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
+  /**
+   * The runs open on the tasks a plate shows, and on no other: whose each is, and what it waits
+   * for.
+   */
+  const plateRuns = async (
+    workspaceId: string,
+    shown: RestWorkBrief["tasks"],
+  ): Promise<NonNullable<RestWork["runs"]>> =>
+    (
+      await listOpenRunsOn(
+        database,
+        workspaceId,
+        shown.flatMap(({ task }) => (task.openRuns > 0 ? [task.id] : [])),
+      )
+    ).map((run) => ({
+      taskId: run.taskId,
+      person: restPerson(run.person),
+      agent: run.agent,
+      waitingFor: run.waitingFor ?? null,
+    }));
+
   app.get(REST_ROUTES.work, takes(workQuery), async (c) => {
     const person = await asking(c);
     if (person instanceof Response) {
@@ -2645,7 +2668,14 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           : [{ project, decision: decisionOf(decision, mayAnswer(decision)) }];
       }),
     };
-    return c.json(brief ? { ...body, reviewing: reviewing.flatMap(withProject) } : body);
+    return c.json(
+      brief
+        ? { ...body, reviewing: reviewing.flatMap(withProject) }
+        : {
+            ...body,
+            runs: await plateRuns(person.workspaceId, [...body.tasks, ...body.reviews]),
+          },
+    );
   });
 
   // Another person's plate, for whoever oversees them: an administrator, or an owner of a
@@ -2693,7 +2723,14 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       closed: closed.flatMap(withProject),
       reviews: reviews.flatMap(withProject),
     };
-    return c.json(brief ? { ...body, reviewing: reviewing.flatMap(withProject) } : body);
+    return c.json(
+      brief
+        ? { ...body, reviewing: reviewing.flatMap(withProject) }
+        : {
+            ...body,
+            runs: await plateRuns(asker.workspaceId, [...body.tasks, ...body.reviews]),
+          },
+    );
   });
 
   /** What a page of the feed says beside its events where more of them are committed than it could tell (ADR-0125). */

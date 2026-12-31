@@ -46,7 +46,7 @@ A command outside the range is refused with `426` (`client.outdated`, `client.to
 `npm install -g @skillcdn/console@<version>` for one installed for the machine (`pnpm add -g`, `yarn global add`, `bun add -g` where those put it there),
 `pnpm add @skillcdn/console@<version>` in the project's root for one installed in the project the working directory is in (the manager its lockfile names), or `npx`, `pnpm dlx` and their kind at the version for one fetched for the run; for a checkout, pull and build.
 Within the range, a command older than the console is told once a day, on stderr, that a newer one exists, and one newer that what the console has not got yet is refused as not found; what it last said is kept in `notices.json` beside the credentials, and `--json` output stays the console's.
-`whoami` says the versions, where the command is installed and what the console takes, every time.
+`whoami` says the versions every time: one where the console and the command are the same, else both, where the command is installed and what the console takes.
 The command holds the console to a floor of its own the same way, the oldest console it works with (`CONSOLE_AT_LEAST` in the package's `compat` module): a console below it is refused by the command itself as `console.outdated`, in the console's own form, with the command to install for that console, and exit code `4`.
 
 ## The project
@@ -96,10 +96,10 @@ Some commands need more than their row:
   A project the console does not have, or does not show the member, is said on that line, and the command ends with exit `1` and `project.not_found` after the lines below, the message naming the key, the console and what named it, then the two things a person can do about it:
   where the project is there and the member is not in it, one of its owners lists them (`console member add <member> --project <key> --url <origin>`, with the member's login); where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with `console use <key>`, or `CONSOLE_PROJECT` is set to it;
   the first names the console every time, being for somebody else, and the second where it is not the default; both are said as what is done and by whom, never as a command to whoever reads, since which key is right is not the reader's to choose; `--json` carries `project`, `projectName` and `projectSource`.
-  Then, in one line, that a task is worked by taking it, nothing read first, and what a take does and prints, beginning the member's run, the task, the board's rules and the commands of a run, that work given with no task is written and taken in one command, `console task new "<title>" --take`, the skill working-the-board for what a take does not make plain,
-  that one command's flags are read with `console help <command>`, and last where the skill is on this machine, in a directory that names no project too, as an agent account's desk does:
-  the sentence of a checkout's agreement says that this answer says how, and the line names nothing to read before a task, within three hundred characters before the path ([ADR-0217](../../adr/agent-instructions.md));
-  then the command's version and where it is installed, the console's version and the range it takes, and the update to make when they differ.
+  Then, in one line, that a task is worked by taking it, nothing read first, and what a take prints, the task, the rules and the commands of a run, that work given with no task is written and taken in one command, `console task new "<title>" --take`,
+  and for what a take does not make plain the skill working-the-board, last, where it is on this machine, in a directory that names no project too, as an agent account's desk does:
+  the sentence of a checkout's agreement says that this answer says how, and the line names nothing to read before a task, within 240 characters before the path ([ADR-0217](../../adr/agent-instructions.md));
+  then the version the command and the console are both of; or, where they differ, each one's, where the command is installed, the range the console takes and the update to make.
   Keeps the workspace's time zone on the login it used, so that the moments the command prints are in it from then on ([ADR-0035](../../adr/workspace.md)).
   Of a project that is archived it says so beside the project, that it is read and written in by nobody, and the line that restores it ([ADR-0193](../../adr/workspace.md)); `--json` carries `projectArchived`.
 - `use <key> [--url <origin>] [--account <login>]`:

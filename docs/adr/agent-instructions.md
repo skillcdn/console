@@ -27,7 +27,7 @@ Spec: [cli/documents-and-rules.md](../specs/cli/documents-and-rules.md), "Comman
 
 ## ADR-0217: A run is worked from what a take prints, and a turn's last words are said to reach nobody
 
-A take prints what a run is worked from: the task with its discussion, the board's rules unless the session holds them (ADR-0119), and the commands of a run, the job's skill first (ADR-0176).
+A take prints what a run is worked from: the task with its discussion, its decisions and how the run before this one ended, the board's rules unless the session holds them (ADR-0119), and the commands of a run, the job's skill first (ADR-0176).
 Nothing is read whole before the first task, and `console whoami` says so; the skill `working-the-board` is a page opened for a question, and a test holds a take's closing lines to a size that is not raised to fit.
 A session's first words say, in a line of their own, that what an agent account says as a turn ends stays in its transcript and reaches nobody by itself.
 Why: every fresh context, a new conversation and each subagent, otherwise reads the rules twice and the whole skill before its first change; nobody is at an agent account's terminal, so a summary at a turn's end is read by no one, and a supervisor who asked to be told something is answered where they do not see it.

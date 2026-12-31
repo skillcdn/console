@@ -21,6 +21,7 @@ Some commands need more than their row:
   `skillcdn skills`, `browse`, `find`, `rows` and `code`, with the same pages, bounds and words, the reads named as the commands the pack is read with, `console plugin <key> skills` for a plugin's, and each asked for by what that command takes after its own word for the read,
   the pack left out ([ADR-0179](../../adr/pack.md)).
   `--kinds` is `skillcdn skills --kinds` ([ADR-0176](../../adr/skills.md), [What an agent is told](what-an-agent-is-told.md)): the kinds of work the pack has skills for, in a few lines.
+  Where there is no pack at all it says that work goes on without one, and ends with `0`, since that is an answer and no failure.
   The project's pack; or, where no project is named, the organization's, every read but `--rows`, `--code` and `--json` under a first line that says whose pack it is and how a project's own is read ([ADR-0113](../../adr/pack.md)).
   The project's pack is its own, or the organization's ([ADR-0031](../../adr/pack.md)): where it is, at a deployment or on the console's machine, and how the read went;
   what a client is told of it on connect, as the deployment tells one, with the reads named as the console's commands, and a file it names, the page to start from, the manifest, an overview, by the line that reads it, `console skill --file <path>` with `--project`, `--url` and `--account` as they were given (SkillCDN 0.6.4);

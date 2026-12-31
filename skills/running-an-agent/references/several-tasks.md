@@ -23,7 +23,7 @@ There are two ways to hand work over, and each costs something else ([ADR-0217](
 
 - **The subagent takes the task.**
   Its brief names the task by its number and its project, the checkout it works in and a folder of its own under `work/`, for its scratch, and does not restate the task.
-  It takes the task as you, once, and names its run on every command after (`--run <id>`).
+  It takes the task as you, once, and names it on every command of its run after (`--task <number>`).
   Its take shows it the task, the board's rules and the commands of a run, so a plain run needs no skill read before it: working-the-board is there for what a take does not make plain, and a brief that sends a subagent to it has the whole page read once more for each task.
   A task you hand over you do not take yourself: a second take begins no run and goes on with the first ([ADR-0177](/docs/adr/agent-instructions.md)).
 - **You take, report and finish yourself, and the subagent does a part of the work.**

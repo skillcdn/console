@@ -132,8 +132,8 @@ describe("a command at a console that is not the default, where two accounts are
       more?: Partial<CliIo>,
     ])[] = [
       // Which project, where none is named.
-      ["console projects", "tasks", {}],
-      ["console use <key>", "tasks", {}],
+      ["console projects", "tasks", { "GET /api/v1/projects": pageOf() }],
+      ["console use <key>", "tasks", { "GET /api/v1/projects": pageOf(PROJECT) }],
       // An account to be made, whose login the workspace does not say.
       [
         `console agent new nova --title Marketing ${HERE} --login <login>`,
@@ -240,7 +240,7 @@ describe("a command at a console that is not the default, where two accounts are
     for (const code of codes) {
       const refusal = refusalOf(409, code, "It was refused.");
       const { fetch } = fakeConsole(
-        { [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusal },
+        { [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: refusal },
         { unlisted: true },
       );
       const { said } = await ran(["tasks", "--project", "web"], fetch);

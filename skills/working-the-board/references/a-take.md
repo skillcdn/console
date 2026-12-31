@@ -1,12 +1,13 @@
 # A take, and the runs around it
 
 What is not every take's.
-A take prints the run's id and the task's on a line of their own (`run id:`, `task id:`), then the task in full and the rules of the board, and ends with the commands of a run.
+A take prints that your run on the task began, then the task in full with its decisions and how the run before yours ended, then the rules of the board, and ends with the commands of a run.
+Read the decisions first where there are any: what is decided about the task is not asked again.
 
 - **The rules, and their mark.**
   The rules stand under a first line that carries their mark and says how a take in this session leaves them out (`--rules <mark>`).
   The output of a take is never cut to skip the rules, with the mark too: a changed rule is said in its first lines, and what the project adds and the plugins' lines stand first in the rules.
-- **Another run of the person's open in the project,** which the take says: every report, hand-in, question and ending names its run, `--run <id>`.
+- **The commands name their task,** `--task <number>`, as the take prints them: run them so, whether or not another run of yours is open, which its first line says.
 - **A run the board ended.**
   A run the board has not heard from for twelve hours, and that is not waiting for an answer, is ended by the board itself, and its task given back as the take found it.
   An agent account is told so once, with whatever wakes it next.

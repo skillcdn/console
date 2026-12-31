@@ -364,19 +364,22 @@ describe("the moments of a decision", () => {
     setMomentZone("Asia/Seoul");
     expect(formatDecisionLine(waiting)).toContain("at 2026-11-06 17:00+09:00)");
     expect(formatDecision(waiting)).toContain("about task #7, at 2026-11-06 17:00+09:00\n");
-    const plate = formatWork({
-      tasks: [],
-      closed: [],
-      reviews: [],
-      decisions: [
-        {
-          project: aProjectRef(),
-          decision: waiting,
-        },
-      ],
-    });
+    const plate = formatWork(
+      {
+        tasks: [],
+        closed: [],
+        reviews: [],
+        decisions: [
+          {
+            project: aProjectRef(),
+            decision: waiting,
+          },
+        ],
+      },
+      { today: "2026-11-07" },
+    );
     expect(plate).toContain(
-      `  web  ${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06 17:00+09:00)`,
+      `decisions that wait for you:\n  web  ${waiting.question} (asked by ${AGENT} for alice, since 2026-11-06 17:00+09:00; console decision ${waiting.id})`,
     );
     // Nothing is said of a verdict where none is asked.
     expect(plate).not.toContain("verdict");
@@ -446,15 +449,15 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
     roles: ["member"],
   });
   const laterTake = (mark: string) =>
-    ` Now that they are read, a take in this session leaves them out: console take <number> --rules ${mark}`;
+    ` Once read, a take in this session leaves them out: console take <number> --rules ${mark}`;
 
-  it("begins with a line that says which parts follow and how long each is: what differs first, what always holds last", () => {
+  it("begins with a line that says which parts follow: what differs first, what always holds last", () => {
     const rules = { workspace: adding(), project: own, plugins: [plugin] };
     const mark = rulesMark(rules, "en");
     expect(mark).toMatch(/^[0-9a-f]{8}$/);
     const text = formatRules(rules, "en");
     expect(text.split("\n")[0]).toBe(
-      `Rules ${mark}: this project's additions first (${OWN.length} characters) with its 1 plugin, then the organization's (${ADDED.length} characters), then the console's (${CONSOLE.length} characters), the earlier holding where they differ.${laterTake(mark)}`,
+      `Rules ${mark}: what this project adds, then 1 plugin bound to it, then what the organization adds, then the console's. Where they differ, the earlier holds.${laterTake(mark)}`,
     );
     // The project's additions and the plugins' lines stand first, then what the organization
     // adds, then the console's rules: an agent that cuts the print at its head still reads
@@ -474,17 +477,17 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
     expect(text).not.toContain("# What this organization adds");
   });
 
-  it("says in a clause of that line who adds nothing, and that no project is named", () => {
+  it("names there who adds something and nobody else, and says that no project is named", () => {
     // A project that adds, in an organization that adds nothing.
     const projects = { workspace: alone, project: own, plugins: [] };
     expect(formatRules(projects, "en").split("\n")[0]).toBe(
-      `Rules ${rulesMark(projects, "en")}: this project's additions first (${OWN.length} characters), then the console's (${CONSOLE.length} characters), the earlier holding where they differ; the organization adds nothing.${laterTake(rulesMark(projects, "en"))}`,
+      `Rules ${rulesMark(projects, "en")}: what this project adds, then the console's. Where they differ, the earlier holds.${laterTake(rulesMark(projects, "en"))}`,
     );
     // A project that adds nothing, in an organization that adds.
     const organizations = { workspace: adding(), project: none, plugins: [] };
     const theirs = formatRules(organizations, "en");
     expect(theirs.split("\n")[0]).toBe(
-      `Rules ${rulesMark(organizations, "en")}: this project adds nothing; the organization's additions first (${ADDED.length} characters), then the console's (${CONSOLE.length} characters), the earlier holding where they differ.${laterTake(rulesMark(organizations, "en"))}`,
+      `Rules ${rulesMark(organizations, "en")}: what the organization adds, then the console's. Where they differ, the earlier holds.${laterTake(rulesMark(organizations, "en"))}`,
     );
     expect(theirs).not.toContain("What this project adds");
     // Neither adds: the console's rules alone, said once, on the first line.
@@ -492,23 +495,23 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
     const mark = rulesMark(bare, "en");
     const text = formatRules(bare, "en");
     expect(text.split("\n")[0]).toBe(
-      `Rules ${mark}: this project and the organization add nothing; the console's follow (${CONSOLE.length} characters).${laterTake(mark)}`,
+      `Rules ${mark}: the console's, and nothing is added to them.${laterTake(mark)}`,
     );
     expect(text).not.toContain("What this project adds");
     expect(text).not.toContain("What this organization adds");
     const withPlugins = formatRules({ workspace: alone, project: none, plugins: [plugin] }, "en");
     expect(withPlugins.split("\n")[0]).toContain(
-      `: this project and the organization add nothing; its 1 plugin first, then the console's (${CONSOLE.length} characters). Now that they are read, a take`,
+      ": 1 plugin bound to this project, then the console's. Where they differ, the earlier holds. Once read, a take",
     );
     expect(withPlugins.indexOf("## Plugins")).toBeLessThan(withPlugins.indexOf("Read these."));
     // No project named: the organization's additions and the console's; the same mark as a
     // project that adds nothing has.
     expect(formatRules(alone, "en").split("\n")[0]).toBe(
-      `Rules ${mark}: the organization adds nothing; the console's follow (${CONSOLE.length} characters); no project is named here, and a project's additions stand before them where it has some.`,
+      `Rules ${mark}: the console's, and nothing is added to them. No project is named here: what one adds stands before them.`,
     );
     expect(rulesMark(alone, "en")).toBe(mark);
     expect(formatRules(adding(), "en").split("\n")[0]).toBe(
-      `Rules ${rulesMark(adding(), "en")}: the organization's additions first (${ADDED.length} characters), then the console's (${CONSOLE.length} characters), the earlier holding where they differ; no project is named here, and a project's additions stand before them where it has some.`,
+      `Rules ${rulesMark(adding(), "en")}: what the organization adds, then the console's. Where they differ, the earlier holds. No project is named here: what one adds stands before them.`,
     );
   });
 
@@ -544,7 +547,7 @@ describe("the rules as they are printed (ADR-0119, ADR-0120)", () => {
 
   it("says in a line that the rules were left out, or that they changed since the mark given", () => {
     expect(formatRulesLeftOut("3f9a1c2e")).toBe(
-      "Rules 3f9a1c2e: left out, since they stand as this session read them. console rules prints them.",
+      "Rules 3f9a1c2e: as this session read them, and left out. console rules prints them.",
     );
     expect(formatRulesChanged("0a1b2c3d")).toBe(
       "The rules are not the ones marked 0a1b2c3d: they changed since, or that mark is of another project's. They follow whole after the task, under the mark they have now.",
@@ -643,7 +646,7 @@ describe("a member's line", () => {
     expect(formatTaskLine(shared)).toBe(
       "#7  ready  normal  Fix the parser  (owner @mira; workers alice, @mira)",
     );
-    expect(formatTask(shared)).toContain("owner: @mira  workers: alice, @mira");
+    expect(formatTask(shared)).toContain(" · owner @mira · workers alice, @mira");
   });
 });
 
@@ -850,37 +853,27 @@ describe("what a command that wrote on a task answers", () => {
     expect(formatTaskHead(planned, PAGE)).toBe(
       [
         "#7 Fix the parser",
-        "state: ready  priority: normal  owner: alice  workers: nobody",
-        `id: ${planned.id}  part of: ${PARENT}`,
+        "ready, category engineering, due 2026-11-20 · owner alice · no workers",
         `page: ${PAGE}`,
-        "category: engineering  due: 2026-11-20",
+        `part of: ${PARENT}`,
       ].join("\n"),
     );
-    // The same lines the whole task begins with, but for the line of who it was written
-    // through, which no write changes.
-    const whole = formatTask(planned, undefined, undefined, undefined, PAGE).split("\n");
-    expect(formatTaskHead(planned, PAGE).split("\n")).toEqual(
-      whole.slice(0, 6).filter((line) => !line.startsWith("written through")),
-    );
-    expect(formatTaskHead(task())).toBe(
-      `#7 Fix the parser\nstate: ready  priority: normal  owner: alice  workers: nobody\nid: ${planned.id}`,
-    );
+    // The same lines the whole task begins with.
+    const whole = formatTask(planned, { page: PAGE }).split("\n");
+    expect(formatTaskHead(planned, PAGE).split("\n")).toEqual(whole.slice(0, 4));
+    expect(formatTaskHead(task())).toBe("#7 Fix the parser\nready · owner alice · no workers");
   });
 
   it("begins with the number for a task written, and names the fields sent for one changed", () => {
     expect(formatTaskWritten(planned, PAGE)).toBe(
       [
         "Task #7 written: Fix the parser",
-        `task id: ${planned.id}`,
-        "state: ready  priority: normal  owner: alice  workers: nobody",
-        `part of: ${PARENT}`,
+        "ready, category engineering, due 2026-11-20 · owner alice · no workers",
         `page: ${PAGE}`,
-        "category: engineering  due: 2026-11-20",
+        `part of: ${PARENT}`,
       ].join("\n"),
     );
-    expect(formatTaskNumbered(planned)).toBe(
-      `Task #7 written: Fix the parser\ntask id: ${planned.id}`,
-    );
+    expect(formatTaskNumbered(planned)).toBe("Task #7 written: Fix the parser");
     expect(formatTaskChanged(planned, ["state", "due"], PAGE)).toBe(
       `Changed on #7: state, due.\n${formatTaskHead(planned, PAGE)}`,
     );
@@ -893,13 +886,13 @@ describe("what a command that wrote on a task answers", () => {
   });
 
   it("leaves a body out of the whole task where asked, with a line that says how it is read", () => {
-    const text = formatTask(planned, undefined, undefined, [], PAGE, undefined, "left out");
+    const text = formatTask(planned, { comments: [], page: PAGE, body: "left out" });
     expect(text).not.toContain("A long body");
     expect(text).toContain(
-      "\ncategory: engineering  due: 2026-11-20\nbody: as this command wrote it, left out here; console task 7 prints it\n\ncomments: none",
+      "\nbody: as this command wrote it, left out here; console task 7 prints it\n\nno comments",
     );
     // A task without a body has nothing left out, and says nothing of it.
-    expect(formatTask(task(), undefined, undefined, [], PAGE, undefined, "left out")).not.toContain(
+    expect(formatTask(task(), { comments: [], page: PAGE, body: "left out" })).not.toContain(
       "body:",
     );
   });
@@ -1080,17 +1073,15 @@ describe("a task in brief (ADR-0218)", () => {
     );
     expect(text.length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
     expect(text).toContain(" and 17 more");
-    expect(text).toMatch(/\n\.\.\. cut here: \d+ characters more, in the task read whole\n/);
-    expect(text.endsWith(`\nWhole, with its body, its discussion and every run: ${whole}`)).toBe(
-      true,
-    );
+    expect(text).toMatch(/\n\.\.\. cut here: \d+ characters more\n/);
+    expect(text.endsWith(`\nIts body and its latest comments: ${whole}`)).toBe(true);
   });
 
   it("cuts nothing of as many people with logins of an ordinary length", () => {
     const text = crowded((at) => `member-${at}@a-company.example`, "Claude Code");
     expect(text.length).toBeLessThanOrEqual(TASK_BRIEF_AT_MOST);
     expect(text).toContain(
-      "workers: member-0@a-company.example, member-1@a-company.example, member-2@a-company.example and 17 more  reviewer: member-91@a-company.example\n",
+      "workers member-0@a-company.example, member-1@a-company.example, member-2@a-company.example and 17 more · reviewer member-91@a-company.example\n",
     );
     expect(text).toContain(
       ", for member-30@a-company.example, member-31@a-company.example, member-32@a-company.example and 7 more, at ",
@@ -1205,23 +1196,90 @@ describe("a review that waits on a decision (ADR-0255)", () => {
     const waiting = task({ number: 9, state: "in_review", openDecisions: 1 });
     const plain = task({ state: "in_review" });
     const plateOf = (...tasks: RestTask[]) =>
-      formatWork({
-        tasks: [],
-        closed: [],
-        reviews: tasks.map((one) => ({ project, task: one })),
-        decisions: [],
-      });
+      formatWork(
+        {
+          tasks: [],
+          closed: [],
+          reviews: tasks.map((one) => ({ project, task: one })),
+          decisions: [],
+        },
+        { today: "2026-11-07" },
+      );
     const plate = plateOf(plain, waiting);
     expect(plate).toContain(
       "up for your verdict, given with console task pass or console task back; one with a decision waiting, after its answer:\n",
     );
-    expect(plate).toContain(
-      "  web  #9  in_review  normal  Fix the parser  (owner alice; 1 decision waiting)",
-    );
+    expect(plate).toContain("  web #9  1 decision waiting  Fix the parser");
     // Where no review waits on one, the line is as before.
     expect(plateOf(plain)).toContain(
       "up for your verdict, given with console task pass or console task back:\n",
     );
+  });
+
+  it("says of each task of a plate who is at it, every decision that waits on it, who judges it and whether it is late", () => {
+    const project = aProjectRef();
+    const bob = person({ id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" });
+    const at = (person: typeof alice, waitingFor: string | null) => ({
+      id: "0199c4d8-0000-7000-8000-000000000090",
+      taskId: task().id,
+      agent: AGENT,
+      person,
+      startedAt: MADE.createdAt,
+      lastHeardAt: MADE.createdAt,
+      waitingFor,
+    });
+    const lineOf = (
+      over: Parameters<typeof task>[0],
+      runs?: Parameters<typeof formatWork>[0]["runs"],
+      today = "2026-11-07",
+    ) =>
+      formatWork(
+        {
+          tasks: [{ project, task: task({ priority: "normal", ...over }) }],
+          closed: [],
+          reviews: [],
+          decisions: [],
+          ...(runs === undefined ? {} : { runs }),
+        },
+        { today, login: "alice" },
+      ).split("\n")[3];
+    // The one the reader's run waits for is said with it, and every other is counted.
+    const held = [at(alice, "0199c4d8-0000-7000-8000-000000000050")];
+    expect(lineOf({ state: "in_progress", openDecisions: 1 }, held)).toBe(
+      "  web #7  in_progress, your run waits for a decision  Fix the parser",
+    );
+    expect(lineOf({ state: "in_progress", openDecisions: 3 }, held)).toBe(
+      "  web #7  in_progress, your run waits for a decision, 2 other decisions waiting  Fix the parser",
+    );
+    expect(lineOf({ state: "in_progress", openDecisions: 1 }, [at(bob, null)])).toBe(
+      "  web #7  in_progress, bob's run is open, 1 decision waiting  Fix the parser",
+    );
+    expect(lineOf({ state: "in_progress" }, [])).toBe(
+      "  web #7  in_progress, no run  Fix the parser",
+    );
+    // An older console says how many runs are open, and not whose.
+    expect(lineOf({ state: "in_progress", openRuns: 2 })).toBe(
+      "  web #7  in_progress, 2 runs open  Fix the parser",
+    );
+    // Another member judges it: whose word it waits for.
+    expect(lineOf({ state: "in_review", owner: alice, reviewer: bob }, [])).toBe(
+      "  web #7  in_review, bob judges  Fix the parser",
+    );
+    // Due today is not late; the day after it is.
+    expect(lineOf({ dueOn: "2026-11-07" }, [])).toContain(", due 2026-11-07  Fix");
+    expect(lineOf({ dueOn: "2026-11-07" }, [], "2026-11-08")).toContain(
+      ", due 2026-11-07 and late  Fix",
+    );
+  });
+
+  it("lists a task that is up for the reader's verdict once, among those alone", () => {
+    const one = { project: aProjectRef(), task: task({ state: "in_review" }) };
+    const plate = formatWork(
+      { tasks: [one], closed: [], reviews: [one], decisions: [], runs: [] },
+      { today: "2026-11-07", login: "alice" },
+    );
+    expect(plate.split("#7")).toHaveLength(2);
+    expect(plate).toContain("No open task is yours to work on.");
   });
 
   it("says after a verdict that a decision about the task still waits, with the line that names it", () => {

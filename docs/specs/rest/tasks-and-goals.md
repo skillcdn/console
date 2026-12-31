@@ -4,13 +4,14 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 
 ## `GET /api/v1/work`
 
-`{ "tasks": [{ "project": { "key", "name", "color", "symbol", "glyph", "icon" }, "task" }, ...], "closed": [{ "project", "task" }, ...], "reviews": [{ "project", "task" }, ...], "decisions": [{ "project", "decision" }, ...] }`:
+`{ "tasks": [{ "project": { "key", "name", "color", "symbol", "glyph", "icon" }, "task" }, ...], "closed": [{ "project", "task" }, ...], "reviews": [{ "project", "task" }, ...], "decisions": [{ "project", "decision" }, ...], "runs": [{ "taskId", "person", "agent", "waitingFor" }, ...] }`:
 what is on the asker's plate across the projects they may see ([ADR-0019](../../adr/board.md)): the open tasks they are at work on, the sooner due first and those with no day last;
 `closed`, the tasks they are at work on that are done or dropped and not yet put away, the last closed first, so that the week on the plate's page shows them on their days as a project's calendar does;
 `reviews`, the tasks that are up for the asker's verdict ([ADR-0215](../../adr/runs-and-reviews.md)), in review and theirs to judge as the reviewer a task names or, where it names none who may work in the project, as its owner, the longest in review first,
 a task they worked on themselves among them where it is theirs to judge;
 and the decisions that wait for the asker's answer ([ADR-0042](../../adr/decisions-and-notifications.md)), a plugin's wherever it is and a person's own while the asker is in its project ([ADR-0077](../../adr/decisions-and-notifications.md)), the longest waiting first;
 each with the project it belongs to, so that a page says and links it.
+`runs` are the runs open on the tasks and the reviews answered, and on no other: whose each is, the agent it was begun through, and the decision it waits for or `null`, the first begun first, so that the command says who is at work on a task without asking for each ([ADR-0218](../../adr/cli.md)); a console before them leaves it out, and so does `?brief=true`.
 With `?brief=true` the answer carries `reviewing` too ([ADR-0253](../../adr/runs-and-reviews.md)):
 the open tasks that name the asker their reviewer and are not up for review yet, the sooner due first, for the week on the plate's page, which shows on its days what will ask for their verdict; the plate read whole carries none, since it is what waits now.
 A task put away is in none of the lists ([ADR-0030](../../adr/board.md)).
