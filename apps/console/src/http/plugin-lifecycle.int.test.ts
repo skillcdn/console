@@ -14,12 +14,17 @@ import {
   restPluginsSchema,
   restWritersSchema,
 } from "@skillcdn/console/api";
+import { eq, inArray, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { drizzleOf } from "../db/client.js";
+import { findInstall } from "../db/queries/plugins.js";
+import { pluginInstalls } from "../db/schema.js";
 import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { Plugins } from "../plugins/registry.js";
 import { PluginScheduler } from "../plugins/scheduler.js";
+import type { PluginSqlService } from "../plugins/sql.js";
 import { Told } from "../plugins/told.js";
 import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
@@ -883,4 +888,113 @@ describe("a new version of a plugin that asks more than was consented to", () =>
     expect((await disabling("grows")).status).toBe(200);
     expect((await purge()).status).toBe(204);
   });
+
+  /**
+   * What is kept of it, and which plugins' schemas were seen to, once another process has
+   * started with a version that asks `capabilities`. It has read the installs before
+   * `meanwhile`, and comes to this one as that ends or says so: the plugin before it waits for
+   * its schema until then.
+   */
+  const startedAround = async (
+    capabilities: readonly string[],
+    meanwhile: (comesToIt: () => void) => Promise<unknown>,
+  ) => {
+    await enable(admin, "counts", { consent: [] });
+    await enable(admin, "grows", { consent: before });
+    // As in a deployment that gives its plugins a schema, which this one does not.
+    await drizzleOf(h.database)
+      .update(pluginInstalls)
+      .set({ consent: sql`${pluginInstalls.consent} || '["storage:sql"]'` })
+      .where(inArray(pluginInstalls.key, ["counts", "grows"]));
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    sources.push(root);
+    await install(root, {
+      counts: { ...COUNTS, version: "1.1.0" },
+      grows: { ...GROWS, version: "1.1.0", manifest: { capabilities } },
+    });
+    const schemas: string[] = [];
+    const waits = Promise.withResolvers<void>();
+    const goesOn = Promise.withResolvers<void>();
+    const starting = startPlugins({
+      database: h.database,
+      workspace: h.workspace,
+      root,
+      env: process.env,
+      clock: { now: () => new Date() },
+      logger: pino({ level: "silent" }),
+      with: {
+        sql: {
+          available: async () => true,
+          provision: (key: string) => {
+            schemas.push(key);
+            waits.resolve();
+            return goesOn.promise;
+          },
+          stop: async () => {},
+        } as unknown as PluginSqlService,
+      },
+    });
+    try {
+      await Promise.race([waits.promise, starting]);
+      await meanwhile(goesOn.resolve);
+    } finally {
+      goesOn.resolve();
+      await (await starting).plugins.stop();
+      expect((await disabling("counts")).status).toBe(200);
+    }
+    return { schemas, kept: await findInstall(h.database, h.workspace.id, "grows") };
+  };
+
+  it("runs on what an administrator consents to while another process starts with it", async () => {
+    const { kept } = await startedAround(more, async () => {
+      const consented = await api.send(admin, "POST", pluginPath("grows", "enable"), {
+        consent: more,
+        board: null,
+        projects: "all",
+      });
+      expect(consented.status, await consented.clone().text()).toBe(200);
+    });
+    expect(kept).toMatchObject({ state: "enabled", consent: more });
+    expect((await say()).status).toBe(200);
+  });
+
+  it.each([
+    ["asks more", more],
+    ["asks no more", before],
+  ])(
+    "stays disabled where an administrator disables it while another process starts, with a version that %s",
+    async (_asks, asked) => {
+      const { kept, schemas } = await startedAround(asked, async () => {
+        expect((await api.send(admin, "POST", pluginPath("grows", "disable"), {})).status).toBe(
+          200,
+        );
+      });
+      expect(kept?.state).toBe("disabled");
+      // And nothing is made for it, which a purge may have taken away by then.
+      expect(schemas).toEqual(["counts"]);
+    },
+  );
+
+  it.each([
+    ["consented to", { state: "enabled", consent: more }],
+    ["disabled", { state: "disabled" }],
+  ])(
+    "is as it was written where it was being %s as another process came to write that it waits",
+    async (_how, written) => {
+      const { kept, schemas } = await startedAround(more, (comesToIt) =>
+        drizzleOf(h.database).transaction(async (tx) => {
+          await tx.update(pluginInstalls).set(written).where(eq(pluginInstalls.key, "grows"));
+          comesToIt();
+          await vi.waitFor(async () => {
+            const { rows } = await drizzleOf(h.database).execute(
+              sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like 'update "plugin_installs"%'`,
+            );
+            expect(rows).toHaveLength(1);
+          }, 60_000);
+        }),
+      );
+      expect(kept).toMatchObject(written);
+      expect(schemas).toEqual(["counts"]);
+    },
+  );
 });

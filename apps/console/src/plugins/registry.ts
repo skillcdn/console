@@ -140,6 +140,7 @@ import {
   findProjectBrief,
   grantedRoles,
   grantsHeldByPlugin,
+  holdForConsent,
   listGrants,
   listInstalls,
   listKeyedSecrets,
@@ -161,7 +162,6 @@ import {
   rolesGrantedApart,
   rolesGrantedByPerson,
   rolesGrantedToPlugin,
-  setInstallState,
   setKeyedSecret,
   setSecret,
   settingsWith,
@@ -920,41 +920,54 @@ export class Plugins {
       );
       return;
     }
-    const now = this.options.clock.now();
-    for (const install of await listInstalls(this.options.database, workspace.id)) {
-      this.named(install);
-      const entry = this.entries.get(install.key);
-      if (entry === undefined) {
+    for (const listed of await listInstalls(this.options.database, workspace.id)) {
+      this.named(listed);
+      const entry = this.entries.get(listed.key);
+      if (entry === undefined || listed.state !== "enabled") {
         continue;
       }
-      if (entry.manifest !== undefined && install.state === "enabled") {
-        const unconsented = unconsentedOf(entry.manifest, install);
-        if (unconsented.length > 0) {
-          await setInstallState(this.options.database, {
-            workspaceId: workspace.id,
-            key: install.key,
-            state: "needs_consent",
-            now,
-          });
-          logger.warn(
-            { plugin: install.key, capabilities: unconsented },
-            "the plugin's new version asks capabilities not consented to; it waits",
-          );
-        }
+      const install = await this.heldToConsent(workspace.id, entry);
+      if (install === undefined) {
+        continue;
       }
-      if (
-        entry.manifest !== undefined &&
-        install.state === "enabled" &&
-        install.consent.includes("storage:sql")
-      ) {
+      if (entry.manifest !== undefined && install.consent.includes("storage:sql")) {
         // Every boot brings the schema and its role to what they must be; one not there is made.
         await this.bringSchema(entry as Entry & { manifest: PluginManifest });
       }
-      if (install.state === "enabled") {
-        await this.tell(workspace.id, entry, install);
-      }
+      await this.tell(workspace.id, entry, install);
     }
     this.retrySchemasLater();
+  }
+
+  /**
+   * An enabled plugin's install as this start comes to it, and nothing where it is enabled no
+   * more. Where the version here requires more than was consented to, it is written that the
+   * plugin waits. Read as its turn comes, since those before it may have waited long for their
+   * schemas, and written only where it is still what was read: what an administrator consents
+   * to or disables meanwhile stands, and is what this start then goes by.
+   */
+  private async heldToConsent(
+    workspaceId: string,
+    entry: Entry,
+  ): Promise<PluginInstallRecord | undefined> {
+    const { database, clock, logger } = this.options;
+    for (;;) {
+      const install = await findInstall(database, workspaceId, entry.key);
+      if (install?.state !== "enabled") {
+        return undefined;
+      }
+      const unconsented = unconsentedOf(entry.manifest, install);
+      if (unconsented.length === 0) {
+        return install;
+      }
+      if (await holdForConsent(database, install, clock.now())) {
+        logger.warn(
+          { plugin: entry.key, capabilities: unconsented },
+          "the plugin's new version asks capabilities not consented to; it waits",
+        );
+        return install;
+      }
+    }
   }
 
   /** Has the host load a plugin's module, and keeps what it declares, or why it did not load. */

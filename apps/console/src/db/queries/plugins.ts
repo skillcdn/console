@@ -440,22 +440,28 @@ export async function updateInstallConsent(
   });
 }
 
-/** Changes how an install stands without anyone doing it: a new version waiting for consent, or back. */
-export async function setInstallState(
+/**
+ * Writes that an enabled plugin waits for consent to what its new version asks, without anyone
+ * doing it. Answers whether it did: one that is enabled no more, or was consented to otherwise
+ * since it was read, is left as it is.
+ */
+export async function holdForConsent(
   database: Database,
-  input: {
-    readonly workspaceId: string;
-    readonly key: string;
-    readonly state: PluginInstallState;
-    readonly now: Date;
-  },
-): Promise<void> {
-  await drizzleOf(database)
+  read: Pick<PluginInstallRecord, "id" | "consent">,
+  now: Date,
+): Promise<boolean> {
+  const changed = await drizzleOf(database)
     .update(pluginInstalls)
-    .set({ state: input.state, updatedAt: input.now })
+    .set({ state: "needs_consent", updatedAt: now })
     .where(
-      and(eq(pluginInstalls.workspaceId, input.workspaceId), eq(pluginInstalls.key, input.key)),
-    );
+      and(
+        eq(pluginInstalls.id, read.id),
+        eq(pluginInstalls.state, "enabled"),
+        eq(pluginInstalls.consent, [...read.consent]),
+      ),
+    )
+    .returning({ id: pluginInstalls.id });
+  return changed.length > 0;
 }
 
 /** Records that the migrate role brought the plugin's records to a version, and tells the board. */
