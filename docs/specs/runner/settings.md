@@ -49,14 +49,15 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   Whatever they name, the runner reads every value of the store, when a session starts and when the store says one changed, to take them out of what it reports.
   Fifty variables and fifty files at the most.
 - `cloud`: where a product works that works on a machine the runner cannot reach ([A desk away](a-desk-away.md)), for a driver of such a product, as `{ "environment": "...", "session": "...", "repository": "owner/name" }`, each key left out where nothing is to be said.
-  `environment` is the id the provider gives the environment the account's work begins in, `session` a conversation there for the account's to begin from, and `repository` the repository the desk is checked out from there, for a driver that is told one.
+  `environment` is the id the provider gives the environment the account's work begins in, whole: at Codex two ids with a `~` between them, which stand as `configId` in the address of the environment's own page and nowhere else.
+  `session` is a conversation there for the account's to begin from, and `repository` the repository the desk is checked out from there, for a driver that is told one.
   Under the `codex-cloud` driver the runner goes on with the `session` named while it keeps no conversation of its own: a reset, a supervisor's or the account's own, or a new day or week under `conversation`, begins a new thread in the same environment, and the runner goes on with that one.
   A new day or week leaves the `session` named only where a conversation was kept or had been let go: the first signal of an account may be the day's, and goes to it.
   Naming another `session` than before is an act: the account goes there as its runner takes the settings, once, and the conversation it was in is let go of ([ADR-0392](../../adr/runner-service.md)).
   A reset after that begins a new thread and does not go back; to go back to the one named, take the name away and say it again.
   Where the runner goes on with another conversation than the one named, the record says so once for each conversation it goes on with, for as long as the runner runs (`session_not_used`), with the one in use and since when.
-  An `environment` left out leaves the choice to the product, and in the one real turn that was run so the agent could write no file: an account whose agent is to work under that driver names one.
-  The first two are one word each, of letters, digits, dots, hyphens and underscores, 100 characters at the most, and each is handed to the product's command as one word; a key the console does not know is refused.
+  A new thread begins in the `environment` named and in no other machine: with none named the driver begins nothing, and says so ([the driver](the-codex-cloud-driver.md#a-call-a-turn)).
+  The first two are one word each, of letters, digits, dots, hyphens and underscores, 100 characters at the most, an `environment` with a tilde in it too and up to 200; each is handed to the product's command as one word, and a key the console does not know is refused.
   None of them is a secret, and none is a credential of the provider's.
   `session` may also be the address of a session at the product's page, `https://claude.ai/code/<id>`, as a person copies it there, of which a driver hands its command the id alone.
   The `codex-cloud` driver reads `environment` and `session` and takes no `repository`, which the environment names at the provider; the `claude-cloud` driver reads `session` alone, which it needs, since it makes none; a driver whose product works in the desk reads none of them.

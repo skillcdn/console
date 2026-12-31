@@ -108,6 +108,12 @@ const SENTENCES: Readonly<
         return words.unnamed;
       case "unset":
         return words.unset;
+      case "environment":
+        return words.environment;
+      case "thread":
+        return words.thread;
+      case "refused":
+        return withAll([facts.word("page")], words.refused);
       case "protocol":
         return withAll([facts.word("theirs"), facts.word("ours")], words.protocol);
       case "old":

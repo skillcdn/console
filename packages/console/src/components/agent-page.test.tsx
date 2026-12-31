@@ -1048,12 +1048,16 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(itself).not.toContain("Who else may answer");
   });
 
-  it("says of a product that works in a session a person made that it needs one, and of no other", () => {
-    const needs = "It needs one: make a session at the product's page";
-    expect(textOf(drawRunSettings({ settings: { driver: "claude-cloud" } }))).toContain(
-      needs.replace("'", "&#x27;"),
-    );
-    expect(textOf(drawRunSettings({ settings: { driver: "codex-cloud" } }))).not.toContain(
+  it("says of a product that works at a place a person made that it needs one, and of no other", () => {
+    for (const [driver, needs] of [
+      ["claude-cloud", "It needs one: make a session at the product's page"],
+      ["codex-cloud", "It needs one: write the address of the environment's own page"],
+    ] as const) {
+      const drawn = textOf(drawRunSettings({ settings: { driver } }));
+      expect(drawn).toContain(needs.replace("'", "&#x27;"));
+      expect(drawn.split("It needs one")).toHaveLength(2);
+    }
+    expect(textOf(drawRunSettings({ settings: { driver: "codex" } }))).not.toContain(
       "It needs one",
     );
   });
@@ -1066,7 +1070,19 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       } as unknown as AgentSettings,
     });
     expect(count(wrong, 'aria-invalid="true"')).toBe(2);
-    expect(textOf(wrong)).toContain("Letters, digits, dots, hyphens and underscores, as the");
+    expect(textOf(wrong)).toContain("The address of the environment&#x27;s own page");
+    // Half of an environment's id, and a running machine's own, as the steps refuse them.
+    const half = `asenvcfg_${"0a".repeat(16)}`;
+    for (const [environment, invalid] of [
+      [half, 1],
+      [`ccarenv_b64_${"Q2".repeat(12)}`, 1],
+      [`0190a000-0000-7000-8000-00000000c0de~${half}`, 0],
+    ] as const) {
+      const drawn = drawRunSettings({
+        settings: { driver: "codex-cloud", cloud: { environment } },
+      });
+      expect(count(drawn, 'aria-invalid="true"'), environment).toBe(invalid);
+    }
     expect(textOf(wrong)).toContain("Written as owner/name.");
   });
 
@@ -1192,6 +1208,19 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(settingsChangeOf({ ...fields, cloudEnvironment: "" }, { cloudEnvironment: "" })).toEqual(
       { cloud: {} },
     );
+    // An environment is brought by the address of its page, here as in the steps.
+    const cloudEnvironment = " https://chatgpt.com/settings/codex-cloud?configId=0a1%7Easenvcfg_1 ";
+    expect(settingsChangeOf({ ...fields, cloudEnvironment }, { cloudEnvironment })).toEqual({
+      cloud: { environment: "0a1~asenvcfg_1" },
+    });
+    const cloudSession = "claude.ai/code/session_01Ab.";
+    expect(settingsChangeOf({ ...fields, cloudSession }, { cloudSession })).toEqual({
+      cloud: { environment: "env_1", session: "https://claude.ai/code/session_01Ab" },
+    });
+    const cloudRepository = "https://github.com/acme/desk-mira.git";
+    expect(settingsChangeOf({ ...fields, cloudRepository }, { cloudRepository })).toEqual({
+      cloud: { environment: "env_1", repository: "acme/desk-mira" },
+    });
   });
 
   it("clears what a field shows and no word of a later version beside it, whichever fields are cleared", () => {

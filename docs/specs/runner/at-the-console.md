@@ -70,7 +70,7 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 | Its product | the settings say `runs: hosted` with a driver that works in the cloud | They choose it; for an account just made it is chosen already |
 | The sign-in of its product | one is linked and good | They link theirs ([below](#linking-one)) |
 | Its desk | `cloud.repository` is named, which the account does itself once its desk is there | They make an empty private repository by a form that is filled in, and bring its address. The rest is the account's |
-| Its environment, for Codex; its session, for Claude Code | the settings name it | They make an environment at the product's page, open to every site, with one line and the variables of a sign-in made for it by one press; for Claude Code they send the first message, which is written there already, and for Codex they paste the environment's address |
+| Its environment, for Codex; its session, for Claude Code | the settings name it | They make an environment at the product's page, open to every site, with one line and the variables of a sign-in made for it by one press; for Claude Code they send the first message, which is written there already, and for Codex they publish it and paste the address of its own page |
 | A first word | a turn with this product was finished, among its last twenty | They write to it and read the answer on the same page |
 
 - **The desk is the account's to write.** No file is shown, handed over or checked: one line, `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud`, has the account write what its desk lacks, commit and push it, and name its repository and its session in its own settings ([Setting a machine up](../cli/setting-a-machine-up.md#where-the-product-works-at-its-provider)).
@@ -89,7 +89,9 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 - **What stops holding is the next step again**: a sign-in that ended stands before a first word that was answered long ago.
 - **A step is read beside the page it is done at**: its doings are numbered rows, each with where it is done, what to press by the labels that page has, and what to fill in as a table in its form's order, a button beside each value that copies it.
   The token among the variables is covered until somebody asks to see it, since people send pictures of this page, and is copied whole either way.
-- **What is pasted is read before it is sent**: a repository as `owner/name` or its address, an environment by its id or an address that names it, a session by its address; anything else is said to be none, under the field.
+- **What is pasted is read before it is sent**: a repository as `owner/name` or its address, an environment by its whole id or an address that names it, a session by its address; anything else is said to be none, under the field.
+  An environment of Codex is named in one address alone, of the page that opens by *Edit* under its `···`, and nowhere on its machine: the last row leads there, and what is pasted is the person's word that it is published.
+  Half of the id, the running machine's own and the address of the chat it was made in are none, and the field says which page's address it is.
 - **The console looks into nothing at the providers**, not even whether an environment has its variables. What comes of it is seen in the first answer, or in what the account is said to wait for.
 - **Until it began**, the account's page and the list of accounts say that it is being set up, and not that no runner was heard of, since there is none for anybody to connect: the page with the step that is next and the way to it. Nothing is said of its allowance.
   It is not counted among those that wait for something, which an administrator is shown, and one that is out is said to be out alone.

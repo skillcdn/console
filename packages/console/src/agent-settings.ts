@@ -160,13 +160,20 @@ const gather = z.strictObject({ every: z.optional(gatherEvery), outsiders: z.opt
 /**
  * A name a provider gives something of the account's on its own machines (ADR-0381), an
  * environment or a conversation there: one word, handed to the product's command as one, so
- * nothing a command line would read as an option or as more than a word.
+ * nothing a command line would read as an option or as more than a word. An environment's is two
+ * ids of the provider's with a tilde between them, and is good whole alone.
  */
+const CLOUD_ENVIRONMENT = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$/;
+const CLOUD_ENVIRONMENT_WORDS =
+  "is one name of letters, digits, dots, hyphens, underscores and tildes, as the provider gives it, 200 characters at the most";
+const cloudEnvironment = z
+  .string(CLOUD_ENVIRONMENT_WORDS)
+  .check(z.regex(CLOUD_ENVIRONMENT, CLOUD_ENVIRONMENT_WORDS));
+/** The name a `cloud.environment` gives, where it reads as one: nothing for any other, which never becomes a word of a command line. */
+export const cloudEnvironmentOf = (environment: string | undefined): string | undefined =>
+  environment !== undefined && CLOUD_ENVIRONMENT.test(environment) ? environment : undefined;
 const CLOUD_WORD_WORDS =
   "is one name of letters, digits, dots, hyphens and underscores, as the provider gives it, 100 characters at the most";
-const cloudWord = z
-  .string(CLOUD_WORD_WORDS)
-  .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, CLOUD_WORD_WORDS));
 /**
  * A conversation there by its address at the product's page, which names it last (ADR-0383):
  * what a person copies from a browser. Its host is the product's own, written here and never
@@ -206,7 +213,7 @@ const cloudRepository = z
   );
 const CLOUD_WORDS = "is of the keys environment, session and repository, and no other";
 const cloudShape = {
-  environment: z.optional(cloudWord),
+  environment: z.optional(cloudEnvironment),
   session: z.optional(cloudSession),
   repository: z.optional(cloudRepository),
 };

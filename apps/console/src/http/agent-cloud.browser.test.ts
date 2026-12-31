@@ -304,7 +304,8 @@ describe("an agent account made for its product's cloud", () => {
     await page.route(`**${REST_ROUTES.changes}**`, (route) => route.abort());
     await page.goto(`${console_.origin}/agents/mira/cloud`);
     await standsAt(page, FIRST);
-    await change(page, "mira", { cloud: { repository: "acme/elsewhere", environment: "e1" } });
+    const environment = `0190a000-0000-7000-8000-00000000c0de~asenvcfg_${"0a".repeat(16)}`;
+    await change(page, "mira", { cloud: { repository: "acme/elsewhere", environment } });
     await step(page, PLACE).locator("summary").first().click();
     const form = pasted(page, PLACE).last();
     await form.locator("input").fill("mine");
@@ -312,9 +313,12 @@ describe("an agent account made for its product's cloud", () => {
     await page.locator(".sc-callout-danger").first().waitFor();
     expect((await settingsOf(page, "mira")).settings.cloud).toEqual({
       repository: "acme/elsewhere",
-      environment: "e1",
+      environment,
     });
-    await expect.poll(() => step(page, PLACE).textContent()).toContain("It is e1.");
+    const there = step(page, PLACE).getByRole("link", { name: "Open it at the product's page" });
+    await expect
+      .poll(() => there.first().getAttribute("href"))
+      .toBe(`https://chatgpt.com/settings/codex-cloud?configId=${environment}`);
     expect(await form.locator("input").inputValue()).toBe("mine");
     await form.getByRole("button", { name: "Keep it and begin" }).click();
     await expect

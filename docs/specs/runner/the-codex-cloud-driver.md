@@ -24,10 +24,12 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
   The runner goes on with the thread named while it keeps no conversation of its own, and goes to it once where it is named, or another than before, while it keeps one; once the product named that thread to it, the runner keeps it as any other.
   A reset, a supervisor's or the account's own, and a new day or week where `conversation` says so, begin a new thread in the same environment, as the message after one tells the agent: `session` says where a conversation begins, and not what it is for ever.
   Each is one word, and is handed to the command as one.
-  Left out, a thread begins in the environment the product chooses by itself, which is no place to work.
-  In the one real turn that was run so, its file system was read-only (`mkdir: cannot create directory 'work': Read-only file system`): the agent wrote no file, and so could not run the command its messages name for a signal's files.
-  Nothing refuses settings that name none, since what the product chooses is its own to change: the setup says it in a note.
-  At the console such an account waits for a place (`place`) and is handed nothing: the thread it began would stay where the product put it.
+- **No thread begins in the product's own default machine.**
+  A call that names no environment begins there, with no desk, no `console` and none of the account's variables, and its turn ends well: nothing of it says that the agent was somewhere else.
+  So where the settings name no environment, or one that does not read as a word, the driver begins nothing and says what is needed (`no_session`, `environment`), `failed` with `start`; the runner keeps the message.
+  Half of an environment's id (`asenvcfg_…`) and a running machine's own (`ccarenv_…`) are named so too, and never sent; an id of any other shape is, since the provider's older ones were not seen.
+  The same holds where a conversation is to begin from a `session` that is no id of a thread's (`thread`).
+  At the console an account whose settings name neither waits for a place (`place`) and is handed nothing.
 - **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
   A thread keeps the environment and the model it began with, and the product refuses either beside `resume`, so the driver says neither there.
 - **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:
@@ -75,7 +77,9 @@ Read as the third, every signal of an account whose settings name an environment
   So is what the `codex` driver reads as a sign-in that ran out, before a turn or as a turn's failure; that was not seen here.
 - **The usage limit**, read by the words every driver reads one by, before a turn or as a turn's failure, is `failed` with `usage_limit`: the driver forgets what waited, and the runner keeps it for the agent's return.
   Not seen: the product said nothing of its allowance in any call, and no limit was reached.
-- **Anything else that printed nothing**, an argument the product does not take, an environment it does not know, a service it could not reach: `The product refused the turn.` with its words, and `failed` with `start`.
+- **No thread begins in the environment named**, the product says with the status for an argument it refuses, or for what is not there or not the caller's (the last two not seen), and with no reason:
+  the record says before the product's words that the environment may be gone, or not the account's to use, with the address of its own page, or of the list where the id leads to none (`no_session`, `refused`), `failed` with `start`.
+- **Anything else that printed nothing**, an argument the product does not take, a service it could not reach: `The product refused the turn.` with its words, and `failed` with `start`.
   The runner keeps the message and tries again after its cool-down.
 - **The command is not there**, or no folder could be made for it: `failed` with `start`, said as every driver says it.
 
@@ -154,7 +158,7 @@ What the real command answered, each with nothing printed on its standard output
 |---|---|---|---|
 | A second message while a turn runs in the thread | `Error: remote thread already has an active turn` | 1 | Held, and tried again |
 | With nobody signed in | `Sign in with ChatGPT and reopen Codex to use Cloud.` | 1 | `failed`, `sign_in` |
-| `--env` with an id the provider does not know | `thread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. }` | 1 | `failed`, `start` |
+| `--env` with an id the provider does not know, half of one's (`asenvcfg_…`) and the running machine's own (`CODEX_ENVIRONMENT_ID`) among them | `thread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. }` | 1 | `failed`, `start`, with what to look at; the last two are never said |
 | `resume` with a thread the provider does not know | `thread/resume failed: mutation outcome unknown; do not automatically retry: ... RpcStatus { code: 3, .. }` | 1 | A new thread begins |
 | `resume` with no id of a thread | `Error: remote resume requires a thread UUID` | 1 | A new thread begins |
 | `-m` or `--env` beside `resume` | `Cloud resume uses the thread's saved environment and model` | 1 | Never said: the driver names neither there |

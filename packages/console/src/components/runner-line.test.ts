@@ -40,6 +40,13 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
       "cloud.session에 넣어 주세요",
       "say its address in the account's settings, as cloud.session",
     ],
+    [{ why: "environment" }, "환경 주소를 넣어 주세요", "Bring the environment's address"],
+    [{ why: "thread" }, "이 제품의 세션이 아닙니다", "is not this product's"],
+    [
+      { why: "refused", page: "https://acme.example/environments/e1" },
+      "아직 있는지 확인하세요: https://acme.example/environments/e1",
+      "It may be gone, or not this account's to use. See whether it is still there: https://acme.example/environments/e1",
+    ],
     [
       { why: "protocol", theirs: "2", ours: "1" },
       "(제품 2, 러너 1)",

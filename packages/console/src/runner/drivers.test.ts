@@ -289,7 +289,11 @@ describe("the codex-cloud driver, as every driver", () => {
       closed: () =>
         product.says({ type: "thread.started", thread_id: ID }, { type: "turn.started" }),
     });
-    const session = createCodexCloudDriver({ spawn: () => product.child, cwd: OPTIONS.cwd }).start({
+    const session = createCodexCloudDriver({
+      spawn: () => product.child,
+      cwd: OPTIONS.cwd,
+      cloud: { environment: "env-desk-1" },
+    }).start({
       ...OPTIONS,
       ...over,
     });
@@ -309,9 +313,11 @@ describe("the codex-cloud driver, as every driver", () => {
   it("says a command that is not there to start, with where it is looked for: nothing was taken", async () => {
     const product = fakeChild();
     product.exits(null, null, "spawn ENOENT");
-    const session = createCodexCloudDriver({ spawn: () => product.child, cwd: OPTIONS.cwd }).start(
-      OPTIONS,
-    );
+    const session = createCodexCloudDriver({
+      spawn: () => product.child,
+      cwd: OPTIONS.cwd,
+      cloud: { environment: "env-desk-1" },
+    }).start(OPTIONS);
     const events: DriverEvent[] = [];
     const read = (async () => {
       for await (const event of session.events) {

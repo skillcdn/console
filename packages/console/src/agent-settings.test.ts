@@ -28,7 +28,11 @@ import {
 const FULL: AgentSettings = {
   runs: "machine",
   driver: "codex",
-  cloud: { environment: "env_1", session: "s-1", repository: "acme/web" },
+  cloud: {
+    environment: `0190a000-0000-7000-8000-00000000c0de~asenvcfg_${"0a".repeat(16)}`,
+    session: "s-1",
+    repository: "acme/web",
+  },
   wake: ["console", "slack"],
   conversation: "daily",
   gather: { every: 30, outsiders: { every: 15, hour: 0, day: 40 } },
@@ -129,6 +133,9 @@ describe("an agent account's settings (ADR-0385)", () => {
     ["a status with a hidden mark", { status: { working: { text: "at\u202Ework" } } }],
     ["a wait below the least", { status: { after: 1 } }],
     ["a cloud word that is an option", { cloud: { environment: "--help" } }],
+    ["a cloud word that is a path of a home", { cloud: { environment: "~acme" } }],
+    ["a cloud word longer than any is", { cloud: { environment: "a".repeat(201) } }],
+    ["a session with a tilde in it", { cloud: { session: "a~b" } }],
     ["a cloud word of two words", { cloud: { session: "one two" } }],
     [
       "a session at another host",

@@ -12,6 +12,7 @@ import { hasForbiddenCodePoint } from "../text.js";
 import { RUNNER_JOB_WAKES } from "../vocabulary.js";
 
 export {
+  cloudEnvironmentOf,
   cloudSessionOf,
   MAX_GATHER_EVERY,
   MAX_OUTSIDERS_A_DAY,

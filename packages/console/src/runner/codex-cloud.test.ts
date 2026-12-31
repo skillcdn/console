@@ -34,6 +34,8 @@ async function until(what: string, test: () => boolean): Promise<void> {
 const DESK = "/home/mira/desk";
 const FOLDER = "/tmp/console-runner-a1";
 const ENVIRONMENT = "env-desk-1";
+/** An environment's name as the provider gives one: two ids of its own. */
+const WHOLE = `0190a000-0000-7000-8000-00000000c0de~asenvcfg_${"0a".repeat(16)}`;
 const PNG = new Uint8Array([137, 80, 78, 71]);
 const THREAD = "0199c4d8-0000-7000-8000-00000000aaaa";
 /** What every call ends with, before the dash that stands for the words on its standard input. */
@@ -562,6 +564,109 @@ describe("the codex-cloud driver", () => {
     expect(at.lines()).not.toContain("session_not_used");
   });
 
+  it.each([
+    ["none", {}, "environment", "no environment to begin one in", false],
+    [
+      "none, for a new one",
+      { session: "a-thread" },
+      "environment",
+      "no environment to begin",
+      true,
+    ],
+    [
+      "an environment that is no word",
+      { environment: "~env 1" },
+      "environment",
+      "does not read",
+      false,
+    ],
+    [
+      "half of an environment",
+      { environment: `asenvcfg_${"0a".repeat(16)}` },
+      "environment",
+      "does not read",
+      false,
+    ],
+    [
+      "the environment of a machine that runs",
+      { environment: `ccarenv_b64_${"Aa".repeat(16)}` },
+      "environment",
+      "does not read",
+      false,
+    ],
+    [
+      "a session of another product",
+      { environment: ENVIRONMENT, session: "https://claude.ai/code/session_01Ab" },
+      "thread",
+      "no conversation of Codex's",
+      false,
+    ],
+  ] as const)(
+    "begins nothing in the product's own machine where the settings name %s, and says what is needed",
+    async (_what, cloud, why, words, fresh) => {
+      const made = started({ host: { cloud }, start: { fresh } });
+      await made.session.send(message("Go."));
+      await made.read;
+      expect(made.calls()).toEqual([]);
+      expect(made.events.slice(1)).toEqual([
+        expect.objectContaining({
+          type: "event",
+          kind: "error",
+          text: expect.stringContaining(words),
+          data: { line: "no_session", why },
+        }),
+        { type: "cannot_go_on", state: "failed", reason: "start" },
+        { type: "ended", how: "crashed" },
+      ]);
+    },
+  );
+
+  it.each([
+    ["whole", WHOLE, `https://chatgpt.com/settings/codex-cloud?configId=${WHOLE}`],
+    ["of a shape it knows no page of", "env-gone", "https://chatgpt.com/settings/codex-cloud"],
+  ])(
+    "says what to look at where the product begins none in an environment, its name %s",
+    async (_what, environment, page) => {
+      const made = started({
+        on: codexCloud({ environments: [] }),
+        host: { cloud: { environment } },
+      });
+      await made.session.send(message("Go."));
+      await made.read;
+      expect(made.calls()).toHaveLength(1);
+      const said = made.events.find((event) => event.type === "event" && event.kind === "error");
+      expect(said).toMatchObject({ data: { line: "no_session", why: "refused", page } });
+      // The sentence is ours, with the page to look at, and the product's own words stand under it.
+      const [ours, ...theirs] = (said?.type === "event" ? said.text : "").split("\n");
+      expect(ours).toContain("which may be gone, or not this account's to use");
+      expect(ours).toMatch(new RegExp(`: ${page.replace(/[?.]/g, "\\$&")}$`));
+      expect(theirs).toEqual([CLOUD_REFUSALS.unknownEnvironment]);
+      expect(made.events.at(-2)).toEqual({
+        type: "cannot_go_on",
+        state: "failed",
+        reason: "start",
+      });
+    },
+  );
+
+  it("begins none in the product's own machine in the place of a thread that is gone", async () => {
+    const made = started({ host: { cloud: {} }, start: { resume: GONE } });
+    await made.session.send(message("Go."));
+    await made.read;
+    expect(made.calls()).toHaveLength(1);
+    expect(made.lines()).toEqual(["conversation_anew", "no_session"]);
+  });
+
+  it("begins one in the environment by its whole name, the tilde in it among it", async () => {
+    const { session, calls, count } = started({
+      world: { environments: [WHOLE] },
+      host: { cloud: { environment: WHOLE } },
+    });
+    await session.send(message("Go."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", WHOLE]);
+  });
+
   it("begins a thread where the conversation before was let go, whatever thread the account's settings name", async () => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
     const named = world.thread();
@@ -748,6 +853,22 @@ describe("the codex-cloud driver", () => {
       seen: true,
       host: { cloud: { environment: "env-gone" } },
       says: "thread/start failed: gRPC failed; request outcome may be unknown",
+      line: "no_session",
+      cannot: "start",
+      ended: true,
+      taken: 0,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      // A service that is not there says nothing of the environment.
+      name: "the provider could not be reached for a new thread",
+      seen: false,
+      turn: {
+        refuses:
+          "Error: thread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 14, .. } (code -32000)",
+      },
+      says: "RpcStatus { code: 14",
       line: "turn_refused",
       cannot: "start",
       ended: true,
@@ -960,7 +1081,7 @@ describe("the codex-cloud driver", () => {
       await read;
       // Nothing was sent, and the message is the runner's to send again.
       expect(count("outcome_unknown")).toBe(0);
-      expect(lines()).toEqual(["turn_refused"]);
+      expect(lines()).toEqual(["no_session"]);
       expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
       expect(world.threads.size).toBe(0);
     });

@@ -3291,6 +3291,8 @@ export const en = {
             appears: "It is above the message box once the agent is done.",
             save: ["Save and publish"] as readonly string[],
             connect: "Connect it to the console",
+            edit: "Edit",
+            copy: "Copy the address of the page that opens, and paste it here.",
             narrow: {
               managers: "Allow package manager domains",
               domains: "Additional allowed domains",
@@ -3322,12 +3324,12 @@ export const en = {
           made: "Made, and shown once:",
           once: "They are shown this once. Put them into this environment and nowhere else: whoever has them acts as the account.",
           fields: {
-            "codex-cloud": "The environment's address or id",
+            "codex-cloud": "The environment's address",
             "claude-cloud": "The session's address",
           } as Readonly<Record<string, string>>,
           problems: {
             "codex-cloud":
-              "No environment is named in this. Open the environment at Codex and bring the address of that page, or its id, which is letters and digits.",
+              "This is not the address of an environment. It is that of the page that opens at Codex by “Edit”, under the environment's “···”.",
             "claude-cloud": "An address as https://claude.ai/code/session_…",
           } as Readonly<Record<string, string>>,
           save: "Keep it",
@@ -3336,10 +3338,10 @@ export const en = {
           signInFirst: "A sign-in of its product comes first: link it above.",
           deskFirst: "Its desk comes first: bring the repository's address above.",
           done: {
-            "codex-cloud": (named: string) => `It is ${named}.`,
-            "claude-cloud": () => "It is named.",
-          } as Readonly<Record<string, (named: string) => string>>,
-          openSession: "Open it at the product's page",
+            "codex-cloud": "It is connected.",
+            "claude-cloud": "It is named.",
+          } as Readonly<Record<string, string>>,
+          openThere: "Open it at the product's page",
           unsigned:
             "No sign-in made for its environment is good now: without one the account does not reach the console from there.",
         },
@@ -3614,6 +3616,15 @@ export const en = {
             /** Under a product whose session is made at its own page and named in the account's settings. */
             unset:
               "The product did not open a session: the account's settings name none, and none is made from here. Make one at the product's page, and say its address in the account's settings, as cloud.session.",
+            /** Under a product that begins one in an environment made at its own page. */
+            environment:
+              "The product did not open a session: the account's settings name no environment that one begins in. Bring the environment's address on the account's page.",
+            /** One of another product's, as a rule: what was there before the product was changed. */
+            thread:
+              "The product did not open a session: the one the account's settings name is not this product's. Take it out of the settings.",
+            /** Under a product that begins one in an environment: it does not say why it began none. */
+            refused: (page: string) =>
+              `The product did not open a session in the environment the account's settings name. It may be gone, or not this account's to use. See whether it is still there: ${page}`,
             protocol: (theirs: string, ours: string) =>
               `The product did not open a session: it speaks version ${theirs} of the Agent Client Protocol, and the runner version ${ours}.`,
             old: (version: string, oldest: string) =>
@@ -4406,11 +4417,12 @@ export const en = {
           cloudEnvironment: "Environment",
           cloudSession: "Session",
           cloudRepository: "Repository",
-          cloudName:
-            "Letters, digits, dots, hyphens and underscores, as the product's page gives it.",
+          cloudName: "The address of the environment's own page at the product, or its whole id.",
           cloudSessionName: "The session's name, or its address at the product's page.",
           cloudSessionNeeded:
             "It needs one: make a session at the product's page, and write its name or its address here.",
+          cloudEnvironmentNeeded:
+            "It needs one: write the address of the environment's own page at the product here.",
           cloudRepositoryName: "Written as owner/name.",
           gathered: "How often messages reach it",
           gatherEvery: "Handed over, every (minutes)",

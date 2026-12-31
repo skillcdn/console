@@ -244,7 +244,7 @@ describe("the page an account is set up in the cloud on", () => {
       };
     };
     for (const pack of [ENGLISH, KOREAN]) {
-      const { claude, codex, here, variables } = wordsOf(pack).place;
+      const { claude, codex, variables } = wordsOf(pack).place;
       // A session begins with the repository its environment has: it is a field of its form.
       const narrow = [claude.network, claude.narrow.managers, claude.narrow.domains];
       expect(placeOf("claude-cloud", pack)).toEqual({
@@ -264,7 +264,7 @@ describe("the page an account is set up in the cloud on", () => {
           [codex.fill, "Codex"],
           [codex.install, "Codex"],
           [codex.publish, "Codex"],
-          [codex.connect, here],
+          [codex.connect, "Codex"],
         ],
         fields: [
           ...[codex.repository, codex.network, codex.unrestricted],
@@ -273,6 +273,21 @@ describe("the page an account is set up in the cloud on", () => {
         copied: [codex.repository, codex.narrow.domains],
       });
     }
+  });
+
+  it("leads to the one address that names what was published, and to that page once it is named", () => {
+    // The product calls an environment by its repository, whatever that one is called.
+    const at = { runs: "hosted", driver: "codex-cloud" } as const;
+    const another = drawPage({ settings: { ...at, cloud: { repository: "acme/mira-home" } } });
+    expect(readOf(another)).toContain("Press mira-home › ··· › Edit ");
+    expect(readOf(drawPage({ settings: at }))).toContain("Press desk-mira › ··· › Edit ");
+    const environment = `0190a000-0000-7000-8000-00000000c0de~asenvcfg_${"0a".repeat(16)}`;
+    const named = drawPage({ settings: { ...PLACED, cloud: { ...PLACED.cloud, environment } } });
+    expect(named).toContain(
+      `href="https://chatgpt.com/settings/codex-cloud?configId=${environment}"`,
+    );
+    // Of one that was named before its address was known, nobody knows the page.
+    expect(drawPage({ settings: PLACED })).not.toContain("configId=");
   });
 
   it("says what to press as each language says it", () => {

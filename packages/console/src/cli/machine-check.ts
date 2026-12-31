@@ -102,11 +102,10 @@ export const PRODUCTS: readonly Product[] = [
       win32: "a build of it for Windows that is a program on the PATH",
     },
     named: true,
-    // A thread begun with no environment named was read-only in the one real turn run so.
     elsewhere: {
       place: CODEX_PLACE,
       needs:
-        "Codex works on its provider's machines under this driver, in an environment a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there sets its desk up itself. With no environment named in the account's settings the product chooses one, and in the one turn that was tried so the agent could write no file there.",
+        "Codex works on its provider's machines under this driver, in an environment a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there sets its desk up itself. With no environment named in the account's settings no turn begins.",
     },
   },
 ];

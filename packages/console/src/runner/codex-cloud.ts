@@ -1,10 +1,13 @@
+import { ENVIRONMENT_PAGES, environmentAddress, isNoEnvironment } from "../cloud-place.js";
 import { codexProbe, SIGN_IN, word } from "./codex.js";
+import { cloudEnvironmentOf } from "./config.js";
 import { beganOf, wait, waitFrom } from "./process.js";
 import {
   conversationAnew,
   errorLine,
   limitMet,
   lineEvent,
+  noSessionSince,
   notSignedIn,
   notStarted,
   processEnded,
@@ -68,6 +71,13 @@ const SIGNED_OUT = /sign in with chatgpt|RpcStatus \{ code: 16\b/i;
  */
 const NO_THREAD =
   /requires a thread UUID|thread\/resume failed[\s\S]{0,400}RpcStatus \{ code: (?:3|5)\b/i;
+/**
+ * The provider begins no thread in the environment it was named: the step that begins one is
+ * answered with its status for an argument it refuses, which is what it answered for an
+ * environment it does not have (seen), or with the one for what is not there, or for what the
+ * caller may not use (neither seen). It does not say which argument, nor why.
+ */
+const NO_PLACE = /thread\/start failed[\s\S]{0,400}RpcStatus \{ code: (?:3|5|7)\b/i;
 /**
  * The step that asks for a turn, as the product names a step that failed (`thread/start
  * failed`, `thread/resume failed`, both seen): a call that ends naming this one may have sent
@@ -180,6 +190,10 @@ function tokensOf(usage: unknown): TurnTokens | undefined {
       };
 }
 
+/** Why no thread is begun, where the settings name no environment that one begins in: the product would take its default machine, which holds nothing of the account's, and the turn would end well there. */
+const NO_ENVIRONMENT =
+  "Without one the product begins in its default machine, with no desk and no sign-in to the console, so nothing was sent. Say the address of the account's environment on its page at the console, or its whole id as cloud.environment.";
+
 /** The words a call is started with: for a thread to go on with, or for one to begin. */
 export function cloudArguments(asked: {
   readonly thread: string | undefined;
@@ -241,9 +255,12 @@ function sessionOf(
     readonly pictures: { refused(): boolean; refuse(): void };
     /** Whether it was not said yet, by whichever session of the driver, that this conversation is in use and the one the settings name is not. */
     readonly notUsed: (conversation: string) => boolean;
+    /** The environment a thread begins in, as the settings name it. */
     readonly environment: string | undefined;
     /** The thread the account's settings name: where its conversation begins, while the runner keeps none. */
     readonly named: string | undefined;
+    /** Whether the settings name, as either of the two, something that is none: nothing is begun in its place. */
+    readonly misnamed: { readonly environment: boolean; readonly thread: boolean };
     readonly holdMs: readonly number[];
     readonly holdAtMostMs: number;
     readonly overMs: number;
@@ -657,6 +674,24 @@ function sessionOf(
    * to begin takes along what comes meanwhile, and `messages` grows by it.
    */
   const call = async (messages: DriverMessage[]): Promise<Outcome> => {
+    if (thread === undefined && host.misnamed.thread && options.fresh !== true) {
+      return cannot(
+        noSessionSince(
+          "thread",
+          "the account's settings name one that is no conversation of Codex's, and none was begun in its place. Take cloud.session out of them, or name the id of one of Codex's there.",
+        ),
+        "start",
+      );
+    }
+    if (thread === undefined && host.environment === undefined) {
+      return cannot(
+        noSessionSince(
+          "environment",
+          `the account's settings name ${host.misnamed.environment ? "an environment that does not read as one" : "no environment to begin one in"}. ${NO_ENVIRONMENT}`,
+        ),
+        "start",
+      );
+    }
     try {
       await folderOf();
     } catch (error) {
@@ -871,6 +906,22 @@ function sessionOf(
       leaveOut(messages.flatMap((message) => [...message.images]));
       return "unshown";
     }
+    if (!turn.opened && !asked && thread === undefined && NO_PLACE.test(written)) {
+      // The product's words are a status and no reason: what may be wrong, and where to look, is
+      // said before them.
+      const page = environmentAddress(host.environment) ?? ENVIRONMENT_PAGES["codex-cloud"];
+      return cannot(
+        noSessionSince(
+          "refused",
+          withWhy(
+            `it began none in the environment the account's settings name, which may be gone, or not this account's to use. See whether it is still there: ${page}`,
+            shown,
+          ),
+          { page },
+        ),
+        "start",
+      );
+    }
     if (!turn.opened && !asked) {
       // It printed no thread, whatever else it printed: a turn is asked for on an open thread alone,
       // so none was, and the message is the runner's to send again. Its words say why, an
@@ -1070,6 +1121,10 @@ const TRIED: readonly string[] = ["0.180.0-alpha.5.1"];
 export function createCodexCloudDriver(host: DriverHost): Driver {
   const command = host.command ?? "codex";
   const probe = codexProbe(host, command);
+  const place = cloudEnvironmentOf(host.cloud?.environment);
+  // Half of an environment's name and a running machine's own are none to the provider.
+  const environment = place === undefined || isNoEnvironment(place) ? undefined : place;
+  const named = word(host.cloud?.session);
   // Whether the product refused a picture as a file: of the driver, since the session it was
   // refused in is over by then, and for as long as this runner runs.
   let refused = false;
@@ -1083,7 +1138,7 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
     // is said with each call; the model with the one that begins a thread.
     can: { steer: false, images: true, resume: true, set: true, holdsTaken: true },
     desk: "away",
-    named: word(host.cloud?.session) !== undefined,
+    named: named !== undefined,
     // The command prints what the agent says, and none of what it runs.
     tools: "unsaid",
     // What runs unasked there is the environment's own: the command takes no word of it.
@@ -1111,8 +1166,12 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
             },
           },
           notUsed: (conversation) => !inUse.has(conversation) && inUse.add(conversation).size > 0,
-          environment: word(host.cloud?.environment),
-          named: word(host.cloud?.session),
+          environment,
+          named,
+          misnamed: {
+            environment: host.cloud?.environment !== undefined && environment === undefined,
+            thread: host.cloud?.session !== undefined && named === undefined,
+          },
           holdMs: host.timing?.holdMs ?? HOLD_MS,
           holdAtMostMs: host.timing?.holdAtMostMs ?? HOLD_AT_MOST_MS,
           overMs: host.timing?.overMs ?? OVER_MS,

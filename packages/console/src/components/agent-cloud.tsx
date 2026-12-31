@@ -12,7 +12,12 @@ import {
   cloudSessionAddress,
   type RestAgentSettingsInput,
 } from "../agent-settings.js";
-import { environmentPasted, repositoryPasted, sessionPasted } from "../cloud-place.js";
+import {
+  environmentAddress,
+  environmentPasted,
+  repositoryPasted,
+  sessionPasted,
+} from "../cloud-place.js";
 import { useWords } from "../i18n/index.js";
 import type { RestProductSignIns } from "../product-sign-in.js";
 import { agentHref } from "../router.js";
@@ -428,7 +433,10 @@ export function AgentCloud(props: AgentCloudProps) {
     />
   );
 
-  const session = cloudSessionAddress(cloud?.session);
+  const at =
+    key === "environment"
+      ? environmentAddress(cloud?.environment)
+      : cloudSessionAddress(cloud?.session);
   const before = (["where", "sign_in", "place"] as const).every((step) => done.has(step));
   const signedIn = props.signIns.items.find((item) => item.driver === driver);
   // What keeps it from its work and is none of the steps: those say it themselves, sooner than
@@ -488,8 +496,8 @@ export function AgentCloud(props: AgentCloudProps) {
       title: words.place.titles[driver] ?? "",
       body: done.has("place") ? (
         <>
-          {words.place.done[driver]?.(cloud?.environment ?? "")}{" "}
-          {session !== undefined && <Away href={session}>{words.place.openSession}</Away>}
+          {words.place.done[driver]}{" "}
+          {at !== undefined && <Away href={at}>{words.place.openThere}</Away>}
           {/* The step is folded by now, and what is said in it is read by nobody. */}
           {!props.environments && <strong> {words.place.unsigned}</strong>}
         </>

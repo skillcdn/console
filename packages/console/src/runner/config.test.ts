@@ -415,7 +415,7 @@ describe("where a runner.json says a product works that works on a machine the r
       [{ environment: "--help" }, "cloud.environment"],
       [{ environment: "env 1" }, "cloud.environment"],
       [{ environment: `env${line}1` }, "cloud.environment"],
-      [{ environment: "x".repeat(101) }, "cloud.environment"],
+      [{ environment: "x".repeat(201) }, "cloud.environment"],
       [{ environment: 7 }, "cloud.environment"],
       [{ environment: ["env-1"] }, "cloud.environment"],
       [{ session: "-s" }, "cloud.session: is one name of letters, digits"],

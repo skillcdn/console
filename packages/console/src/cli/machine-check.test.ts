@@ -149,7 +149,7 @@ describe("the look at a machine before a setup", () => {
     // Nor is the place the agent works in seen from here: what it needs is said once, and
     // nothing is refused for it.
     expect(cloud.notes).toContain(
-      "Codex works on its provider's machines under this driver, in an environment a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there sets its desk up itself. With no environment named in the account's settings the product chooses one, and in the one turn that was tried so the agent could write no file there.",
+      "Codex works on its provider's machines under this driver, in an environment a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there sets its desk up itself. With no environment named in the account's settings no turn begins.",
     );
     // A setup that was told no driver takes the binary for the driver that runs it here.
     const plain = machineOf("linux", {

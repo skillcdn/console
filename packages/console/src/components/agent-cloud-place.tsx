@@ -257,7 +257,26 @@ function CodexPlace(props: CloudPlaceProps) {
             </>
           ),
         },
-        { key: "connect", title: its.connect, at: words.here, body: props.brought },
+        {
+          key: "connect",
+          title: its.connect,
+          at: its.at,
+          // The name of what was published stands in one address alone, and nowhere on the machine.
+          body: (
+            <>
+              <div>
+                <LinkButton href={ENVIRONMENT_PAGES["codex-cloud"]} away>
+                  {its.open}
+                </LinkButton>
+              </div>
+              <StepPress
+                path={[props.repository?.replace(/^.*\//, "") ?? props.called, "···", its.edit]}
+              />
+              <p className="sc-note">{its.copy}</p>
+              {props.brought}
+            </>
+          ),
+        },
       ]}
     />
   );

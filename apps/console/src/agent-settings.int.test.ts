@@ -372,7 +372,8 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
       { settings: { cloud: { repository: "desk" } } },
       { settings: { cloud: { repository: "../../etc/passwd" } } },
       { settings: { cloud: { token: "x" } } },
-      { settings: { cloud: { environment: "e".repeat(101) } } },
+      { settings: { cloud: { environment: "e".repeat(201) } } },
+      { settings: { cloud: { session: "e".repeat(101) } } },
     ]) {
       const refused = await change(bearer(command), "me", body);
       expect([body, refused.status]).toEqual([body, 400]);

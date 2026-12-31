@@ -89,10 +89,21 @@ export const noSession = (why: string): EventOf =>
 /**
  * What a driver itself found that no session opens by, which is a sentence of ours: the product
  * did not answer in `time`; it answered with a session it left `unnamed`; the account's settings
- * name none for a product that makes none from here (`unset`); it speaks another
- * version of the `protocol`; it is too `old`; or its `sandbox` would allow more than was asked.
+ * name none for a product that makes none from here (`unset`), no `environment` that one begins
+ * in, or a `thread` that is none of the product's; it began none in the environment they name
+ * (`refused`), which has its `page`; it speaks another version of the `protocol`; it is too `old`;
+ * or its `sandbox` would allow more than was asked.
  */
-export type NoSessionWhy = "time" | "unnamed" | "unset" | "protocol" | "old" | "sandbox";
+export type NoSessionWhy =
+  | "time"
+  | "unnamed"
+  | "unset"
+  | "environment"
+  | "thread"
+  | "refused"
+  | "protocol"
+  | "old"
+  | "sandbox";
 export const noSessionSince = (
   why: NoSessionWhy,
   words: string,

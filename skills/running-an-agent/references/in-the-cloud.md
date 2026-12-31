@@ -28,7 +28,7 @@ What has to be there first:
    | Its product | Chosen already |
    | The sign-in of its product | Press "Link a sign-in", sign in at the product's own page, and bring back the code where it gives one; or hand over the file a machine of yours keeps the sign-in in |
    | Its desk | Open the form at GitHub, turn on "Add README", make the private repository, and bring its address. What goes into it is the agent's to write |
-   | Its environment (Codex), its session (Claude Code) | At the product's page: an environment of its own, open to every site, with the one line and the variables the page gives you. Claude Code: give the environment the repository too, see under the message that both read `desk-<handle>`, and send what is written there. Codex: publish it, and paste its address or id |
+   | Its environment (Codex), its session (Claude Code) | At the product's page: an environment of its own, open to every site, with the one line and the variables the page gives you. Claude Code: give the environment the repository too, see under the message that both read `desk-<handle>`, and send what is written there. Codex: publish it, open it from the list by its `···` and Edit, and paste the address of that page |
    | A first word | Read its answer on the same page: what it set up, or the one thing it asks you to press |
 
 3. **Give it its first work,** as any member: a task on a project's board, or a word on its page.
@@ -62,7 +62,7 @@ The account's Settings list each with its last use, under "Its environments", an
 The first step of its page, and its own page beside the conversation, say what it waits for:
 
 - **a sign-in**: none is linked, or the product signed it out. Link it again; what came meanwhile waits in order.
-- **a place**: its settings name no environment, or no session.
+- **a place**: its settings name no environment, or no session. Codex begins nothing without the account's own environment; its id is good whole alone, as the address of its page has it after `configId=`. Where Codex begins none in it all the same, the record says so with that page's address: see there whether it still exists.
 - **a machine**: a runner on a machine has the account still, for a minute and a half at the most after it was last heard.
 - **the console's runner**: whoever operates the console sees to it.
 

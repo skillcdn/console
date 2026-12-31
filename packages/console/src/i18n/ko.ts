@@ -3037,6 +3037,8 @@ export const ko: Messages = {
             appears: "실행이 끝나면 입력창 위에 나타납니다.",
             save: ["저장 및 게시"],
             connect: "콘솔에 연결하기",
+            edit: "편집",
+            copy: "열린 페이지의 주소를 복사해 여기에 붙여 넣으세요.",
             narrow: {
               managers: "패키지 관리자 도메인 허용",
               domains: "추가로 허용할 도메인",
@@ -3062,10 +3064,10 @@ export const ko: Messages = {
           anew: "이미 환경에 넣었다면 그대로 진행하세요. 다시 만들면 아직 쓰이지 않은 값은 더 이상 쓸 수 없으니, 환경에도 새 값을 넣어야 합니다.",
           made: "만든 날:",
           once: "지금 한 번만 표시됩니다. 이 환경에만 넣으세요. 이 값을 가진 쪽은 이 계정으로 동작합니다.",
-          fields: { "codex-cloud": "환경의 주소나 ID", "claude-cloud": "세션 주소" },
+          fields: { "codex-cloud": "환경 주소", "claude-cloud": "세션 주소" },
           problems: {
             "codex-cloud":
-              "적은 내용에서 환경을 찾지 못했습니다. Codex에서 그 환경을 열고, 그 페이지의 주소나 영문자와 숫자로 된 ID를 적어 주세요.",
+              "환경 주소가 아닙니다. Codex 환경 목록에서 이 환경의 ‘···’ › ‘편집’을 누르면 열리는 페이지의 주소를 붙여 넣으세요.",
             "claude-cloud": "https://claude.ai/code/session_… 같은 주소를 적어 주세요.",
           },
           save: "저장",
@@ -3074,10 +3076,10 @@ export const ko: Messages = {
           signInFirst: "위에서 제품 로그인을 먼저 연결하세요.",
           deskFirst: "위에서 데스크 저장소의 주소를 먼저 적어 주세요.",
           done: {
-            "codex-cloud": (named) => `${named} 환경입니다.`,
-            "claude-cloud": () => "세션이 정해졌습니다.",
+            "codex-cloud": "연결했습니다.",
+            "claude-cloud": "세션이 정해졌습니다.",
           },
-          openSession: "제품 페이지에서 열기",
+          openThere: "제품 페이지에서 열기",
           unsigned:
             "이 환경에서 쓸 수 있는 로그인이 없습니다. 로그인이 없으면 거기서 콘솔에 연결하지 못합니다.",
         },
@@ -3302,6 +3304,12 @@ export const ko: Messages = {
             unnamed: "제품이 어느 세션인지 알려 주지 않아 세션을 열지 못했습니다.",
             unset:
               "제품이 세션을 열지 못했습니다. 계정 설정에 세션이 지정되어 있지 않고, 여기서는 세션을 만들 수 없습니다. 제품 페이지에서 세션을 만들고 그 주소를 계정 설정의 cloud.session에 넣어 주세요.",
+            environment:
+              "제품이 세션을 열지 못했습니다. 계정 설정에 세션을 시작할 환경이 없습니다. 계정 페이지에서 환경 주소를 넣어 주세요.",
+            thread:
+              "제품이 세션을 열지 못했습니다. 계정 설정의 세션이 이 제품의 세션이 아닙니다. 설정에서 세션을 지워 주세요.",
+            refused: (page) =>
+              `계정 설정에 있는 환경에서 제품이 세션을 열지 못했습니다. 환경이 삭제되었거나 이 계정이 쓸 수 없는 환경일 수 있습니다. 환경이 아직 있는지 확인하세요: ${page}`,
             protocol: (theirs, ours) =>
               `제품이 세션을 열지 못했습니다. Agent Client Protocol의 버전이 서로 다릅니다(제품 ${theirs}, 러너 ${ours}).`,
             old: (version, oldest) =>
@@ -4001,10 +4009,12 @@ export const ko: Messages = {
           cloudEnvironment: "환경",
           cloudSession: "세션",
           cloudRepository: "저장소",
-          cloudName: "제품 페이지에 표시된 그대로, 영문자와 숫자, 점, 하이픈, 밑줄로 적어 주세요.",
+          cloudName: "제품에서 이 환경을 편집하는 페이지의 주소나 환경 ID 전체를 적어 주세요.",
           cloudSessionName: "세션 이름이나 제품 페이지의 세션 주소를 적어 주세요.",
           cloudSessionNeeded:
             "꼭 필요합니다. 제품 페이지에서 세션을 만들고 그 이름이나 주소를 적어 주세요.",
+          cloudEnvironmentNeeded:
+            "꼭 필요합니다. 제품에서 이 환경을 편집하는 페이지의 주소를 적어 주세요.",
           cloudRepositoryName: "owner/name 형식으로 적어 주세요.",
           gathered: "메시지 전달 간격과 한도",
           gatherEvery: "모아서 전달하는 간격(분)",

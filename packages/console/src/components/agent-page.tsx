@@ -85,6 +85,12 @@ import {
   usageWindowName,
   usedHundredths,
 } from "../api.js";
+import {
+  environmentPasted,
+  isNoEnvironment,
+  repositoryPasted,
+  sessionPasted,
+} from "../cloud-place.js";
 import { today } from "../dates.js";
 import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
@@ -4527,9 +4533,9 @@ export function settingsChangeOf(
     ...(has("cloudEnvironment", "cloudSession", "cloudRepository")
       ? {
           cloud: saidOf({
-            environment: word(fields.cloudEnvironment),
-            session: word(fields.cloudSession),
-            repository: word(fields.cloudRepository),
+            environment: word(cloudSaid("environment", fields.cloudEnvironment)),
+            session: word(cloudSaid("session", fields.cloudSession)),
+            repository: word(cloudSaid("repository", fields.cloudRepository)),
           }),
         }
       : {}),
@@ -4553,6 +4559,14 @@ const CLOUD_FIELDS = {
   repository: "cloudRepository",
 } as const;
 type CloudKey = keyof typeof CLOUD_FIELDS;
+
+/** What a field of them says to the settings: as the steps read what a person brings, and else as it was typed. */
+const cloudSaid = (key: CloudKey, value: string): string => PASTED[key](value) ?? value.trim();
+const PASTED: Readonly<Record<CloudKey, (text: string) => string | undefined>> = {
+  environment: environmentPasted,
+  session: sessionPasted,
+  repository: repositoryPasted,
+};
 
 /**
  * What each driver the package ships reads of `cloud`, where its product works on its
@@ -4698,20 +4712,20 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
   );
   /** A name the provider gives, held to what the settings take of one before it is sent. */
   const named = (key: CloudKey, label: string, wrong: string) => {
-    const needed = key === "session" && needsCloudSession(fields.driver);
+    const needed =
+      key === "session" && needsCloudSession(fields.driver)
+        ? words.cloudSessionNeeded
+        : key === "environment" && fields.driver === "codex-cloud"
+          ? words.cloudEnvironmentNeeded
+          : undefined;
     const name = CLOUD_FIELDS[key];
-    const value = fields[name].trim();
-    const problem =
-      value === "" || agentSettingsSchema.safeParse({ cloud: { [key]: value } }).success
-        ? undefined
-        : wrong;
+    const value = cloudSaid(key, fields[name]);
+    const taken =
+      agentSettingsSchema.safeParse({ cloud: { [key]: value } }).success &&
+      !(key === "environment" && isNoEnvironment(value));
+    const problem = value === "" || taken ? undefined : wrong;
     return (
-      <Field
-        key={key}
-        label={label}
-        problem={problem}
-        hint={needed ? words.cloudSessionNeeded : undefined}
-      >
+      <Field key={key} label={label} problem={problem} hint={needed}>
         {(field) => (
           <input
             {...field}
