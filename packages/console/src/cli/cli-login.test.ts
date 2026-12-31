@@ -870,6 +870,9 @@ describe("the console command", () => {
       });
       const none = await empty.cli("projects");
       expect(none.out(), role).toBe(said);
+      // A command that needs one says so at once: there is none to name.
+      const board = await empty.cli("tasks", { env: UNBOUND, exit: EXIT.failed });
+      expect(board.err(), role).toBe(said);
     }
     const directory = memoryDirectory();
     const used = await cli("use web", { env: UNBOUND, directory: directory.store });

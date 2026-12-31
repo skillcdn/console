@@ -409,7 +409,7 @@ export function formatAgentLine(agent: RestAgent, listed = false): string {
     (word): word is string => typeof word === "string" && word.length > 0,
   );
   const standing = [
-    hasLogin(person.login) ? `signs in as ${person.login}` : "has no login",
+    hasLogin(person.login) ? `signs in as ${person.login}` : "has no login for a machine",
     ...(manager === null ? [] : [`reports to ${calledOf(manager)}`]),
     ...(person.invited === true
       ? [
@@ -687,9 +687,12 @@ export function formatAgent(
           "takes a writer at a messenger, by its own word (a supervisor of its own wakes it whatever it says):",
           ...writers.map((word) => `  ${formatWriterLine(word)}`),
         ]),
-    agent.supervised
-      ? "You supervise it: an administrator, or above it in the reporting line."
-      : "You do not supervise it.",
+    ...(agent.supervised
+      ? ["You supervise it: an administrator, or above it in the reporting line."]
+      : // The account itself is answered its hours, and nobody else who does not supervise it.
+        agent.hours === undefined
+        ? ["You do not supervise it."]
+        : []),
   ].join("\n");
 }
 

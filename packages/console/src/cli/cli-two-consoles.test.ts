@@ -132,7 +132,19 @@ describe("a command at a console that is not the default, where two accounts are
       more?: Partial<CliIo>,
     ])[] = [
       // Which project, where none is named.
-      ["console projects", "tasks", { "GET /api/v1/projects": pageOf() }],
+      [
+        "console projects",
+        "tasks",
+        { "GET /api/v1/projects": refusalOf(500, "internal", "It went wrong.") },
+      ],
+      [
+        "console project new <key>",
+        "tasks",
+        {
+          "GET /api/v1/projects": pageOf(),
+          "GET /api/v1/me": { body: { ...ME, person: { ...PERSON, role: "admin" } } },
+        },
+      ],
       ["console use <key>", "tasks", { "GET /api/v1/projects": pageOf(PROJECT) }],
       // An account to be made, whose login the workspace does not say.
       [

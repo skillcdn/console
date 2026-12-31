@@ -932,14 +932,26 @@ function sourceWords(source: ProjectSource): string {
 /** How many projects are named to whoever named none. */
 const PROJECTS_NAMED_AT_MOST = 12;
 
+/** What whoever may work in no project is told: an administrator makes one, and anyone else is listed in one by an administrator. */
+const inNoProject = async (client: ConsoleClient): Promise<string> =>
+  (await client.me()).person?.role === "admin"
+    ? `No projects you may work in. Make one: ${lineToRun('console project new <key> "<name>"')}`
+    : "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it.";
+
 /**
  * What a command in a project says where none was named: the projects there are to name, since
- * a list asked for next is one more request, and the line that names one for every command here.
- * Where the console does not say them, the line that asks it.
+ * a list asked for next is one more request, and the line that names one for every command here;
+ * or that there is none to name. Where the console does not say them, the line that asks it.
  */
 async function noProject(client: ConsoleClient): Promise<string> {
   // Whatever kept the console from saying them, the command's own refusal is what is told.
   const projects = await client.projects().catch(() => undefined);
+  if (projects?.items.length === 0) {
+    const none = await inNoProject(client).catch(() => undefined);
+    if (none !== undefined) {
+      return none;
+    }
+  }
   const keys = projects?.items.map((one) => one.key) ?? [];
   const named = keys.slice(0, PROJECTS_NAMED_AT_MOST).join(", ");
   const more = keys.length - PROJECTS_NAMED_AT_MOST;
@@ -2421,14 +2433,8 @@ const projects: Command = async (args, io) => {
     return EXIT.ok;
   }
   const found = await session.client.projects();
-  // In none: an administrator makes one, and anyone else is listed in one by an administrator.
-  // Asked only then, so that a listing costs no request more.
-  const none =
-    found.items.length === 0
-      ? (await session.client.me()).person?.role === "admin"
-        ? `No projects you may work in. Make one: ${lineToRun('console project new <key> "<name>"')}`
-        : "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it."
-      : undefined;
+  // Who they are is asked only where there is none, so that a listing costs no request more.
+  const none = found.items.length === 0 ? await inNoProject(session.client) : undefined;
   answer(io, session, found, () => none ?? found.items.map(formatProjectLine).join("\n"));
   return EXIT.ok;
 };

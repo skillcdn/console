@@ -442,7 +442,7 @@ describe("configuring, as the person", () => {
     expect(calls.find((call) => call.key === "POST /api/v1/agents")?.body).not.toHaveProperty(
       "login",
     );
-    expect(out()).toContain("@kai  Kai  (has no login)");
+    expect(out()).toContain("@kai  Kai  (has no login for a machine)");
     expect(out()).toContain("/agents/kai/cloud");
     expect(out()).toContain("console member add @kai --project <key>");
     expect(out()).not.toContain("agent invite");
@@ -1652,6 +1652,16 @@ describe("configuring, as the person", () => {
     // Read back with the account's line; an account that records none says nothing of them.
     const read = await cli("agent mira");
     expect(read.out()).toContain("accounts elsewhere: github acme-mira");
+    expect(read.out()).toContain("You do not supervise it.");
+    // Who reads itself, and is answered its hours, is told no such thing.
+    const itself = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira": { body: { ...mira, hours: { dayStart: "09:00", dayEnd: null } } },
+      "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
+      "GET /api/v1/agents/mira/wakes": NO_WAKES,
+    });
+    expect((await itself.cli("agent mira")).out()).not.toContain("supervise");
     // What names no service or no name is a misuse, and asks nothing of the console.
     const before = calls.length;
     for (const word of ["github", "=acme-mira", "github=", "  =  "]) {
