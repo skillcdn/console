@@ -295,7 +295,7 @@ export function formatErased(erased: RestErased): string {
       : "";
   const away = monthsNotReached(erased.monthsAway);
   const names = erased.namesLeft
-    ? "\nAnother member carries the same login or handle: what the console wrote that says that name without saying whose it is was left as written."
+    ? "\nA name that may be theirs was left in older lines: another member carries it too, or it may be a part of a longer word."
     : "";
   const flags = Object.entries(WORKSPACE_PUBLIC).flatMap(([flag, field]) =>
     erased.linesLeft?.includes(field)

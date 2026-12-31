@@ -98,6 +98,10 @@ const h = boardOf(process.env.TEST_DATABASE_URL, (testDatabase) => {
         ? Promise.reject(new Error("the store refuses"))
         : rows.remove(sha256, shelf);
     },
+    letGo: (sha256, before) =>
+      refusing === false
+        ? rows.letGo(sha256, before)
+        : Promise.reject(new Error("the store refuses")),
   };
   return {
     clock,
@@ -139,7 +143,7 @@ const IN = projectPath("web");
 const LONG = 120_000;
 const db = () => drizzleOf(h.database);
 const erasePath = (id: string) => `${REST_ROUTES.people}/${id}/erase`;
-const erase = (id: string) => sendAs(restErasedSchema, alice, "POST", erasePath(id));
+const erase = (id: string) => sendAs(restErasedSchema, alice, "POST", erasePath(id), { now: true });
 const change = (id: string, body: unknown) =>
   send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, body);
 const letGo = async (id: string) => {
@@ -432,8 +436,8 @@ describe("the feed's lines, by whom they are about", () => {
           person: "ORRIN-VQ",
           at: `@${ORRIN}`,
           many: [ORRIN, "bob"],
-          note: "leaving on Friday",
-          days: 3,
+          note: `Tell @${ORRIN} by Friday, and not ${ORRIN}-2.`,
+          of: { who: [{ login: ORRIN, days: 3 }] },
         },
         now: clock.now(),
       });
@@ -458,8 +462,10 @@ describe("the feed's lines, by whom they are about", () => {
       const erased = await erase(orrinId);
       expect(erased).toMatchObject({ stands: "gone", monthsAway: [], namesLeft: false });
 
-      // Nothing of the feed says the login but the line of the listing made since.
+      // Nothing of the feed says the login but the line of the listing made since, and what is
+      // another login that begins as theirs does.
       expect((await linesSaying(ORRIN)).map((line) => [line.kind, line.data.login])).toEqual([
+        ["plugin.command", undefined],
         ["person.listed", ORRIN],
       ]);
       // The account at a messenger, which names them there, is out of the line that said it.
@@ -478,14 +484,14 @@ describe("the feed's lines, by whom they are about", () => {
       expect(reports?.data).toMatchObject({ login: IVY_TOO, manager: ERASED_LOGIN });
       const [addressed] = await linesOf("decision.addressed");
       expect(addressed?.data.deciders).toEqual([ERASED_LOGIN, "Alice"]);
-      // A plugin command's arguments that were their login, and nothing else of it.
+      // Their login in what a plugin's command was asked with, wherever in it, and nothing else.
       const [ran] = await linesOf("plugin.command");
       expect(ran?.data.args).toEqual({
         person: ERASED_LOGIN,
         at: ERASED_LOGIN,
         many: [ERASED_LOGIN, "bob"],
-        note: "leaving on Friday",
-        days: 3,
+        note: `Tell ${ERASED_LOGIN} by Friday, and not ${ORRIN}-2.`,
+        of: { who: [{ login: ERASED_LOGIN, days: 3 }] },
       });
 
       // The name of the agent they acted through went with them; that one was is still said.

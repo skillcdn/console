@@ -168,7 +168,8 @@ const IN = projectPath("web");
 const DOCS = projectPath("docs");
 const db = () => drizzleOf(h.database);
 const raw = (statement: string) => db().execute(sql.raw(statement));
-const erase = (as: string, id: string) => send(as, "POST", `${REST_ROUTES.people}/${id}/erase`);
+const erase = (as: string, id: string) =>
+  send(as, "POST", `${REST_ROUTES.people}/${id}/erase`, { now: true });
 const letGo = async (as: string, id: string) => {
   const out = await send(as, "PATCH", `${REST_ROUTES.people}/${id}`, { status: "deactivated" });
   expect(out.status, "let go").toBe(200);
@@ -607,6 +608,7 @@ describe("a person erased", () => {
       alice,
       "POST",
       `${REST_ROUTES.people}/${zephId}/erase`,
+      { now: true },
     );
     expect(erased.person).toMatchObject({
       id: zephId,
@@ -630,6 +632,7 @@ describe("a person erased", () => {
       alice,
       "POST",
       `${REST_ROUTES.people}/${zephId}/erase`,
+      { now: true },
     );
     expect(again.erasedAt).toBe(erased.erasedAt);
     const told = await db()
@@ -1038,6 +1041,7 @@ describe("an agent account erased", () => {
         alice,
         "POST",
         `${REST_ROUTES.people}/${quillId}/erase`,
+        { now: true },
       );
       expect(erased.person).toMatchObject({
         id: quillId,

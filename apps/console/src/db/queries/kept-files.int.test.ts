@@ -79,6 +79,7 @@ function asked(): { readonly blobs: BlobStore; readonly removed: string[] } {
       remove: async (sha256: string, shelf: BlobShelf) => {
         removed.push(`${shelf.transcript}/${sha256}`);
       },
+      letGo: async () => true,
     },
   };
 }

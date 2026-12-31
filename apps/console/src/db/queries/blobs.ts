@@ -1,11 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { blobs, transcriptBlobs } from "../schema.js";
 
 // The bytes of files handed in, under their hash: the PostgreSQL implementation of the blob
-// store's port. Nothing refers to a row but the artifacts that name its hash; a row nothing
-// refers to stays until a sweep removes it, which arrives with the first thing that deletes
-// a run.
+// store's port. Nothing refers to a row but the rows that name its hash (`FILES_NAMED`); one
+// nothing names stays, but for a file that was sent to an agent account, which goes as the
+// account is erased (ADR-0352).
 
 /** Keeps the bytes under their hash. The same bytes kept twice are one row. */
 export async function putBlob(
@@ -25,7 +25,20 @@ export async function putBlob(
       bytes: Buffer.from(input.bytes.buffer, input.bytes.byteOffset, input.bytes.byteLength),
       createdAt: input.now,
     })
-    .onConflictDoNothing();
+    // Kept again, they are of now: whoever hands them in has yet to write what names them.
+    .onConflictDoUpdate({ target: blobs.sha256, set: { createdAt: input.now } });
+}
+
+/** Removes the bytes kept under the hash where they were last handed in before `before`, and answers whether none are there. */
+export async function dropBlob(database: Database, sha256: string, before: Date): Promise<boolean> {
+  const db = drizzleOf(database);
+  await db.delete(blobs).where(and(eq(blobs.sha256, sha256), lt(blobs.createdAt, before)));
+  const kept = await db
+    .select({ sha256: blobs.sha256 })
+    .from(blobs)
+    .where(eq(blobs.sha256, sha256))
+    .limit(1);
+  return kept.length === 0;
 }
 
 /** The bytes kept under the hash, or nothing. */

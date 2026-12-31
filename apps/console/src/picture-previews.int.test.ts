@@ -31,6 +31,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, ({ database }) => {
   const blobs: BlobStore = {
     put: (...args) => kept.put(...args),
     remove: (...args) => kept.remove(...args),
+    letGo: (...args) => kept.letGo(...args),
     get: (...args) => {
       read.blobs += 1;
       return kept.get(...args);

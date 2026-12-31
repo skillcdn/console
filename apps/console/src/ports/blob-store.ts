@@ -20,6 +20,13 @@ export interface BlobStore {
    * (ADR-0086). Nothing of the board's files is ever removed this way.
    */
   remove(sha256: string, shelf: BlobShelf): Promise<void>;
+  /**
+   * Lets the bytes under a hash go from among the board's files, once the caller has asked the
+   * database that nothing names them, and answers whether they are gone. Bytes that were kept
+   * again since `before` stay, and are answered so: whoever kept them may not have written yet
+   * what names them.
+   */
+  letGo(sha256: string, before: Date): Promise<boolean>;
 }
 
 /**

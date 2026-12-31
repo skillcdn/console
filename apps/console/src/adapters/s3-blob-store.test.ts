@@ -147,6 +147,9 @@ function createBucket(options: {
   readonly pageOf?: number;
 }) {
   const objects = new Map<string, Uint8Array>();
+  /** When each object was last handed in, by the bucket's own clock, which says it to the second. */
+  const since = new Map<string, Date>();
+  let clock = () => new Date("2026-10-11T10:00:00Z");
   const requests: { method: string; url: string; headers: Record<string, string> }[] = [];
   let answerWith: ((request: Request) => Response | undefined) | undefined;
   const region = options.region ?? "us-east-1";
@@ -214,6 +217,7 @@ function createBucket(options: {
         });
       }
       objects.set(key, bytes);
+      since.set(key, clock());
       return new Response(null, { status: 200 });
     }
     if (request.method === "GET" && url.searchParams.get("list-type") === "2") {
@@ -228,9 +232,16 @@ function createBucket(options: {
     if (found === undefined) {
       return new Response(`<Error><Code>NoSuchKey</Code></Error>`, { status: 404 });
     }
-    return new Response(new Uint8Array(found), { status: 200 });
+    const kept = since.get(key);
+    return new Response(request.method === "HEAD" ? null : new Uint8Array(found), {
+      status: 200,
+      headers: kept === undefined ? {} : { "last-modified": kept.toUTCString() },
+    });
   };
   return {
+    at(now: Date) {
+      clock = () => now;
+    },
     objects,
     requests,
     fetch: fetchLike,
@@ -319,6 +330,7 @@ describe("the blob store in a bucket", () => {
       put: () => Promise.reject(new Error("not written")),
       get: async (sha256) => (sha256 === hash ? bytes : undefined),
       remove: async () => undefined,
+      letGo: async () => true,
     };
     const store = storeOn(bucket, { before });
     expect(await store.get(hash)).toEqual(bytes);
@@ -335,6 +347,7 @@ describe("the blob store in a bucket", () => {
       remove: async (sha256, shelf) => {
         removed.push(`${shelf.transcript}/${sha256}`);
       },
+      letGo: async () => true,
     };
     const store = storeOn(bucket, { before });
     const shelf = { transcript: "2026-11" };
@@ -365,6 +378,48 @@ describe("the blob store in a bucket", () => {
     expect(bucket.requests).toHaveLength(asked);
   });
 
+  it("lets a file of the board's go, but one that was kept again since, and says which (ADR-0352)", async () => {
+    const bucket = createBucket({ bucket: "files", credentials: CREDENTIALS });
+    const asked: string[] = [];
+    let gone = true;
+    const before: BlobStore = {
+      put: () => Promise.reject(new Error("not written")),
+      get: async () => undefined,
+      remove: async () => undefined,
+      letGo: async (sha256) => {
+        asked.push(sha256);
+        return gone;
+      },
+    };
+    const store = storeOn(bucket, { before });
+    const hour = new Date("2026-10-11T11:00:00Z");
+    await store.put(bytes, new Date());
+    await store.put(bytes, new Date(), { transcript: "2026-10" });
+    // Kept again within the time that is asked about: whoever did is still to say what for.
+    bucket.at(new Date("2026-10-11T11:00:00Z"));
+    await store.put(bytes, new Date());
+    expect(await store.letGo(hash, hour)).toBe(false);
+    expect(bucket.objects.has(`console/${hash}`)).toBe(true);
+    expect(asked).toEqual([]);
+    expect(await store.letGo(hash, new Date("2026-10-11T11:00:01Z"))).toBe(true);
+    // The file alone: the transcript's bytes under the same hash are another's to remove.
+    expect([...bucket.objects.keys()]).toEqual([`console/transcript/2026-10/${hash}`]);
+    // And from what was kept before the bucket, which may still hold one the bucket never had.
+    expect(asked).toEqual([hash]);
+    gone = false;
+    expect(await store.letGo(hash, hour)).toBe(false);
+    // A name that is no hash is nobody's file.
+    const requests = bucket.requests.length;
+    expect(await store.letGo(`../${hash}`, hour)).toBe(true);
+    expect(bucket.requests).toHaveLength(requests);
+    // A bucket that does not say since when it keeps one is not guessed at.
+    bucket.objects.set(`console/${sha256("undated")}`, bytes);
+    await expect(store.letGo(sha256("undated"), hour)).rejects.toMatchObject({
+      kind: "unavailable",
+    });
+    expect(bucket.objects.has(`console/${sha256("undated")}`)).toBe(true);
+  });
+
   it("asks for nothing but its own: a row that names what is no hash reaches no neighbour's file (ADR-0370)", async () => {
     // The prefix of the deployment itself, as a workspace that was taken in keeps it: the others'
     // files lie in folders under it, and what its rows name was written by whoever ran it before.
@@ -383,6 +438,7 @@ describe("the blob store in a bucket", () => {
       remove: async (sha256) => {
         asked.push(sha256);
       },
+      letGo: async () => true,
     };
     const store = storeOn(bucket, { before });
     const shelf = { transcript: "2026-11" };

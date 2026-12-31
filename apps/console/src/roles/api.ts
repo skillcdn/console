@@ -553,6 +553,7 @@ function storeUntilClosed(
     },
     get: (sha256, shelf) => store.get(sha256, shelf),
     remove: (sha256, shelf) => store.remove(sha256, shelf),
+    letGo: (sha256, before) => store.letGo(sha256, before),
     close() {
       closed = true;
     },

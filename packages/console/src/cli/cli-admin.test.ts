@@ -198,7 +198,7 @@ describe("configuring, as the person", () => {
     expect(again.out()).toContain(
       "The records of 2031-03 are no longer in the console's database and were not reached: whoever keeps those months removes them there.",
     );
-    expect(again.out()).toContain("Another member carries the same login or handle");
+    expect(again.out()).toContain("A name that may be theirs was left in older lines");
     expect(again.out()).not.toContain("console workspace public");
     // The workspace's own lines that hold the same name, with the command that changes just those.
     const lines = await cli(`person erase ${BOB.id} --for-good`);

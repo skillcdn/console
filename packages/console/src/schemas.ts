@@ -1251,7 +1251,7 @@ export const restErasedSchema = z.object({
   erasedAt: instant,
   /**
    * `going` while a line of the feed or a message to an account may still say what they were
-   * called, or records of theirs are still there: the console goes on by itself, however much
+   * called, or records of theirs or files that were sent to them are still there: the console goes on by itself, however much
    * there is, and asking again goes on too and says how it stands. `gone` once none is left.
    */
   stands: z.enum(["gone", "going"]),
@@ -1260,10 +1260,10 @@ export const restErasedSchema = z.object({
   /** The months, as `2026-11`, whose events were moved out of the database: what they hold of the account is not the console's to reach. Empty for a person. */
   monthsAway: z.array(z.string()),
   /**
-   * Whether words of the console's that say the login or the handle they carried were left as
-   * written: a line of the feed from before the console said whom it is about, an argument of a
-   * plugin's command or a message to an account, where another member carries the same name, so
-   * that nothing says whose it is.
+   * Whether words with a name in them that may be theirs were left as written: a line of the feed
+   * from before the console said whom it is about, or a message to an account, where another
+   * member carries the same login or handle; and what a plugin's command was asked with, where
+   * somebody else goes by the name too, or nothing tells it from a longer word.
    */
   namesLeft: z.boolean(),
   /**

@@ -17,7 +17,7 @@ An id nobody has is `person.not_found`, which every other change of an erased me
 Erasing is a job of short steps, each a transaction of its own, so that nobody else waits for it however much there is.
 The first erases the member: their row, and what was theirs alone.
 From then on no list, no page and no name finds them, and nothing they send is taken.
-The steps after it take their login, their handle and the names of their agents out of the feed, the console's own messages and the rows that kept them, and remove an agent account's sessions with the bytes of their long texts and pictures.
+The steps after it take their login, their handle and the names of their agents out of the feed, the console's own messages and the rows that kept them, and remove an agent account's sessions with the bytes of their long texts and pictures, and the bytes of the files that were sent to it.
 The request goes on with them for about three seconds and answers how it stands; the worker does the rest by itself, a minute at a time at each of its passes, so that nobody has to ask again.
 A workspace that is suspended meanwhile is erased from all the same: it takes no such request, and one it took before goes on.
 Until the feed is read through, a line of it from before may still show the login they had.
@@ -27,7 +27,7 @@ Until the feed is read through, a line of it from before may still show the logi
 - `monthsAway` names the months of the account's records whose tables are no longer in the database: of those the session's row alone is removed, and whoever keeps the months removes the rest.
   A month detached and still in the database is reached.
   The months are kept on the anchor's row, written with the removal of the session's row, so that every later asking names them.
-- `namesLeft` is `true` where words the console wrote that say the login or the handle they carried were left as written, since another member carries that name (below).
+- `namesLeft` is `true` where words the console wrote, or what a plugin's command was asked with, were left as written with a name in them that may be the member's: another member carries it, or nothing tells it from a longer word (below).
 - `linesLeft` names the lines the workspace says to whoever is not in, `signInNote`, `signInLink`, `contact` and `policyLink` ([The workspace](workspace.md#patch-apiv1workspace)), that held a name or the address of the member as they were erased.
   The console finds the letters and not whom they mean, so each is for an administrator to look at: a name may be a word too, or somebody's whom the console does not know.
   Anyone may read those lines, and the console rewrites none: an administrator does where one means the member, and one that was changed since is not in the list.
@@ -58,8 +58,10 @@ What goes is everything that says who the member was.
   One an administrator made after that is that administrator's word: it stays, and so does the `person.listed` line that says it.
 - An agent account's word of how it takes a writer ([ADR-0355](../../adr/messenger.md)), where the writer is an account at a messenger said to be theirs: the word goes with the id, who they are decides again, and that account's runner reads its words anew.
 - Their id in the settings of an agent account whose supervisors named them for its costs ([`costs`](../runner/settings.md)): the others named stay, and where there is none, its supervisors decide alone.
-- Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, what its sessions reported of their turns, its settings, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
+- Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, the files that were sent to it, what its sessions reported of their turns, its settings, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
   The environments its command is signed in at go too, and where it runs at the console, the sign-ins to its product, a linking of one under way, and what the console's runner keeps for it.
+  The bytes of a file sent to it leave the store, unless something else of the workspace names the same bytes: a comment, a page, a plugin, another account it was sent to.
+  Bytes that somebody handed in again within the last hour wait for that hour, since what names them may still be on its way, and `stands` is `going` meanwhile.
 - Of a person besides: every sign-in to a product they linked for an agent account, a linking they began, and every environment they signed an account in at ([At the console](../runner/at-the-console.md), [A desk away](../runner/a-desk-away.md)).
   The account goes on without it: its page then shows none and not why, and what comes for it waits in order until somebody links another or signs it in again.
 - The name of the agent they acted through, kept beside what they did: `agent` of a task, a comment, a run, a goal, a page, its versions and its files, a note on skills, a signal, a decision's answer and its outcome, a record of a plugin, what they set up or offered an agent account and an event of the feed becomes `an agent`.
@@ -74,7 +76,7 @@ A member who reported to them still names the anchor as their manager, as with a
 - What the workspace says of itself stays as an administrator wrote it, or whoever runs the console: `linesLeft` says which of its lines held the same name, and its own name is not read for one.
 - The name of a machine and of its user on it stays with every other agent account that runs or ran there, on its runner's row and its sessions: a person's own machine may be called by their name, and nothing links a machine to a person.
   It goes with that account, or, of its runner, once the account runs elsewhere.
-- Pictures they sent with a message to an agent account stay in the store, named by no row.
+- A file a person sent with a message to an agent account stays with that account's record, as the message does, and goes when the account is erased.
 - What they wrote to an agent account at a messenger stays in that account's record as its wake carried it, under the id the messenger gives them.
   Once they are erased that id is nobody's here, so what names it is removed as an outsider's is, by `POST /api/v1/outsiders/erase` (below), which refuses the account of a member.
 - What a plugin keeps of them is the plugin's to remove (below); one that is off removes nothing until it is enabled again, or purged.
@@ -92,9 +94,11 @@ What such an account's agent was handed of a message stands in its transcript to
   A line that says the erased member's id is rewritten: `login`, `manager` or their place in `deciders` says `removed member`, and a `handle` or a messenger's `account` beside it is taken out.
 - A line with no id, one written before the console kept them or one about a login nobody had signed in with, is read by the login, whatever its case, and rewritten the same way where no other member of the workspace carries that login.
   A line with no id written under a login they had before the provider renamed them is not found.
-- An argument of a `plugin.command` event that is their login or handle, with or without `@` and whatever its case, alone or in a list, becomes `removed member`.
-  One that is a login they had before the provider renamed them is not found.
-  Whatever else an argument says of them stays in the feed as it was sent: their name, an address, a note, and the login or handle within a longer text.
+- What a plugin's command was asked with, the `args` of a `plugin.command` event, is somebody's words, and is read through for what they went by: their login, their handle, their work address and the name they were shown by, each with or without `@`, in every text of it, however deep, and in what an object within it is keyed by.
+  Each becomes `removed member`, where it is the whole of the text or a whole word of it: with nothing of a longer word, login or address beside it (`carol-2`, `carol.dev` and `carol@elsewhere.example` are not `carol`).
+  A particle put to it stays (`carol에게`). A login, a handle and an address are found in any case, and the name as they wrote it, since a name is made of words (`Will` and "will").
+  Left, with `namesLeft`, is a name another member goes by too, and one that ends or begins in a script that writes no word apart where another letter stands beside it (`민지` in `민지원`).
+  Left without a word is what stands inside the longer name of somebody else (`minji` in `Kim Minji`), a login they had before the provider renamed them, and whatever says who they are by none of these.
 - `agent` of an event they did becomes `an agent`, and so does the agent a run's line names in its data where the run was theirs, whoever ended it or took it over.
   A run they took over from another member still names that member's agent.
 - `summary` of a run that is taken over says `Taken over.` and by whom the feed's line says, by id; one written before 0.9, which said the name of the agent that took it, is rewritten where that agent was theirs.
@@ -109,7 +113,7 @@ What such an account's agent was handed of a message stands in its transcript to
 A name another member carries too is never read as the erased member's.
 Two members may have one login, at two providers or one after the other, and an agent account's handle may be somebody's login.
 Where that is so, only what says whose it is goes: a line with their id, a message kept with it, and one whose key names their account.
-A line with no id, an argument, and `@<name>` in a message of before 0.9 are left as written, and the answer says `namesLeft: true`: the name that stays there is one a member of the workspace is called by.
+A line with no id, what a plugin's command was asked with, and `@<name>` in a message of before 0.9 are left as written, and the answer says `namesLeft: true`.
 
 The feed's numbers, kinds and times stay as they were.
 The erasure writes `person.erased` with `personId`, the anchor's id, and nothing else of the member; the actor is who erased.

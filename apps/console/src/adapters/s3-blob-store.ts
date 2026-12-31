@@ -476,6 +476,32 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
       await options.before?.remove(sha256, shelf);
     },
 
+    async letGo(sha256, before) {
+      const key = keyAsked(sha256, undefined);
+      if (key === undefined) {
+        return true;
+      }
+      const there = await request("HEAD", key, undefined, EMPTY_SHA256);
+      await there.body?.cancel();
+      if (there.status !== 404) {
+        // The bucket says to the second when bytes were last handed in, the same ones again too.
+        // One that does not say is asked for nothing: they stay, and whoever asks hears it.
+        const kept = Date.parse(there.headers.get("last-modified") ?? "");
+        if (Number.isNaN(kept)) {
+          throw new BlobStoreError(
+            "unavailable",
+            "the bucket did not say since when it keeps a file",
+          );
+        }
+        if (kept >= before.getTime()) {
+          return false;
+        }
+        const response = await request("DELETE", key, undefined, EMPTY_SHA256);
+        await response.body?.cancel();
+      }
+      return (await options.before?.letGo(sha256, before)) ?? true;
+    },
+
     async probe() {
       const response = await request("HEAD", undefined, undefined, EMPTY_SHA256);
       await response.body?.cancel();

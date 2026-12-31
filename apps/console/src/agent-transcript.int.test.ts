@@ -61,6 +61,7 @@ function mayRefuse(store: BlobStore): BlobStore {
       }
       await store.remove(sha256, shelf);
     },
+    letGo: (sha256, before) => store.letGo(sha256, before),
   };
 }
 

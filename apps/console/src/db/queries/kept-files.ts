@@ -16,8 +16,7 @@ import {
   transcriptSessions,
   transcriptTablesNamed,
 } from "../schema.js";
-import { monthTables } from "./erasure.js";
-import { ATTACHED, attachedMonths } from "./transcript.js";
+import { ATTACHED, attachedMonths, monthTables } from "./transcript.js";
 
 // Every place where the database names bytes it leaves to the blob store (ADR-0016), in one list:
 // a console that is taken in is held to every file of each before it is a workspace (ADR-0370),
@@ -65,6 +64,28 @@ export const FILES_NAMED = [
 
 /** One kind of file the database names, by its words. */
 export type FileNamed = (typeof FILES_NAMED)[number]["what"];
+
+/**
+ * Which of the board's files among these something still names, but for what was sent to one
+ * agent account (ADR-0352): their bytes stay when that account is erased.
+ */
+export async function filesNamedStill(
+  database: Database,
+  files: readonly string[],
+  { butSentTo }: { readonly butSentTo: string },
+): Promise<ReadonlySet<string>> {
+  const naming = FILES_NAMED.filter((one) => !("month" in one)).map(({ table, sha256 }) => {
+    const another =
+      table === agentSignalFiles
+        ? sql`${agentSignalFiles.personId} <> ${butSentTo}::uuid`
+        : sql`true`;
+    return sql`exists (select 1 from ${table} where ${sha256} = file.sha256 and ${another})`;
+  });
+  const { rows } = await drizzleOf(database).execute<{ sha256: string }>(sql`
+    select file.sha256 from unnest(${sql.param(files)}::text[]) as file(sha256)
+    where ${sql.join(naming, sql` or `)}`);
+  return new Set(rows.map((row) => row.sha256));
+}
 
 /** How many files, each counted once however many rows name it, and how many of each kind. */
 export interface FilesCounted {

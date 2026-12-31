@@ -6,7 +6,7 @@ import {
   restAgentSessionInputSchema,
   restErasedSchema,
 } from "@skillcdn/console/api";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import pino from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
@@ -428,11 +428,15 @@ describe("the steps of an erasure", () => {
         return cause?.constraint ?? String(error);
       }
     };
-    expect(
-      await refusedBy(
-        db().update(erasures).set({ step: "settling" }).where(eq(erasures.personId, id)),
-      ),
-    ).toBe("erasures_names_check");
+    const past = (set: object) =>
+      refusedBy(
+        db()
+          .update(erasures)
+          .set({ step: "settling", ...set })
+          .where(eq(erasures.personId, id)),
+      );
+    expect(await past({ called: null })).toBe("erasures_names_check");
+    expect(await past({ login: null, handle: null })).toBe("erasures_called_check");
     // And what an erasure left is said of an erased member alone.
     for (const left of [{ erasedFeedLeft: true }, { erasedMonthsAway: ["2033-01"] }]) {
       expect(await refusedBy(db().update(people).set(left).where(eq(people.id, bobId)))).toBe(
@@ -727,7 +731,7 @@ describe("the records of an erased account", () => {
       // A place no signal has: the database refuses the step, and each that is asked after it.
       await db()
         .update(erasures)
-        .set({ step: "signals", reached: "nowhere/0" })
+        .set({ step: "signals", called: null, reached: "nowhere/0" })
         .where(eq(erasures.personId, id));
       const answer = await goOn(id);
       expect(answer.refusal).toBeInstanceOf(Error);
@@ -810,6 +814,131 @@ describe("the records of an erased account", () => {
   );
 });
 
+describe("the files sent to an erased agent account", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  /** Files sent to an account with a message, as a supervisor's is kept, and what each is kept under. */
+  const sent = async (personId: string, texts: readonly string[]): Promise<string[]> => {
+    const account = await findPerson(h.database, workspaceId, personId);
+    if (account === undefined) {
+      throw new Error("the account was not found");
+    }
+    const now = clock.now();
+    const files = await Promise.all(
+      texts.map(async (text, at) => ({
+        name: `${at}.txt`,
+        contentType: "text/plain",
+        ...(await store.put(bytes(text), now)),
+      })),
+    );
+    await sendSignal(h.database, {
+      account,
+      kind: "tell",
+      by: { id: aliceId },
+      source: "person",
+      key: undefined,
+      text: "Look at these.",
+      names: [],
+      set: undefined,
+      files,
+      now,
+    });
+    return files.map((file) => file.sha256);
+  };
+  const madeOut = async (handle: string, texts: readonly string[]) => {
+    const id = await makeAgent(alice, { login: `acme-${handle}`, handle, name: handle });
+    const files = await sent(id, texts);
+    const taken = await send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, {
+      status: "deactivated",
+    });
+    expect(taken.status).toBe(200);
+    return { id, files };
+  };
+  const kept = async (files: readonly string[]) =>
+    Promise.all(files.map(async (sha256) => (await store.get(sha256)) !== undefined));
+
+  it(
+    "go from the store with it, but for those something else names",
+    async () => {
+      const task = await createTask(alice, { title: "With a file" });
+      const { id, files } = await madeOut("vesna", [
+        "alone",
+        "alone too",
+        "of a comment",
+        "of both",
+      ]);
+      await sent(mira, ["of both"]);
+      const form = new FormData();
+      form.append("body", "The same file.");
+      form.append("file", new File([bytes("of a comment")], "same.txt", { type: "text/plain" }));
+      const said = await send(alice, "POST", `${IN}/tasks/${task.id}/comments`, form);
+      expect(said.status, await said.clone().text()).toBe(201);
+      ahead += ERASURE_SETTLES_MS + 1000;
+      await eraseNow(id);
+      expect((await rowOf(id))?.files?.toSorted()).toEqual(files.toSorted());
+      expect(await goOn(id, { sizes: { removed: 1 } })).toEqual({
+        sessions: 0,
+        refusal: undefined,
+      });
+      expect(await kept(files)).toEqual([false, false, true, true]);
+      expect((await rowOf(id))?.files).toBeNull();
+      // The message they were sent with went too.
+      expect(await db().select().from(agentSignals).where(eq(agentSignals.personId, id))).toEqual(
+        [],
+      );
+      expect(await erasureOf(h.database, id)).toMatchObject({ going: false });
+      // Whom else a file was sent to has it as before.
+      expect(await store.get(files[3] ?? "")).toEqual(Buffer.from("of both"));
+    },
+    LONG,
+  );
+
+  it(
+    "wait where the same bytes were just handed in again, and where the store refuses, and hold nothing else back",
+    async () => {
+      const { id, files } = await madeOut("wanda", ["fresh", "locked", "loose"]);
+      ahead += ERASURE_SETTLES_MS + 1000;
+      // Somebody hands the first in again, and has not said yet what for.
+      await store.put(bytes("fresh"), clock.now());
+      await eraseNow(id);
+      const refusal = new BlobStoreError("forbidden", "the object is locked");
+      const blobs: BlobStore = {
+        ...store,
+        letGo: (sha256, before) =>
+          sha256 === files[1] ? Promise.reject(refusal) : store.letGo(sha256, before),
+      };
+      expect(await goOn(id, { blobs })).toEqual({ sessions: 0, refusal });
+      expect(await kept(files)).toEqual([true, true, false]);
+      const waits = await rowOf(id);
+      expect(waits?.step).toBe("settling");
+      expect(waits?.files?.toSorted()).toEqual(files.slice(0, 2).toSorted());
+      // It goes on, and is taken up for them while its own hour is not over.
+      expect(await erasureOf(h.database, id)).toMatchObject({ going: true, sessionsLeft: 0 });
+      await db().delete(erasures).where(ne(erasures.personId, id));
+      expect(await nextErasure(h.database, { now: clock.now(), passed: [] })).toBe(id);
+      // A store that is away is asked no more by this pass.
+      const away = new BlobStoreError("unavailable", "the bucket could not be reached");
+      let asked = 0;
+      const gone: BlobStore = {
+        ...store,
+        letGo: () => {
+          asked += 1;
+          return Promise.reject(away);
+        },
+      };
+      expect(await goOn(id, { blobs: gone, sizes: { removed: 1 } })).toEqual({
+        sessions: 0,
+        refusal: away,
+      });
+      expect(asked).toBe(1);
+      ahead += ERASURE_SETTLES_MS + 1000;
+      expect(await goOn(id)).toEqual({ sessions: 0, refusal: undefined });
+      expect(await kept(files)).toEqual([false, false, false]);
+      expect(await rowOf(id)).toBeUndefined();
+    },
+    LONG,
+  );
+});
+
 describe("the job that goes on with erasures", () => {
   const eraserOf = (options: { readonly blobs?: BlobStore; readonly passMs?: number } = {}) =>
     new Eraser({
@@ -849,6 +978,7 @@ describe("the job that goes on with erasures", () => {
         alice,
         "POST",
         `${REST_ROUTES.people}/${ids[0]}/erase`,
+        { now: true },
       );
       expect(answered).toMatchObject({ stands: "gone", sessionsLeft: 0, namesLeft: false });
     },

@@ -15,13 +15,13 @@ import {
   transcriptSessions,
   transcriptTablesNamed,
 } from "../schema.js";
-import { monthTables } from "./erasure.js";
 import { REMOVED_AT_MOST, REMOVED_FOR_MS, removedDigest } from "./outsiders-removed.js";
 import type { PersonRecord } from "./people.js";
 import {
   ATTACHED,
   attachedMonths,
   findSession,
+  monthTables,
   type SessionRecord,
   sealIn,
   TranscriptError,

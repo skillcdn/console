@@ -543,7 +543,7 @@ describe("an export while a member is erased", () => {
     expect(going[2]).toMatch(/^ {2}its files: 0 objects /);
     expect(going[3]).toBe(GOES_ON);
     // Waiting its hour it takes no object away any more, but for a record that is still there.
-    await at("update erasures set step = 'settling', login = null, handle = null");
+    await at("update erasures set step = 'settling', login = null, handle = null, called = null");
     expect(await lines("erasing-2.env")).not.toContain(GOES_ON);
     await at(
       `insert into transcript.sessions (id, workspace_id, person_id, month, started_at, product, resumed, machine)

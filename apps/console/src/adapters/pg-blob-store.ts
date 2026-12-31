@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Database } from "../db/client.js";
 import {
+  dropBlob,
   getBlob,
   getTranscriptBlob,
   putBlob,
@@ -34,6 +35,9 @@ export function createPgBlobStore(database: Database): BlobStore {
     },
     remove(sha256, shelf) {
       return removeTranscriptBlob(database, monthOfShelf(shelf), sha256);
+    },
+    letGo(sha256, before) {
+      return dropBlob(database, sha256, before);
     },
   };
 }

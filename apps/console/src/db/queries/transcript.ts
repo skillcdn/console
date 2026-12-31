@@ -309,6 +309,28 @@ async function attachedPartitions(
   }));
 }
 
+/** The three tables of a month of the transcript, by name, where they are in the database. */
+export async function monthTables(
+  database: Database,
+  month: string,
+): Promise<
+  { readonly events: string; readonly files: string; readonly blobs: string } | undefined
+> {
+  if (!isMonth(month)) {
+    throw new Error("a month of the transcript is named by a month");
+  }
+  const suffix = month.replace("-", "_");
+  const names = { events: `events_${suffix}`, files: `files_${suffix}`, blobs: `blobs_${suffix}` };
+  const found = await drizzleOf(database).execute<{ name: string }>(sql`
+    select c.relname as name from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'transcript' and c.relname in (${names.events}, ${names.files}, ${names.blobs})`);
+  const there = new Set(found.rows.map((row) => row.name));
+  return there.has(names.events) && there.has(names.files) && there.has(names.blobs)
+    ? names
+    : undefined;
+}
+
 /** The months whose events are with the database now: attached to the events' table, whatever they are called. */
 export async function attachedMonths(database: Database): Promise<Set<string>> {
   const months = new Set<string>();

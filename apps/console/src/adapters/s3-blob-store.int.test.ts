@@ -103,12 +103,25 @@ describe("the blob store on a bucket with the S3 API", () => {
     await expect(store.remove(kept.sha256, shelf)).resolves.toBeUndefined();
   });
 
+  it("lets a file of the board's go once nobody kept it again since (ADR-0352)", async () => {
+    const store = storeOn();
+    const file = randomBytes(2000);
+    const { sha256: name } = await store.put(file, new Date());
+    const minute = 60_000;
+    expect(await store.letGo(name, new Date(Date.now() - 10 * minute))).toBe(false);
+    expect(await store.get(name)).toBeDefined();
+    expect(await store.letGo(name, new Date(Date.now() + 10 * minute))).toBe(true);
+    expect(await store.get(name)).toBeUndefined();
+    expect(await store.letGo(name, new Date())).toBe(true);
+  });
+
   it("reads what was kept before the bucket from there, and refuses bytes that are not their hash's", async () => {
     const elsewhere = new TextEncoder().encode("kept in the rows before the bucket");
     const before: BlobStore = {
       put: () => Promise.reject(new Error("not written here")),
       get: async (asked) => (asked === sha256(elsewhere) ? elsewhere : undefined),
       remove: async () => undefined,
+      letGo: async () => true,
     };
     const store = storeOn({ before });
     expect(await store.get(sha256(elsewhere))).toEqual(elsewhere);

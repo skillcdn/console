@@ -125,6 +125,7 @@ const eraseWhole = async (id: string) => {
       alice,
       "POST",
       `${REST_ROUTES.people}/${id}/erase`,
+      { now: true },
     );
     if (answer.stands === "gone") {
       return answer;

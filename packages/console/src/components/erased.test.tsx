@@ -200,7 +200,7 @@ describe("what the page says once a member was erased", () => {
     expect(text).toContain("Conversation records still to be removed: 3");
     expect(text).toContain(`id: ${GONE.id}`);
     expect(text).toContain("The conversation records of 2031-03, 2031-04 are no longer in");
-    expect(text).toContain("Another member goes by the same login or handle");
+    expect(text).toContain("A name that may be theirs was left in older activity");
     // Each alone, where the others do not hold.
     const away = textOf(note({ erased: erased({ monthsAway: ["2031-03"] }) }));
     expect(away).not.toContain("Not everything is gone yet");

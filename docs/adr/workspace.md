@@ -19,10 +19,10 @@ Spec: [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/
 ## ADR-0352: An administrator erases a member who is out: what says who they were goes, what they wrote stays
 
 An erasure is for good: the member's row stays as an anchor that says nothing of who they were, and what they wrote stays under it, by a removed member.
-What was kept for them goes, and an agent account's secrets, signals, machines and transcript with it, which amends ADR-0086: whole sessions, so that every other one's chain still verifies.
-What the console itself wrote names nobody afterwards: the feed's lines, rewritten this once, what it told other accounts, and the agent they acted through.
-An erasure is a job of short steps, each its own transaction, that can be asked again and always gets further: the first marks the member and keeps their names for the steps alone, the request goes on for seconds and the worker until all is done, and nobody else waits.
-A name goes by the id beside it, a line's or a message's to an agent account, and a run's agent by whose run it was; by its text only in what is older than the ids and while no other member carries it, or else it stays and the answer says so.
+What was kept for them goes, and an agent account's secrets, signals with their files, machines and transcript with it, which amends ADR-0086: whole sessions, so that every other one's chain still verifies.
+What the console itself wrote names nobody afterwards: the feed's lines, what it told other accounts, and the agent they acted through.
+An erasure is a job of short steps, each a transaction, that can be asked again and always gets further: the first marks the member and keeps their names for the steps alone, the request goes on for seconds, the worker until all is done.
+A name goes by the id beside it, a line's or a message's to an agent account, and a run's agent by whose run it was; by its text only in what is older than the ids or was asked of a plugin's command, and while no other member carries it, or else it stays and the answer says so.
 Words of somebody else that a message carries stay as written; so do the workspace's own lines, and the answer says which hold the name.
 What writes for a member asks again whether they are in, under a lock on their row; a plugin acting of itself goes on without whoever enabled it.
 A member who is in is refused: taking out is where the last administrator is kept; nobody erases themselves, nor an agent account its managers as they stand, of whom its own alone it cannot change.

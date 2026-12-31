@@ -534,11 +534,11 @@ What to know beside the steps:
 
 The files runs hand in and people attach to documents go to a bucket with the S3 API when one is configured, and to rows of PostgreSQL otherwise ([ADR-0016](../docs/adr/deploy.md)).
 Any store that speaks the API serves: a cloud's object storage, or a self-hosted one.
-Make the bucket, private, with no versioning, lifecycle rules or public access needed; make a pair of keys that may read and write objects in it and nothing else, or, on a platform that hands the container credentials of its own, give the container a role that may;
-a deployment with agent accounts lets them delete objects under `<S3_KEY_PREFIX>transcript/` as well, and nowhere else, since sealing an event takes its long text and its pictures out of the store, and a store that refuses leaves the event unsealed, answered `503 file.store_unavailable`;
-one with several workspaces lets them delete under the whole of `S3_KEY_PREFIX` ([Setting one up](workspaces.md#setting-one-up));
+Make the bucket, private, with no versioning, lifecycle rules or public access needed; make a pair of keys that may read, write and delete objects under `S3_KEY_PREFIX` and list the bucket, and nothing else, or, on a platform that hands the container credentials of its own, give the container a role that may;
 and set `S3_ENDPOINT` (the store's origin), `S3_BUCKET`, and either `S3_ACCESS_KEY_ID` with `S3_SECRET_ACCESS_KEY` or `S3_CREDENTIALS=platform`.
 `S3_REGION` where the store has regions and the bucket is not in `us-east-1`; `S3_KEY_PREFIX` when the bucket is shared with something else; `S3_PATH_STYLE=false` where the store wants the bucket in the host name.
+The console deletes little: the long text and the pictures of an event that is sealed, an erased agent account's transcript and the files that were sent to it, and the files of a workspace that is deleted ([workspaces.md](workspaces.md)).
+Where the store refuses to, an event stays unsealed, answered `503 file.store_unavailable`, and an erasure stays under way, tried again at every pass of the worker with a line in its log.
 The console signs every request itself, with no SDK: with keys, they come from the environment as the database's password does and are rotated the same way;
 with `S3_CREDENTIALS=platform`, it reads the credentials the platform hands the container at the endpoint the platform names, asks again before they expire, and holds nothing long-lived ([ADR-0018](../docs/adr/deploy.md)).
 The credentials in hand serve while that endpoint is away, until they expire, and nothing of them is logged; credentials that cannot be read at start are a bucket that does not answer, as below, never a configuration error.
