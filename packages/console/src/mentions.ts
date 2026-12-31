@@ -508,9 +508,11 @@ function callsRead(markdown: string): string {
       items.pop();
     }
     bare = false;
-    let depth = items.length;
-    while (depth > 0 && (items[depth - 1] ?? 0) > column) {
-      depth -= 1;
+    // From the outside in, each item standing further in than the one before: no more of them are
+    // looked at than the line has white space for, however many are open over it.
+    let depth = 0;
+    while ((items[depth] ?? Number.POSITIVE_INFINITY) <= column) {
+      depth += 1;
     }
     // A fence stands in its item, and ends with it where nothing closed it before.
     if (fence !== undefined && (depth === items.length || line.trim() === "")) {
