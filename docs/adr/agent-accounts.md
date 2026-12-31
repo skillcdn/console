@@ -116,6 +116,18 @@ Why: a login asked for and never used is a name at a git host that whoever regis
 Rejected: a wizard that keeps where a person is; the desk's files handed over for a person to put in, as it was first; the repository made by the console, which would hold a right to write at the git host for one act; a turn begun to look whether the environment works, which spends the allowance unasked.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Setting an account up"; [rest/agent-accounts.md](../specs/rest/agent-accounts.md); [cli/agent-accounts.md](../specs/cli/agent-accounts.md).
 
+## ADR-0409: A conversation begun in a cloud is told one line first, which brings its desk up to its repository
+
+A provider begins a new conversation on a machine as its environment was published: with the desk and the command of that day, and, at Codex, in the folder above the desk, whose `AGENTS.md` the product then does not read.
+What the account pushed since, its memory among it, is not there.
+So the first message of such a conversation, and no later one, begins with the line that set the desk up, `console agent setup --cloud` with the command's own update before it.
+It brings a checkout with nothing unpushed to its default branch as its host has it, onto that branch, and names the file to read.
+The driver says which message is the first, since it alone knows that a call begins a conversation: the one it was to go on with may be gone.
+A conversation stays in the environment it began in: with another `cloud.environment` in the settings the runner lets it go, once, and the next message begins one there.
+Why: without it an account forgets at every new conversation, and nothing says so; one line known already, which finds nothing to do where all is well, costs an agent some fifty tokens a conversation.
+Rejected: the desk's instructions and memory put into the message, which the agent cannot write back; the environment published anew after each push, which is a person's press at the product's page; the line in the desk's `AGENTS.md`, which is the old one, unread, on exactly that machine.
+Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "What the agent reads in its place"; [runner/settings.md](../specs/runner/settings.md); [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Where the product works at its provider".
+
 ## ADR-0143, ADR-0146: An agent account's profiles say its name and its role, and nothing of what the member is
 
 An agent account's profiles at the services it works with carry a name, a role and a picture, as any member's do, and nothing of what the member is: the onboarding has it set them so, and the desk's template says it in one sentence.

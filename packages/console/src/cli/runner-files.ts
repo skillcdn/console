@@ -65,6 +65,8 @@ const MAX_MODEL_LENGTH = 200;
 
 /** How long the name of a conversation at a product may be, as the account's settings hold one. */
 const MAX_NAMED_LENGTH = 100;
+/** And how long an environment's there, which is two ids in one. */
+const MAX_ENVIRONMENT_LENGTH = 200;
 
 /** How long the line that names a tool call may be, and how the product's process ended (ADR-0321). */
 const MAX_CALL_LENGTH = 200;
@@ -205,6 +207,8 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const fresh: unknown = "fresh" in json ? json.fresh : undefined;
   const begunWith: unknown = "begunWith" in json ? json.begunWith : undefined;
   const named: unknown = "named" in json ? json.named : undefined;
+  const begunIn: unknown = "begunIn" in json ? json.begunIn : undefined;
+  const unbegun: unknown = "unbegun" in json ? json.unbegun : undefined;
   /** A moment as the runner or the console writes one, kept as it is written. */
   const instantOf = (value: unknown): string | undefined =>
     typeof value === "string" &&
@@ -315,6 +319,12 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
       : wordsOf(named, MAX_NAMED_LENGTH) === undefined
         ? {}
         : { named: wordsOf(named, MAX_NAMED_LENGTH) }),
+    // The environment at the product the conversation kept began in (ADR-0409), and that no turn
+    // is known to have begun in that conversation.
+    ...(wordsOf(begunIn, MAX_ENVIRONMENT_LENGTH) === undefined
+      ? {}
+      : { begunIn: wordsOf(begunIn, MAX_ENVIRONMENT_LENGTH) }),
+    ...(unbegun === true ? { unbegun: true as const } : {}),
     // The product as a runner kept it current (ADR-0206): the version it last started as, when
     // the agent was last told, the version of the command that told it, and the version it was
     // last asked of to tell whom it reports to, each left out where it reads as none.

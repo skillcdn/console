@@ -312,6 +312,8 @@ function sessionOf(
    */
   let threadModel: string | null | undefined =
     word(options.resume) === undefined ? undefined : options.begunWith;
+  /** Whether no turn is known to have begun in the thread: what is said as a conversation begins is still to be said. */
+  let isNew = thread === undefined || options.unbegun === true;
   /** The call under way that begins a thread, with the model it said: the one the thread it opens runs. */
   let opening: { readonly model: string | null } | undefined;
   /** The conversation the runner holds for the session: the one it asked for, then the last one said to it. */
@@ -470,6 +472,7 @@ function sessionOf(
               id,
               ...(anew ? { anew: true } : {}),
               ...(threadModel === undefined ? {} : { model: threadModel }),
+              ...(isNew ? { unbegun: true } : {}),
             },
             ...(first
               ? [
@@ -488,6 +491,7 @@ function sessionOf(
       case "turn.started": {
         if (!began) {
           began = true;
+          isNew = false;
           emit(
             ...Array.from(
               { length: messages },
@@ -759,10 +763,13 @@ function sessionOf(
       messages.splice(0, messages.length, ...together(messages, takeAlong()));
     }
     // The words on its standard input, and nothing after them: the turn begins when it closes.
+    const first = isNew ? messages[0]?.first : undefined;
     const words = messages.map((message) =>
       unshown.has(message) ? (message.unshown ?? message.text) : message.text,
     );
-    await mine.write(words.join("\n\n")).catch(() => undefined);
+    await mine
+      .write([...(first === undefined ? [] : [first]), ...words].join("\n\n"))
+      .catch(() => undefined);
     mine.end();
     try {
       let leaving = false;
@@ -880,6 +887,7 @@ function sessionOf(
       // settings name is theirs to mend, and is refused as it is below.
       emit(conversationAnew("product", shown));
       thread = undefined;
+      isNew = true;
       threadModel = undefined;
       modelsSaid.clear();
       return "anew";
@@ -1139,6 +1147,7 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
     can: { steer: false, images: true, resume: true, set: true, holdsTaken: true },
     desk: "away",
     named: named !== undefined,
+    environment,
     // The command prints what the agent says, and none of what it runs.
     tools: "unsaid",
     // What runs unasked there is the environment's own: the command takes no word of it.

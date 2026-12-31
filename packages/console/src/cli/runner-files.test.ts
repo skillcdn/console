@@ -189,6 +189,8 @@ const EVERY: Whole<RunnerState> = {
   ],
   fresh: true,
   begunWith: "gpt-6-luna",
+  begunIn: "env-desk-1",
+  unbegun: true,
 };
 
 describe("what the runner kept between its own restarts, as its file says it", () => {
@@ -375,6 +377,18 @@ describe("what the runner kept between its own restarts, as its file says it", (
         ["two\nlines", undefined],
         // Known to have been begun with none said.
         [null, null],
+      ],
+      begunIn: [
+        [7, undefined],
+        [null, undefined],
+        ["", undefined],
+        ["e".repeat(201), undefined],
+        ["e".repeat(200), "e".repeat(200)],
+        ["two\nlines", undefined],
+      ],
+      unbegun: [
+        ["yes", undefined],
+        [false, undefined],
       ],
     };
     for (const [field, values] of Object.entries(spoilt)) {

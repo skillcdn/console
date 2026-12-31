@@ -1,6 +1,7 @@
 import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
+import { CLOUD_SETUP } from "../setup-guide.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
 import { countIn, type NumberRange, rangesNamed, rangesOf, signalsNamed } from "./ranges.js";
 import type { WakePart } from "./types.js";
@@ -448,6 +449,14 @@ export const WITH_OUTSIDERS_AT_MOST = 320;
  * added takes the room of one taken out, and the bound is not raised to fit.
  */
 export const FIRST_WORDS_AT_MOST = 2000;
+
+/**
+ * What a conversation is told first of all where the product begins it on a machine of its
+ * provider's (ADR-0409): the machine is as its environment was published, with the desk and the
+ * command of that day, and the product reads no instructions of a desk that is under the folder it
+ * begins in. The line brings both up, and names what to read.
+ */
+export const BEGINS_AWAY = `This conversation is new, and its machine is as old as its environment. Run this before anything else, and do what it says:\n${CLOUD_SETUP}`;
 
 /**
  * What a session's first message begins with: what a header is, and the mark that makes one the

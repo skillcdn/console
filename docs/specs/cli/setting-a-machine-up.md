@@ -99,6 +99,7 @@ Where the system reads a file only once it is told to and telling it ends nothin
 
 `console agent setup --cloud [--desk <dir>]` sets the desk up where the account's product works on its provider's machines ([ADR-0393](../../adr/agent-accounts.md)), and takes no other word of a setup.
 It is run twice as a rule: by the script of the environment, and by the agent as its first word. Run again it finds nothing to do.
+A new conversation on a machine as old as its environment runs it once more, before anything else ([ADR-0409](../../adr/agent-accounts.md)).
 
 - **Signed in as nobody**, as a script is, which runs before the environment's variables are set, it puts the hook that reports a turn into the product's settings of the OS account, `~/.claude/settings.json`, and touches no checkout; it ends well.
   What the file holds stays as it is, and so does who may read it; a hook that is there is put in no second time.

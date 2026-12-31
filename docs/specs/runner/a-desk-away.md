@@ -32,6 +32,11 @@ One the product is not handed, for its kind, for a file its driver could not wri
 
 ## What the agent reads in its place
 
+- **A conversation that begins there** is told one line to run before anything else, under the session's mark and ahead of all the message says ([ADR-0409](../../adr/agent-accounts.md)):
+  `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud`, which brings the desk up to its repository and says which `AGENTS.md` to read ([its page](../cli/setting-a-machine-up.md#where-the-product-works-at-its-provider)).
+  The machine is as old as its environment, and so are the desk and the command on it.
+  The runner hands the line with every message (`first`), and the driver says it with the one that begins a conversation, and with no other: a conversation gone on with is on the machine it was on.
+  A driver that begins none from here says it never: a session of Claude Code's is made by a person, checks its repository out as it begins, and has the line as its first message.
 - A file its runner did not write stands on a line of its own under the session's mark, with its name, kind and size and the command, a whole line to run:
   `[console k3f9a2 · attached file: export.csv · text/csv · 2.0 KB · not on your machine, this writes it to work/inbox/8812/: console agent signals me --files 8812]`.
   The command writes every file of that signal under `work/inbox/<number>/` of the folder it is run in ([the command's page](../cli/agent-signals.md)).

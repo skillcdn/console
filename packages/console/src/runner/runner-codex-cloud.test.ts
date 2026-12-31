@@ -1,7 +1,9 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
+import { CLOUD_SETUP } from "../setup-guide.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
 import { leftOf } from "./left.js";
+import { BEGINS_AWAY } from "./message.js";
 import type { DriverHost } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
 import {
@@ -109,6 +111,54 @@ describe.concurrent("a runner over the codex-cloud driver", () => {
     const [thread] = [...world.threads.values()];
     expect(made.saved.at(-1)?.conversation).toBe(thread?.id);
     expect(made.saved.at(-1)?.driver).toBe("codex-cloud");
+  });
+
+  it("has a new conversation bring its desk up first of all, under the session's mark, and one that goes on do nothing", async ({
+    setup,
+  }) => {
+    const { world, driver, calls } = cloud();
+    const one = setup({ ships: driver, config: { driver: "codex-cloud" } });
+    one.console.signal({ text: "Read this." });
+    await turnsOver(one, 1);
+    one.console.signal({ text: "And this." });
+    await turnsOver(one, 2);
+    one.console.signal({ kind: "reset", text: "Anew." });
+    await turnsOver(one, 3);
+    const says = calls().map((call) => call.input ?? "");
+    expect(says).toHaveLength(3);
+    const heads = says.map((text) => text.slice(0, text.indexOf("\n\n")));
+    const [first, second, third] = heads;
+    const head = /^\[console (\w+) · runner\]\n(.*)$/s;
+    for (const [at, begun] of [
+      [0, first],
+      [2, third],
+    ] as const) {
+      const [, mark, words] = head.exec(begun ?? "") ?? [];
+      expect(words).toBe(BEGINS_AWAY);
+      // The session's own words follow, which say what the mark is.
+      expect(says[at]).toContain(`\n\n[console ${mark} · session]\n`);
+    }
+    expect(second).not.toContain(BEGINS_AWAY);
+    expect(says[1]).not.toContain(CLOUD_SETUP);
+    expect(world.threads.size).toBe(2);
+    // A runner started after goes on with the thread, and says nothing of a desk that is there.
+    const state = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    const two = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      ...(state === undefined ? {} : { state }),
+      before: (at: FakeConsole) => {
+        at.says.delivered = 3;
+        for (const text of ["Read this.", "And this.", "Anew.", "Go on."]) {
+          at.signal({ text });
+        }
+      },
+    });
+    await turnsOver(two, 1);
+    expect(calls()).toHaveLength(4);
+    expect(calls()[3]?.input).toContain("Go on.");
+    expect(calls()[3]?.input).toContain("· session]");
+    expect(calls()[3]?.input).not.toContain(CLOUD_SETUP);
   });
 
   it("holds a signal while a turn runs where the product works, says so, and delivers it once that turn is over", async ({
@@ -778,6 +828,177 @@ describe.concurrent("a conversation that the account's settings name, under the 
       "resume",
       kept?.conversation,
     ]);
+  });
+
+  it("is let go of as another environment is named, once, and one begins there, which the record says (ADR-0409)", async ({
+    setup,
+  }) => {
+    const other = "env-desk-2";
+    const world = codexCloud({ environments: [ENVIRONMENT, other] });
+    const before = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud({ cloud: { environment: other } }, world);
+    const config = { driver: "codex-cloud", cloud: { environment: other } } as const;
+    const kept = { delivered: 0, conversation: before.id, driver: "codex-cloud", began: 1 };
+    const made = setup({ ships: driver, config, state: { ...kept, begunIn: ENVIRONMENT } });
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", other]);
+    // It is new there: its desk is brought up first of all.
+    expect(calls()[0]?.input).toContain(BEGINS_AWAY);
+    expect(before.turns).toEqual([]);
+    expect(made.console.lines("conversation_anew")).toEqual([
+      expect.objectContaining({ by: "environment" }),
+    ]);
+    const begun = [...world.threads.values()].find((thread) => thread.id !== before.id);
+    const stands = made.saved.at(-1);
+    expect(stands).toMatchObject({ begunIn: other, conversation: begun?.id });
+    // A runner started after goes on with it.
+    const next = cloud({ cloud: { environment: other } }, world);
+    const state = runnerStateOf(JSON.stringify({ ...stands, delivered: 0 }));
+    const after = setup({ ships: next.driver, config, ...(state === undefined ? {} : { state }) });
+    after.console.signal({ text: "Second." });
+    await turnsOver(after, 1);
+    expect(next.calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", begun?.id]);
+    expect(after.console.lines("conversation_anew")).toEqual([]);
+  });
+
+  it("is gone on with where its own environment is named again before one began in the other", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const before = world.thread({ environment: ENVIRONMENT });
+    const slip = { environment: "env-pasted-wrong" };
+    const kept = { delivered: 0, conversation: before.id, driver: "codex-cloud", began: 1 };
+    const made = setup({
+      ships: cloud({ cloud: slip }, world).driver,
+      config: { driver: "codex-cloud", cloud: slip },
+      state: { ...kept, begunIn: ENVIRONMENT },
+    });
+    made.console.signal({ text: "First." });
+    await until("a refusal", () => made.console.lines("no_session").length === 1);
+    // None began there, so the record says of none that it did.
+    expect(made.console.lines("conversation_anew")).toEqual([]);
+    const state = runnerStateOf(JSON.stringify({ ...made.saved.at(-1), delivered: 0 }));
+    const { driver, calls } = cloud({}, world);
+    const after = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      ...(state === undefined ? {} : { state }),
+    });
+    after.console.signal({ text: "First." });
+    await turnsOver(after, 1);
+    expect(calls().at(-1)?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", before.id]);
+    expect(after.console.lines("conversation_anew")).toEqual([]);
+  });
+
+  it.for([
+    ["none", undefined],
+    ["half of one", `asenvcfg_${"0a".repeat(16)}`],
+  ])(
+    "is let go of for no environment that a thread could begin in: the settings name %s",
+    async ([, environment], { setup }) => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const before = world.thread({ environment: ENVIRONMENT });
+      const settings = environment === undefined ? {} : { environment };
+      const { driver, calls } = cloud({ cloud: settings }, world);
+      const kept = { delivered: 0, conversation: before.id, driver: "codex-cloud", began: 1 };
+      const made = setup({
+        ships: driver,
+        config: { driver: "codex-cloud", cloud: settings },
+        state: { ...kept, begunIn: ENVIRONMENT },
+      });
+      made.console.signal({ text: "First." });
+      await turnsOver(made, 1);
+      expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", before.id]);
+      // Which it began in is kept: another one named later is another one still.
+      expect(made.saved.at(-1)).toMatchObject({ begunIn: ENVIRONMENT, conversation: before.id });
+    },
+  );
+
+  it("stays where the state does not say which environment it began in, and is taken to have begun in the one that is named", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const before = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud({}, world);
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      state: { delivered: 0, conversation: before.id, driver: "codex-cloud", began: 1 },
+    });
+    await until("the state to be written", () => made.saved.at(-1)?.begunIn === ENVIRONMENT);
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", before.id]);
+    expect(made.console.lines("conversation_anew")).toEqual([]);
+  });
+
+  it("is the one that is named where another environment is named with it, and none is said to begin", async ({
+    setup,
+  }) => {
+    const other = "env-desk-2";
+    const world = codexCloud({ environments: [ENVIRONMENT, other] });
+    const before = world.thread({ environment: ENVIRONMENT });
+    const named = world.thread({ environment: other });
+    const settings = { environment: other, session: named.id };
+    const { driver, calls } = cloud({ cloud: settings }, world);
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud", cloud: settings },
+      state: {
+        delivered: 0,
+        conversation: before.id,
+        driver: "codex-cloud",
+        began: 1,
+        named: null,
+        begunIn: ENVIRONMENT,
+      },
+    });
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+    expect(made.console.lines("conversation_anew")).toEqual([]);
+    expect(made.saved.at(-1)).toMatchObject({ begunIn: other, conversation: named.id });
+  });
+
+  it("is told of its desk by the first turn that begins in it, whichever session opened it", async ({
+    setup,
+  }) => {
+    const { world, driver, calls } = cloud();
+    // The thread opens, and the call ends for a sign-in that is over: no turn began.
+    world.next({ lost: CLOUD_REFUSALS.signedOut });
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "Read this." });
+    await turnsOver(made, 1);
+    expect(made.console.begun).toHaveLength(2);
+    const [thread] = [...world.threads.values()];
+    expect(world.threads.size).toBe(1);
+    expect(calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", thread?.id]);
+    expect(calls()[1]?.input).toContain(BEGINS_AWAY);
+    // And by a runner started in between, from what the one before it kept.
+    const opened = made.saved.find((state) => state.unbegun === true);
+    const state = runnerStateOf(JSON.stringify({ ...opened, delivered: 0 }));
+    const next = cloud({}, world);
+    const after = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      ...(state === undefined ? {} : { state }),
+    });
+    after.console.signal({ text: "Read this." });
+    await turnsOver(after, 1);
+    expect(next.calls().at(-1)?.args.slice(0, 4)).toEqual([
+      "exec",
+      "--cloud",
+      "resume",
+      thread?.id,
+    ]);
+    expect(next.calls().at(-1)?.input).toContain(BEGINS_AWAY);
+    // Told once: the session after finds a conversation that is under way.
+    made.console.signal({ kind: "restart", text: "" });
+    made.console.signal({ text: "Go on." });
+    await turnsOver(made, 2);
+    expect(calls().at(-1)?.input).toContain("Go on.");
+    expect(calls().at(-1)?.input).not.toContain(BEGINS_AWAY);
   });
 
   it("is not gone to by a runner whose state does not say what was named before, which takes it as it stands", async ({

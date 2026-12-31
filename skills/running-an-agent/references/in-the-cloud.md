@@ -49,6 +49,10 @@ It writes what your desk lacks and over nothing of yours, pushes it, and tells t
 
 It does nothing the second time, so run it whenever you doubt that your desk is whole.
 
+A new conversation at Codex begins with the same line, from the console: the machine is as old as its environment, and what you pushed since is not on it.
+Run it before anything else. It puts your desk on its default branch as GitHub has it, over nothing you have not pushed, and names the `AGENTS.md` to read; work in that folder.
+What you want to know in the next conversation is in a commit and pushed, or it is gone.
+
 ## The variables of its environment
 
 There the agent runs `console` itself, signed in by `CONSOLE_URL` and `CONSOLE_TOKEN` as the account ([a desk away](/docs/specs/runner/a-desk-away.md#the-sign-in-an-environment-is-given)); the third line, `NODE_USE_ENV_PROXY`, has it go through the proxy of such a machine, and the fourth keeps Node.js from warning of that at every command.

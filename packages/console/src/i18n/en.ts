@@ -3644,6 +3644,8 @@ export const en = {
           /** By an agent that goes on with none, whatever the runner asks. */
           conversation_each:
             "The agent keeps no conversation from one session to the next: a new one begins.",
+          conversation_elsewhere:
+            "The account's settings name another environment: a new conversation begins there.",
           compacted: (before: string | undefined) =>
             before === undefined
               ? "The product compacted the conversation."

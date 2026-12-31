@@ -17,6 +17,7 @@ interface Driver {
    * Starts the product: resuming the conversation before where `resume` is given, with a model and an effort where they are.
    * `fresh` says that the conversation before was let go, at a reset or with a new day, and none named since: a driver whose settings name a conversation to begin from begins a new one all the same.
    * `begunWith` is the model the conversation to go on with was begun with, where its driver said one as it named the conversation; `begunAt` is when that conversation was begun, where the runner knows.
+   * `unbegun` says that no turn is known to have begun in the conversation to go on with, as its driver said when it named it.
    */
   start(options: StartOptions): DriverSession;
   /**
@@ -31,6 +32,8 @@ interface Driver {
   readonly named?: boolean;
   /** The conversation every session goes on in, by its id, where none of it is the runner's to choose: one the runner kept under another id then holds nothing the agent goes on with. */
   readonly opens?: string;
+  /** The environment a new conversation begins in, as the account's settings name it, where a conversation stays in its own: with another one named the runner lets the one it kept go, once ([ADR-0409](../../adr/agent-accounts.md)). */
+  readonly environment?: string;
   /** The product's permission modes, the one for a run nobody attends, and the one that allows the least. */
   readonly permissions: { readonly modes: readonly string[]; readonly unattended: string; readonly least: string };
   /**
@@ -41,8 +44,8 @@ interface Driver {
 }
 
 interface DriverSession {
-  /** A message for the agent, with pictures; `now` stops the turn first, `next` goes after the current tool call. `unshown`: the message as it reads where the product is handed none of its pictures, said to a session that keeps them ahead. */
-  send(message: { text: string; images: Picture[]; unshown?: string; priority: "now" | "next" }): Promise<void>;
+  /** A message for the agent, with pictures; `now` stops the turn first, `next` goes after the current tool call. `unshown`: the message as it reads where the product is handed none of its pictures, said to a session that keeps them ahead. `first`: what stands ahead of it where the product begins a conversation with it on another machine (a-desk-away.md). */
+  send(message: { text: string; images: Picture[]; unshown?: string; first?: string; priority: "now" | "next" }): Promise<void>;
   interrupt(): Promise<void>;
   /** The model and the effort, where the product takes them in a running session; false where it does not. */
   set(choice: { model?: string; effort?: string }): Promise<boolean>;
@@ -81,7 +84,8 @@ and `runs` that a turn which began with an earlier one may go on for all that, b
 `outcome_unknown`, that nothing says whether the product took the oldest message it was sent, with what the product wrote as the call that handed it over ended (`what`), said by a driver that hands a message over in a call of its own, and never of a message the product refused ([ADR-0384](../../adr/agent-sessions.md), [a desk away](a-desk-away.md));
 `unshown`, that the product is not handed these pictures after all (`pictures`), since it refused a call that carried them, said before `taken` by a driver with `keep`, by which the record marks each as not shown;
 `conversation`, the id the product resumes from next time, with `anew` where the product was asked to go on with a conversation and began this one in its place, by which the runner takes the agent's conversation to have begun with the session,
-and with the model it was begun with (`model`, `null` for none said) where the product keeps a conversation's model for its life and does not say it, which the runner keeps and says to the session that goes on (`begunWith`); `ended`, with how.
+and with the model it was begun with (`model`, `null` for none said) where the product keeps a conversation's model for its life and does not say it, which the runner keeps and says to the session that goes on (`begunWith`),
+and with `unbegun` where the driver opened it and no turn is known to have begun in it, which the runner keeps until it hears `taken`; `ended`, with how.
 
 ## Adding one
 

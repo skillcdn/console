@@ -3327,6 +3327,7 @@ export const ko: Messages = {
           conversation_anew: "이전 대화를 이어 갈 수 없어 새 대화를 시작합니다.",
           conversation_each:
             "이 에이전트는 이전 대화를 이어 가지 않고, 세션마다 대화를 새로 시작합니다.",
+          conversation_elsewhere: "계정 설정의 환경이 바뀌어 그 환경에서 새 대화를 시작합니다.",
           compacted: (before) =>
             before === undefined
               ? "제품이 대화를 압축했습니다."

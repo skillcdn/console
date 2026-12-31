@@ -86,6 +86,11 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   conversation_anew: [
     [{}, "이전 대화를 이어 갈 수 없어"],
     [{ keeps: false }, "세션마다 대화를 새로 시작합니다"],
+    [
+      { by: "environment" },
+      "그 환경에서 새 대화를 시작합니다",
+      "name another environment: a new conversation begins there",
+    ],
   ],
   compacted: [
     [{ compacted: true }, "대화를 압축했습니다."],

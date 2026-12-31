@@ -138,7 +138,11 @@ const SENTENCES: Readonly<
   },
   goes_on: (_, words) => words.goes_on,
   conversation_anew: (facts, words) =>
-    facts.not("keeps") ? words.conversation_each : words.conversation_anew,
+    facts.not("keeps")
+      ? words.conversation_each
+      : facts.word("by") === "environment"
+        ? words.conversation_elsewhere
+        : words.conversation_anew,
   compacted: (facts, words) => words.compacted(facts.amount("before")),
   not_compacted: (_, words) => words.not_compacted,
   asking_again: (_, words) => words.asking_again,

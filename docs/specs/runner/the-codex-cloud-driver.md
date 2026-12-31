@@ -32,6 +32,9 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
   At the console an account whose settings name neither waits for a place (`place`) and is handed nothing.
 - **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
   A thread keeps the environment and the model it began with, and the product refuses either beside `resume`, so the driver says neither there.
+  So another `environment` named in the settings lets the thread kept go, once, and the next message begins one there, which the record says ([the settings](settings.md)).
+- **A thread begins on a machine as its environment was published**, in the folder above the desk's (`/workspace`), whose `AGENTS.md` is then in no context.
+  So the first message of one begins with the line that brings the desk up ([A desk away](a-desk-away.md#what-the-agent-reads-in-its-place)), and stays the first until a turn is known to have begun in the thread: the runner keeps that with the thread, for a session after this one that goes on with it.
 - **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:
   where the id is none of a thread's, or the step that opens the thread is answered with the provider's status for an argument it refuses, which is what it answered for a thread it did not know.
   Another failure of that step, a service that could not be reached say, leaves the conversation as it is, `failed` with `start`.

@@ -132,6 +132,8 @@ export const runnerLeftStateInputSchema = z.object({
   named: z.optional(z.nullable(word(100))),
   fresh: z.optional(z.literal(true)),
   begunWith: z.optional(z.nullable(word(200))),
+  begunIn: z.optional(word(200)),
+  unbegun: z.optional(z.literal(true)),
   began: z.optional(count),
   chat: z.optional(count),
   outside: z.optional(count),

@@ -80,6 +80,7 @@ import {
 import {
   AT_A_CHAT,
   type Attached,
+  BEGINS_AWAY,
   composeSignals,
   deskName,
   GROUP_WINDOW_MS,
@@ -467,6 +468,15 @@ export interface RunnerState {
    * name is then taken as what they named.
    */
   readonly named?: string | null | undefined;
+  /**
+   * The environment at the product the conversation kept began in, under a driver whose
+   * conversations stay in theirs (ADR-0409): another one the settings name since is where a new
+   * conversation begins, once. Left out by a runner of before, and the one the settings name is
+   * then taken as the conversation's.
+   */
+  readonly begunIn?: string | undefined;
+  /** That no turn is known to have begun in the conversation kept, which its driver opened: said to it with the conversation. */
+  readonly unbegun?: true | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -1172,6 +1182,15 @@ export function createRunner(options: RunnerOptions): Runner {
   const namedSession = cloudSessionOf(config.cloud?.session) ?? null;
   /** The model the conversation kept was begun with, where its driver said one (ADR-0382): kept with it, and let go with it. */
   let begunWith: string | null | undefined;
+  /** The environment the conversation kept began in, and the one before it for as long as none was named since (ADR-0409). */
+  let begunIn: string | undefined;
+  /** Whether no turn is known to have begun in the conversation kept. */
+  let unbegun = false;
+  /**
+   * The conversation let go of for another environment, in the state until one began there: the
+   * account goes on in it where the settings name its own again before that.
+   */
+  let stayed: Pick<RunnerState, "conversation" | "begunWith" | "unbegun"> | undefined;
   /**
    * When the agent was last told how it writes at a team's chat (ADR-0248): its conversation
    * holds the word for as long as it began before that moment, as a wake source counts what
@@ -1499,6 +1518,9 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(fresh ? { fresh: true as const } : {}),
         ...(begunWith === undefined ? {} : { begunWith }),
         ...(away ? { named: namedSession } : {}),
+        ...(begunIn === undefined ? {} : { begunIn }),
+        ...(unbegun ? { unbegun: true as const } : {}),
+        ...stayed,
       });
       sayOver("state", "the runner's state is written again");
     } catch {
@@ -1561,7 +1583,22 @@ export function createRunner(options: RunnerOptions): Runner {
     const anew =
       event.anew === true ||
       (told.remembers && conversation !== undefined && conversation !== event.id);
+    if (fresh && isElsewhere()) {
+      // Whoever named the other environment reads here that this is where the agent is now: said
+      // as one began there, and not of one that is refused.
+      record(
+        target,
+        "status",
+        "The account's settings name another environment than the one the conversation before began in: a new conversation begins there.",
+        { line: "conversation_anew", by: "environment" },
+      );
+    }
+    if (conversation !== event.id || begunIn === undefined) {
+      begunIn = driver.environment;
+    }
     conversation = event.id;
+    stayed = undefined;
+    unbegun = event.unbegun === true;
     begunWith = event.model;
     if (event.model !== undefined) {
       // A product that keeps a conversation's model for its life runs that one (ADR-0382),
@@ -1609,11 +1646,17 @@ export function createRunner(options: RunnerOptions): Runner {
   const letGo = (): void => {
     conversation = undefined;
     begunWith = undefined;
+    unbegun = false;
+    stayed = undefined;
     began = beginsAt();
     renewed = true;
     fresh = true;
     told.another();
   };
+
+  /** Whether the settings name another environment of the product's cloud than the last conversation began in (ADR-0409). */
+  const isElsewhere = (): boolean =>
+    begunIn !== undefined && driver.environment !== undefined && begunIn !== driver.environment;
 
   /**
    * A reset asks for a new conversation: the one there is is let go, unless its driver begins
@@ -2767,6 +2810,7 @@ export function createRunner(options: RunnerOptions): Runner {
         resume,
         ...(fresh ? { fresh: true } : {}),
         ...(resume === undefined || begunWith === undefined ? {} : { begunWith }),
+        ...(resume === undefined || !unbegun ? {} : { unbegun: true }),
         ...(resume === undefined || began === 0 ? {} : { begunAt: beganBy() }),
         // Neither is the runner's to say of a product that works elsewhere (ADR-0381): what runs
         // unasked there is its environment's own, and so is its browser.
@@ -3581,6 +3625,7 @@ export function createRunner(options: RunnerOptions): Runner {
         text,
         images,
         ...(mayRefuse ? { unshown: textWith(signalsAs((number) => notShown(number)).text) } : {}),
+        ...(away ? { first: runnerSays(target.mark, BEGINS_AWAY) } : {}),
         priority,
       });
     } catch (error) {
@@ -3841,6 +3886,7 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const take = async (target: OpenSession, begins?: true): Promise<void> => {
     target.took = true;
+    unbegun = false;
     const message = told.takes(begins);
     if (message === undefined) {
       return;
@@ -6176,6 +6222,9 @@ export function createRunner(options: RunnerOptions): Runner {
       const kept = await options.state.load().catch(() => undefined);
       conversation = kept?.conversation;
       begunWith = kept?.begunWith;
+      unbegun = kept?.unbegun === true;
+      // Another driver's environment is none of this one's.
+      begunIn = kept?.driver === driver.name ? kept.begunIn : undefined;
       // A moment after now is none the conversation began at: held to the clock here, and
       // wherever a wake source asks.
       began = Math.min(kept?.began ?? 0, options.now());
@@ -6202,6 +6251,20 @@ export function createRunner(options: RunnerOptions): Runner {
         log(
           "the account's settings name another conversation than the one kept: the agent goes on in that one",
         );
+      }
+      if (conversation !== undefined && isElsewhere()) {
+        // A conversation stays in the environment it began in, and whoever named another means
+        // the agent to be there (ADR-0409): the one kept is let go of, once a name.
+        letGo();
+        stayed = {
+          conversation: kept?.conversation,
+          begunWith: kept?.begunWith,
+          unbegun: kept?.unbegun,
+        };
+        log("the account's settings name another environment: a new conversation begins there");
+      } else if (conversation !== undefined) {
+        // Of a runner of before, whose state does not say which: the one that is named now.
+        begunIn ??= driver.environment;
       }
       if (
         away &&
@@ -6370,7 +6433,11 @@ export function createRunner(options: RunnerOptions): Runner {
       if (
         (kept?.began ?? 0) > began ||
         kept?.atWork !== undefined ||
-        (away && kept !== undefined && kept.named !== namedSession)
+        (away &&
+          kept !== undefined &&
+          (kept.named !== namedSession ||
+            kept.begunIn !== begunIn ||
+            kept.conversation !== conversation))
       ) {
         // Kept as it is taken, once everything else the file said is in place again.
         await persist();

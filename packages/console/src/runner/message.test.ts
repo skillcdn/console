@@ -2,10 +2,12 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { RestSignal } from "../schemas.js";
+import { CLOUD_SETUP } from "../setup-guide.js";
 import {
   AT_A_CHAT,
   AT_A_CHAT_AT_MOST,
   attachedLine,
+  BEGINS_AWAY,
   composeSignals,
   deskName,
   FIRST_WORDS_AT_MOST,
@@ -822,6 +824,13 @@ describe("a session's first words", () => {
     // Every session of every account reads them: they are held to a bound, which a sentence
     // added meets by the room of one taken out and which is not raised to fit (ADR-0174).
     expect(FIRST_WORDS_AT_MOST).toBe(2000);
+    // What a conversation begun on a machine of the provider's is told besides: the one line that
+    // sets a desk up anywhere, and no word of what it does, which the line says itself.
+    expect(BEGINS_AWAY.split("\n")).toEqual([
+      expect.stringMatching(/ Run this before /),
+      CLOUD_SETUP,
+    ]);
+    expect(BEGINS_AWAY.length).toBeLessThanOrEqual(220);
     expect(intro.length).toBeLessThanOrEqual(FIRST_WORDS_AT_MOST);
     // Every supervisor's word counts as the manager's, a tell or their own message at the
     // messenger (ADR-0160): who they are is said first, then that the account that wrote

@@ -252,7 +252,7 @@ describe("the codex-cloud driver", () => {
     ]);
     // The thread runs the model the call said, which the runner keeps with the conversation.
     expect(events.slice(1)).toEqual([
-      { type: "conversation", id: thread?.id, model: "gpt-6-luna" },
+      { type: "conversation", id: thread?.id, model: "gpt-6-luna", unbegun: true },
       {
         type: "event",
         kind: "status",
@@ -649,12 +649,86 @@ describe("the codex-cloud driver", () => {
     },
   );
 
+  it.each([5, 7])(
+    "reads the status %i of the step that begins one as an environment that is none to it",
+    async (code) => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      world.next({
+        refuses: CLOUD_REFUSALS.unknownEnvironment.replace("code: 3", `code: ${code}`),
+      });
+      const made = started({ on: world });
+      await made.session.send(message("Go."));
+      await made.read;
+      const said = made.events.find((event) => event.type === "event" && event.kind === "error");
+      expect(said).toMatchObject({ data: { line: "no_session", why: "refused" } });
+    },
+  );
+
+  it("begins a thread where the one before was let go, though the settings name a conversation that is none of its own", async () => {
+    const made = started({
+      host: { cloud: { environment: ENVIRONMENT, session: "https://claude.ai/code/session_01Ab" } },
+      start: { fresh: true },
+    });
+    await made.session.send(message("Go."));
+    await until("the turn's end", () => made.count("turn_completed") === 1);
+    expect(made.calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+  });
+
   it("begins none in the product's own machine in the place of a thread that is gone", async () => {
     const made = started({ host: { cloud: {} }, start: { resume: GONE } });
     await made.session.send(message("Go."));
     await made.read;
     expect(made.calls()).toHaveLength(1);
     expect(made.lines()).toEqual(["conversation_anew", "no_session"]);
+  });
+
+  it("says what a conversation is told first ahead of the first message of a thread, and of none after", async () => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const first = "Bring your desk up.";
+    const say = async (at: ReturnType<typeof started>, ...texts: string[]): Promise<string[]> => {
+      const [turns, calls] = [at.count("turn_completed"), at.calls().length];
+      await Promise.all(texts.map((text) => at.session.send(message(text, { first }))));
+      await until("the turn's end", () => at.count("turn_completed") > turns);
+      return at
+        .calls()
+        .slice(calls)
+        .map((call) => call.input);
+    };
+    const at = started({ on: world });
+    expect(await say(at, "One.")).toEqual([`${first}\n\nOne.`]);
+    expect(await say(at, "Two.")).toEqual(["Two."]);
+    // Another session goes on with the thread: nothing in it is new.
+    const [thread] = [...world.threads.keys()];
+    expect(await say(started({ on: world, start: { resume: thread } }), "Three.")).toEqual([
+      "Three.",
+    ]);
+    // A thread that is gone is found so by the call alone: the one in its place is new.
+    expect(await say(started({ on: world, start: { resume: GONE } }), "Four.")).toEqual([
+      "Four.",
+      `${first}\n\nFour.`,
+    ]);
+    expect(await say(started({ on: world, start: { fresh: true } }), "Five.")).toEqual([
+      `${first}\n\nFive.`,
+    ]);
+    // The thread opened, and nothing tells whether the message reached it: the next says it still.
+    const lost = started({ on: world });
+    world.next({ lost: "Error: stream closed" });
+    await lost.session.send(message("Six.", { first }));
+    await until("the outcome", () => lost.count("outcome_unknown") === 1);
+    expect(await say(lost, "Seven.")).toEqual([`${first}\n\nSeven.`]);
+    // The runner is told so, and says it of the thread to the session after, which begins none.
+    const open = lost.events.find((event) => event.type === "conversation");
+    expect(open).toMatchObject({ unbegun: true });
+    const resume = open?.type === "conversation" ? open.id : "";
+    const after = started({ on: world, start: { resume, unbegun: true } });
+    expect(await say(after, "Eight.")).toEqual([`${first}\n\nEight.`]);
+    expect(await say(after, "Nine.")).toEqual(["Nine."]);
+    const last = started({ on: world, start: { resume } });
+    expect(await say(last, "Ten.")).toEqual(["Ten."]);
+    expect(last.events.find((event) => event.type === "conversation")).not.toHaveProperty(
+      "unbegun",
+    );
+    expect(await say(lost, "Eight.")).toEqual(["Eight."]);
   });
 
   it("begins one in the environment by its whole name, the tilde in it among it", async () => {
@@ -808,6 +882,7 @@ describe("the codex-cloud driver", () => {
       id: thread?.id,
       anew: true,
       model: "gpt-6-luna",
+      unbegun: true,
     });
     expect(thread?.turns.map((turn) => turn.text)).toEqual(["One."]);
     expect(count("taken")).toBe(1);
@@ -1813,6 +1888,7 @@ describe("the codex-cloud driver", () => {
         type: "conversation",
         id: [...world.threads.keys()][0],
         model: "gpt-6-sol",
+        unbegun: true,
       });
     });
 
@@ -2286,7 +2362,7 @@ describe("the codex-cloud driver", () => {
       const [thread] = [...world.threads.values()];
       // The thread's id is the one the product gave first, and no other word.
       expect(events.filter((event) => event.type === "conversation")).toEqual([
-        { type: "conversation", id: thread?.id, model: "gpt-6-luna" },
+        { type: "conversation", id: thread?.id, model: "gpt-6-luna", unbegun: true },
       ]);
       // A kind it has no reading for is said once, and a few of them at the most.
       const unknown = events.flatMap((event) => (event.type === "unknown" ? [event.what] : []));

@@ -54,13 +54,16 @@ export type DriverEvent =
    * have begun with the session, which holds nothing it was handed before. With `model`, the
    * model the conversation was begun with, `null` for none said, by a driver whose product
    * keeps a conversation's model for its life and does not say it (ADR-0382): the runner keeps
-   * it with the conversation, and says it to the session that goes on (`begunWith`).
+   * it with the conversation, and says it to the session that goes on (`begunWith`). With
+   * `unbegun`, the driver began the conversation and no turn is known to have begun in it: the
+   * runner keeps that too, until a message is said to be taken.
    */
   | {
       readonly type: "conversation";
       readonly id: string;
       readonly anew?: boolean | undefined;
       readonly model?: string | null | undefined;
+      readonly unbegun?: true | undefined;
     }
   /**
    * The product took a message: the oldest it was sent and had not said so of. Said once for
@@ -238,6 +241,13 @@ export interface DriverMessage {
    * (`DriverSession.keep`), whose product may refuse one all the same.
    */
   readonly unshown?: string | undefined;
+  /**
+   * What stands ahead of the message where the product begins a conversation with it, on a
+   * machine as old as its environment (ADR-0409), and in no message after that one. The driver
+   * alone knows which that is, as it hands it over: a conversation it was to go on with may be
+   * gone. Said under a desk away; a driver that begins none from here has no use for it.
+   */
+  readonly first?: string | undefined;
   readonly priority: "now" | "next";
 }
 
@@ -311,6 +321,12 @@ export interface StartOptions {
    * none did.
    */
   readonly begunWith?: string | null | undefined;
+  /**
+   * That no turn is known to have begun in the conversation to go on with, which its driver
+   * opened (`conversation` with `unbegun`): what is said first of all in a conversation is
+   * still to be said in it.
+   */
+  readonly unbegun?: true | undefined;
   /**
    * When the conversation to go on with began, in milliseconds since the epoch (ADR-0166),
    * where the runner knows: for a driver that says of a conversation which one it is.
@@ -461,6 +477,13 @@ export interface Driver {
    * holds. Left out by a driver that goes on with the conversation it is asked to.
    */
   readonly opens?: string | undefined;
+  /**
+   * The environment of the product's cloud a new conversation begins in, as the account's
+   * settings name it, by a driver whose conversations stay in the one they began in: where it
+   * is another than the conversation kept began in, the runner lets that one go, once
+   * (ADR-0409). Left out by any other driver, and where the settings name none that reads.
+   */
+  readonly environment?: string | undefined;
   /**
    * What the driver knows of the tools its product calls (ADR-0391), where it does not say each
    * as it is called: `reported` with the end of a turn, or `unsaid`, never. The runner says it
