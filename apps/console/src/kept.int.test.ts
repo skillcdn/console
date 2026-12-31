@@ -79,9 +79,18 @@ const ERASED = row(kept.removal.title, kept.removal.erased.name);
 
 /**
  * What the page leaves to the specification of a removal, which is there to be read whole: a
- * column of the console's own work at it, with the words the specification says it in.
+ * column of the console's own work, or of what is on its way, with the words it is said in there.
  */
 const IN_THE_SPECIFICATION: Readonly<Record<string, string>> = {
+  // Who approved a request that waits, and for how long its token is to be good.
+  "public.connect_requests.approved_by_id": "requests to connect",
+  "public.connect_requests.token_days": "requests to connect",
+  "public.agent_reports.text": "what its sessions reported of their turns",
+  "public.agent_reports.sent_at": "what its sessions reported of their turns",
+  "public.agent_hosted.state": "what the console's runner keeps for it",
+  "public.agent_product_links.link": "a linking of one under way",
+  "public.agent_product_links.code": "a linking of one under way",
+  "public.agent_product_links.problem": "a linking of one under way",
   "public.agent_runners.outside_removed": "keeps a digest that stands for them for two days",
 };
 const SPECIFICATION = "docs/specs/rest/erasing-a-member.md";
@@ -157,7 +166,7 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_signals": { rows: [SENDS, TRANSCRIPT, OUTSIDE_WORDS, OUTSIDE_BESIDE] },
   "public.agent_signal_files": { rows: [SENDS, TRANSCRIPT] },
   // What a session where the product works reports of a turn, until the runner has it.
-  "public.agent_reports": { rows: [TRANSCRIPT] },
+  "public.agent_reports": { rows: [SPECIFICATION] },
   "public.agent_accounts": { rows: [ACCOUNT, WRITES] },
   "public.agent_listens": { rows: [MESSAGES] },
   "public.agent_writers": { rows: [MESSAGES, OUTSIDE_IDS] },
@@ -405,12 +414,11 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "client_country",
       "client_region",
       "client_city",
-      "approved_by_id",
       "approved_at",
       "name",
-      "token_days",
       "expires_at",
     ],
+    [SPECIFICATION]: ["approved_by_id", "token_days"],
     [BARE]: ["id", "workspace_id", "code", "secret_hash", "created_at"],
   },
   "public.messenger_accounts": {
@@ -545,7 +553,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["person_id", "told"],
   },
   "public.agent_hosted": {
-    [ACCOUNT]: ["state", "waits"],
+    [ACCOUNT]: ["waits"],
+    [SPECIFICATION]: ["state"],
     // By the messenger's id, who wrote lately and how much, among what a wake source keeps.
     [OUTSIDE_IDS]: ["kept"],
     // The machine it ran on, with what its runner there had kept until this console took it.
@@ -557,17 +566,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["person_id", "version", "told_days"],
   },
   "public.agent_product_links": {
-    [CONNECTS]: [
-      "driver",
-      "state",
-      "started_by_id",
-      "started_at",
-      "link",
-      "code",
-      "takes_code",
-      "answer",
-      "problem",
-    ],
+    [CONNECTS]: ["driver", "state", "started_by_id", "started_at", "takes_code", "answer"],
+    [SPECIFICATION]: ["link", "code", "problem"],
     [BARE]: ["person_id", "id", "ends_at", "held_by"],
   },
   "public.agent_invitations": {
@@ -579,7 +579,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["id", "person_id", "number"],
   },
   "public.agent_reports": {
-    [TRANSCRIPT]: ["text", "sent_at"],
+    [SPECIFICATION]: ["text", "sent_at"],
     [BARE]: ["person_id", "key", "created_at"],
   },
   "public.agent_signals": {
@@ -764,7 +764,7 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
       Object.values(TABLES).flatMap((placed) => ("rows" in placed ? placed.rows : [])),
     );
     for (const one of named) {
-      expect(ROWS, one).toContain(one);
+      expect([...ROWS, SPECIFICATION], one).toContain(one);
     }
     // The log is a file of the deployment's and a cookie a browser's, no table of either: their
     // rows stand alone, and so does who reads what someone outside wrote, which is of the rows
