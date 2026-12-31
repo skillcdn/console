@@ -11,7 +11,7 @@ import { listInstalls, recordPluginFailure, upgradeInstall } from "../db/queries
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import type { Discovery, FailedPlugin } from "./discovery.js";
+import { type Discovery, type FailedPlugin, unreadOf } from "./discovery.js";
 import type { PluginHost } from "./host.js";
 import { saidFromThere } from "./paths.js";
 import { PACKAGE_GONE } from "./problems.js";
@@ -70,8 +70,7 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
     }
     const plugin = discovery.plugins.find((candidate) => candidate.key === install.key);
     if (plugin === undefined) {
-      const unread = discovery.failed.find((candidate) => candidate.key === install.key);
-      sayWillNotRun(logger, install.key, unread);
+      sayWillNotRun(logger, install.key, unreadOf(discovery, install));
       continue;
     }
     /** Says that the plugin is left behind, whole in the log, and on its board with no path of the server. */

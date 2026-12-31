@@ -230,6 +230,14 @@ describe("the migrate role, with a plugin in the image", () => {
         plugin: "ledger",
         problems: ["its package is not in this image"],
       });
+      // One that is there and cannot be read is said to be that, by what is wrong in it.
+      await writeFile(manifest, "{ not JSON");
+      expect(await warned(other)).toMatchObject({
+        level: 40,
+        plugin: "ledger",
+        version: "0.3.0",
+        problems: [expect.stringMatching(/^console-plugin\.json could not be read: /)],
+      });
       // The install is as it was: with an image that takes it, it runs again.
       expect(await install()).toEqual({ version: "0.3.0", dataVersion: 3 });
       expect((await migrate()).map((line) => line.msg)).not.toContain(

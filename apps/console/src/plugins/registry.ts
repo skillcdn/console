@@ -186,7 +186,7 @@ import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
 import { PluginBoard } from "./board.js";
 import { FAILED_FOR_MS, hostPluginOf } from "./catalogue.js";
-import type { Discovery, InstalledPlugin } from "./discovery.js";
+import { type Discovery, type InstalledPlugin, unreadOf } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
 import { type EndedDuring, endInWords, type PluginEnd, type Running, refusalOf } from "./ended.js";
 import { carriesConsoleCredential } from "./endpoint-headers.js";
@@ -922,6 +922,7 @@ export class Plugins {
     }
     const now = this.options.clock.now();
     for (const install of await listInstalls(this.options.database, workspace.id)) {
+      this.named(install);
       const entry = this.entries.get(install.key);
       if (entry === undefined) {
         continue;
@@ -1315,12 +1316,28 @@ export class Plugins {
   }
 
   /**
+   * Keeps a package whose manifest says no key under the key of the plugin installed from it:
+   * it is that plugin, and no second one that goes by the package's name.
+   */
+  private named(install: PluginInstallRecord): void {
+    const unread = this.entries.has(install.key)
+      ? undefined
+      : unreadOf(this.options.discovery, install);
+    const entry = unread && this.entries.get(unread.key);
+    if (entry !== undefined) {
+      this.entries.delete(entry.key);
+      this.entries.set(install.key, { ...entry, key: install.key });
+    }
+  }
+
+  /**
    * An install as the plugin's version here meets it: one that is enabled with less than this
    * version requires waits for consent, whenever it came to be so. Another process may enable
    * the plugin, or change what it holds, by the version before while this one runs, as a
    * deployment's replicas do as they are replaced; at start alone it is not seen.
    */
   private met(install: PluginInstallRecord): PluginInstallRecord {
+    this.named(install);
     return install.state === "enabled" &&
       unconsentedOf(this.entries.get(install.key)?.manifest, install).length > 0
       ? { ...install, state: "needs_consent" }

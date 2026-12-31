@@ -1844,8 +1844,11 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
   // One that waits for consent here, or fails, may still run in a process of the version before.
   const canDisable = detail.enabledAt !== null;
   // With its package gone from the console, its roles are not known, and nothing of its data is
-  // exported or removed from here.
+  // exported or removed from here. Nor are they where its manifest is not read.
   const carried = !detail.reasons?.some(({ why }) => why === "not_installed");
+  const rolesKnown =
+    carried &&
+    (detail.declaredRoles.length > 0 || !detail.reasons?.some(({ why }) => why === "package"));
   return (
     <>
       <div className="sc-page-head">
@@ -1972,7 +1975,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
           </div>
         </section>
       )}
-      {carried && detail.grants !== null && (
+      {rolesKnown && detail.grants !== null && (
         <RolesSection
           detail={detail}
           plugins={props.plugins ?? []}

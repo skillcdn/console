@@ -43,6 +43,7 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
 `reasons` says the same in the same order, each by a word and what it names: `{ "why": "console", "range": ">=0.8 <0.9", "version": "0.9.0" }` for a version made for another console.
 The words are those of `restPluginReasonSchema`.
 A plugin that is on and whose package the image does not have, one with no `PLUGINS_DIR` any more say, stays on an administrator's list by its key with `not_installed`, and is disabled there as any other.
+One whose package is there and whose manifest cannot be read, or names no key, stays by its key too, with `package` and what is wrong in `detail`, and has no second row by the package's name.
 No path of the server is in either, nor in the event: a file is said from the plugins' directory or its package's own, and the log alone says where that is.
 The settings pages say each in the reader's language with what to do about it, in the list of the plugins and on the plugin's page, and a reason they have no words for as `problems` has it.
 What the plugin's own code said is in `said`, shown as it is and marked as the plugin's words; what the console or its database has to say beyond the reason is in `detail`, in English.

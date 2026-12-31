@@ -35,6 +35,8 @@ import { writePluginsDir } from "../testing/plugins.js";
 interface Written {
   readonly version?: string;
   readonly manifest?: object;
+  /** What stands in `console-plugin.json` in place of a manifest. */
+  readonly unread?: string;
   /** What the server module exports beside the empty parts of a plugin, or the whole of a module that is none. */
   readonly server?: string;
   readonly module?: string;
@@ -46,7 +48,7 @@ async function install(root: string, plugins: Readonly<Record<string, Written>>)
   const source = await mkdtemp(join(tmpdir(), "console-plugin-sources-"));
   sources.push(source);
   const dirs = [];
-  for (const [key, { version = "1.0.0", manifest, server = "", module }] of Object.entries(
+  for (const [key, { version = "1.0.0", manifest, unread, server = "", module }] of Object.entries(
     plugins,
   )) {
     const name = `console-plugin-${key}`;
@@ -55,17 +57,18 @@ async function install(root: string, plugins: Readonly<Record<string, Written>>)
     await writeFile(join(dir, "package.json"), JSON.stringify({ name, version, type: "module" }));
     await writeFile(
       join(dir, "console-plugin.json"),
-      JSON.stringify({
-        key,
-        name: { en: key },
-        description: { en: "A plugin of a test." },
-        pluginApi: 1,
-        server: "server/index.js",
-        roles: { member: { name: { en: "Member" }, description: { en: "Everyone." } } },
-        defaultRole: "member",
-        board: { needs: "none" },
-        ...manifest,
-      }),
+      unread ??
+        JSON.stringify({
+          key,
+          name: { en: key },
+          description: { en: "A plugin of a test." },
+          pluginApi: 1,
+          server: "server/index.js",
+          roles: { member: { name: { en: "Member" }, description: { en: "Everyone." } } },
+          defaultRole: "member",
+          board: { needs: "none" },
+          ...manifest,
+        }),
     );
     await writeFile(
       join(dir, "server", "index.js"),
@@ -383,6 +386,46 @@ describe("a plugin that is on, on a console that does not carry it as it did", (
       await none.close();
     }
   }, 120_000);
+
+  it.each([
+    ["is no JSON", "{ not JSON", /^console-plugin\.json could not be read: /],
+    ["names no key", '{ "name": { "en": "Older" } }', /^console-plugin\.json: key: /],
+    ["has a key that is none", '{ "key": "Older!" }', /^console-plugin\.json: key: /],
+  ])(
+    "is on the list once, with what is wrong in its package, where its manifest %s",
+    async (_how, unread, words) => {
+      await enable(admin, "older", { consent: [] });
+      const there = await consoleWith({ falls: {}, older: { version: "1.1.0", unread } });
+      const unwell = { key: "older", version: "1.1.0", state: "failed" };
+      try {
+        for (const as of [admin, member]) {
+          const [first, ...others] = (await there.listed(as)).filter(({ key }) => key !== "falls");
+          expect(others).toEqual([]);
+          expect(first).toMatchObject(unwell);
+          expect(first?.problems[0]).toMatch(words);
+          expect(first?.reasons?.map(({ why }) => why)).toContain("package");
+          expect(first?.reasons?.map(({ why }) => why)).not.toContain("not_installed");
+        }
+        // Its page is its own, the board is told why it stopped, and what it keeps is to be had.
+        const page = await there.readAs(restPluginDetailSchema, admin, pluginPath("older"));
+        expect(page).toMatchObject({ ...unwell, enabledAt: expect.any(String) });
+        const { items } = await there.readAs(
+          restEventsSchema,
+          admin,
+          `${page.events}?kind=plugin.failed`,
+        );
+        expect(items[0]?.data.problem).toMatch(words);
+        const kept = await there.get(admin, pluginPath("older", "export"));
+        expect([kept.status, await kept.text()]).toEqual([200, expect.stringContaining('"older"')]);
+        const off = await there.send(admin, "POST", pluginPath("older", "disable"), {});
+        expect(off.status, await off.clone().text()).toBe(200);
+        expect((await there.listed(admin)).map(({ key }) => key)).toEqual(["falls", "older"]);
+      } finally {
+        await there.end();
+      }
+    },
+    120_000,
+  );
 
   it("says where its files are from the plugins' directory, and nobody where that is on the server", async () => {
     for (const key of ["base", "older"]) {

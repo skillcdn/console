@@ -6,6 +6,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import {
   CURRENT_PLUGIN_API,
+  isPluginKey,
   PLUGIN_API_MAJORS,
   type PluginManifest,
   parsePluginManifest,
@@ -26,7 +27,7 @@ export interface InstalledPlugin {
 }
 
 export interface FailedPlugin {
-  /** The key, where the manifest had one; else the package's name. */
+  /** The key, where the manifest names one a plugin may have; else the package's name. */
   readonly key: string;
   readonly packageName: string;
   readonly version: string | undefined;
@@ -41,6 +42,17 @@ export interface Discovery {
   /** The directory they were read from, as it is configured and as it is; none for a reading of no directory. */
   readonly folders?: readonly string[] | undefined;
 }
+
+/**
+ * The package of an install, where it did not read: by its key, or, where its manifest is too
+ * broken to say one, by the package the plugin was installed from.
+ */
+export const unreadOf = (
+  { failed }: Discovery,
+  install: { readonly key: string; readonly packageName: string },
+): FailedPlugin | undefined =>
+  failed.find(({ key }) => key === install.key) ??
+  failed.find(({ key, packageName }) => key === packageName && packageName === install.packageName);
 
 const packageSchema = z.object({
   name: z.string().min(1).max(214).optional(),
@@ -114,12 +126,8 @@ export async function readPluginPackage(
     problems.push(
       ...parsed.problems.map((problem) => packageProblem(`console-plugin.json: ${problem}`)),
     );
-    const key =
-      typeof manifestValue === "object" &&
-      manifestValue !== null &&
-      typeof (manifestValue as { key?: unknown }).key === "string"
-        ? (manifestValue as { key: string }).key
-        : packageName;
+    const named = z.object({ key: z.string().refine(isPluginKey) }).safeParse(manifestValue);
+    const key = named.success ? named.data.key : packageName;
     return { key, packageName, version, dir, problems };
   }
   const manifest = parsed.manifest;

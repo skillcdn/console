@@ -770,9 +770,11 @@ describe("a plugin's settings page", () => {
     expect(page).toContain(">비활성화<");
     expect(page).not.toContain(`/api/v1/plugins/${DETAIL.key}/export`);
     expect(page).not.toContain('aria-label="역할"');
-    expect(render({ ...gone, reasons: [{ why: "package" }] })).toContain(
-      `/api/v1/plugins/${DETAIL.key}/export`,
-    );
+    const unread = { ...gone, reasons: [{ why: "package" }] };
+    expect(render(unread)).toContain(`/api/v1/plugins/${DETAIL.key}/export`);
+    expect(render(unread)).toContain('aria-label="역할"');
+    // A manifest that is not read says nothing of roles: not that there are none.
+    expect(render({ ...unread, declaredRoles: [], grants: [] })).not.toContain('aria-label="역할"');
   });
 
   it("says in the list and on its page why a plugin does not run, in the reader's words, and what it said as it said it", () => {
