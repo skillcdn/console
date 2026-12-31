@@ -69,6 +69,7 @@ Spec: [docs/README.md](../README.md), "Documentation"; [docs.md](../agreement/do
 ## ADR-0007, ADR-0034: The package is published by trusted publishing, on SkillCDN's line with a patch of its own
 
 `@skillcdn/console` is the one package published from this repository, by the release workflow: pending changesets, written for whoever installs it, become one version pull request, and merging it publishes through the registry's trusted publishing, with provenance.
+The page of a release on the git host is its entry of the changelog, cut after a whole change where the host would refuse it for its length.
 Its major and minor are those of the one version of the main repository's packages it is built on, and its patch counts its own releases on the line.
 The lines are adopted in order, one `minor` each, and every other release is a `patch`; only a line's first release takes something away, marked `Breaking:` in its changelog (ADR-0339).
 `pnpm check` holds the line.

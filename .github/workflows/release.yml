@@ -148,12 +148,26 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Runs `changeset publish --from-pack-dir`, which publishes the tarball with `pnpm publish`;
       # pnpm exchanges the job's identity for a short-lived registry token and attaches provenance.
+      # It tags the commit too (`push-git-tags`, on by default); the page of the release is the next step's.
       - uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
-          create-github-releases: true
+          create-github-releases: false
         env:
           npm_config_provenance: "true"
+      # The page of the release: its entry of the changelog, cut where the host would refuse it
+      # for its length, which once ended this job after the package was out. A page that is there
+      # is left, so that running the failed jobs again writes one that is missing.
+      - name: The page of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="@skillcdn/console@$(node -p 'require("./packages/console/package.json").version')"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            node scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
 
   image:
     name: Publish the image
