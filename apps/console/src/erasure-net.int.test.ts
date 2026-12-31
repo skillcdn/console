@@ -825,6 +825,7 @@ async function isGoverned(who: Member): Promise<void> {
   const options = [{ label: "Yes" }, { label: "No" }];
   const deciderIds = [who.id, bobId];
   await act("POST", `${open}/decisions`, { question: "Theirs?", options, deciderIds });
+  await answersForCosts(who);
   const token = await pass(who.cookie, "POST", REST_ROUTES.tokens, { name: `${who.token} more` });
   await act("DELETE", `${them}/tokens/${token.token.id}`);
   if (who.label === "account") {
@@ -832,6 +833,34 @@ async function isGoverned(who: Member): Promise<void> {
     await linksSignIns(alice, ACCOUNT.handle);
   }
   about = undefined;
+}
+
+/**
+ * What an agent account may not do on its own word (ADR-0374): another account's, which the
+ * member is named to answer for, and of an account its own too. Each is answered elsewhere, and
+ * the account that asked writes down whose answer it was.
+ */
+async function answersForCosts(who: Member): Promise<void> {
+  const decisions = `${projectPath("open")}/decisions`;
+  const costs = async (as: string, by: string) => {
+    const act = (path: string, body: unknown) => pass(bearer(as), "POST", path, body);
+    const asked = await act(decisions, {
+      question: "Buy a seat?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      cost: "Ten a month, for as long as it is kept.",
+    });
+    const answered = await act(`${decisions}/${asked.id}/answer`, { option: "1", by });
+    expect(answered.answer.by.id).toBe(by);
+  };
+  // Whoever was named before stays named, so that each stands there when they are erased.
+  const named = [person.id, account.id].slice(0, who.label === "person" ? 1 : 2);
+  await pass(alice, "PATCH", agentPath("nell", "settings"), {
+    settings: { costs: [...named, bobId] },
+  });
+  await costs(nell.secret, who.id);
+  if (who.label === "account") {
+    await costs(who.secret, bobId);
+  }
 }
 
 /** Everything a member does and is done to, by every route there is. */
@@ -969,6 +998,8 @@ describe("taking out whoever they wrote for", () => {
 describe("the erasure of whoever they wrote for", () => {
   /** What says who each is, and that all of it is there to be found. */
   const wordsOf = (who: Member) => Object.values(who.label === "person" ? PERSON : ACCOUNT);
+  /** That another account's settings name them by their id, which is no reference the row that is left is for. */
+  const answers = (who: Member) => `public.agent_settings.settings.costs: ${who.id}`;
 
   it(
     "has every word of both to find, and the agent of one who stays",
@@ -995,6 +1026,8 @@ describe("the erasure of whoever they wrote for", () => {
       ]) {
         expect(said, cell).toContain(cell);
       }
+      const ids = await columnsSaying(h.database, [person.id, account.id]);
+      expect(ids).toEqual(expect.arrayContaining([answers(person), answers(account)]));
     },
     LONG,
   );
@@ -1020,6 +1053,7 @@ describe("the erasure of whoever they wrote for", () => {
       await runJobs();
       const said = await columnsSaying(h.database, wordsOf(who));
       expect(said.filter((cell) => MAY_SAY[cell] === undefined)).toEqual([]);
+      expect(await columnsSaying(h.database, [who.id])).not.toContain(answers(who));
       // Of a message to an agent account that is somebody's words alone, which it carries behind
       // `>`: a line of the console's own that says one was written with nobody in its `names`.
       const lines = await db().execute<{ line: string }>(sql`
