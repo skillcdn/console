@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   hasLogin,
   hostOfLogin,
@@ -362,6 +362,51 @@ export function PeopleList(props: PeopleListProps) {
     props.me?.id !== person.id &&
     (props.mayErase?.(person) ?? true) &&
     (person.eraseAt === undefined || props.mayEraseNow === true);
+  // The row something was pressed on that goes with the press, and where it stood: the focus is put
+  // on the row's own way again once that can be pressed, on the next row's where the row is gone
+  // too, and on the page's first control where none is left.
+  const rows = useRef<HTMLUListElement>(null);
+  const left = useRef<{ readonly id: string; readonly at: number } | undefined>(undefined);
+  const leave = (person: RestPerson): void => {
+    left.current = { id: person.id, at: deactivated.findIndex((one) => one.id === person.id) };
+  };
+  /** What is asked on a row goes, answered or not. */
+  const close = (person: RestPerson): void => {
+    leave(person);
+    setErasing(undefined);
+  };
+  useLayoutEffect(() => {
+    const from = left.current;
+    if (from === undefined || busy) {
+      return;
+    }
+    left.current = undefined;
+    if (document.activeElement !== null && document.activeElement !== document.body) {
+      // Whoever answered is somewhere else by now.
+      return;
+    }
+    const at = deactivated.findIndex((one) => one.id === from.id);
+    const row = rows.current?.children[at === -1 ? Math.min(from.at, deactivated.length - 1) : at];
+    (
+      row?.querySelector<HTMLElement>("button[aria-expanded]") ??
+      row?.querySelector<HTMLElement>("button") ??
+      document.querySelector<HTMLElement>("main :is(button, a[href])")
+    )?.focus();
+  });
+  // Escape is no answer: what is asked on a row goes, as a dialog would.
+  const asked = deactivated.find((person) => person.id === erasing?.id);
+  useEffect(() => {
+    if (asked === undefined) {
+      return;
+    }
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
+        close(asked);
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  });
   /** Whether the form stands on their row: that of an erasure at once where one waits, else the question. */
   const asks = (person: RestPerson): boolean =>
     erasing?.id === person.id && erasing.now === (person.eraseAt !== undefined);
@@ -697,7 +742,7 @@ export function PeopleList(props: PeopleListProps) {
         <section className="sc-people-section" aria-label={people.deactivated}>
           <h2 className="sc-section-title">{people.deactivated}</h2>
           <p className="sc-note sc-people-kept">{people.deactivatedKept}</p>
-          <ul className="sc-people sc-people-out">
+          <ul className="sc-people sc-people-out" ref={rows}>
             {deactivated.map((person) => (
               <li key={person.id} className="sc-person-row sc-person-row-out">
                 <PersonChip person={person} size="md" />
@@ -726,7 +771,10 @@ export function PeopleList(props: PeopleListProps) {
                     <Button
                       size="sm"
                       disabled={busy}
-                      onClick={() => props.onCallOffErasure?.(person)}
+                      onClick={() => {
+                        close(person);
+                        props.onCallOffErasure?.(person);
+                      }}
                     >
                       {people.callOffErasure}
                     </Button>
@@ -763,18 +811,21 @@ export function PeopleList(props: PeopleListProps) {
                     person={person}
                     busy={busy}
                     onSubmit={() => {
-                      setErasing(undefined);
+                      close(person);
                       props.onErase?.(person);
                     }}
-                    onCancel={() => setErasing(undefined)}
+                    onCancel={() => close(person)}
                   />
                 )}
                 {mayErase(person) && asks(person) && person.eraseAt !== undefined && (
                   <ErasingNow
                     person={person}
                     busy={busy}
-                    onSubmit={() => props.onErase?.(person, true)}
-                    onCancel={() => setErasing(undefined)}
+                    onSubmit={() => {
+                      leave(person);
+                      props.onErase?.(person, true);
+                    }}
+                    onCancel={() => close(person)}
                   />
                 )}
               </li>

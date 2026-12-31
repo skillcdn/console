@@ -96,4 +96,87 @@ describe("whoever was taken out", () => {
     expect(left.items.map(({ login }) => login)).not.toContain("bob");
     await page.context().close();
   });
+
+  it("is asked of by keys as by hand: Escape is no answer, and the focus comes back to the row, or to the next", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    for (const [handle, name] of [
+      ["june", "June"],
+      ["kit", "Kit"],
+    ]) {
+      const { person } = (await sent(page, "POST", "/api/v1/agents", {
+        host: "gh",
+        login: `acme-${handle}`,
+        handle,
+        name,
+      })) as {
+        readonly person: { readonly id: string };
+      };
+      await sent(page, "PATCH", `/api/v1/people/${person.id}`, { status: "deactivated" });
+    }
+    await page.goto(`${console_.origin}/people`);
+    const out = page.getByRole("region", { name: "Deactivated" });
+    const rowOf = (name: string) => out.getByRole("listitem").filter({ hasText: name });
+    const june = rowOf("June");
+    /** Whether the focus is on the button of a row, waited for: what was asked is answered first. */
+    const focused = (row: typeof june, name: string) =>
+      row.locator("button:focus", { hasText: new RegExp(`^${name}$`) }).waitFor();
+    const erase = june.getByRole("button", { name: "Erase", exact: true }).first();
+    const question = june.getByRole("form", { name: "Erase", exact: true });
+    const now = june.getByRole("form", { name: "Erase now" });
+    await erase.waitFor();
+
+    // From within the question, Escape and Cancel both leave it for the button that asked.
+    for (const leave of [() => page.keyboard.press("Escape"), () => page.keyboard.press("Enter")]) {
+      await erase.press("Enter");
+      await question.getByRole("button", { name: "Cancel", exact: true }).focus();
+      await leave();
+      await question.waitFor({ state: "detached" });
+      await focused(june, "Erase");
+    }
+    // Escape from the button itself closes it as well, and asks for nothing.
+    await erase.press("Enter");
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    await focused(june, "Erase");
+    expect(await june.getByText("Will be erased on").count()).toBe(0);
+
+    // Answered, the row's next way has it: the one that begins at once, for whoever may.
+    await erase.press("Enter");
+    await question.getByRole("button", { name: "Erase", exact: true }).press("Enter");
+    await june.getByText("Will be erased on").waitFor();
+    await focused(june, "Erase now");
+    await page.keyboard.press("Enter");
+    await now.getByRole("textbox").fill("june");
+    await page.keyboard.press("Escape");
+    await now.waitFor({ state: "detached" });
+    await focused(june, "Erase now");
+    // Called off, the first press is there again.
+    await june.getByRole("button", { name: "Cancel erasure" }).press("Enter");
+    await focused(june, "Erase");
+
+    // The row goes with the member: the next one has the focus, and where none is left the page's
+    // first control has it.
+    const kit = rowOf("Kit");
+    for (const [row, called] of [
+      [june, "june"],
+      [kit, "kit"],
+    ] as const) {
+      await page.keyboard.press("Enter");
+      await row
+        .getByRole("form", { name: "Erase", exact: true })
+        .getByRole("button", { name: "Erase", exact: true })
+        .press("Enter");
+      await focused(row, "Erase now");
+      await page.keyboard.press("Enter");
+      await row.getByRole("textbox").fill(called);
+      await page.keyboard.press("Enter");
+      await row.waitFor({ state: "detached" });
+      if (row === june) {
+        await focused(kit, "Erase");
+      }
+    }
+    await page.locator("main :is(button, a):focus").waitFor();
+    await page.context().close();
+  });
 });
