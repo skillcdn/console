@@ -364,6 +364,38 @@ describe("a connection a proxy keeps for every host", () => {
 });
 
 describe("an invitation", () => {
+  it("is what everybody but an operator needs to make a workspace, an administrator of another among them", async () => {
+    const before = (await listWorkspaceRows(deployment.control)).length;
+    const over = await invited({ days: -1 });
+    const notTheirs = await invited({ login: "carol" });
+    // Alice administers a workspace here, and Bob is nobody at all: they are answered the same.
+    for (const person of ["alice", "bob"]) {
+      const visitor = await visiting(person);
+      for (const code of [newToken("cns_w_"), over, notTheirs]) {
+        const refused = await visitor.make({ code, name: "Uninvited", label: "uninvited" });
+        expect([refused.status, codeOf(refused)]).toEqual([404, "invitation.unknown"]);
+      }
+      const none = await visitor.make({ name: "Uninvited", label: "uninvited" });
+      expect(codeOf(none)).toBe("request.invalid");
+    }
+    // Nor is what an operator asks theirs to ask, with whatever says who they are.
+    const session = await signInAt("acme.console.example.com", "alice");
+    for (const cookie of [(await visiting("alice")).cookie, session]) {
+      const refused = await serving.ask(FRONT, OPERATOR_ROUTES.workspaces, {
+        method: "POST",
+        headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({
+          slug: "uninvited",
+          name: "Uninvited",
+          host: "uninvited.console.example.com",
+          administrator: "alice",
+        }),
+      });
+      expect([refused.status, codeOf(refused)]).toEqual([401, "operator.required"]);
+    }
+    expect(await listWorkspaceRows(deployment.control)).toHaveLength(before);
+  });
+
   it("is made and taken back by an operator, who reads its link once", async () => {
     const ask = await operating();
     for (const [body, code] of [

@@ -78,7 +78,7 @@ A workspace is held to the package's bounds, then its set's, then what its own r
 At a bound only the request that would add one more is refused; at four fifths its administrators are told, once a crossing.
 Every file it keeps is counted, in one place, with what is on its way: a process passes the bound by nothing, several by what the others write at that moment.
 Why: numbers under a name the code never reads keep what a set is sold as out of the code; refusing only the one more keeps a narrowed bound from being an outage.
-Rejected: a table of plans the code names; a counter beside the rows, which drifts; refusing a workspace whose set is gone, an outage by one typing mistake; taking someone out to fit a narrowed bound.
+Rejected: a table of plans the code names; a counter beside the rows, which drifts; refusing a workspace whose set is gone, an outage by one typing mistake; taking someone out to fit a narrowed bound; a bound for one member.
 Spec: [deploy/README.md](../../deploy/README.md), "What a workspace may hold"; [workspace.md](../specs/rest/workspace.md).
 
 ## ADR-0366: What a workspace may take of a process is counted in points, in flight and in time, where its set says so
@@ -115,7 +115,7 @@ A browser at a host no workspace answers is shown those pages too, with the refu
 Somebody there who asks for their workspaces, or follows an invitation, signs in to nothing: the provider says which account theirs is, and their browser keeps that, sealed, for half an hour.
 The list is `workspace_identities`, a provider's own id for an account beside a workspace, brought every few minutes to what the workspace says of its members; it opens nothing.
 An invitation is a code kept as its hash, on a set of limits an operator names, spent in the transaction that writes the row of the workspace it makes; whoever spent it alone goes on with a making that stopped.
-An operator's note on it, theirs alone to read, goes with it and stands in no record.
+An operator's note on it, for every operator to read and nobody else, goes with it and stands in no record.
 Of people it keeps whom it is for while it opens, and who used it until they are in that workspace's list or it is gone: an erasure needs no step here, and no page says who used one.
 Every code that opens nothing for somebody is answered the same.
 Why: people in several workspaces had no place to find them from; and a team starts without the operator at a terminal, while who may start one stays the operator's word.

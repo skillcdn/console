@@ -346,7 +346,7 @@ export const frontEn = {
       "A login at the git host, or an address at Google. Left empty, whoever has the link can use it.",
     note: "Note",
     noteHint:
-      "The team or the channel the link goes to, to tell it from the others later. Only operators see it.",
+      "The team or the channel the link goes to, to tell it from the others later. Every operator reads it, nobody else.",
     days: "Days it is open",
     daysWrong: (atMost: number) => `A whole number from 1 to ${atMost}.`,
     submit: "Make the link",
