@@ -17,7 +17,7 @@ Spec: [rest/documents-and-rules.md](../specs/rest/documents-and-rules.md), "`GET
 
 ## ADR-0119: A take leaves out the rules a session says it holds, by their mark and by no switch
 
-The rules are printed under a first line that says which parts follow and how long each is, what a project adds first, with its plugins' lines, and the console's rules last, and that carries their mark: a short hash over what the rules say to whoever reads them.
+The rules are printed under a first line that says which parts follow, what a project adds first, with its plugins' lines, and the console's rules last, and that carries their mark: a short hash over what the rules say to whoever reads them.
 A take given the mark the rules have leaves them out and says so in a line; given another, or none, it prints them whole under the mark they have.
 The command computes the mark from what it prints, and the console keeps nothing of what a session has read.
 Why: one piece of work takes several tasks, and a session shown the same rules at every take reads only their head, so what differs has to stand there; a mark is known only from having been shown the rules, so a fresh session, a subagent and an agent that follows no skill get them whole.
