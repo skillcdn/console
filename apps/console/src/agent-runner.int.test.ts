@@ -584,6 +584,8 @@ describe("an agent account's runner (ADR-0085)", () => {
     // What it says is data: a moment, and whose word it is of the two.
     for (const signIn of [
       { endsAt: "soon", by: "product" },
+      // From before any clock began, which a database does not keep.
+      { endsAt: "0001-01-01T00:00:00.000Z", by: "product" },
       { endsAt: near, by: "keychain" },
       { endsAt: near },
       { by: "product" },

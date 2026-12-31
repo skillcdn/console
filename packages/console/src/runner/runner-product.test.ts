@@ -747,13 +747,16 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     expect(asked).toEqual([]);
     expect(renews.console.beats.at(-1)?.signIn).toBeNull();
     expect(renews.product.sessions).toHaveLength(0);
-    const silent = setup({
-      state: NOTHING_KEPT,
-      driver: { signIn: { ends: async () => undefined } },
-    });
-    await until("its heartbeats", () => silent.console.beats.length >= 3);
-    expect(silent.console.beats.at(-1)?.signIn).toBeNull();
-    expect(silent.product.sessions).toHaveLength(0);
+    // One that says none, and one that writes none as a moment from before any clock began.
+    for (const said of [undefined, { endsAt: "0001-01-01T00:00:00.000Z" }]) {
+      const silent = setup({
+        state: NOTHING_KEPT,
+        driver: { signIn: { ends: async () => said } },
+      });
+      await until("its heartbeats", () => silent.console.beats.length >= 3);
+      expect(silent.console.beats.at(-1)?.signIn).toBeNull();
+      expect(silent.product.sessions).toHaveLength(0);
+    }
   });
 
   it("asks a product that works elsewhere of its sign-in's end with no secret, and says no word of the end to its agent (ADR-0381)", async ({

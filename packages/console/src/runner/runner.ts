@@ -1917,9 +1917,8 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     const before = signIn?.endsAt;
     const at = said === undefined ? Number.NaN : Date.parse(said.endsAt);
-    await takeSignIn(
-      Number.isFinite(at) ? { endsAt: new Date(at).toISOString(), by: "product" } : undefined,
-    );
+    // A product that knows no end may say one from before any sign-in was.
+    await takeSignIn(at > 0 ? { endsAt: new Date(at).toISOString(), by: "product" } : undefined);
     if (signIn?.endsAt !== before) {
       // Said at once, and an agent at rest woken where a word of it is owed.
       push({ t: "heartbeat" });

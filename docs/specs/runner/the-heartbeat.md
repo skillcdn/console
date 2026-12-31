@@ -70,6 +70,7 @@ The body:
   Up to ten.
   A source that listens at several places, of which one can fail alone, says each as `places`, `[{ "name", "state", "reason"? }]`: a host, how it stands and why by the same names, those that take the account no more first, up to twenty.
   The account's other consoles are said so ([Other consoles](other-consoles.md)), so that what one of them refuses is said whatever another does.
+  A `since` from before 1970, where every clock begins, is refused with its heartbeat, and so are such an `until` and an `endsAt` of `signIn`.
   A source that gathers ([ADR-0216](../../adr/messenger.md)) says how that stands too, while it listens, as `gathering`:
   `{ "token", "waiting", "refused", "at" }`, whether the account's store keeps the token the source reads a conversation with, how many conversations hold something that waits to be read, how many could not be read, refused by the messenger or failing, each said as 9999 at most, and when it last gathered or began to, `null` where it has not.
   At Slack a conversation the account left out by its word is in neither count.

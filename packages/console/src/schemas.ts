@@ -241,6 +241,8 @@ const uuid = z.uuid();
 const namedId = z.uuid().check(z.toLowerCase());
 /** An ISO 8601 instant, as the server writes it. */
 const instant = z.iso.datetime();
+/** A moment as an agent account's machine says one: none before 1970, where every clock begins, since a database keeps not all of what an instant can spell. */
+const machineInstant = instant.check(z.refine((at) => at >= "1970", "is before any clock began"));
 /** A calendar day (`2026-10-20`): a plan is made in days, wherever the people are (ADR-0019). */
 const day = z.iso.date();
 const count = z.int().check(z.nonnegative());
@@ -1470,7 +1472,7 @@ const sourceReason = z.string().check(z.regex(/^[a-z][a-z0-9_]{0,39}$/));
 const runnerSource = z.object({
   name: z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/)),
   state: z.enum(WAKE_SOURCE_STATES),
-  since: instant,
+  since: machineInstant,
   why: z.optional(runnerLine),
   reason: z.optional(sourceReason),
   /** How each place stands that it listens at, by its host, where there may be several and one can fail alone (ADR-0394). */
@@ -1560,7 +1562,7 @@ export const restRunnerHeartbeatInputSchema = z.object({
    * the product says its limit resets, which is when the runner brings the agent back. `null`
    * or left out where nothing says.
    */
-  until: z.optional(z.nullable(instant)),
+  until: z.optional(z.nullable(machineInstant)),
   /** What the product last said of what its subscription allows (ADR-0156), a window each; empty where it has said nothing. */
   usage: z.array(runnerUsageWindow).check(z.maxLength(MAX_RUNNER_USAGE_WINDOWS)),
   /**
@@ -1575,7 +1577,7 @@ export const restRunnerHeartbeatInputSchema = z.object({
    * product's own, or the day of the secret the product is handed as its sign-in. `null` where
    * the runner knows none.
    */
-  signIn: z.nullable(z.object({ endsAt: instant, by: z.enum(["product", "secret"]) })),
+  signIn: z.nullable(z.object({ endsAt: machineInstant, by: z.enum(["product", "secret"]) })),
   /**
    * What keeps the runner running, as it finds of itself (ADR-0292): the service by its name,
    * `null` where none of the command's does, and whether what keeps it ends with a login
