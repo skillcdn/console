@@ -970,6 +970,27 @@ describe("the console command", () => {
     await refuses("report", "Say what to report: console report");
   });
 
+  it("says in a sentence that a file it was named is not there, on every command that takes one", async () => {
+    const { refuses } = fakeConsole({ [OPEN_RUNS]: pageOf(RUN) });
+    for (const words of [
+      "report --file notes.md",
+      "comment 7 --file notes.md",
+      "doc write guides/a --title A --file notes.md",
+      "finish --file notes.md",
+      "task edit 7 --file notes.md",
+    ]) {
+      await refuses(words, /^No file could be read at notes\.md\.\n$/, { exit: EXIT.failed });
+    }
+  });
+
+  it("refuses an option that names a thing and was given nothing, as an empty variable leaves it", async () => {
+    const { calls, refuses } = fakeConsole({});
+    for (const option of ["run", "project", "url", "account"]) {
+      await refuses(["report", "Done.", `--${option}`, ""], `--${option} was given nothing`);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it("ends a run as finished, failed or abandoned", async () => {
     const END = `POST ${IN}/runs/${RUN.id}/end`;
     const READ = `GET ${IN}/tasks/${TASK.id}`;

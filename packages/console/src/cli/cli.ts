@@ -667,7 +667,24 @@ function dashedNumbers(args: readonly string[], options: OptionSpec): string[] {
   return words;
 }
 
+/** The options that name the one thing a command is about: with nothing after one, it names none. */
+const NAMING: readonly string[] = ["run", "project", "url", "account"];
+
 function parse(args: readonly string[], options: OptionSpec, allowPositionals = true) {
+  const parsed = parsedOf(args, options, allowPositionals);
+  // `--run "$RUN"` with a variable that is empty: asked of the console, it was an address of
+  // nothing, and the answer said only that nothing is there.
+  const empty = NAMING.find((name) => {
+    const value = parsed.values[name];
+    return typeof value === "string" && value.trim() === "";
+  });
+  if (empty !== undefined) {
+    throw misuse(`--${empty} was given nothing: say which after it, or leave it out.`);
+  }
+  return parsed;
+}
+
+function parsedOf(args: readonly string[], options: OptionSpec, allowPositionals: boolean) {
   try {
     return parseArgs({
       args: dashedNumbers(args, { ...GLOBAL_OPTIONS, ...options }),
@@ -13350,6 +13367,10 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
     };
   const watched: CliIo = {
     ...io,
+    readFile: (path) =>
+      io.readFile(path).catch(() => {
+        throw failed(`No file could be read at ${path}.`);
+      }),
     consoleVersion: () => seen.version,
     fetch: seeing(asOneBy(io.fetch), seen),
     fetchPatiently: seeing(asOften, seen),
