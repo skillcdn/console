@@ -52,6 +52,7 @@ export const REFUSALS = {
   "person.email_taken": 409,
   "person.manager_required": 409,
   "person.still_in": 409,
+  "person.erase_now_forbidden": 403,
   "outsider.is_member": 409,
   "outsider.is_place": 409,
   "listing.not_found": 404,

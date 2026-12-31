@@ -25,6 +25,7 @@ import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { frontRoutes } from "./front-routes.js";
 import { frontDoorHostOf } from "./host.js";
 import { createMakings } from "./makings.js";
+import { operatesThrough } from "./operating.js";
 import { operatorPorts } from "./operator-ports.js";
 import {
   openWorkspacesPlugins,
@@ -264,6 +265,7 @@ async function serveUntil(
     shared: { web, previewThread, over: stop.over },
     plugins: plugins?.of,
     nameElsewhere: (row) => workspaceNameOf(control, row, systemClock.now),
+    operates: operatesThrough(control, logger),
     signIn: (workspace) => ({
       ...door.signInFor(workspace),
       // Written beside the sign-in, which waits for nothing of it: what is missed is written by

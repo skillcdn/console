@@ -339,6 +339,8 @@ export const en = {
       "A manager must be another active person, and not one of this person's own team.",
     "person.last_admin": "The workspace needs at least one administrator.",
     "person.still_in": "They are still in. Deactivate them first, then erase.",
+    "person.erase_now_forbidden":
+      "Only an administrator who also runs the whole console can erase at once. Erase them with the wait instead.",
     "outsider.is_member": "That account is a member's. Erase the member instead.",
     "outsider.is_place": "That ID is a conversation's. Give the account ID of whoever wrote.",
     "person.manager_required":
@@ -1593,7 +1595,11 @@ export const en = {
         name: "Then erased",
         says: ({ erasureDays }: KeptFigures) =>
           `${erasureDays} days after an administrator sets it. Until then it can be canceled.`,
-        atOnce: "An administrator can also begin at once.",
+        /** Who may have it begin without the wait: an administrator, and in a workspace among several one who also runs the whole console. */
+        atOnce: {
+          alone: "An administrator can also begin at once.",
+          operated: "Only an administrator who also runs the whole console can begin at once.",
+        },
       },
       lists: {
         goes: {

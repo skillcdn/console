@@ -13278,7 +13278,7 @@ const person: Command = async (args, io) => {
     // Nothing brings an erased member back (ADR-0352): the flag is asked for every time.
     if (!on(values, "for-good")) {
       throw misuse(
-        `Erasing is for good: in ${ERASURE_WAIT_DAYS} days, or at once with --now, what says who the member was goes, and what they wrote stays under a member with no name. Say so: ${lineToRun("console person erase <member> --for-good")}`,
+        `Erasing is for good: in ${ERASURE_WAIT_DAYS} days, or at once with --now for an administrator who also operates the console, what says who the member was goes, and what they wrote stays under a member with no name. Say so: ${lineToRun("console person erase <member> --for-good")}`,
       );
     }
     const session = await open(io, values);

@@ -182,6 +182,8 @@ describe("configuring, as the person", () => {
     expect(bodies()).toEqual([{}, { now: true }]);
     // At once is no less for good: the flag that says so is asked for with it.
     await refuses("person erase bob --now", "console person erase <member> --for-good");
+    // Before it is asked for, the command says who may have it at once.
+    await refuses("person erase bob", "for an administrator who also operates the console");
     expect((await cli("people")).out()).toContain("deactivated, to be erased on 2031-07-03");
     const kept = await cli("person erase bob --call-off");
     expect(calls.filter((call) => call.key === callOff)).toHaveLength(1);
@@ -190,6 +192,28 @@ describe("configuring, as the person", () => {
     await refuses("person erase bob --call-off --for-good", "goes with nothing else");
     await refuses("person erase --writer slack:U0GUEST99 --for-good --now", "--writer removes at");
     await refuses("person erase --writer slack:U0GUEST99 --call-off", "--writer removes at");
+  });
+
+  it("says how else a member is erased where one at once is not the administrator's (ADR-0406)", async () => {
+    const { cli } = fakeConsole({
+      "GET /api/v1/people?login=bob": peopleOf({
+        ...BOB,
+        status: "deactivated",
+        deactivatedAt: WHEN,
+      }),
+      [`POST /api/v1/people/${BOB.id}/erase`]: refusalOf(
+        403,
+        "person.erase_now_forbidden",
+        "Only an administrator of this workspace who also operates the whole console has a member erased at once",
+      ),
+    });
+    const refused = await cli("person erase bob --for-good --now", { exit: EXIT.failed });
+    expect(refused.err()).toContain("person.erase_now_forbidden");
+    expect(refused.err()).toContain("operates the whole console");
+    expect(refused.err()).toContain(
+      "With the seven days: console person erase <member> --for-good\n",
+    );
+    expect(refused.out()).toBe("");
   });
 
   it("says that letting a login in again called an erasure off (ADR-0406)", async () => {

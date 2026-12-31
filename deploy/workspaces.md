@@ -352,7 +352,11 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_SECONDS`, and one cut off is half made, as an interrupted word leaves it: its sessions at the database server end with the process.
 - **Changing** a workspace: what it is called, which its administrators change too; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
   A change is made to what the page showed, and refused where a colleague changed that meanwhile; the page then reads it again.
+  An operator who is to do something in a workspace that only its administrators do names themselves so, which is on the record as any other.
   Of its own limits the page changes those of projects, people, agent accounts, files and plugins, and names the others it has, which `admin workspace limits` changes.
+- **Erasing a member at once**, without the seven days in which it can be called off, is done in the workspace, on its People page or with `console person erase <member> --for-good --now`, by an administrator of it who operates the deployment too ([Erasing a member](../docs/specs/rest/erasing-a-member.md)).
+  An operator who does not administer it names themselves an administrator first, as above, and takes the role back in the workspace afterwards.
+  They sign in to it with the account they sign in to these pages with, and have done so here once.
 - **Suspending** a workspace, **closing** it and serving it again do what `admin workspace suspend`, `close` and `resume` do.
   Closing asks for the short name typed again; one press opens it again, with everything as it was.
   Each is of the workspace the page showed, as it stood there: where it was closed or served again meanwhile, nothing changes and the page says so.

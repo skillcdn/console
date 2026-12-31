@@ -1,14 +1,17 @@
 import type { ClientPolicy } from "@skillcdn/console/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
+import { erasesWithoutWaiting } from "../auth/policy.js";
 import { type Database, tookTooLong } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
+import type { PersonRecord } from "../db/queries/people.js";
 import type { NameElsewhere, WorkspaceRecord } from "../db/queries/workspaces.js";
 import { MemberOutError, ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
+import type { OperatesDeployment } from "../ports/operators.js";
 import type { PackConnector } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
@@ -53,6 +56,11 @@ export interface AppDependencies {
   readonly workspace: () => Promise<WorkspaceRecord>;
   /** The workspace's name where a deployment of several keeps it, in the control database: changed there too. */
   readonly nameElsewhere?: NameElsewhere | undefined;
+  /**
+   * Whether an account operates the deployment this workspace is one of several of (ADR-0367).
+   * Left out, the console is one workspace's, and its administrators are who runs it.
+   */
+  readonly operates?: OperatesDeployment | undefined;
   /** Signing in and what stands on it. Left out, nobody signs in and every request is nobody's. */
   readonly auth: AppAuth | undefined;
   /** How who is in is read, where a directory is named for it (ADR-0242). Left out, none is offered. */
@@ -200,11 +208,16 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
       organization: auth.organization,
     });
   }
+  // Who has a member's erasure begin at once (ADR-0406): whoever runs the whole console, and
+  // administers this workspace.
+  const erasesAtOnce = (person: PersonRecord): Promise<boolean> =>
+    erasesWithoutWaiting(person, dependencies.operates);
   registerAuth(app, {
     auth,
     access,
     workspace,
     nameElsewhere: dependencies.nameElsewhere,
+    erasesAtOnce,
     skills,
     database,
     clock,
@@ -222,6 +235,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     feed,
     quotas: dependencies.quotas,
     erasingMs: dependencies.erasingMs,
+    erasesAtOnce,
     pictures: dependencies.pictures,
     blobs,
     room: dependencies.room,

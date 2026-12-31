@@ -62,6 +62,7 @@ import { PluginSqlService } from "../plugins/sql.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { IdentityProvider } from "../ports/identity-provider.js";
+import type { OperatesDeployment } from "../ports/operators.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
@@ -173,6 +174,11 @@ export interface ApiPorts {
    * this workspace alone. Left out, the name is this database's own.
    */
   readonly nameElsewhere?: NameElsewhere | undefined;
+  /**
+   * Whether an account operates the deployment this workspace is one of several of (ADR-0367).
+   * Left out, the console is one workspace's, and its administrators are who runs it.
+   */
+  readonly operates?: OperatesDeployment | undefined;
   /** False for a role the contract gives no name to: it calls its workspace by none, ever. */
   readonly renames?: false | undefined;
   /** How many bytes of pictures from elsewhere are kept in memory. Left out, a console's own share. */
@@ -436,6 +442,7 @@ export function createApi(
     database,
     workspace,
     nameElsewhere: ports.nameElsewhere,
+    operates: ports.operates,
     auth,
     readings,
     feed,
@@ -599,6 +606,11 @@ export interface ApiUnitShared {
    * this workspace alone. Left out, the name is this database's own.
    */
   readonly nameElsewhere?: NameElsewhere | undefined;
+  /**
+   * Whether an account operates the deployment this workspace is one of several of (ADR-0367).
+   * Left out, the console is one workspace's, and its administrators are who runs it.
+   */
+  readonly operates?: OperatesDeployment | undefined;
   /** False for a role the contract gives no name to: it calls its workspace by none, ever. */
   readonly renames?: false | undefined;
   /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */
@@ -742,6 +754,7 @@ async function wireApiUnit(
     signInElsewhere,
     suspended: shared.suspended,
     nameElsewhere: shared.nameElsewhere,
+    operates: shared.operates,
     renames: shared.renames,
     pictureCacheBytes: shared.pictureCacheBytes,
   });

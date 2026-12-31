@@ -134,6 +134,11 @@ export interface UnitsOptions {
    * no other's, since the workspace is no argument of it.
    */
   readonly nameElsewhere?: ((row: WorkspaceRow) => ApiUnitShared["nameElsewhere"]) | undefined;
+  /**
+   * Whether an account operates the deployment, which every unit asks alike. Left out, nobody
+   * does: a unit is one workspace of several, and never takes its administrators for operators.
+   */
+  readonly operates?: ApiUnitShared["operates"];
   /** Builds a unit; `buildApiUnit` where left out. */
   readonly build?: typeof buildApiUnit | undefined;
   /**
@@ -369,6 +374,7 @@ export function createUnits(options: UnitsOptions): Units {
         // one signs in whoever it has written down, and writes nothing else.
         suspended: row.state === "suspended",
         nameElsewhere: options.nameElsewhere?.(row),
+        operates: options.operates ?? (() => Promise.resolve(false)),
         pictureCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         previewCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         plugins: options.plugins?.(row),

@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import type { PersonRecord } from "../db/queries/people.js";
 import { decisions, notifications } from "../db/schema.js";
+import type { OperatesDeployment, SignInAccount } from "../ports/operators.js";
 import {
   type AccessSettings,
   aboveInLine,
@@ -18,6 +19,7 @@ import {
   decisionReachableBy,
   decisionTheirs,
   decisionWaitsFor,
+  erasesWithoutWaiting,
   keepsPack,
   listedInPrivateProject,
   mayWorkIn,
@@ -88,6 +90,32 @@ describe("the policy", () => {
     expect(administers(member)).toBe(false);
     expect(configuresWorkspace(admin)).toBe(true);
     expect(configuresWorkspace(member)).toBe(false);
+  });
+
+  it("has an erasure begin at once for whoever runs the whole console and administers the workspace", async () => {
+    const asked: SignInAccount[] = [];
+    const operates =
+      (answer: boolean): OperatesDeployment =>
+      (account) => {
+        asked.push(account);
+        return Promise.resolve(answer);
+      };
+    // A console of one workspace is run by its administrators, whoever they are.
+    expect(await erasesWithoutWaiting(admin, undefined)).toBe(true);
+    expect(await erasesWithoutWaiting({ ...admin, kind: "agent" }, undefined)).toBe(true);
+    expect(await erasesWithoutWaiting(member, undefined)).toBe(false);
+    // Among several it is said of the account they sign in with, a person's or an agent account's.
+    const account = { ...admin, host: "google", hostAccountId: "1234" } as const;
+    expect(await erasesWithoutWaiting(account, operates(true))).toBe(true);
+    expect(await erasesWithoutWaiting({ ...account, kind: "agent" }, operates(true))).toBe(true);
+    expect(await erasesWithoutWaiting(account, operates(false))).toBe(false);
+    expect(asked).toEqual(Array(3).fill({ provider: "google", accountId: "1234" }));
+    // Nobody is asked about who does not administer, or is known by no account.
+    expect(await erasesWithoutWaiting(member, operates(true))).toBe(false);
+    expect(await erasesWithoutWaiting({ ...admin, hostAccountId: undefined }, operates(true))).toBe(
+      false,
+    );
+    expect(asked).toHaveLength(3);
   });
 
   it("is what a route asks for a role: none compares one itself", () => {

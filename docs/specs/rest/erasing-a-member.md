@@ -19,6 +19,11 @@ It reads `{ "now"? }`.
   Asked again, it stays on the day it was.
   It writes `person.erasure_asked` with `login`, `personId` and `until`, which the feed answers to whoever administers alone, as it does `person.erasure_called_off`.
 - `{ "now": true }` begins at once, whether or not they waited.
+  It is for whoever runs the whole console, since nobody is left the time to call it off: in a console of one workspace its administrators, and in a deployment of several an administrator of the workspace who operates the deployment too ([ADR-0367](../../adr/workspaces.md)).
+  Any other administrator is answered `person.erase_now_forbidden` (403), and asks for it with the seven days.
+  `GET /api/v1/me` says `erasesAtOnce` to whoever may.
+  An operator is known by the account they sign in with, at the same provider, once they signed in at the operator's pages; a login alone makes none.
+  Where the control database does not answer within a second, nobody is one.
 
 On its day the worker begins it by itself, within minutes, as whoever asked for it, though they may have left by then.
 None is begun in a workspace that is suspended or closed: its time stands still, and served again it has the days that were left ([ADR-0407](../../adr/workspace.md)).

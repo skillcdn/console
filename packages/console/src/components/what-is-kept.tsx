@@ -209,7 +209,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
             removal.leaving,
             {
               name: removal.erased.name,
-              says: `${removal.erased.says(KEPT_FIGURES)} ${removal.erased.atOnce}`,
+              says: `${removal.erased.says(KEPT_FIGURES)} ${several ? removal.erased.atOnce.operated : removal.erased.atOnce.alone}`,
             },
           ]}
         />

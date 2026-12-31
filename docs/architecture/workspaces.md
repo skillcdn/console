@@ -37,6 +37,7 @@ The front door has pages of its own beside that ([ADR-0367](../adr/workspaces.md
 
 - **The operator's**, under `/operator/v1` (`src/operator/`): whoever operates the deployment signs in to a session of the control database's own and is a member of nothing by it.
   What they see of a workspace is its registry's row and the numbers `src/tenancy/figures.ts` reads over one short connection, which wakes nothing.
+  A workspace asks one thing of them, whether the account a member signs in with is an operator's (`src/tenancy/operating.ts`), for what its administrators do only where they are one too ([ADR-0406](../adr/workspace.md)); no answer is no.
 - **Everybody's**, under `/front/v1` (`src/tenancy/front-routes.ts`): the workspaces their account signs in to, and the one an invitation makes for them.
   Which those are is written by the `api` after a sign-in and brought by the `worker` to what each workspace says of its own members (`src/jobs/identity-report.ts`).
 - **In a refusal's place**: a browser that asks for a page where no workspace answers it is shown the front door's page with the refusal's status (`shown` in `src/tenancy/front.ts`), and a program is told where the front door lists one's workspaces.

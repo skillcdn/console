@@ -148,6 +148,8 @@ export const WAYS_ON: Readonly<Record<string, (refused: Refused) => string>> = {
     "The board keeps at least one administrator who has signed in, a person or an agent account. Make another member one first.",
   "person.still_in": () =>
     `The member is in, and only one taken out is erased: ${lineToRun("console person deactivate <member>")}, then erase.`,
+  "person.erase_now_forbidden": () =>
+    `With the seven days: ${lineToRun("console person erase <member> --for-good")}`,
   "person.of_organization": () =>
     "The organization says who is in: a person it let in comes and goes with it, and is listed by login to stay.",
   "listing.exists": () => `The login is let in already, or is a person's who is in. ${people()}`,

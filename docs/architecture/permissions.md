@@ -19,6 +19,7 @@
   A domain or an organization taken out of the configuration takes its people with it.
   A member who is out is erased by an administrator, for good ([ADR-0352](../adr/workspace.md)): what says who they were goes, an agent account's secrets and transcript with it, and what they wrote stays under a row with no name;
   never oneself, and by an agent account never whoever is above it in the reporting line as it stands, and the same account signing in again is a new member ([specs/rest/erasing-a-member.md](../specs/rest/erasing-a-member.md)).
+  It begins seven days after it was asked for, and at once only for whoever runs the whole console ([ADR-0406](../adr/workspace.md)): in a workspace of several, an administrator who operates the deployment too.
   Someone outside the workspace who wrote to an agent account at a messenger has no row: what the console keeps of them an administrator removes by the id that messenger gives them, never from the asker's own record ([ADR-0354](../adr/messenger.md)).
   The directory keeps a work email per person, the address Google vouched for at sign-in or one an administrator wrote, read by an administrator, the person and a plugin consented to read it, and by nobody from the feed ([ADR-0069](../adr/workspace.md)).
 - A token is what an agent, a script or a console of a person's own acts as that person with:

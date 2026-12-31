@@ -17,6 +17,7 @@ import {
   projectMembers,
   projects,
 } from "../db/schema.js";
+import type { OperatesDeployment } from "../ports/operators.js";
 
 // Who may see whom, and what (ADR-0035). Every decision about people and projects is made here
 // and nowhere else: a query takes its condition from this module and applies it in SQL, so that
@@ -532,6 +533,27 @@ export function decisionAnswerableBy(person: PersonRecord): SQL {
 /** Whether `person` configures the workspace: its settings, its categories, who is in and what they are. */
 export function configuresWorkspace(person: PersonRecord): boolean {
   return administers(person);
+}
+
+/**
+ * Whether `person` has a member's erasure begin at once, without the seven days in which any
+ * administrator calls it off (ADR-0406): whoever runs the whole console, and administers this
+ * workspace. A console of one workspace is run by its administrators. In a workspace of several
+ * `operates` says it of the account the person signs in with, at its provider; one who is known
+ * by no account there, as an agent account made with no login, is nobody it can say it of.
+ */
+export async function erasesWithoutWaiting(
+  person: PersonRecord,
+  operates: OperatesDeployment | undefined,
+): Promise<boolean> {
+  if (!configuresWorkspace(person)) {
+    return false;
+  }
+  return (
+    operates === undefined ||
+    (person.hostAccountId !== undefined &&
+      (await operates({ provider: person.host, accountId: person.hostAccountId })))
+  );
 }
 
 /**

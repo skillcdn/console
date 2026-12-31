@@ -271,6 +271,8 @@ export const ko: Messages = {
     "person.invalid_manager": "본인, 본인의 팀원, 비활성화된 사람은 매니저로 지정할 수 없습니다.",
     "person.last_admin": "관리자가 한 명은 있어야 합니다.",
     "person.still_in": "아직 활성 상태입니다. 먼저 비활성화한 뒤 삭제하세요.",
+    "person.erase_now_forbidden":
+      "바로 삭제하는 것은 콘솔 운영자이면서 이 워크스페이스의 관리자인 사람만 할 수 있습니다. 며칠 뒤에 지워지는 삭제를 이용하세요.",
     "outsider.is_member": "구성원의 계정입니다. 구성원을 삭제하세요.",
     "outsider.is_place": "대화의 ID입니다. 메시지를 쓴 계정의 ID를 입력하세요.",
     "person.manager_required":
@@ -1426,7 +1428,11 @@ export const ko: Messages = {
         name: "그다음 삭제",
         says: ({ erasureDays }) =>
           `관리자가 정하고 ${erasureDays}일 뒤에 지웁니다. 그 전에는 취소할 수 있습니다.`,
-        atOnce: "관리자가 바로 지울 수도 있습니다.",
+        atOnce: {
+          alone: "관리자가 바로 지울 수도 있습니다.",
+          operated:
+            "바로 지우는 것은 콘솔 운영자이면서 이 워크스페이스의 관리자인 사람만 할 수 있습니다.",
+        },
       },
       lists: {
         goes: {

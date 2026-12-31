@@ -2,6 +2,7 @@ import type { ProviderKey } from "@skillcdn/console/api";
 import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { writeOperatorAct } from "./audit.js";
 import { type ControlDatabase, controlAs, controlDrizzleOf } from "./client.js";
+import type { ControlIdentity } from "./identities.js";
 import { operatorSessions, operators } from "./schema.js";
 
 // Who operates the deployment through its own pages (ADR-0367), and where they are signed in.
@@ -89,6 +90,28 @@ export async function listOperators(
     login: row.login,
     lastSignedInAt: row.lastSignedInAt,
   }));
+}
+
+/**
+ * Whether a grant that stands is bound to this account. One whose operator never signed in to
+ * the deployment's pages is bound to none, and is nobody's here: its login alone would say who.
+ */
+export async function isOperatorAccount(
+  control: ControlDatabase,
+  identity: ControlIdentity,
+): Promise<boolean> {
+  const [bound] = await controlDrizzleOf(control)
+    .select({ id: operators.id })
+    .from(operators)
+    .where(
+      and(
+        eq(operators.provider, identity.provider),
+        eq(operators.accountId, identity.accountId),
+        standing,
+      ),
+    )
+    .limit(1);
+  return bound !== undefined;
 }
 
 /**

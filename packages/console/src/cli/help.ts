@@ -301,7 +301,7 @@ const PERSON_ERASED: PageHelp = {
     "Their name, login, address, picture, sign-ins, tokens, connections, notifications and settings go; of an agent account its secrets, what it was told and sent, its machines and its conversation records too. What they wrote stays, under a removed member, and so do words that name them in a text. It keeps nobody out: the same login may sign in again as somebody new; an agent account's handle stays taken.",
   ].join("\n\n"),
   options: [
-    "--now: begins at once.",
+    "--now: begins at once, for an administrator who also operates the whole console.",
     "--writer: somebody outside the workspace who wrote to an agent account, by the account a wake names (slack:U0123ABCD): what the console keeps of them goes, not what the messenger or the agent's product does. Broken off, or where it names something it did not reach, run it again.",
   ],
 };

@@ -29,6 +29,7 @@ import type { Logger } from "../logger.js";
 import { workspaceResolver } from "../roles/api.js";
 import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
+import { operatesThrough } from "./operating.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
@@ -173,6 +174,8 @@ export async function startWorkspacesRunner(
     // the accounts it runs may give theirs another.
     shared: { over, renames: false },
     nameElsewhere: (row) => workspaceNameOf(control, row, () => clock.now()),
+    // An agent account that runs here asks its own API in this process, and is answered as anywhere.
+    operates: operatesThrough(control, logger),
     ...overrides.units,
   });
 

@@ -99,6 +99,18 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(kept.removal.erased.name).toContain(people.erase);
   });
 
+  it("says who may have a removal begin at once: an administrator, and among several workspaces one who runs them all", () => {
+    for (const pack of PACKS) {
+      const { atOnce } = pack.messages.kept.removal.erased;
+      const alone = textOf(drawnIn(pack, <WhatIsKept />));
+      expect(alone).toContain(atOnce.alone);
+      expect(alone).not.toContain(atOnce.operated);
+      const several = textOf(drawnIn(pack, <WhatIsKept operated />));
+      expect(several).toContain(atOnce.operated);
+      expect(several).not.toContain(atOnce.alone);
+    }
+  });
+
   it("puts what goes, what stays and what it cannot reach side by side, for a member and for someone outside", () => {
     for (const pack of PACKS) {
       const { removal, outside } = pack.messages.kept;

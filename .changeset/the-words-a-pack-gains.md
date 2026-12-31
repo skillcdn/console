@@ -8,11 +8,11 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 
 **Gained**
 
-- At the top: `kept` (whole, 70), `notices` (whole, 111), `prose` (whole, 1)
+- At the top: `kept` (whole, 58), `notices` (whole, 111), `prose` (whole, 1)
 - `agents`: `place` (whole, 16)
 - `agents.accounts`: `hosting` (whole, 8), `noLogin`
 - `agents.accounts.form`: `place` (whole, 7), `nextCloud`
-- `agents.page`: `cloud` (whole, 125), `move` (whole, 28)
+- `agents.page`: `cloud` (whole, 125), `move` (whole, 30)
 - `agents.page.live`: `toolCalls` (whole, 2), `hidden`
 - `agents.page.live.working`: `queued`
 - `agents.page.live.lines`: `conversation_elsewhere`, `turn_waits`, `turn_goes_on`, `turn_goes_on_unseen`, `call_interrupted`, `pictures_refused`, `model_kept`, `session_kept`, `session_not_used`, `turn_unheard`, `report_cut`, `report_elsewhere`, `settings_changed`, `outcome_unknown`, `outcome_unknown_own`
@@ -34,7 +34,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `board`: `connect` (whole, 3)
 - `common`: `removeSecretAsk`, `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `administratorsWaiting`, `fields` (whole, 15), `notShown` (whole, 4), `press` (whole, 2), `uncover`, `cover`
 - `decisions`: `cost` (whole, 2)
-- `errors`: `connect.agent_account_only`, `decision.changed_meanwhile`, `decision.for_supervisors`, `decision.not_yours_to_relay`, `person.still_in`, `outsider.is_member`, `outsider.is_place`, `agent.too_many_writers`, `agent.setting_own`, `agent.setting_supervised`, `agent.settings_changed`, `agent.settings_too_large`, `agent.no_hosting`, `agent.no_move`, `agent.sign_in_not_begun`, `agent.sign_in_not_linked`, `agent.sign_in_unread`,
+- `errors`: `connect.agent_account_only`, `decision.changed_meanwhile`, `decision.for_supervisors`, `decision.not_yours_to_relay`, `person.still_in`, `person.erase_now_forbidden`, `outsider.is_member`, `outsider.is_place`, `agent.too_many_writers`, `agent.setting_own`, `agent.setting_supervised`, `agent.settings_changed`, `agent.settings_too_large`, `agent.no_hosting`, `agent.no_move`, `agent.sign_in_not_begun`, `agent.sign_in_not_linked`, `agent.sign_in_unread`,
   `agent.environment_not_found`, `agent.too_many_environments`, `secret.in_words`, `agent.too_many_reports`, `wake.comes_again`, `agent.login_taken`, `agent.has_login`, `agent.no_login`, `request.limited`, `request.too_slow`, `invitation.label_invalid`, `invitation.label_taken`, `invitation.name_invalid`, `invitation.no_address`, `invitation.no_room`, `invitation.not_now`, `invitation.not_open`,
   `invitation.too_many`, `invitation.unknown`, `visitor.required`, `operator.required`, `sign_in.expired`, `workspace.administrator_refused`, `workspace.another_under_way`, `workspace.being_opened`, `workspace.bound_invalid`, `workspace.changed_meanwhile`, `workspace.closed`, `workspace.end_of_nothing`, `workspace.end_past`, `workspace.host_front`, `workspace.host_invalid`, `workspace.host_needed`, `workspace.host_taken`,
   `workspace.login_git_host_only`, `workspace.login_google_only`, `workspace.login_invalid`, `workspace.not_made`, `workspace.not_served`, `workspace.set_unknown`, `workspace.slug_invalid`, `workspace.slug_taken`, `workspace.suspended`, `workspace.too_many_agents`, `workspace.too_many_bytes`, `workspace.too_many_people`,

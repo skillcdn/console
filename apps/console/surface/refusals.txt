@@ -95,6 +95,7 @@ note.too_many 409
 outsider.is_member 409
 outsider.is_place 409
 person.email_taken 409
+person.erase_now_forbidden 403
 person.invalid_manager 409
 person.last_admin 409
 person.manager_required 409

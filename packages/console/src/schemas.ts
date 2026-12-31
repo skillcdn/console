@@ -1136,6 +1136,11 @@ export const restMeSchema = z.object({
    * have none (ADR-0348). Left out for nobody, and by a console that does not keep it.
    */
   agentLineClosed: z.optional(z.boolean()),
+  /**
+   * Whether the person may have a member's erasure begin at once, without its seven days
+   * (ADR-0406): an administrator who runs the whole console. Left out for whoever may not.
+   */
+  erasesAtOnce: z.optional(z.boolean()),
   signIn: z.array(restProviderSchema),
   /**
    * The console's version and the range of command versions it takes, as npm spells one
