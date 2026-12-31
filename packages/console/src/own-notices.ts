@@ -96,13 +96,14 @@ function feedSays(
     return undefined;
   }
   const { event } = pack.feed;
+  const { reasons } = pack.agents.page.state;
   const who = `@${said.account ?? ""}`;
   if (said.what === "stopped") {
-    return { who, said: event.agentStopped(undefined) };
+    // That it was meant: a carrier shows it where the page is not at hand.
+    return { who, said: `${event.agentStopped(undefined)}: ${reasons.stop}` };
   }
   if (said.what === "was_cut") {
-    const { was_cut: why } = pack.agents.page.state.reasons;
-    return { who, said: `${event.agentRunning(undefined)}: ${why}` };
+    return { who, said: `${event.agentRunning(undefined)}: ${reasons.was_cut}` };
   }
   if (!said.what.startsWith(MOVE)) {
     return undefined;

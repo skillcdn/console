@@ -969,7 +969,7 @@ export interface PluginHookNotice {
   /** Which notice (`NOTICE_KEYS`; a later console may add one), and of which thing: the two are the same when it is over. */
   readonly key: string;
   readonly item: string;
-  /** `stands` until it is mended, `over` once it is, or `news`, which is said once. */
+  /** `stands` until it is mended, `over` once it is, or `news`, which is said once: it ends nothing that stands, and no `over` is its end. */
   readonly state: string;
   /** `warning`, `todo` or `info`; always `info` for what is `over`, whatever it was while it stood. */
   readonly tone: string;

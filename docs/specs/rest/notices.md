@@ -85,7 +85,7 @@ An agent account is sent it [as a signal](../runner/the-boards-wakes.md), and a 
 ### What the feed tells of an agent account
 
 An account that was stopped, runs again or moves is no notice of the console's own: the feed's `agent.state_changed` and `agent.move_changed` ([agent-accounts.md](agent-accounts.md)) tell it under the bell, and it stands on nobody's front page.
-A plugin that carries notifications is handed these whole too, in the same form, with `key` `account`, the account's id as `item` and the sentence the bell has for it:
+A plugin that carries notifications is handed these whole too, in the same form, with `key` `account`, the account's id as `item` and the words the bell has for it; of a stop, that it stopped and that a supervisor stopped it, and who that was is the event's actor:
 
 | Event | Of | `state` | `tone` | `page` |
 |---|---|---|---|---|

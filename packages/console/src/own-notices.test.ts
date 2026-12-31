@@ -206,8 +206,8 @@ describe("what an event of an agent account tells, as a notice", () => {
       "a stop",
       stands("stopped", "stop"),
       ["stands", "warning", "/agents/mira"],
-      ["An agent account was stopped", "@mira stopped."],
-      ["에이전트 계정이 정지되었습니다", "@mira가 정지했습니다."],
+      ["An agent account was stopped", "@mira stopped: a supervisor stopped it."],
+      ["에이전트 계정이 정지되었습니다", "@mira가 정지했습니다: 감독자가 멈췄습니다."],
     ],
     [
       "that it runs again",
@@ -324,7 +324,9 @@ describe("what an event of an agent account tells, as a notice", () => {
       actor: null,
       data: { personId: MIRA, login: "acme-mira", state: "stopped" },
     });
-    expect(bare && noticeWords(bare, en, day)?.says).toBe("@acme-mira stopped.");
+    expect(bare && noticeWords(bare, en, day)?.says).toBe(
+      "@acme-mira stopped: a supervisor stopped it.",
+    );
   });
 });
 

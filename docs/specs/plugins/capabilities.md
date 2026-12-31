@@ -50,6 +50,7 @@ Some capabilities need more than their row:
   `{ key, item, state, tone, name, description, action, page }`, the last four what it is called, its sentence with every value filled in, the word of the way to it, each by language, and that way, a path of the console's address or `null`.
   `tone` is `warning`, `todo` or `info`, and always `info` for what is over, so that a carrier that colours by it says a good thing in no colour of a bad one.
   `state` is `stands`, `over` once it is mended, or `news`; `key` and `item` together are the same for what stands and for its end, so that a carrier may write the second over the first.
+  `news` is said once and stands by itself, whatever its `key` and `item`: it ends nothing that stands, and no `over` is its end, as where an account that is stopped needs a hand before it moves.
   A moment in a sentence is in the workspace's time zone, or in UTC and said so.
   `console:agent.state_changed` and `console:agent.move_changed`, which `people:read:all` has a plugin hear, carry `data.notice` the same way: that an account was stopped, runs again or moved, and that it needs a hand first ([which](../rest/notices.md#what-the-feed-tells-of-an-agent-account)).
   It is for those `told` names and for nobody where that is empty, and one of these events that tells nothing has none.

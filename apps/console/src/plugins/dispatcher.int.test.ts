@@ -1187,7 +1187,10 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
       item: of.personId,
       state: "stands",
       page: "/agents/mira",
-      description: { en: "@mira stopped.", ko: "@mira가 정지했습니다." },
+      description: {
+        en: "@mira stopped: a supervisor stopped it.",
+        ko: "@mira가 정지했습니다: 감독자가 멈췄습니다.",
+      },
     });
     // What broke of it is told by the console's own notice.
     expect(notices[1]).toBeUndefined();
