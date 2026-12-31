@@ -182,6 +182,7 @@ A plugin that asks `storage:sql` has a schema in the workspace's database and a 
 `admin workspace check` reads such a user back with the rest, and it goes with the workspace.
 A workspace whose database is kept at another server has no `storage:sql`.
 `migrate` upgrades the plugins of each workspace after its schema: `plugin upgrades applied` with the workspace's `slug` is an error where a plugin was left behind its code, which holds up neither the rollout nor another workspace, and the last line sums them up (`pluginUpgrades`).
+A plugin a workspace has on and this image does not take is a warning of its own there, `an enabled plugin will not run after this`, with the workspace's `slug`.
 
 ## The words of `admin workspace`
 

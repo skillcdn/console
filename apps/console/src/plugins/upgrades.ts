@@ -52,6 +52,19 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
     }
     const plugin = discovery.plugins.find((candidate) => candidate.key === install.key);
     if (plugin === undefined) {
+      // Said here and by nobody else before the roles start: this image does not take it, a
+      // version made for another console say, and the workspace goes on without it.
+      const unread = discovery.failed.find((candidate) => candidate.key === install.key);
+      logger.warn(
+        {
+          plugin: install.key,
+          version: unread?.version,
+          problems: unread?.problems.map(({ words }) => words) ?? [
+            "its package is not in this image",
+          ],
+        },
+        "an enabled plugin will not run after this",
+      );
       continue;
     }
     if (install.consent.includes("storage:sql") && options.sql !== undefined) {

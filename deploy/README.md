@@ -207,6 +207,7 @@ ENV PLUGINS_DIR=/app/plugins
   An upgrade reaches through `ctx` what a job reaches, so the role is given the environment the `api` is given, the bucket's variables above all (`S3_*`): an upgrade that reads a file of the plugin's records finds it only in the store the `api` wrote it to.
   The board's name it does not use: it leaves the workspace's name as it is.
   After an image with a new version of a plugin, look at the role's last line, `plugin upgrades applied`, for `failed: 0`, and at `console plugins`, which says of a plugin whose records are behind its code that they are, with the data versions: such a plugin is loaded all the same, and `plugin.failed` in the feed says why its upgrade stopped.
+  A line `an enabled plugin will not run after this` before it names one this image does not take, with why: a version made for this console goes into the image, or the workspace is served without the plugin.
   What a plugin can never do, whatever it asks, is [docs/specs/plugins/security-and-limits.md](../docs/specs/plugins/security-and-limits.md), "Security model".
 - **`storage:sql`.**
   A plugin that keeps a schema of its own gets one, and a login role, made by the console when an administrator enables it: the user of `DATABASE_URL` must hold `CREATEROLE` (`ALTER ROLE console CREATEROLE;` by the database's owner;

@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
@@ -10,7 +13,12 @@ import { events, pluginInstalls, workspaces } from "../db/schema.js";
 import type { Invoker } from "../plugins/registry.js";
 import { apiOf } from "../testing/api.js";
 import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
-import { HOST_ENTRY, hostEnvironment, LEDGER_PLUGIN_DIR } from "../testing/plugins.js";
+import {
+  HOST_ENTRY,
+  hostEnvironment,
+  LEDGER_PLUGIN_DIR,
+  writePluginsDir,
+} from "../testing/plugins.js";
 import { runMigrate } from "./migrate.js";
 
 // The migrate role with a plugin in the image (docs/specs/plugins/host-and-lifecycle.md,
@@ -189,6 +197,47 @@ describe("the migrate role, with a plugin in the image", () => {
       steps: 0,
       failed: 0,
     });
+  }, 120_000);
+
+  it("warns before its last line of an enabled plugin this image does not take, or does not have, and ends well", async () => {
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    const warned = async (dir: string) => {
+      const lines = await migrate({ PLUGINS_DIR: dir });
+      const at = lines.findIndex(
+        (line) => line.msg === "an enabled plugin will not run after this",
+      );
+      expect(lines.slice(at).map((line) => line.msg)).toEqual([
+        "an enabled plugin will not run after this",
+        "plugin upgrades applied",
+      ]);
+      return lines[at];
+    };
+    try {
+      const other = await writePluginsDir(join(root, "other"), [
+        { name: "console-plugin-ledger", dir: LEDGER_PLUGIN_DIR },
+      ]);
+      const manifest = join(other, "node_modules/console-plugin-ledger/console-plugin.json");
+      const read = JSON.parse(await readFile(manifest, "utf8")) as object;
+      await writeFile(manifest, JSON.stringify({ ...read, console: "<0.1.0" }));
+      expect(await warned(other)).toMatchObject({
+        level: 40,
+        plugin: "ledger",
+        version: "0.3.0",
+        problems: [expect.stringMatching(/^the plugin is built for a console <0\.1\.0; /)],
+      });
+      expect(await warned(await writePluginsDir(join(root, "none"), []))).toMatchObject({
+        level: 40,
+        plugin: "ledger",
+        problems: ["its package is not in this image"],
+      });
+      // The install is as it was: with an image that takes it, it runs again.
+      expect(await install()).toEqual({ version: "0.3.0", dataVersion: 3 });
+      expect((await migrate()).map((line) => line.msg)).not.toContain(
+        "an enabled plugin will not run after this",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   }, 120_000);
 
   it("leaves the board's name as it is, the role being configured with none", async () => {
