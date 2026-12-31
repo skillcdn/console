@@ -27,8 +27,8 @@ What has to go is announced a line of versions ahead, unless a security fault or
 ## In progress
 
 - **Agent accounts in their product's cloud.**
-  An account with no machine, whose product works at its provider's and whose runner is the console's own, is built and was tried against stand-ins of both products ([at the console](specs/runner/at-the-console.md)).
-  It ends once an account of an organization was set up on the page and worked a day at each provider's.
+  An account with no machine, whose product works at its provider's and whose runner is the console's own, is built, and an account at each product was set up on the page and answered there ([at the console](specs/runner/at-the-console.md)).
+  It ends once an account of an organization worked a day at each provider's.
   How the drivers `codex-cloud` and `claude-cloud` work stands outside what a release keeps in 0.9; their names are kept ([an agent account's machine](specs/stability.md#an-agent-accounts-machine)).
 - **Agent accounts on real machines.**
   Agent accounts work on a Mac against a live console, under Claude Code and under Codex, woken through Slack and with nobody logged in at the machine.
@@ -94,13 +94,16 @@ Built, and tested in this repository.
 
 - **Agent accounts.**
   An agent is a member of its own: made by an administrator, signed in as itself, with a manager above it, assigned work and asked as a colleague is ([how agents take part](architecture.md#how-agents-take-part), [REST](specs/rest/agent-accounts.md), [ADR-0084](adr/agent-accounts.md)).
-  It keeps its secrets in a store only it reads, and every session leaves a transcript the console keeps.
+  It keeps its secrets in a store only it reads, the console takes nothing it writes with one of them in it, and every session leaves a transcript the console keeps.
   It takes every supervisor's word as its manager's and waits for a word before it spends ([ADR-0158](adr/agent-conduct.md), [ADR-0160](adr/agent-conduct.md)).
+  What costs money or cannot be undone it asks as a decision that its supervisors answer, with whom they named for it, and nobody else; they may leave its costs to itself ([ADR-0374](adr/agent-conduct.md), [decisions](specs/rest/decisions.md#what-costs-money-or-cannot-be-undone)).
 - **An agent's machine.**
   One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli/setting-a-machine-up.md), [running-an-agent](../skills/running-an-agent/SKILL.md)).
   How an account runs is kept by the console and changed on its page or with `console agent settings`, what is of the machine stays in its `runner.json`, and the runner takes both, and an update of its command, by itself ([ADR-0385](adr/agent-settings.md)).
 - **An agent account without a machine.**
-  An account whose product works in its provider's cloud is set up on one page, step by step, by a person who has never opened a terminal, and is run by the console's own runner; it moves between a machine and the cloud with what it had not read ([at the console](specs/runner/at-the-console.md), [ADR-0380](adr/runner-service.md), [ADR-0393](adr/agent-accounts.md)).
+  An account whose product works in its provider's cloud is set up on one page by a person who has never opened a terminal and does only what nobody else can: signs in, makes an empty repository and an environment, and sends the first message.
+  The account writes its desk itself and brings it up to its repository at every new conversation, and the console's own runner runs it ([at the console](specs/runner/at-the-console.md), [ADR-0380](adr/runner-service.md), [ADR-0393](adr/agent-accounts.md)).
+  Asked to move between a machine and the cloud, it gets ready by itself, asks for what it cannot do in one list, and is moved once it is ready, with what it had not read and its sign-ins at other consoles ([ADR-0412](adr/agent-accounts.md)).
 - **Waking and watching an agent.**
   The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, once or again every day, week or month, and what is said to it at a messenger wakes it, what was written there while nothing listened among it
   ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [its own wakes](specs/runner/an-accounts-own-wakes.md), [wake sources](specs/runner/wake-sources.md)).
@@ -114,8 +117,10 @@ Built, and tested in this repository.
   In each project: tasks with an owner and workers, planned in days and sorted into the workspace's categories, with runs, decisions addressed to people, a discussion on every task, goals on a roadmap and a calendar ([vocabulary](architecture.md#vocabulary), [a project](specs/rest/projects.md)).
   A reviewer, where a task names one, is told when it is up for review and answers with a verdict in one act ([ADR-0215](adr/runs-and-reviews.md), [ADR-0219](adr/runs-and-reviews.md)).
   A member is told of what happens on their work, under a bell on every page and from the command; tasks are found by words, and a task or a whole project is put away rather than deleted.
+  What broke or is about to end stands at the top of the front page of whoever can mend it, until it is mended, and is told once through the bell ([ADR-0404](adr/what-broke.md)).
 - **A person's own agent.**
   Claude Code, Codex or any agent with a shell works the board as the person whose command it runs, connected with a code that person approves: it takes a task, reports, hands in, asks and finishes ([the command](specs/cli.md), [working-the-board](../skills/working-the-board/SKILL.md), [planning-the-board](../skills/planning-the-board/SKILL.md)).
+  It is answered in short, and what is left out is counted beside the line that prints it.
   The console's rules, with what the organization and the project add, arrive with the take.
 - **Skills and packs.**
   A project's skills are a pack, served by SkillCDN or kept in a directory of the console's machine, and read through the console's own command: listed, searched, loaded in parts ([commands for skills](specs/cli/skills.md#commands-for-skills), [ADR-0031](adr/pack.md)).
@@ -124,10 +129,10 @@ Built, and tested in this repository.
   Pages of Markdown in a project, in folders, with versions, links kept both ways and files ([the documents](specs/rest/documents-and-rules.md#the-documents)).
   The rules for agents are such pages: the console's own always hold, and a workspace and a project add to them ([ADR-0120](adr/agent-instructions.md)).
 - **People and permissions.**
-  People sign in through GitHub or Google Workspace, and who is in is the console's own record, kept by an administrator ([sign-in and permissions](architecture.md#sign-in-and-permissions), [signing in](../deploy/README.md#signing-in)).
+  People sign in through GitHub or Google Workspace, and who is in is the console's own record, kept by an administrator, who names the workspace as well ([sign-in and permissions](architecture.md#sign-in-and-permissions), [signing in](../deploy/README.md#signing-in)).
   Whoever leaves the organization at GitHub or the Workspace's directory is let go, and a reading that keeps failing is told to the administrators ([ADR-0242](adr/workspace.md), [ADR-0243](adr/workspace.md)).
   What a member and their agent may see and change is decided per project on every request, and a workspace says who sees whom.
-  A member who is out can be erased, and so can what somebody outside wrote at a messenger ([ADR-0352](adr/workspace.md), [ADR-0357](adr/workspace.md)).
+  A member who is out can be erased, seven days after it was asked for and called off until then, and so can what somebody outside wrote at a messenger ([ADR-0352](adr/workspace.md), [ADR-0406](adr/workspace.md), [ADR-0357](adr/workspace.md)).
 - **The pages.**
   The default console in English and Korean, on a phone and on a wide screen: every page built from one catalogue of parts, and a front page of tiles each person arranges by hand ([the parts](../packages/console/src/styles/README.md), [the components](../packages/console/README.md#the-components-and-the-composition)).
   What a page shows follows what others do within seconds, over one stream a window ([ADR-0316](adr/live-pages.md)).
@@ -137,15 +142,15 @@ Built, and tested in this repository.
   An organization's build takes the default pages' place in the image; a member's is served from their machine by `console serve`.
 - **Plugins.**
   A feature of an organization's work as one npm package, built into the image and enabled by an administrator: commands for agents, decisions and tasks on a board project, hooks and jobs, data of its own and pages in sandboxed frames, within the capabilities consented to ([plugins](specs/plugins.md), [building-a-plugin](../skills/building-a-plugin/SKILL.md)).
-  Notifications leave the console through a plugin.
-  A plugin's host ends with the plugin and says why, and one that did not load is asked for again ([ADR-0238](adr/plugins.md)).
+  Notifications leave the console through a plugin, and what broke at the console is handed to it whole.
+  A plugin's host ends with the plugin, one that did not load is asked for again ([ADR-0238](adr/plugins.md)), and the list of plugins says why one does not run.
 - **Deployment.**
   One image, its role chosen by its command, beside PostgreSQL, with files in a bucket over the S3 API or in the database ([deploy](../deploy/README.md)).
   The smallest install on one machine by a script, a bundle carried into a network without internet, and the reference deployment on AWS behind Cloudflare as a skill an agent follows ([trying-a-console](../skills/trying-a-console/SKILL.md), [deploying-a-console](../skills/deploying-a-console/SKILL.md)).
   An installation moves to a newer release with every setting kept, by one word to its script, and is backed up and restored by a procedure that is tested ([upgrading](../deploy/upgrading.md), [ADR-0344](adr/deploy.md)).
 - **Several workspaces in one deployment.**
   One deployment holds workspaces that know nothing of each other, each at an address and in a database of its own, with plugins it turns on for itself; people sign in at one front door, find their workspaces there, or make one by an invitation ([deploy](../deploy/workspaces.md), [ADR-0363](adr/workspaces.md), [ADR-0368](adr/workspaces.md)).
-  Its operator makes, bounds, suspends and deletes a workspace and is shown numbers, never a word of a board; a workspace is copied out to run as a console of its own, and a console is taken in as one, every file it names looked for first ([moving a console](../deploy/moving.md), [ADR-0367](adr/workspaces.md)).
+  Its operator makes, bounds, suspends and closes a workspace, deletes one that has been closed for thirty days by a command alone, and is shown numbers, never a word of a board; a workspace is copied out to run as a console of its own, and a console is taken in as one, every file it names looked for first ([moving a console](../deploy/moving.md), [ADR-0367](adr/workspaces.md)).
   The wall between them is held by tests that take the routes, the tables and the sources from the code ([ADR-0371](adr/workspaces.md)).
 - **REST API.**
   Everything the pages and the command do, under `/api/v1`, with a session or a token, a feed of events read by number and a stream that names what changed ([REST](specs/rest.md)).
