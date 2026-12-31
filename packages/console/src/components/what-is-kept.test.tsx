@@ -170,8 +170,18 @@ describe("the page of what the console keeps (ADR-0347)", () => {
       );
     }
     // What stays does so under the name the console gives whoever was erased.
-    expect(words.removal.lists.stays.note).toContain(ENGLISH.messages.people.removed);
-    expect(KOREAN.messages.kept.removal.lists.stays.note).toContain(KOREAN.messages.people.removed);
+    for (const { messages } of PACKS) {
+      for (const { things } of [
+        messages.kept.removal.lists.stays,
+        messages.people.eraseAsk.stays,
+      ]) {
+        // Their name where somebody else wrote it stays as it was written, and is not shown so.
+        expect(things.map((thing) => thing.includes(messages.people.removed)).indexOf(true)).toBe(
+          0,
+        );
+        expect(things.filter((thing) => thing.includes(messages.people.removed))).toHaveLength(1);
+      }
+    }
   });
 
   it("reads its figures from where the code keeps them, never from the words", () => {

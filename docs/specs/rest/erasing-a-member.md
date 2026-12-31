@@ -21,7 +21,7 @@ It reads `{ "now"? }`.
 - `{ "now": true }` begins at once, whether or not they waited.
   It is for whoever runs the whole console, since nobody is left the time to call it off: in a console of one workspace its administrators, and in a deployment of several an administrator of the workspace who operates the deployment too ([ADR-0367](../../adr/workspaces.md)).
   They have it signed in themselves: in a browser, or with what was let in from their own browser, a token of theirs or an agent account's own command; never with a sign-in somebody else made for an agent account, for an environment or for the console's runner, whoever the account is.
-  Anyone else who asks is answered `person.erase_now_forbidden` (403), and an administrator asks for it with the seven days.
+  An administrator who may not is answered `person.erase_now_forbidden` (403), and asks for it with the seven days.
   `GET /api/v1/me` says `erasesAtOnce` to whoever may.
   An operator is known by the account they sign in with, at the same provider, once they signed in at the operator's pages; a login alone makes none.
   Where the control database does not answer within a second, nobody is one; the erasure asks it anew each time.

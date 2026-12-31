@@ -80,11 +80,8 @@
 
 .sc-kept-fate-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  /* The room of a line with a note, so that the three lists start at one height. */
-  min-height: 1.5rem;
-  gap: 0 var(--sc-space-2);
+  gap: var(--sc-space-2);
 }
 
 .sc-kept-fate-things {

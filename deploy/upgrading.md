@@ -224,7 +224,7 @@ docker compose exec -T postgres psql -U console -d console -c "SELECT id, login,
 
 The first names everyone who was out, and the second who of them the restored board still knows.
 An administrator takes each of those out again on the People page, and erases again whoever was erased ([Erasing a member](../docs/specs/rest/erasing-a-member.md)).
-On the restored board an erasure waits its seven days as any does; `console person erase <member> --for-good --now` begins it at once, for an administrator who runs the whole console: one of several workspaces, for one who [operates the deployment](workspaces.md#the-operators-pages) too.
+On the restored board an erasure waits its seven days as any does; `console person erase <member> --for-good --now` begins it at once, for an administrator, who among several workspaces [operates the deployment](workspaces.md#the-operators-pages) too.
 Whoever waited to be erased when the backup was taken waits there again, by the day their row on the People page says: call off what was called off since.
 Where that day is more than an hour past, the console waits one day more, once, before it begins.
 The backup holds them still, and so does the board put aside of whoever is erased from now on: let go of both when you no longer need them.

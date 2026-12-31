@@ -27,8 +27,6 @@ export interface KeptRow {
 /** What goes, what stays, or what is out of the console's reach, once something is removed. */
 export interface KeptFate {
   readonly name: string;
-  /** What is to be known of all of it, in a few words. */
-  readonly note?: string | undefined;
   readonly things: readonly string[];
 }
 

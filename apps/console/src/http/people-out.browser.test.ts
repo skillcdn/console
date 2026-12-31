@@ -179,4 +179,48 @@ describe("whoever was taken out", () => {
     await page.locator("main :is(button, a):focus").waitFor();
     await page.context().close();
   });
+
+  it("forgets what was asked on a row that somebody else's act changed, and what was asked of whoever is let back", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const { person } = (await sent(page, "POST", "/api/v1/agents", {
+      host: "gh",
+      login: "acme-lou",
+      handle: "lou",
+      name: "Lou",
+    })) as { readonly person: { readonly id: string } };
+    const out = () => sent(page, "PATCH", `/api/v1/people/${person.id}`, { status: "deactivated" });
+    await out();
+    await page.goto(`${console_.origin}/people`);
+    const lou = page
+      .getByRole("region", { name: "Deactivated" })
+      .getByRole("listitem")
+      .filter({ hasText: "Lou" });
+    const focused = (name: string) =>
+      lou.locator("button:focus", { hasText: new RegExp(`^${name}$`) }).waitFor();
+    const erase = lou.getByRole("button", { name: "Erase", exact: true }).first();
+    const form = lou.getByRole("form");
+
+    // Another administrator asks for it while it is asked here: the question goes, and with it
+    // what it was about, so that it is not there again when they call it off.
+    await erase.press("Enter");
+    await form.getByRole("button", { name: "Cancel", exact: true }).focus();
+    await sent(page, "POST", `/api/v1/people/${person.id}/erase`, {});
+    await lou.getByText("Will be erased on").waitFor();
+    await form.waitFor({ state: "detached" });
+    await focused("Erase now");
+    await sent(page, "DELETE", `/api/v1/people/${person.id}/erase`);
+    await erase.waitFor();
+    expect(await form.count()).toBe(0);
+
+    // Let back with the question open, and out again later: nobody asks it of itself.
+    await erase.press("Enter");
+    await form.waitFor();
+    await lou.getByRole("button", { name: "Reactivate" }).press("Enter");
+    await lou.waitFor({ state: "detached" });
+    await page.locator("main :is(button, a):focus").waitFor();
+    await out();
+    await erase.waitFor();
+    expect(await form.count()).toBe(0);
+    await page.context().close();
+  });
 });

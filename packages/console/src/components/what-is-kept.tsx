@@ -142,7 +142,6 @@ export function Fates(props: {
           <div className="sc-kept-fate-head">
             <Icon name={icon} size="sm" />
             <h3 className="sc-subtitle">{list.name}</h3>
-            {list.note !== undefined && <p className="sc-note">{list.note}</p>}
           </div>
           <ul className="sc-divided sc-small sc-kept-fate-things">
             {list.things.map((thing) => (

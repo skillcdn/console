@@ -463,7 +463,8 @@ describe("people", () => {
       expect(asked).toMatch(/What goes.*Name, login.*Sign-ins they linked.*What stays.*Tasks/s);
       expect(asked).not.toContain("transcript");
       // What stays of them that no removal takes: their name in what somebody else wrote.
-      expect(asked).toMatch(/What stays.*Their name where somebody else wrote it/s);
+      expect(asked).toMatch(/What stays.*Their name where somebody else wrote it, as written/s);
+      expect(asked).toMatch(/What stays.*Messages and files they sent to agent accounts/s);
       // A person may be back, as somebody new; of an agent account it is the handle that is spent.
       expect(asked).toContain("Signing in again with the same account makes a new member.");
       expect(asked).not.toContain("handle");

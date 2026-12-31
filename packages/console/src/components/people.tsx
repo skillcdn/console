@@ -343,8 +343,12 @@ export function PeopleList(props: PeopleListProps) {
   const words = useWords();
   const { tag } = useLanguage();
   const people = words.people;
-  /** Whose erasure is asked for on their row, by their id, and whether at once. */
-  const [erasing, setErasing] = useState<{ readonly id: string; readonly now: boolean }>();
+  /** Whose erasure is asked for on their row, by their id, whether at once, and where the row stood. */
+  const [erasing, setErasing] = useState<{
+    readonly id: string;
+    readonly now: boolean;
+    readonly at: number;
+  }>();
   const active = props.people.filter((person) => person.status === "active");
   // People first, then the agent accounts, each under its own heading where there are both.
   const persons = active.filter((person) => person.kind !== "agent");
@@ -367,14 +371,28 @@ export function PeopleList(props: PeopleListProps) {
   // too, and on the page's first control where none is left.
   const rows = useRef<HTMLUListElement>(null);
   const left = useRef<{ readonly id: string; readonly at: number } | undefined>(undefined);
+  const placeOf = (person: RestPerson): number =>
+    deactivated.findIndex((one) => one.id === person.id);
   const leave = (person: RestPerson): void => {
-    left.current = { id: person.id, at: deactivated.findIndex((one) => one.id === person.id) };
+    left.current = { id: person.id, at: placeOf(person) };
   };
   /** What is asked on a row goes, answered or not. */
   const close = (person: RestPerson): void => {
     leave(person);
     setErasing(undefined);
   };
+  /** Whether the form stands on their row: that of an erasure at once where one waits, else the question. */
+  const asks = (person: RestPerson): boolean =>
+    mayErase(person) && erasing?.id === person.id && erasing.now === (person.eraseAt !== undefined);
+  const asked = deactivated.find(asks);
+  // What was asked on a row that another's act changed is forgotten with it, as if it was closed:
+  // else it would open again by itself once the row is as it was.
+  useLayoutEffect(() => {
+    if (erasing !== undefined && asked === undefined) {
+      left.current = { id: erasing.id, at: erasing.at };
+      setErasing(undefined);
+    }
+  });
   useLayoutEffect(() => {
     const from = left.current;
     if (from === undefined || busy) {
@@ -394,7 +412,6 @@ export function PeopleList(props: PeopleListProps) {
     )?.focus();
   });
   // Escape is no answer: what is asked on a row goes, as a dialog would.
-  const asked = deactivated.find((person) => person.id === erasing?.id);
   useEffect(() => {
     if (asked === undefined) {
       return;
@@ -407,9 +424,6 @@ export function PeopleList(props: PeopleListProps) {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   });
-  /** Whether the form stands on their row: that of an erasure at once where one waits, else the question. */
-  const asks = (person: RestPerson): boolean =>
-    erasing?.id === person.id && erasing.now === (person.eraseAt !== undefined);
   const organization = props.organization ?? undefined;
   const byId = new Map(props.people.map((person) => [person.id, person]));
   const accountOf = new Map((props.agents ?? []).map((account) => [account.person.id, account]));
@@ -783,7 +797,10 @@ export function PeopleList(props: PeopleListProps) {
                     <Button
                       size="sm"
                       disabled={busy}
-                      onClick={() => props.onChangeStatus?.(person, "active")}
+                      onClick={() => {
+                        close(person);
+                        props.onChangeStatus?.(person, "active");
+                      }}
                     >
                       {people.reactivate}
                     </Button>
@@ -798,7 +815,11 @@ export function PeopleList(props: PeopleListProps) {
                         setErasing(
                           asks(person)
                             ? undefined
-                            : { id: person.id, now: person.eraseAt !== undefined },
+                            : {
+                                id: person.id,
+                                now: person.eraseAt !== undefined,
+                                at: placeOf(person),
+                              },
                         )
                       }
                     >
@@ -806,7 +827,7 @@ export function PeopleList(props: PeopleListProps) {
                     </Button>
                   )}
                 </span>
-                {mayErase(person) && asks(person) && person.eraseAt === undefined && (
+                {asks(person) && person.eraseAt === undefined && (
                   <ErasingAsked
                     person={person}
                     busy={busy}
@@ -817,7 +838,7 @@ export function PeopleList(props: PeopleListProps) {
                     onCancel={() => close(person)}
                   />
                 )}
-                {mayErase(person) && asks(person) && person.eraseAt !== undefined && (
+                {asks(person) && person.eraseAt !== undefined && (
                   <ErasingNow
                     person={person}
                     busy={busy}

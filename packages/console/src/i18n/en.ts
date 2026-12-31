@@ -340,7 +340,7 @@ export const en = {
     "person.last_admin": "The workspace needs at least one administrator.",
     "person.still_in": "They are still in. Deactivate them first, then erase.",
     "person.erase_now_forbidden":
-      "Only an administrator who runs the whole console can erase at once. Erase them with the wait instead.",
+      "Only an administrator who runs the whole console can erase at once. Asked for by another administrator, it is done after the wait.",
     "outsider.is_member": "That account is a member's. Erase the member instead.",
     "outsider.is_place": "That ID is a conversation's. Give the account ID of whoever wrote.",
     "person.manager_required":
@@ -1615,10 +1615,10 @@ export const en = {
         },
         stays: {
           name: "What stays",
-          note: "under “Removed member”",
           things: [
-            "Tasks, comments, decisions, documents and files of yours",
-            "Your name where somebody else wrote it",
+            "Tasks, comments, decisions, documents and files of yours, under “Removed member”",
+            "Your name where somebody else wrote it, as written",
+            "Messages and files you sent to agent accounts",
             "A name in old activity that may be somebody else's",
           ],
         },
@@ -3473,10 +3473,10 @@ export const en = {
       stays: {
         name: "What stays",
         things: [
-          "Tasks, comments, decisions, documents and files",
-          "Their name where somebody else wrote it",
+          "Tasks, comments, decisions, documents and files, under “Removed member”",
+          "Their name where somebody else wrote it, as written",
+          "Messages and files they sent to agent accounts",
         ],
-        note: "under “Removed member”",
       },
       after: {
         ofPerson: "Signing in again with the same account makes a new member.",

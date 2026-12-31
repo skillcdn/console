@@ -279,7 +279,8 @@ describe("whether an account operates the deployment, as a workspace is answered
         expect(await operates(lea, briefly)).toBe(false);
         return performance.now() - from;
       };
-      expect(await took(true)).toBeLessThan(1_400);
+      // A fifth of a second, with room for a slow machine: less than the act may take, by far.
+      expect(await took(true)).toBeLessThan(900);
       await vi.waitFor(() => expect(silent.came()).toBe(1), WAIT);
       at += 10_000;
       await took(true);
