@@ -12,7 +12,7 @@ import {
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { decisions, people, projects, workspaces } from "../schema.js";
 import { tellPeople } from "./changes.js";
-import { recordEvent } from "./events.js";
+import { recordOwnEvents } from "./events.js";
 
 // Whom a question that waits is addressed to, once who may answer it moves (ADR-0374). What an
 // agent account may not do on its own word is answered by its supervisors and whom they named,
@@ -174,8 +174,9 @@ export async function holdAnswerers(tx: Transaction, workspaceId: string): Promi
  * they are for still can, and where none can they go to whoever would be asked now, who are told
  * as at the asking. Nobody did it but the console, so that whoever made the change is told too
  * where it is them. In a project that is archived nobody answers, and they stay as they are until
- * it is restored. All of them at once, however many wait, with what changed or not at all; the
- * oldest first, as the feed then says them.
+ * it is restored. All of them at once, however many wait, with what changed or not at all, and by no
+ * statement of each one's own, since every answer to one of them waits meanwhile; the oldest first,
+ * as the feed then says them.
  */
 export async function addressAnew(
   tx: Transaction,
@@ -217,6 +218,7 @@ export async function addressAnew(
   /** The questions that go to the same members, which one statement writes. */
   const together = new Map<string, { readonly deciderIds: string[]; readonly of: string[] }>();
   const told = new Set<string>();
+  const addressed: Parameters<typeof recordOwnEvents>[1][number][] = [];
   for (const one of waiting) {
     const answer = answerersOf(one.raisedById);
     const left = one.deciderIds.flatMap((id) => {
@@ -241,11 +243,10 @@ export async function addressAnew(
     const same = together.get(deciderIds.join(" ")) ?? { deciderIds, of: [] };
     same.of.push(one.id);
     together.set(deciderIds.join(" "), same);
-    await recordEvent(tx, {
+    addressed.push({
       workspaceId,
       projectId: one.projectId,
       kind: "decision.addressed",
-      actor: undefined,
       taskId: one.taskId ?? undefined,
       decisionId: one.id,
       runId: one.runId ?? undefined,
@@ -262,6 +263,7 @@ export async function addressAnew(
       told.add(id);
     }
   }
+  await recordOwnEvents(tx, addressed);
   for (const { deciderIds, of } of together.values()) {
     await tx
       .update(decisions)

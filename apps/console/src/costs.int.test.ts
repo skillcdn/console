@@ -18,7 +18,7 @@ import {
   restTaskSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf, type Transaction } from "./db/client.js";
 import { grantAdministrator, revokeAdministrator } from "./db/queries/admins.js";
@@ -956,7 +956,8 @@ describe("what waits as who answers it changes (ADR-0374)", () => {
 
   it("goes on however many wait, and beside the answers that come in meanwhile", async () => {
     const one = await ask();
-    const copies = 300;
+    // More than one statement writes the events of, which writes five hundred.
+    const copies = 600;
     await drizzleOf(h.database).execute(sql`
       insert into decisions
       select (jsonb_populate_record(d, jsonb_build_object('id', gen_random_uuid()))).*
@@ -978,10 +979,38 @@ describe("what waits as who answers it changes (ADR-0374)", () => {
     expect(many).toBeGreaterThan(copies);
     // All of them in the change itself, which leaves nothing to be done after it.
     const { workspaceId } = await place();
+    const written: { inserts: number } = { inserts: 0 };
+    const addressed = eq(events.kind, "decision.addressed");
+    const [before] = await drizzleOf(h.database)
+      .select({ count: count() })
+      .from(events)
+      .where(addressed);
     await whereAnswerersMove(h.database, { workspaceId, now }, async (tx) => {
       await tx.update(people).set({ managerId: ids.bob }).where(eq(people.id, ids.mira));
+      const insert = tx.insert.bind(tx);
+      tx.insert = (table) => {
+        written.inserts += 1;
+        return insert(table);
+      };
     });
     expect([await waitingFor(ids.kim), await waitingFor(ids.bob)]).toEqual([0, many]);
+    // Not a statement each: whoever answers one of them meanwhile waits for all of it.
+    expect(written.inserts).toBeLessThan(10);
+    // Each is said once, the oldest first.
+    const said = await drizzleOf(h.database)
+      .select({ id: events.decisionId })
+      .from(events)
+      .where(addressed)
+      .orderBy(asc(events.id))
+      .offset(before?.count ?? 0);
+    const oldestFirst = await drizzleOf(h.database)
+      .select({ id: decisions.id })
+      .from(decisions)
+      .where(
+        sql`${decisions.deciderIds} = array[${ids.bob}::uuid] and ${decisions.answeredAt} is null and ${decisions.cost} is not null and ${decisions.raisedById} = ${ids.mira}`,
+      )
+      .orderBy(asc(decisions.createdAt), asc(decisions.id));
+    expect(said).toEqual(oldestFirst);
     // Answers and changes at once: each question is answered or goes on, and nothing fails.
     const some = (await waiting(ids.bob)).slice(0, 12);
     const done = await Promise.all([
@@ -990,6 +1019,9 @@ describe("what waits as who answers it changes (ADR-0374)", () => {
     ]);
     expect(new Set(done)).toEqual(new Set([200]));
     expect([await waitingFor(ids.bob), await waitingFor(ids.kim)]).toEqual([0, many - some.length]);
+    // A pass reads a thousand events: what comes after these is told by the next one again.
+    await wakes.sweep();
+    await wakes.sweep();
   });
 
   it("is the account's own where it administers alone and nobody is above it, and not while anybody is", async () => {

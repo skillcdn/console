@@ -160,58 +160,87 @@ async function refuseInArchived(
  * of its own accord goes on whoever enabled it is out or not, since they do nothing by it; and
  * a change of whether its own actor is in was asked about before it was made, and says so.
  */
-export async function recordEvent(
-  tx: Transaction,
-  event: {
-    readonly workspaceId: string;
-    /** The project it happened in; left out for what happened to the workspace itself. */
-    readonly projectId?: string | undefined;
-    readonly kind: EventKind;
-    /** Who did it; nobody for the console itself. */
-    readonly actor: Actor | undefined;
-    readonly taskId?: string | undefined;
-    readonly decisionId?: string | undefined;
-    readonly runId?: string | undefined;
-    readonly documentId?: string | undefined;
-    readonly goalId?: string | undefined;
-    /** The plugin that caused it, by key, where one did. */
-    readonly plugin?: string | undefined;
-    /** Whether the writer asked already that the actor is in, before it changed that itself. */
-    readonly asked?: true | undefined;
-    readonly data: RestEventData;
-    readonly now: Date;
-  },
-): Promise<number> {
+export async function recordEvent(tx: Transaction, event: NewEvent): Promise<number> {
   if (event.actor !== undefined && event.actor.itself !== true && event.asked !== true) {
     await stillIn(tx, event.actor.id);
   }
   await refuseInArchived(tx, event);
-  await holdEventOrder(tx, "console");
-  const [row] = await tx
-    .insert(events)
-    .values({
-      workspaceId: event.workspaceId,
-      projectId: event.projectId ?? null,
-      kind: event.kind,
-      actorId: event.actor?.id ?? null,
-      agent: event.actor?.agent ?? null,
-      taskId: event.taskId ?? null,
-      decisionId: event.decisionId ?? null,
-      runId: event.runId ?? null,
-      documentId: event.documentId ?? null,
-      goalId: event.goalId ?? null,
-      plugin: event.plugin ?? event.actor?.plugin ?? null,
-      via: event.actor?.via ?? null,
-      data: event.data,
-      createdAt: event.now,
-    })
-    .returning({ id: events.id });
-  if (row === undefined) {
+  const id = await append(tx, [event]);
+  if (id === undefined) {
     throw new Error("event insert returned no row");
   }
+  return id;
+}
+
+/** An event as it is written. */
+interface NewEvent {
+  readonly workspaceId: string;
+  /** The project it happened in; left out for what happened to the workspace itself. */
+  readonly projectId?: string | undefined;
+  readonly kind: EventKind;
+  /** Who did it; nobody for the console itself. */
+  readonly actor: Actor | undefined;
+  readonly taskId?: string | undefined;
+  readonly decisionId?: string | undefined;
+  readonly runId?: string | undefined;
+  readonly documentId?: string | undefined;
+  readonly goalId?: string | undefined;
+  /** The plugin that caused it, by key, where one did. */
+  readonly plugin?: string | undefined;
+  /** Whether the writer asked already that the actor is in, before it changed that itself. */
+  readonly asked?: true | undefined;
+  readonly data: RestEventData;
+  readonly now: Date;
+}
+
+/**
+ * The same for many events of one change that the console makes of its own accord, in the order
+ * they are given, by one statement for hundreds of them: whoever waits for a row the change holds,
+ * or writes an event meanwhile, waits for the whole of it and is refused after a few seconds. By
+ * nobody and by no plugin, so that there is nobody to ask about and no project refuses it.
+ */
+export async function recordOwnEvents(
+  tx: Transaction,
+  many: readonly Omit<NewEvent, "actor" | "plugin" | "asked">[],
+): Promise<void> {
+  for (let at = 0; at < many.length; at += EVENTS_AT_ONCE) {
+    await append(
+      tx,
+      many.slice(at, at + EVENTS_AT_ONCE).map((event) => ({ ...event, actor: undefined })),
+    );
+  }
+}
+
+/** How many events one statement writes: a statement takes 65,535 values, and an event is fourteen. */
+const EVENTS_AT_ONCE = 500;
+
+/** For this file only: writes what was asked about, and answers the last one's number. */
+async function append(tx: Transaction, many: readonly NewEvent[]): Promise<number | undefined> {
+  await holdEventOrder(tx, "console");
+  const rows = await tx
+    .insert(events)
+    .values(
+      many.map((event) => ({
+        workspaceId: event.workspaceId,
+        projectId: event.projectId ?? null,
+        kind: event.kind,
+        actorId: event.actor?.id ?? null,
+        agent: event.actor?.agent ?? null,
+        taskId: event.taskId ?? null,
+        decisionId: event.decisionId ?? null,
+        runId: event.runId ?? null,
+        documentId: event.documentId ?? null,
+        goalId: event.goalId ?? null,
+        plugin: event.plugin ?? event.actor?.plugin ?? null,
+        via: event.actor?.via ?? null,
+        data: event.data,
+        createdAt: event.now,
+      })),
+    )
+    .returning({ id: events.id });
   // The payload says nothing: a listener asks for what is after the last number it saw.
   await tx.execute(sql`select pg_notify(${EVENTS_CHANNEL}, '')`);
-  return row.id;
+  return rows.at(-1)?.id;
 }
 
 /**
