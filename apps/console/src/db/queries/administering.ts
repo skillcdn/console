@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people } from "../schema.js";
 
@@ -40,11 +40,15 @@ const administering = (workspaceId: string): SQL | undefined => and(named(worksp
 
 /**
  * A listing whose role waits for a first sign-in: bound to nobody, or to an agent account an
- * administrator made for the login since, which has not signed in yet. Read with `people` joined
- * on the listing's person.
+ * administrator made for the login since, which has not signed in yet and was not given the role
+ * meanwhile: one that was is an administrator already. Read with `people` joined on the
+ * listing's person.
  */
 export const waitingListing = (): SQL | undefined =>
-  or(isNull(listings.personId), and(eq(people.id, listings.personId), isNull(people.lastLoginAt)));
+  or(
+    isNull(listings.personId),
+    and(eq(people.id, listings.personId), isNull(people.lastLoginAt), ne(people.role, "admin")),
+  );
 
 /**
  * Whether taking this administrator away, or out, would leave the workspace without one who can
@@ -107,7 +111,12 @@ export async function administratorsWaiting(
     .from(listings)
     .leftJoin(people, eq(people.id, listings.personId))
     .where(
-      and(eq(listings.workspaceId, workspaceId), eq(listings.role, "admin"), waitingListing()),
+      and(
+        eq(listings.workspaceId, workspaceId),
+        eq(listings.role, "admin"),
+        waitingListing(),
+        not(hasCome()),
+      ),
     );
   return [...new Set([...members, ...logins].map((one) => one.handle ?? one.login))]
     .sort()

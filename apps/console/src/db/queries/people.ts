@@ -393,6 +393,45 @@ export async function findListingFor(
   return row === undefined ? undefined : toListing(row);
 }
 
+/** The grants (ADR-0244) a login is given the role by at its first sign-in: spelled as it and bound to nobody, or bound to its member. */
+const grantsOf = (
+  workspaceId: string,
+  of: {
+    readonly host: ProviderKey;
+    readonly login: string;
+    /** The member's, where there is one. */
+    readonly id: string | undefined;
+  },
+): SQL | undefined =>
+  and(
+    eq(listings.workspaceId, workspaceId),
+    eq(listings.host, of.host),
+    eq(listings.role, "admin"),
+    or(
+      and(isNull(listings.personId), sameLogin(listings.login, of.login)),
+      of.id === undefined ? undefined : eq(listings.personId, of.id),
+    ),
+  );
+
+/**
+ * Takes back the grant that waits for a member's first sign-in, as the role is taken from them:
+ * left where it is, it would make them an administrator again as they sign in. The listing still
+ * lets them in. Answers whether there was one. Under the lock on the workspace's row, as a
+ * sign-in reads it.
+ */
+export async function takeBackGrant(
+  tx: Transaction,
+  workspaceId: string,
+  person: PersonRecord,
+): Promise<boolean> {
+  const taken = await tx
+    .update(listings)
+    .set({ role: null })
+    .where(grantsOf(workspaceId, person))
+    .returning({ id: listings.id });
+  return taken.length > 0;
+}
+
 /**
  * The administrator's role the operator granted a login nobody had signed in with yet
  * (ADR-0244): a listing spelled as the login, bound to nobody, that carries the role. It lets
@@ -412,17 +451,7 @@ async function waitingAdminGrant(
   const [row] = await tx
     .select(listingColumns)
     .from(listings)
-    .where(
-      and(
-        eq(listings.workspaceId, workspaceId),
-        eq(listings.host, host),
-        eq(listings.role, "admin"),
-        or(
-          and(isNull(listings.personId), sameLogin(listings.login, login)),
-          waiting === undefined ? sql`false` : eq(listings.personId, waiting),
-        ),
-      ),
-    )
+    .where(grantsOf(workspaceId, { host, login, id: waiting }))
     .limit(1);
   return row === undefined ? undefined : toListing(row);
 }
@@ -938,8 +967,10 @@ async function keepAdministrator(
 
 /**
  * Says what a person is and tells the board. The board keeps at least one administrator who
- * has been here as themselves (`administering.ts`): the count is taken under the lock on the workspace row, so that two changes at once cannot both
- * take the last one away. A change to what is already so writes nothing.
+ * has been here as themselves (`administering.ts`): the count is taken under the lock on the
+ * workspace row, so that two changes at once cannot both take the last one away. The role taken
+ * away takes a grant with it that waits for the member's first sign-in. A change to what is
+ * already so writes nothing.
  */
 export async function updatePersonRole(
   database: Database,
@@ -954,7 +985,8 @@ export async function updatePersonRole(
   const { workspaceId, actor, personId, role, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     const person = await lockedPerson(tx, workspaceId, personId);
-    if (person.role === role) {
+    const waited = role === "member" && (await takeBackGrant(tx, workspaceId, person));
+    if (person.role === role && !waited) {
       return person;
     }
     // An agent account is made an administrator, and kept as the last one, as a person is

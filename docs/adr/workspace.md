@@ -58,6 +58,7 @@ The administrator's role is on the member's row, kept on the People page by an a
 The first administrator is made by whoever operates the image, with its role `admin`, run as `migrate` is: it grants and takes back the role by login, a person's or an agent account's, never from the last administrator (ADR-0180), and is how an installation whose administrators all left gets one back.
 The feed says of such a grant that whoever runs the console did it, and not the console.
 A grant to a login nobody has signed in with waits as a listing that carries the role, and the first sign-in with it uses it up.
+The role taken from a member who has not signed in yet, by the operator or on the People page, takes a grant that waits with it.
 `ADMINS`, a setting given up, is read once, so that an installation that named administrators keeps them.
 While nobody who has signed in administers, the `api` role says so at every start and goes on.
 Why: a list in the configuration overrides the pages at every sign-in, and a login named there and given up at the provider makes whoever registers it next an administrator; the first has to be made outside the pages, since nobody can sign in to make them.

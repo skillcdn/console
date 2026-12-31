@@ -9,6 +9,7 @@ import {
   type PersonRecord,
   personColumns,
   sameLogin,
+  takeBackGrant,
   toListing,
   toPerson,
 } from "./people.js";
@@ -341,6 +342,7 @@ export async function revokeAdministrator(
         .update(people)
         .set({ role: "member", updatedAt: now })
         .where(eq(people.id, person.id));
+      await takeBackGrant(tx, workspaceId, person);
       await recordEvent(tx, {
         workspaceId,
         kind: "person.role_changed",

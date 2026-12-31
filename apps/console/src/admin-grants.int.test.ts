@@ -2,7 +2,7 @@ import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { anybodyAdministers } from "./db/queries/administering.js";
+import { administratorsWaiting, anybodyAdministers } from "./db/queries/administering.js";
 import {
   grantAdministrator,
   listAdministratorAlone,
@@ -10,9 +10,10 @@ import {
   listFormerAdmins,
   revokeAdministrator,
 } from "./db/queries/admins.js";
+import { beginHosted } from "./db/queries/hosting.js";
 import { createListing, savePerson } from "./db/queries/people.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { events, listings, people, workspaces } from "./db/schema.js";
+import { agentSettings, events, listings, people, workspaces } from "./db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { adminStep } from "./roles/admin.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
@@ -45,6 +46,29 @@ const grant = (login: string) =>
   grantAdministrator(testDatabase.database, { workspaceId, host: "gh", login, now: now() });
 const revoke = (login: string) =>
   revokeAdministrator(testDatabase.database, { workspaceId, host: "gh", login, now: now() });
+const send = (h: Harness, cookie: string, method: string, path: string, body: object) =>
+  h.request(path, {
+    method,
+    headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+/** Makes an agent account of the login, called by what follows its `acme-`; answers its id. */
+const accountOf = async (h: Harness, cookie: string, login: string): Promise<string> => {
+  const handle = login.replace("acme-", "");
+  const made = await send(h, cookie, "POST", REST_ROUTES.agents, {
+    host: "gh",
+    login,
+    handle,
+    name: handle,
+    avatarParts: { set: 1, palette: 3, ground: 0, form: 1, material: 0, accent: 0, vein: 7 },
+  });
+  expect(made.status, login).toBe(201);
+  const [row] = await drizzleOf(testDatabase.database)
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.workspaceId, workspaceId), eq(people.login, login)));
+  return row?.id ?? "";
+};
 
 beforeAll(async () => {
   testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
@@ -198,22 +222,7 @@ describe("a grant an agent account took over (ADR-0244)", () => {
     const h = await harness({ listed: [] });
     expect(await grant("acme-juno")).toBe("listed");
     // An administrator makes an agent account of the login: its listing is the account's now.
-    const made = await h.request(REST_ROUTES.agents, {
-      method: "POST",
-      headers: {
-        cookie: await h.signIn("alice"),
-        origin: SIGN_IN_URL,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        host: "gh",
-        login: "acme-juno",
-        handle: "juno",
-        name: "Juno",
-        avatarParts: { set: 1, palette: 3, ground: 0, form: 1, material: 0, accent: 0, vein: 7 },
-      }),
-    });
-    expect(made.status).toBe(201);
+    await accountOf(h, await h.signIn("alice"), "acme-juno");
     expect((await listAdministrators(testDatabase.database, workspaceId)).waiting).toContainEqual({
       host: "gh",
       login: "acme-juno",
@@ -283,6 +292,91 @@ describe("a grant an agent account took over (ADR-0244)", () => {
     expect(await revoke("acme-juno")).toBe("revoked");
     expect(await revoke("alice")).toBe("last");
   });
+
+  it("is named once where the account came without a sign-in: as who administers, once it does", async () => {
+    const { database } = testDatabase;
+    const h = await harness({ listed: [] });
+    const alice = await h.signIn("alice");
+    expect(await grant("acme-otis")).toBe("listed");
+    const otis = await accountOf(h, alice, "acme-otis");
+    expect(await administratorsWaiting(database, workspaceId)).toEqual(["otis"]);
+    // The console runs it: it is here from then on, and nobody will ever sign in as it.
+    await drizzleOf(database)
+      .insert(agentSettings)
+      .values({ personId: otis, settings: { runs: "hosted", driver: "codex-cloud" } })
+      .onConflictDoUpdate({
+        target: agentSettings.personId,
+        set: { settings: { runs: "hosted", driver: "codex-cloud" } },
+      });
+    await beginHosted(database, {
+      personId: otis,
+      instance: otis,
+      now: now(),
+      tokenHash: "of-its-run",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect(await administratorsWaiting(database, workspaceId)).toEqual([]);
+    const role = async (id: string, role: string) =>
+      (await send(h, alice, "PATCH", `${REST_ROUTES.people}/${id}`, { role })).status;
+    expect(await role(otis, "admin")).toBe(200);
+    expect(await role(await idOf(h, alice), "member")).toBe(200);
+    // It is the last who administers, and not one who never came.
+    expect(await revoke("acme-otis")).toBe("last");
+    expect(await administratorsWaiting(database, workspaceId)).toEqual([]);
+    const { people: administers, waiting } = await listAdministrators(database, workspaceId);
+    expect(administers.map(({ login, came }) => [login, came])).toEqual([["acme-otis", true]]);
+    expect(waiting).toEqual([]);
+    expect(await grant("alice")).toBe("granted");
+    expect(await revoke("acme-otis")).toBe("revoked");
+  });
+
+  it.each([
+    ["acme-wren", "by the operator"],
+    ["acme-pax", "on the People page"],
+    ["acme-nell", "on the People page, of an account that was given no role yet"],
+  ])(
+    "gives %s nothing back at its first sign-in once the role is taken away %s",
+    async (login, how) => {
+      const h = await harness({ listed: [] });
+      const alice = await h.signIn("alice");
+      expect(await grant(login)).toBe("listed");
+      const id = await accountOf(h, alice, login);
+      const role = async (role: string) =>
+        (await send(h, alice, "PATCH", `${REST_ROUTES.people}/${id}`, { role })).status;
+      if (login !== "acme-nell") {
+        expect(await role("admin")).toBe(200);
+      }
+      const told = async () =>
+        (
+          await drizzleOf(testDatabase.database)
+            .select({ data: events.data })
+            .from(events)
+            .where(and(eq(events.workspaceId, workspaceId), eq(events.kind, "person.role_changed")))
+        ).filter(({ data }) => data.login === login && data.role === "member").length;
+      if (how === "by the operator") {
+        expect(await revoke(login)).toBe("revoked");
+      } else {
+        expect(await role("member")).toBe(200);
+        // What is so already is written and told no second time.
+        expect(await role("member")).toBe(200);
+      }
+      expect(await told()).toBe(1);
+      expect((await listAdministrators(testDatabase.database, workspaceId)).waiting).toEqual([]);
+      expect(await revoke(login)).toBe("none");
+      await savePerson(testDatabase.database, {
+        workspaceId,
+        host: "gh",
+        account: { hostAccountId: `of-${login}`, login, name: undefined, avatarUrl: undefined },
+        source: "listed",
+        now: now(),
+      });
+      const [came] = await drizzleOf(testDatabase.database)
+        .select({ role: people.role, lastLoginAt: people.lastLoginAt })
+        .from(people)
+        .where(eq(people.id, id));
+      expect(came).toEqual({ role: "member", lastLoginAt: expect.any(Date) });
+    },
+  );
 });
 
 describe("a login two members carry (ADR-0244)", () => {

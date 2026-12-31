@@ -72,6 +72,7 @@ The board keeps at least one administrator in who has signed in, a person or an 
 One who is named and never signed in is no other, and the refusal names them as `waiting`, by handle or login, five at most; an account that signs in nowhere itself counts from its first run at the console, or the first that is asked at an environment made for it, and goes on counting when that ends.
 Taking someone back in where the workspace holds as many of their kind as its deployment lets it is `workspace.too_many_people` or `workspace.too_many_agents` (`409`, [ADR-0365](../../adr/workspaces.md)); nothing else of the patch is refused by a bound.
 A change of role writes `person.role_changed` with `login` and `role`.
+`role: "member"` also takes back a grant of the operator's that waits for the member's first sign-in ([ADR-0244](../../adr/workspace.md)), which would make them an administrator again.
 `managerId` names whom the person reports to: another active person of the workspace who does not report to them, directly or through others, so that the line never loops, or `null` for nobody (`person.invalid_manager` otherwise);
 it writes `person.manager_changed` with `login` and `manager`, the manager's login or `null`, which reaches the hooks of a plugin that reads the directory as every people event does ([specs/plugins/capabilities.md](../plugins/capabilities.md)).
 `email` writes the person's work email, lowercase and one per workspace (`person.email_taken`), or `null` for none ([ADR-0069](../../adr/workspace.md));
