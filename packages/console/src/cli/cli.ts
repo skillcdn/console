@@ -6368,7 +6368,7 @@ const docs: Command = async (args, io) => {
       : page !== undefined
         ? `${page.path} is a page and no folder: ${lineToRun(`console doc ${page.path}`)}`
         : none && folder !== undefined && folder !== ""
-          ? `Nothing is at ${folder}, no folder and no page. ${lineToRun("console docs")} lists what there is.`
+          ? `Nothing is at ${folder}, ${on(values, "archived") ? "no folder and no page" : `unless it was put away: ${lineToRun(`console docs ${folder} --archived`)}`}. ${lineToRun("console docs")} lists what there is.`
           : formatDocuments(found),
   );
   return EXIT.ok;

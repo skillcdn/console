@@ -187,6 +187,7 @@ describe("the console command", () => {
         },
         [`GET ${IN}/docs?folder=guides%2Fonboarding`]: empty("guides/onboarding"),
         [`GET ${IN}/docs?folder=plans`]: empty("plans"),
+        [`GET ${IN}/docs?folder=plans&archived=true`]: empty("plans"),
         [`GET ${IN}/docs/guides%2Fonboarding`]: { body: page },
         [`GET ${IN}/docs/guides`]: refusalOf(404, "document.not_found", "Not found."),
         [`GET ${IN}/docs/plans`]: refusalOf(404, "document.not_found", "Not found."),
@@ -195,6 +196,9 @@ describe("the console command", () => {
         "guides/onboarding is a page and no folder: console doc guides/onboarding\n",
       );
       expect((await cli("docs plans")).out()).toBe(
+        "Nothing is at plans, unless it was put away: console docs plans --archived. console docs lists what there is.\n",
+      );
+      expect((await cli("docs plans --archived")).out()).toBe(
         "Nothing is at plans, no folder and no page. console docs lists what there is.\n",
       );
       await refuses(

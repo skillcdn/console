@@ -15,7 +15,7 @@ An agent writes down what it learned where the next agent will read it, and refe
 
 | Command | Asks the console | Says |
 |---|---|---|
-| `docs [<folder>] [--archived]`, `docs --search "<words>" [--archived]` | `GET .../docs?folder=` or `?q=` | the folders and the pages of a folder, or the pages found by words: one line per page. A search is of every page of the project, and every bare word typed is of it: no folder narrows it ([ADR-0179](../../adr/pack.md)). One that finds nothing says the words it looked for, `No pages: none holds every word of "<words>"`, so that a folder typed beside them is seen to be one of them |
+| `docs [<folder>] [--archived]`, `docs --search "<words>" [--archived]` | `GET .../docs?folder=` or `?q=` | the folders and the pages of a folder, or the pages found by words: one line per page. A search is of every page of the project, and every bare word typed is of it: no folder narrows it ([ADR-0179](../../adr/pack.md)). One that finds nothing says the words it looked for, `No pages: none holds every word of "<words>"`, so that a folder typed beside them is seen to be one of them. |
 | `doc <path> [--version <n>\|--versions]` | `GET .../docs/<path>`, `.../versions`, `.../versions/<n>` | the page in full: its body, what it refers to, what refers to it, its files; or its versions; or one as it was |
 | `doc write <path> [--title <title>] --body <markdown>\|--file <path> [--base <version>]` | `GET .../docs/<path>` for the title when none is said, then `PUT .../docs/<path>` | the path, the title and the version written, what the page refers to, and the page's address on a line `page: <address>`, as a task's; the title is shown above the body, on the page and by `doc`, so the body does not begin with it |
 | `doc attach <path> <file> [--label <words>]` | `POST .../docs/<path>/files`, as a form | how many files the page carries; a picture attached is shown where the page's body names it as `![words](its name)` |
@@ -41,4 +41,5 @@ Some commands need more than their row:
   A part that adds nothing is not printed, and the first line does not name it; where nothing is added at all, it says that the console's rules stand alone.
   What is added stands first because it is short and is what differs between projects; where the parts differ the earlier holds, as the line says.
   `--json` carries the rules as the console answered them, and `mark`.
+- `docs <folder>`: a path with nothing at it is answered with the line that lists what was put away there, and with `--archived` as nothing at all.
 - `rules write --body <markdown>|--file <path>|-|none [--workspace] [--base <version>]`: or, with `none`, that what was added is put away; for an owner of the project, or an administrator for the organization's.
