@@ -71,6 +71,7 @@ The one word serves both, since the same members answer both.
 - **What it says**: `cost` is `for`, the line, and, while it waits and to a member who reads it, `mayAnswer`, whether they answer it.
   On its answer, `supervisor` is what it is on any: a member named for the account's costs is no supervisor of it, and the wake and the command say of them that this was theirs to answer.
 - **An answer given elsewhere**, at a messenger say, the account that asked writes down with `by`, the id of whose it is: somebody who answers it, in the project or not, since a supervisor's word counts where it is given.
+  A supervisor who leaves this one question to a colleague makes that colleague's word their own: `by` is the supervisor, and the `note` says whose word it was.
   The answer is theirs then, `by`, with the account's name as its `agent`, and the `decision.answered` event carries `personId` and `login` of whose it was.
   The console has the account's word alone for whose it was, so that member is told, under the kind `agent`, wherever the decision is and whatever project they turned off; nobody else it was for is.
   `by` of a decision with no `cost`, or from anyone but the account that asked, is `decision.not_yours_to_relay` (`403`).

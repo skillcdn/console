@@ -18,13 +18,21 @@ import {
 } from "../agent-move.js";
 import {
   AGENT_SETTING_KEYS,
+  type AgentSettingKey,
   type AgentSettings,
-  COSTS_ITSELF,
-  changedSettings,
+  isLaidOnWhatStands,
+  isSettingPath,
+  maySetSetting,
+  membersSaid,
   type RestAgentSettings,
   restAgentSettingsInputSchema,
+  type SettingSaid,
+  type SupervisedChange,
+  settingSaidOf,
+  settingsLaid,
   settingsSaid,
-  settingWith,
+  supervisedChanges,
+  withMemberIds,
 } from "../agent-settings.js";
 import { avatarScanlines, MAX_AVATAR_PIXELS, pngFile } from "../avatar.js";
 import {
@@ -87,6 +95,7 @@ import { checkRecords, RECORDS_DIR, RECORDS_INDEX_FILE, type RecordsFiles } from
 import {
   agentApprovalHref,
   agentHref,
+  agentSettingsHref,
   decisionHref,
   docHref,
   myDecisionHref,
@@ -9838,28 +9847,13 @@ const agentSettingsUsage = (): string =>
 const settingWord = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).join(", ") : String(value);
 
-/** What the members `costs` names are called, by id, as the command takes them: asked only where it names any. */
-async function costMembersOf(
-  session: Session,
-  { settings: { costs } }: RestAgentSettings,
-): Promise<ReadonlyMap<string, string>> {
-  if (!Array.isArray(costs)) {
-    return new Map();
-  }
-  const { items } = await session.client.people();
-  return new Map(items.map((person) => [person.id, calledOf(person)]));
-}
-
 /**
  * The settings a line a word, each under the path that changes it, and the keys left at their
  * default in one line; then what is not read of them, and that no runner took its desk's file
  * into them yet, where either is so: what stands above is then not all the account runs by.
- * `called` are the members its `costs` names, by id, of those its reader sees.
+ * The members `costs` names are said by what the command takes one by, whoever reads it.
  */
-export function formatSettings(
-  kept: RestAgentSettings,
-  called: ReadonlyMap<string, string> = new Map(),
-): string {
+export function formatSettings(kept: RestAgentSettings): string {
   const lines: string[] = [];
   const under = (path: string, value: unknown): void => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -9875,7 +9869,12 @@ export function formatSettings(
     if (kept.settings[key] === undefined) {
       left.push(key);
     } else if (key === "costs" && Array.isArray(kept.settings.costs)) {
-      const names = kept.settings.costs.map((id) => called.get(id) ?? "a member not shown to you");
+      const names = kept.settings.costs.map((id) => {
+        const member = kept.costMembers.find((one) => one.id === id);
+        return member === undefined
+          ? id
+          : `${calledOf(member)}${member.answers ? "" : " (answers nothing now: left, or reports to it)"}`;
+      });
       lines.push(`costs: ${names.join(", ")}, beside its supervisors`);
     } else {
       under(key, kept.settings[key]);
@@ -9897,24 +9896,72 @@ export function formatSettings(
   ].join("\n");
 }
 
-/** What a word of `--set` may mean for its key, the likeliest first: a list for `wake`, what reads as JSON, and the word itself. */
-function settingValues(path: string, word: string): readonly unknown[] {
-  const values: unknown[] = [];
-  if (path === "wake") {
-    values.push(
-      word
-        .split(",")
-        .map((name) => name.trim())
-        .filter((name) => name.length > 0),
-    );
+/**
+ * A change with the members it names by their ids: by a login or a handle as everywhere, a login
+ * first for a bare word (`personOf`), or by an id as it is. Those `costs` names already are found
+ * among them too, since whoever takes one off may see them by no other rule.
+ */
+async function withMembers(
+  session: Session,
+  said: readonly SettingSaid[],
+  { costMembers }: RestAgentSettings,
+): Promise<readonly SettingSaid[]> {
+  const ids = new Map<string, string>();
+  for (const word of said.flatMap(membersSaid)) {
+    const { name, handleOnly } = nameGiven(word);
+    const spelled = name.toLowerCase();
+    const byLogin = costMembers.find((one) => !handleOnly && one.login.toLowerCase() === spelled);
+    const byHandle = costMembers.find((one) => one.handle === spelled);
+    const id = ID.test(word)
+      ? word
+      : byLogin !== undefined
+        ? byLogin.id
+        : byHandle === undefined
+          ? await personIdOf(session, word)
+          : ((handleOnly ? undefined : await session.client.findPerson(name)) ?? byHandle).id;
+    if (typeof id === "string") {
+      ids.set(word, id);
+    }
   }
-  try {
-    values.push(JSON.parse(word));
-  } catch {
-    // No JSON: a name, taken as it is written.
+  return said.map((one) => withMemberIds(one, (named) => ids.get(named) ?? named));
+}
+
+/** The key a word of the settings is of. */
+const keyOf = ({ path }: Pick<SettingSaid, "path">): string => path.split(".")[0] ?? path;
+
+/** Whether a word is the account's supervisors' to say, and not its own. */
+const isSupervised = (one: SettingSaid): boolean =>
+  !maySetSetting("account", keyOf(one) as AgentSettingKey);
+
+/**
+ * What the account itself is answered where it changes what its supervisors alone may (ADR-0418):
+ * the address of its own page with the change filled in, which a supervisor saves there. The
+ * console keeps nothing of it, and the page says what it asks and nothing of who asked. What
+ * comes to nothing else than holds (`changes`) is asked of nobody. `me` is asked only on this
+ * refusal.
+ */
+async function askedOfSupervisors(
+  session: Session,
+  said: readonly SettingSaid[],
+  changes: readonly SupervisedChange[],
+): Promise<CliExit | undefined> {
+  const handle = (await answeredOrNothing(session.client.me()))?.person?.handle;
+  if (typeof handle !== "string") {
+    return undefined;
   }
-  values.push(word);
-  return values;
+  const theirs = said.filter(isSupervised);
+  const open = theirs.filter((one) => changes.some((change) => keyOf(change) === keyOf(one)));
+  const own = said.filter((one) => !theirs.includes(one));
+  const again =
+    own.length === 0
+      ? ""
+      : ` What is yours of it, ${own.map((one) => one.path).join(", ")}, say again by itself.`;
+  const keys = (words: readonly SettingSaid[]) => [...new Set(words.map(keyOf))].join(", ");
+  return failed(
+    open.length === 0
+      ? `Nothing was changed. A supervisor's to say, and so already: ${keys(theirs)}.${again}`
+      : `Nothing was changed. A supervisor's to say: ${keys(open)}. Send one of yours this address, whoever asked you: it opens your settings with the change filled in, and saving it there makes it.${again}\n${session.url}${agentSettingsHref(handle, open)}`,
+  );
 }
 
 // An agent account's settings (ADR-0385): what the console keeps of how the account runs,
@@ -9931,49 +9978,33 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   }
   const given = positionals[0] ?? "me";
   // What is put back goes before what is set: a key put back and set in one line begins anew.
-  const said: { readonly path: string; value: string | undefined }[] = [
+  const typed: readonly SettingSaid[] = [
     ...texts(values, "default").map((word) => ({ path: word.trim(), value: undefined })),
     ...texts(values, "set").map((word) => {
-      const at = word.indexOf("=");
-      const path = at === -1 ? "" : word.slice(0, at).trim();
-      const value = at === -1 ? "" : word.slice(at + 1).trim();
-      if (path.length === 0 || value.length === 0) {
+      const said = settingSaidOf(word);
+      const [path = "", ...value] = word.split("=");
+      if (said === undefined && (path.trim() === "" || value.join("=").trim() === "")) {
         throw misuse(
           `Not a setting: ${word}. Say the key and what it is to be, as --set driver=codex or --set gather.every=30; put one back with --default <key>.`,
         );
       }
-      return { path, value };
+      return said ?? { path: path.trim(), value: value.join("=") };
     }),
   ];
-  for (const one of said) {
-    if (settingWith({}, one.path, 0) === undefined) {
+  for (const one of typed) {
+    if (!isSettingPath(one.path)) {
       throw misuse(`No setting is called ${one.path}. ${agentSettingsUsage()}`);
     }
   }
   const session = await openAbout(io, values, given);
   const handle = await accountOf(session, given);
-  const kept = await session.client.agentSettings(handle);
-  if (said.length === 0) {
-    const called = await costMembersOf(session, kept);
-    answer(io, session, kept, () => formatSettings(kept, called));
+  let kept = await session.client.agentSettings(handle);
+  if (typed.length === 0) {
+    answer(io, session, kept, () => formatSettings(kept));
     return EXIT.ok;
   }
   // Members are said as everywhere, by a login or a handle, and kept by what never changes.
-  for (const one of said) {
-    if (one.path === "costs" && one.value !== undefined && one.value !== COSTS_ITSELF) {
-      const ids = new Set<string>();
-      for (const word of one.value.split(",").map((part) => part.trim())) {
-        const id = word.length === 0 ? undefined : await personIdOf(session, word);
-        if (typeof id !== "string") {
-          throw misuse(
-            `costs does not take ${one.value}: say members with commas between, as kim,@lee, or ${COSTS_ITSELF}; --default costs leaves it to the account's supervisors.`,
-          );
-        }
-        ids.add(id);
-      }
-      one.value = JSON.stringify([...ids]);
-    }
-  }
+  const said = await withMembers(session, typed, kept);
   // One word under a key is sent as the whole key, made of what was read of it: where some of
   // it was not, that would be written over without a word. The key said whole is.
   const whole = new Set<string>();
@@ -9988,49 +10019,49 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
       );
     }
   }
-  // Each word is put into the whole of its key, one after the other, and read by the schema
-  // before anything is sent: what does not read is said with the key and why.
-  let next = kept.settings;
-  const change: Record<string, unknown> = {};
-  for (const one of said) {
-    let taken: ReturnType<typeof settingWith>;
-    // Read as what it looks like first, and then as text: what the first reading lacked is why.
-    let problem: string | undefined;
-    for (const value of one.value === undefined
-      ? [undefined]
-      : settingValues(one.path, one.value)) {
-      const put = settingWith(next, one.path, value);
-      if (put === undefined) {
-        continue;
-      }
-      const parsed = restAgentSettingsInputSchema.safeParse({
-        settings: { [put.key]: put.whole },
-      });
-      if (parsed.success) {
-        taken = put;
-        break;
-      }
-      problem ??= parsed.error.issues[0]?.message;
-    }
-    if (taken === undefined) {
+  // One put on a list, or taken off, is laid on what stands: where somebody else changed the
+  // settings since they were read, they are read again and it is laid on that.
+  let answered: RestAgentSettings;
+  for (let tries = 1; ; tries += 1) {
+    const laid = settingsLaid(kept, said);
+    if ("refused" in laid) {
+      // As it was typed, and not by the ids it was sent as.
+      const { path, value } = typed[said.indexOf(laid.refused)] ?? laid.refused;
       throw misuse(
-        `${one.path} does not take ${one.value ?? "that"}: ${problem ?? "it does not read"}. console help agent settings says what each key takes.`,
+        `${path} does not take ${value ?? "that"}: ${laid.why}. console help agent settings says what each key takes.`,
       );
     }
-    change[taken.key] = taken.whole;
-    next = changedSettings(next, { [taken.key]: taken.whole }).settings;
+    try {
+      answered = await session.client.setAgentSettings(handle, {
+        settings: laid.change,
+        revision: kept.revision,
+      });
+      break;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "agent.setting_supervised") {
+        const changes = supervisedChanges(kept.settings, laid.settings);
+        if (changes.length === 0 && said.every(isSupervised)) {
+          answered = kept;
+          break;
+        }
+        throw (await askedOfSupervisors(session, said, changes)) ?? error;
+      }
+      if (
+        !(error instanceof ApiError && error.code === "agent.settings_changed") ||
+        tries === 3 ||
+        !said.every(isLaidOnWhatStands)
+      ) {
+        throw error;
+      }
+      kept = await session.client.agentSettings(handle);
+    }
   }
-  const answered = await session.client.setAgentSettings(handle, {
-    settings: change,
-    revision: kept.revision,
-  });
-  const called = await costMembersOf(session, answered);
   answer(io, session, answered, () =>
     [
-      formatSettings(answered, called),
+      formatSettings(answered),
       answered.revision === kept.revision
         ? "Nothing changed: they were so already."
-        : `Changed. The account's runner takes them with its next heartbeat, within half a minute, and begins again with them once no turn is under way${"driver" in change ? ": under another driver with a new conversation, and only where that product answers on its machine" : ""}.`,
+        : `Changed. The account's runner takes them with its next heartbeat, within half a minute, and begins again with them once no turn is under way${said.some((one) => one.path === "driver") ? ": under another driver with a new conversation, and only where that product answers on its machine" : ""}.`,
     ].join("\n"),
   );
   return EXIT.ok;

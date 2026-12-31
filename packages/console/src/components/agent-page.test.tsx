@@ -22,6 +22,7 @@ import {
   aStanding,
   BOB,
   CAROL,
+  costMember,
   HEARD,
   idOf,
 } from "../testing/fixtures.js";
@@ -875,8 +876,6 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
   const drawRunSettings = drawer(AgentRunSettings, {
     settings: {},
     who: "supervisor",
-    handle: "mira",
-    origin: "https://console.example",
     onSave: nothing,
   });
   const KEPT: AgentSettings = {
@@ -1016,30 +1015,34 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(off(drawRunSettings({ busy: true }))).toBe(11);
   });
 
-  it("says who decides what costs money: its supervisors, whom they named beside them, or the account itself (ADR-0374)", () => {
-    const people = [ALICE, BOB, { ...CAROL, status: "deactivated" as const }];
-    const plain = drawRunSettings({ people });
+  it("says who can answer what costs money, every one of them, or that the account decides itself (ADR-0374)", () => {
+    const people = [ALICE, BOB];
+    // Its supervisors stand first, with nobody to take off: the manager by name, then the rest.
+    const plain = drawRunSettings({ people, manager: ALICE });
     expect(plain).toContain('<option value="supervisors" selected="">Its supervisors</option>');
-    expect(textOf(plain)).toContain("Who else may answer Nobody: its supervisors alone");
-    // Those named by what they are called, one who has left among them, and how many are not shown.
-    const named = drawRunSettings({
-      people,
-      settings: { costs: [BOB.id, CAROL.id, idOf(77)] },
-    });
+    expect(textOf(plain)).toMatch(
+      /Who can answer Alice Example Managers above and administrators /,
+    );
+    expect(plain).not.toContain('aria-label="Remove: ');
+    // Where who manages it is not shown, or has left, it is said by what they are.
+    for (const manager of [null, { ...ALICE, status: "deactivated" as const }]) {
+      const none = textOf(drawRunSettings({ people, manager }));
+      expect(none).toMatch(/Who can answer Its managers and administrators /);
+      expect(none).not.toContain("Managers above");
+    }
+    // Those named beside them each by what they are called, also one its reader sees by no other
+    // rule and one who cannot answer now, and each with a way off.
+    const costMembers = [costMember(BOB), costMember(CAROL, false)];
+    const settings = { costs: [BOB.id, CAROL.id] };
+    const named = drawRunSettings({ people, manager: ALICE, costMembers, settings });
+    expect(count(named, 'aria-label="Remove: ')).toBe(2);
     expect(named).toContain('aria-label="Remove: bob"');
     expect(named).toContain('aria-label="Remove: carol"');
-    // Whom nobody can take off here, the command does, for whoever may say who answers.
-    const clears =
-      "One more is named whom you do not see. To take everyone off: console agent settings mira --default costs --url https://console.example";
-    expect(textOf(named)).toContain(clears);
-    expect(textOf(plain)).not.toContain("--default costs");
-    const read = drawRunSettings({ people, who: "account", settings: { costs: [idOf(77)] } });
-    expect(textOf(read)).toContain("One more is named whom you do not see.");
-    expect(textOf(read)).not.toContain("--default costs");
-    expect(textOf(named)).not.toContain("Nobody: its supervisors alone");
+    expect(count(textOf(named), "cannot answer now")).toBe(1);
+    expect(textOf(named)).toMatch(/carol · cannot answer now/);
     // Whoever names them reads what else it lets them answer, before and after.
     for (const drawn of [plain, named]) {
-      expect(textOf(drawn)).toContain("This includes what cannot be undone.");
+      expect(textOf(drawn)).toContain("They can answer what cannot be undone too.");
     }
     // Neither the account, nor whoever reports to it, however far below, nor who has left.
     const mira = { ...ALICE, id: idOf(70), kind: "agent" as const, managerId: ALICE.id };
@@ -1048,14 +1051,17 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     const beside = { ...BOB, id: idOf(72), managerId: ALICE.id };
     const left = { ...CAROL, status: "deactivated" as const };
     expect(mayAnswerCosts(mira.id, [left, mira, below, further, beside])).toEqual([beside]);
-    // The account reads it, and takes nobody out.
-    const own = drawRunSettings({ people, who: "account", settings: { costs: [BOB.id] } });
+    // The account reads every one of them, and takes nobody off.
+    const own = drawRunSettings({ who: "account", costMembers, settings });
     expect(own).toMatch(/aria-label="Remove: bob"[^>]*disabled=""/);
-    // Where it decides itself nobody is named, and what cannot be undone is said to wait still.
-    const itself = drawRunSettings({ people, settings: { costs: "itself" } });
+    expect(own).toMatch(/aria-label="Remove: carol"[^>]*disabled=""/);
+    // Where it decides itself nobody is named, and what cannot be undone is its supervisors'.
+    const itself = drawRunSettings({ people, manager: ALICE, settings: { costs: "itself" } });
     expect(itself).toContain('<option value="itself" selected="">The account itself</option>');
-    expect(textOf(itself)).toContain("What cannot be undone still waits for a supervisor.");
-    expect(itself).not.toContain("Who else may answer");
+    expect(textOf(itself)).toMatch(
+      /Who answers what cannot be undone Alice Example Managers above and administrators /,
+    );
+    expect(textOf(itself)).not.toContain("Who can answer");
   });
 
   it("says of a product that works at a place a person made that it needs one, and of no other", () => {
@@ -1103,22 +1109,13 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
         settings={{ ...KEPT, driver: "codex-cloud" }}
         hosting={{ up: true, hosted: true, waits: null, restingAt: HEARD, queuedAt: null }}
         who="supervisor"
-        handle="mira"
-        origin="https://console.example"
         onSave={nothing}
       />,
     );
     expect(
       drawnIn(
         KOREAN,
-        <AgentRunSettings
-          settings={{}}
-          moved={false}
-          who="supervisor"
-          handle="mira"
-          origin="https://console.example"
-          onSave={nothing}
-        />,
+        <AgentRunSettings settings={{}} moved={false} who="supervisor" onSave={nothing} />,
       ),
     ).toContain("데스크의 runner.json에 적힌 설정으로 실행됩니다.");
     for (const word of [

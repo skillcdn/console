@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AgentCloudPage, KeptEnvironments, KeptProductSignIn } from "./agent-cloud.js";
 import type { RestAgentHosting, RestAgentPlace } from "./agent-hosting.js";
-import { settingsSaid } from "./agent-settings.js";
+import { type SettingSaid, settingsSaid } from "./agent-settings.js";
 import { isBeingSetUp, needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
@@ -65,6 +65,7 @@ import {
   wordOf,
   workingOf,
 } from "./components/agent-page.js";
+import { AgentSettingsAsked } from "./components/agent-settings-asked.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentWakeList } from "./components/agent-wakes.js";
 import { AgentLoginForm, AgentPictureSave } from "./components/agents.js";
@@ -1261,6 +1262,8 @@ function AgentRuns(props: {
   /** The account's own id, and the members who may be named to answer for what it costs. */
   readonly account: string;
   readonly people: readonly RestPerson[] | undefined;
+  /** Whom the account reports to, who answers that without being named; `null` where whoever reads this is not shown them. */
+  readonly manager: RestPerson | null;
 }) {
   const words = useWords().agents.page.settings.runs;
   const { client, handle } = props;
@@ -1297,10 +1300,10 @@ function AgentRuns(props: {
           notRead={kept.notRead}
           hosting={hosting.value}
           who={props.who}
+          costMembers={kept.costMembers}
           people={props.people}
           account={props.account}
-          handle={handle}
-          origin={typeof window === "undefined" ? "" : window.location.origin}
+          manager={props.manager}
           busy={busy}
           onSave={(settings) =>
             void act(async () => {
@@ -1316,6 +1319,63 @@ function AgentRuns(props: {
         />
       )}
     </section>
+  );
+}
+
+/**
+ * What the account's link asks to be changed of its settings, over everything else of them, and
+ * the press that saves it. It is laid on the settings as they stand, read again where somebody
+ * changed them meanwhile, and what is sent is what is shown.
+ */
+function AgentAsked(props: {
+  readonly client: ConsoleClient;
+  readonly agent: RestAgent;
+  readonly handle: string;
+  readonly asked: readonly SettingSaid[] | "unread";
+  readonly people: readonly RestPerson[] | undefined;
+}) {
+  const words = useWords().agents.page.settings.runs;
+  const { client, agent, handle, people } = props;
+  const { busy, error, act } = useAction();
+  const [saved, setSaved] = useState(false);
+  const read = useCallback(
+    (signal: AbortSignal) => client.agentSettings(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(keeperOf(client), read, { on: agentName(handle) });
+  const kept = found.value;
+  return (
+    <div className="sc-agent-approvals">
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {kept === undefined || people === undefined ? (
+        <section className="sc-panel" aria-label={words.asked.title}>
+          <h2 className="sc-section-title">{words.asked.title}</h2>
+          {found.failed === undefined ? (
+            <Spinner label={words.asked.title} />
+          ) : (
+            <p className="sc-field-hint">{words.couldNotLoad}</p>
+          )}
+        </section>
+      ) : (
+        <AgentSettingsAsked
+          name={personName(agent.person)}
+          account={agent.person.id}
+          asked={props.asked}
+          kept={kept}
+          people={people}
+          justNow={saved}
+          busy={busy}
+          onSave={(change) =>
+            void act(async () => {
+              await client
+                .setAgentSettings(handle, settingsSaid(kept, change))
+                .finally(found.again);
+              setSaved(true);
+            })
+          }
+        />
+      )}
+    </div>
   );
 }
 
@@ -1424,6 +1484,8 @@ function AgentSettings(props: {
   readonly giveLogin: ReactNode;
   /** What the address asks to be approved (ADR-0331). */
   readonly approval: SecretApprovalAsked | "unread" | undefined;
+  /** What it asks to be changed of the settings (ADR-0418). */
+  readonly change: readonly SettingSaid[] | "unread" | undefined;
   readonly onChanged: () => void;
 }) {
   const words = useWords();
@@ -1506,6 +1568,17 @@ function AgentSettings(props: {
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
       {/* What the agent's link asks stands first, over the list it is taken back in. */}
       {props.approval !== undefined && <div className="sc-agent-approvals">{approvals}</div>}
+      {props.change !== undefined && (
+        <AgentAsked
+          // Another link is another change: what was saved by the one before is not said of it.
+          key={JSON.stringify(props.change)}
+          client={client}
+          agent={agent}
+          handle={handle}
+          asked={props.change}
+          people={props.people}
+        />
+      )}
       <div className="sc-agent-settings-column">
         <section className="sc-panel" aria-label={page.settings.persona.title}>
           <h2 className="sc-section-title">{page.settings.persona.title}</h2>
@@ -1651,6 +1724,7 @@ function AgentSettings(props: {
           who="supervisor"
           account={agent.person.id}
           people={props.people}
+          manager={agent.manager}
         />
         <AgentProductSignIns client={client} handle={handle} />
         <AgentEnvironmentsPanel client={client} handle={handle} />
@@ -1752,6 +1826,8 @@ export interface AgentPageProps {
   readonly people?: readonly RestPerson[] | undefined;
   /** What the address asks to be approved, on the settings (ADR-0331). */
   readonly approval?: SecretApprovalAsked | "unread" | undefined;
+  /** What the address asks to be changed of the account's settings, on them too (ADR-0418). */
+  readonly change?: readonly SettingSaid[] | "unread" | undefined;
 }
 
 /**
@@ -1925,6 +2001,9 @@ export function AgentPage(props: AgentPageProps) {
           {tab === "settings" && props.approval !== undefined && (
             <Callout tone="info">{words.settings.approvals.supervisors}</Callout>
           )}
+          {tab === "settings" && props.change !== undefined && (
+            <Callout tone="info">{words.settings.runs.asked.supervisors}</Callout>
+          )}
           {/* How it runs and where it listens are the account's own to read too, signed in as
               itself (ADR-0385, ADR-0209). */}
           {tab === "settings" && props.me === person.id && !props.viaToken && (
@@ -1935,6 +2014,7 @@ export function AgentPage(props: AgentPageProps) {
                 who="account"
                 account={person.id}
                 people={props.people}
+                manager={agent.manager}
               />
               <AgentListens client={client} handle={handle} services={props.services} />
             </>
@@ -2013,6 +2093,7 @@ export function AgentPage(props: AgentPageProps) {
           handOver={handOver}
           giveLogin={giveLogin}
           approval={props.approval}
+          change={props.change}
           onChanged={found.again}
         />
       )}

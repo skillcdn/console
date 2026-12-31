@@ -625,8 +625,10 @@ describe("the console command", () => {
         },
       ],
     });
-    await cli(`answer ${DECISION.id} --option 1 --by bob`);
-    expect(calls.at(-1)?.body).toEqual({ option: "1", by: BOB.id, revision: 0 });
+    // With whose word it was, where Bob left this one question to a colleague (ADR-0418).
+    const note = "As carol says, who said yes.";
+    await cli(["answer", DECISION.id, "--option", "1", "--by", "bob", "--note", note]);
+    expect(calls.at(-1)?.body).toEqual({ option: "1", by: BOB.id, note, revision: 0 });
     const refused = await cli(`answer ${DECISION.id} --option 1`, { exit: EXIT.failed });
     expect(refused.err()).toContain("decision.for_supervisors");
     expect(refused.err()).toContain("It waits for bob.");

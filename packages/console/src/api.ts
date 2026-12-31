@@ -94,6 +94,7 @@ export {
   restAgentSettingsMovedInputSchema,
   restAgentSettingsSchema,
   restCostMemberSchema,
+  type SettingSaid,
   SUPERVISED_SETTING_KEYS,
   settingAt,
   settingWith,

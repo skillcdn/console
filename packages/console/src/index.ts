@@ -519,6 +519,7 @@ export {
   type AgentTab,
   agentApprovalHref,
   agentHref,
+  agentSettingsHref,
   agentsHref,
   agentWorkHref,
   type BoardFilter,

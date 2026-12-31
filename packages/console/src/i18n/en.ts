@@ -4737,17 +4737,33 @@ export const en = {
           costsBy: {
             supervisors: "Its supervisors",
             itself: "The account itself",
+          } as Readonly<Record<string, string>>,
+          costMembers: "Who can answer",
+          costMembersAlso: "They can answer what cannot be undone too.",
+          /** Who can answer where the account decides its costs itself: what cannot be undone, and its supervisors alone. */
+          costMembersItself: "Who answers what cannot be undone",
+          /** Those of its supervisors who are not named one by one: beside its manager, and where who that is is not shown. */
+          costMembersAbove: "Managers above and administrators",
+          costMembersSupervisors: "Its managers and administrators",
+          /** One named who left, or who reports to the account by now. */
+          costMemberOut: "cannot answer now",
+          // What the account's own link asks a supervisor to change (ADR-0418).
+          asked: {
+            title: "Change of settings",
+            asks: (name: string) => `Change ${name}'s settings?`,
+            on: "Added to who can answer what costs money",
+            off: "Taken off who can answer what costs money",
+            notYet:
+              "Not saved yet. The console cannot tell who wrote this link: save it only if you want this change.",
+            unread: (name: string) => `This link is not right. Ask ${name} for a new one.`,
+            nobody:
+              "This link names someone you do not see here, or who left or reports to this account. If they should answer, add them below, or ask an administrator.",
+            unfit: "This change does not fit the settings as they are now. Change them below.",
+            already: "The settings say this already.",
+            saved: "Saved.",
+            supervisors:
+              "Only its manager, a manager above them or an administrator can make this change. Send the link to one of them.",
           },
-          costsItself: "What cannot be undone still waits for a supervisor.",
-          costMembers: "Who else may answer",
-          costMembersNone: "Nobody: its supervisors alone",
-          costMembersAlso: "This includes what cannot be undone.",
-          costMembersUnseen: (count: number) =>
-            count === 1
-              ? "One more is named whom you do not see."
-              : `${count} more are named whom you do not see.`,
-          costMembersClear: (handle: string, origin: string) =>
-            `To take everyone off: console agent settings ${handle} --default costs --url ${origin}`,
           status: "Status at a messenger",
           statusOff: "Not shown",
           statusOwn: "In words of its own",

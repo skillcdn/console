@@ -71,7 +71,8 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   At 0 no outsider wakes the account at once, whatever it says of one: what they write is handed over gathered.
 - `costs`: who decides what costs money ([ADR-0374](../../adr/agent-conduct.md)).
   Left out, its supervisors; a list of members by id, nine at the most, is those beside its supervisors, whose answer counts as theirs to [what costs money or cannot be undone](../rest/decisions.md#what-costs-money-or-cannot-be-undone), the two being asked as one; `itself` leaves it to the account.
-  Those named are members who are in, and never the account nor whoever reports to it, directly or below (`request.invalid`), since it tells them what to do; one who leaves later, or comes to report to it without administering, answers nothing, and stays named until taken off or [erased](../rest/erasing-a-member.md).
+  Whoever reads the settings is told who each one named is, one they see by no other rule too, and whether their answer counts now.
+  Those named are members who are in and whom whoever names them sees, and never the account nor whoever reports to it, directly or below (`request.invalid`), since it tells them what to do; one who leaves later, or comes to report to it without administering, answers nothing, and stays named until taken off or [erased](../rest/erasing-a-member.md).
   With `itself` the account's first words say that what costs money is its own to decide, in place of the sentence that says whom it asks ([How a signal reaches the product](how-a-signal-reaches-the-product.md)).
   What cannot be undone is asked whatever this says, and so is a cost the account asks about all the same: its supervisors answer.
 - `status`: how the agent stands to whoever waits for it, shown where a wake source has a place for it ([ADR-0170](../../adr/messenger.md), [Wake sources](wake-sources.md)).
@@ -114,6 +115,16 @@ Who changes one is decided key by key, on every request, and no rule reads what 
 - A request that names a key that is not the asker's is refused whole, with nothing of it kept.
 - The account reads and changes its own on a session of its own, its command's or a browser's, and never with a token it made (`agent.own_command`); a supervisor on a session of theirs or with a token of theirs.
   A change is recorded in the feed with who made it (`person.updated`, `settings`), and no value.
+
+Where the account is told to change what is its supervisors', its command is refused and answers with the address of its settings with the change filled in, for one of them to open ([ADR-0418](../../adr/agent-settings.md)), or that it is so already: `/agents/<handle>/settings?set=<key>=<value>`, or `?default=<key>`, as many of the two as the change has.
+The page says what would change against what stands then, that nothing is saved yet and that the console cannot tell who wrote the address, and has one button, which saves it; to whoever may not change it, it says whose it is.
+A member stands there with the login or the handle beside the name, which is theirs to write.
+What is shown is what is saved: a word that comes to what holds already, a default said in so many words among it, is no change and is not sent, and one put back to its default is taken away alone.
+The address is read as anything from outside: words of the three keys above and of no other, ten and 1000 characters at the most, what each comes to held to the settings' schema, and its members to who may be named.
+One word that is not so and none of it is asked, and the page repeats nothing of it.
+An agent account that supervises another changes them with its command, and opens nothing.
+
+A list, `wake` or `costs`, is said whole (`--set costs=kim,@lee`) or one by one, `--set costs=+kim,-@lee`, which puts one on it and takes one off and leaves the rest as it stands: where somebody changed the settings since they were read, the command lays it on what they are by then.
 
 `console agent settings` reads and changes them ([the command](../cli/agent-accounts.md)), and so does the account's page, under Settings; the routes are in [the REST specification](../rest/agent-runner.md#an-accounts-settings).
 

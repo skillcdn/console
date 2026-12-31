@@ -1193,6 +1193,98 @@ describe("a sign-in an agent account's link asks its supervisor to approve (ADR-
   });
 });
 
+describe("a change of its settings an agent account's link asks its supervisor for (ADR-0418)", () => {
+  const SETTINGS = "/api/v1/agents/mira/settings";
+  const linkTo = (query: string) => `${console_.origin}/agents/mira/settings?${query}`;
+  const costsOf = async (page: Page) =>
+    ((await sent(page, "GET", SETTINGS)) as { readonly settings: { readonly costs?: unknown } })
+      .settings.costs;
+  const bobOf = async (page: Page): Promise<string> =>
+    (
+      (await sent(page, "GET", `${REST_ROUTES.people}?login=bob`)) as {
+        readonly items: readonly { readonly id: string }[];
+      }
+    ).items[0]?.id ?? "";
+
+  it("is made by a press alone, stands in the list at once, and is said to be so by the same link", async () => {
+    await (await signedIn("bob")).context().close();
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    const bob = await bobOf(admin);
+    const link = linkTo(`set=costs=%2B${bob}&set=gather.every=90`);
+
+    // Signed out, the way to sign in leads back to the whole of the link.
+    const out = await newPage();
+    await out.goto(link);
+    const way = out.locator("a[href^='/auth/gh/login']").first();
+    await way.waitFor();
+    const back = new URL((await way.getAttribute("href")) ?? "", console_.origin);
+    const led = new URL(back.searchParams.get("return_to") ?? "", console_.origin);
+    expect([led.pathname, led.searchParams.getAll("set")]).toEqual([
+      "/agents/mira/settings",
+      [`costs=+${bob}`, "gather.every=90"],
+    ]);
+    await out.context().close();
+
+    await admin.goto(link);
+    const asked = admin.locator('section[aria-label="Change of settings"]');
+    await asked.locator("text=Change Mira's settings?").waitFor();
+    await asked.locator("text=Not saved yet.").waitFor();
+    await asked.locator(".sc-person >> text=Bob").waitFor();
+    // Opened, and nothing is changed by it, in what is kept or in the form under it.
+    expect(await costsOf(admin)).toBeUndefined();
+    const taken = admin.locator(
+      'section[aria-label="What costs money"] button[aria-label^="Remove:"]',
+    );
+    expect(await taken.count()).toBe(0);
+    await asked.locator("button:text-is('Save')").click();
+    await asked.locator("text=Saved.").waitFor();
+    expect(await asked.locator("button").count()).toBe(0);
+    expect(await costsOf(admin)).toEqual([bob]);
+    // The list has Bob at once, with the way to take Bob alone off.
+    await taken.waitFor();
+    expect(await taken.count()).toBe(1);
+
+    await admin.reload();
+    await asked.locator("text=The settings say this already.").waitFor();
+    // Somebody takes Bob off meanwhile: the page open on the link asks for it again.
+    await sent(admin, "PATCH", SETTINGS, { settings: { costs: null } });
+    await asked.locator("button:text-is('Save')").waitFor();
+    await sent(admin, "PATCH", SETTINGS, { settings: { gather: null } });
+    await admin.context().close();
+  });
+
+  it("has no button where it is no change to make, or not theirs to make", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    const asked = admin.locator('section[aria-label="Change of settings"]');
+    for (const [query, words] of [
+      ["set=driver=codex", "This link is not right."],
+      ["set=costs=%2B<b>bob</b>", "This link names someone you do not see here"],
+      ["set=costs=%2B%40mira", "This link names someone you do not see here"],
+      ["set=gather.every=5", "This change does not fit the settings as they are now."],
+    ] as const) {
+      await admin.goto(linkTo(query));
+      await asked.locator(`text=${words}`).waitFor();
+      expect(await asked.locator("button").count(), query).toBe(0);
+      expect(await asked.textContent(), query).not.toContain("<b>");
+    }
+    const bob = await bobOf(admin);
+    await admin.context().close();
+
+    // A member, and the account itself, are told whose it is.
+    for (const login of ["bob", "dana"]) {
+      const other = await signedIn(login);
+      await other.goto(linkTo(`set=costs=%2B${bob}`));
+      await other.waitForSelector(
+        "text=Only its manager, a manager above them or an administrator can make this change.",
+      );
+      expect(await other.locator("text=Change Mira's settings?").count()).toBe(0);
+      await other.context().close();
+    }
+  });
+});
+
 describe("where an agent account listens (ADR-0209)", () => {
   it("is read on its page by a supervisor and by the account, and changed by neither there", async () => {
     const admin = await signedIn(BROWSER_ADMIN);

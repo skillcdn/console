@@ -28,6 +28,7 @@ import {
   MIN_GATHER_EVERY,
   maySetSetting,
   type RestAgentSettingsInput,
+  type RestCostMember,
   SHIPPED_DRIVERS,
   SHIPPED_WAKE_SOURCES,
 } from "../agent-settings.js";
@@ -116,9 +117,11 @@ import {
   Badge,
   Button,
   Callout,
+  Chip,
   cx,
   formatBytes,
   Meter,
+  PersonChip,
   Spinner,
   shownName,
   Time,
@@ -4238,6 +4241,18 @@ export interface AgentApprovalProps {
   readonly onApprove: () => void;
 }
 
+/** What a link asks of a supervisor on the page: its name, its question where it has one, and what stands under it. */
+export const AskedPanel = (props: {
+  readonly label: string;
+  readonly title?: string | undefined;
+  readonly children: ReactNode;
+}) => (
+  <section className="sc-panel sc-agent-approval" aria-label={props.label}>
+    <h2 className="sc-section-title">{props.title ?? props.label}</h2>
+    {props.children}
+  </section>
+);
+
 /**
  * What the link of an agent account asks its supervisor (ADR-0331): to let its browser type a
  * secret into a sign-in that a page of another address shows. The two addresses stand here
@@ -4252,8 +4267,7 @@ export function AgentApproval(props: AgentApprovalProps) {
     asked === "unread" ? asked : approvalStanding(asked, props.secrets, props.approvals);
   if (asked !== "unread" && standing === "asked") {
     return (
-      <section className="sc-panel sc-agent-approval" aria-label={words.title}>
-        <h2 className="sc-section-title">{words.asks(account, asked.within)}</h2>
+      <AskedPanel label={words.title} title={words.asks(account, asked.within)}>
         <p>{words.wrote(account)}</p>
         <p>{words.what(account, asked.host, asked.name)}</p>
         <p>{words.careful}</p>
@@ -4263,7 +4277,7 @@ export function AgentApproval(props: AgentApprovalProps) {
           </Button>
         </div>
         <p className="sc-field-hint">{words.after}</p>
-      </section>
+      </AskedPanel>
     );
   }
   const said =
@@ -4281,10 +4295,9 @@ export function AgentApproval(props: AgentApprovalProps) {
             ? words.approved(account, asked.within)
             : words.already;
   return (
-    <section className="sc-panel sc-agent-approval" aria-label={words.title}>
-      <h2 className="sc-section-title">{words.title}</h2>
+    <AskedPanel label={words.title}>
       <Callout tone={standing === "already" ? "info" : "danger"}>{said}</Callout>
-    </section>
+    </AskedPanel>
   );
 }
 
@@ -4638,12 +4651,12 @@ export interface AgentRunSettingsProps {
    * are theirs to say, and reads the rest (ADR-0385).
    */
   readonly who: "account" | "supervisor";
-  /** The members its reader sees, by whom those `costs` names are called; and the account, which is not one to name. */
+  /** Who the members are that `costs` names, whether its reader sees them otherwise or not. */
+  readonly costMembers?: readonly RestCostMember[] | undefined;
+  /** The members its reader sees, whom they may name; the account, which is not one to name; and its manager, who answers without being named. */
   readonly people?: readonly RestPerson[] | undefined;
   readonly account?: string | undefined;
-  /** The account's handle and the console's address, for the command that takes off whom its reader does not see. */
-  readonly handle: string;
-  readonly origin: string;
+  readonly manager?: RestPerson | null | undefined;
   readonly busy?: boolean | undefined;
   /** Says what was changed: every key whole, `null` for its default again. */
   readonly onSave: (settings: RestAgentSettingsInput["settings"]) => void;
@@ -4773,9 +4786,21 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
   );
   const people = props.people ?? [];
   const costMembers = fields.costMembers.flatMap(
-    (id) => people.find((person) => person.id === id) ?? [],
+    (id): RestCostMember | RestPerson | readonly never[] =>
+      [...(props.costMembers ?? []), ...people].find((person) => person.id === id) ?? [],
   );
-  const unseen = fields.costMembers.length - costMembers.length;
+  const manager = props.manager?.status === "active" ? props.manager : undefined;
+  // Its supervisors answer without being named, and nobody takes one off here.
+  const supervisors = (
+    <>
+      {manager !== undefined && (
+        <Chip>
+          <PersonChip person={manager} />
+        </Chip>
+      )}
+      <Chip>{manager === undefined ? words.costMembersSupervisors : words.costMembersAbove}</Chip>
+    </>
+  );
   const handed = [
     ...Object.entries(settings.secrets?.env ?? {}),
     ...Object.entries(settings.secrets?.files ?? {}).map(
@@ -4868,26 +4893,22 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
       <section className="sc-form-part" aria-label={words.costs}>
         <h3 className="sc-eyebrow">{words.costs}</h3>
         <div className="sc-field-row">
-          {choice(
-            "costs",
-            words.costsDecide,
-            ["supervisors", COSTS_ITSELF],
-            words.costsBy,
-            fields.costs === COSTS_ITSELF ? words.costsItself : undefined,
-          )}
+          {choice("costs", words.costsDecide, ["supervisors", COSTS_ITSELF], words.costsBy)}
         </div>
-        {fields.costs !== COSTS_ITSELF && (
-          <DecidersField
+        {fields.costs === COSTS_ITSELF ? (
+          <div className="sc-field">
+            <span className="sc-field-label">{words.costMembersItself}</span>
+            <div className="sc-chips">{supervisors}</div>
+          </div>
+        ) : (
+          <DecidersField<RestCostMember | RestPerson>
             label={words.costMembers}
-            placeholder={unseen === 0 ? words.costMembersNone : undefined}
-            hint={[
-              words.costMembersAlso,
-              ...(unseen === 0 ? [] : [words.costMembersUnseen(unseen)]),
-              ...(unseen === 0 || !maySetSetting(who, "costs")
-                ? []
-                : [words.costMembersClear(props.handle, props.origin)]),
-            ].join(" ")}
-            most={MAX_COST_MEMBERS - unseen}
+            hint={words.costMembersAlso}
+            fixed={supervisors}
+            noteOf={(member) =>
+              "answers" in member && !member.answers ? words.costMemberOut : undefined
+            }
+            most={MAX_COST_MEMBERS}
             value={costMembers}
             people={mayAnswerCosts(props.account, people)}
             busy={off("costs")}

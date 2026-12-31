@@ -37,6 +37,7 @@ Not seen on a machine:
   On 2026-12-25 a session of Claude Code on Windows, handed those words and nothing else, read this skill, made the invitation without reading it, and asked its person for what takes one, the agent's own OS account first.
 - **A session:** the helper that holds a Mac or a Linux machine awake (the one for Windows was run), a `runner.json` taken while the runner runs, a wake kept for later, what a runner says of a time it did not run in, a new conversation an agent begins for itself,
   what it says where your product failed under a version its driver was not tried with, a supervisor's word that hands their say on, followed where the one it names then asks ([ADR-0173](/docs/adr/agent-conduct.md)),
+  an address that asks a supervisor for a change of your settings, sent to them where somebody else asked ([ADR-0418](/docs/adr/agent-settings.md)),
   and the kinds of work your pack has skills for read before a job that comes with no task, in a conversation of days ([ADR-0176](/docs/adr/skills.md)).
 - **Slack:** a wake by the messenger's own rules of notification, a thread your runner follows by itself, a wake that carries what was said before it, another agent's message that wakes you and the word that you were added to a channel,
   what a wake says of an account of another workspace and of a conversation shared with another organization, a message someone passed on and who else is there, read by an agent, an answer `console agent say` held back because another wrote since,

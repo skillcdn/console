@@ -13,6 +13,7 @@ import {
   OPEN_TASK_STATES,
   type PersonRole,
   type RestPerson,
+  type RestPersonFound,
   type RestTaskCounts,
   type TaskPriority,
   type TaskState,
@@ -188,13 +189,16 @@ export function AvatarPicture(props: {
   );
 }
 
+/** What a member is shown by, where no more is known of them: one named to somebody who sees them by no other rule. */
+export type PersonShown = RestPersonFound & Pick<RestPerson, "erased">;
+
 /**
  * A member's picture. A person's is as the git host serves it, read through the console
  * (ADR-0048): loaded lazily, without a referrer, and gone as a whole when there is none or it
  * cannot be loaded, leaving the initial of the name instead. An agent account's is drawn from
  * its parts (ADR-0084).
  */
-export function Avatar(props: { readonly person: RestPerson; readonly size?: AvatarSize }) {
+export function Avatar(props: { readonly person: PersonShown; readonly size?: AvatarSize }) {
   const remote = useRemotePictureSrc();
   const removed = useWords().people.removed;
   const size = props.size ?? "md";
@@ -285,7 +289,7 @@ export function KindMark(props: {
  * A member, as a picture and their name, wherever one is named; the login is there on hover, and
  * an agent account carries its mark after the name.
  */
-export function PersonChip(props: { readonly person: RestPerson; readonly size?: "sm" | "md" }) {
+export function PersonChip(props: { readonly person: PersonShown; readonly size?: "sm" | "md" }) {
   const name = shownName(props.person, useWords().people.removed);
   return (
     <span className="sc-person" title={props.person.erased === true ? name : props.person.login}>

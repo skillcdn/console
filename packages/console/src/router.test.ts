@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentApprovalHref,
   agentHref,
+  agentSettingsHref,
   agentsHref,
   agentWorkHref,
   boardHref,
@@ -63,6 +64,69 @@ describe("the link an agent account hands its supervisor (ADR-0331)", () => {
       expect(link).toMatch(/^\/agents\/mira\/settings\?approve=[!-~]+$/);
       expect(routeOf(link)).toEqual({ ...settingsOfMira, approval: asked });
     }
+  });
+});
+
+describe("the link that asks a supervisor to change an agent account's settings (ADR-0418)", () => {
+  const read = (query: string) => routeOf(`/agents/mira/settings?${query}`);
+  const costs = (value: string) => ({
+    ...settingsOfMira,
+    change: [{ path: "costs", value }],
+  });
+
+  it("is read back as what it asks, and holds nothing a messenger breaks", () => {
+    for (const change of [
+      [{ path: "costs", value: `+${ID},-${idOf(11)}` }],
+      [
+        { path: "costs", value: undefined },
+        { path: "gather.outsiders.hour", value: "30" },
+        { path: "runs", value: "hosted" },
+      ],
+      [{ path: "gather", value: '{"every":30, "outsiders":{"hour":5}}' }],
+    ]) {
+      const link = agentSettingsHref("mira", change);
+      expect(link).toMatch(/^\/agents\/mira\/settings\?[!-~]+$/);
+      expect(link).not.toMatch(/[+"{}<> ]/);
+      expect(routeOf(link)).toEqual({ ...settingsOfMira, change });
+    }
+  });
+
+  it("puts a member beside the others also where its plus was written plain", () => {
+    expect(read("set=costs=+minsu")).toEqual(costs("+minsu"));
+    expect(read("set=costs=+minsu,+@lee,-kim")).toEqual(costs("+minsu,+@lee,-kim"));
+    expect(read("set=costs%3D%2Bminsu")).toEqual(costs("+minsu"));
+    expect(read("set=costs=minsu")).toEqual(costs("minsu"));
+  });
+
+  it("asks nothing at all where any word of it is no setting of the supervisors' to say", () => {
+    const unread = { ...settingsOfMira, change: "unread" };
+    for (const query of [
+      "set=",
+      "set=costs",
+      "set=costs=",
+      "set=model=opus",
+      "default=",
+      "default=__proto__.x",
+      // The account's own to say, and a secret above all.
+      "set=driver=codex",
+      "set=wake=slack",
+      "default=conversation",
+      "set=secrets.env.TOKEN=other.token",
+      "set=costs=%2Bminsu&set=status=false",
+      // More than any change is: eleven words, or one too long to lead back to after a sign-in.
+      new Array(11).fill("set=runs=hosted").join("&"),
+      `set=costs=${"a".repeat(1000)}`,
+    ]) {
+      expect(read(query), query).toEqual(unread);
+    }
+  });
+
+  it("is asked on the settings alone, and beside no sign-in to approve", () => {
+    expect(routeOf("/agents/mira/turns?set=runs=hosted")).toEqual({ ...mira, tab: "turns" });
+    expect(read("approve=site.password&set=runs=hosted")).toEqual({
+      ...settingsOfMira,
+      approval: "unread",
+    });
   });
 });
 

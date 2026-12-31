@@ -1197,6 +1197,7 @@ entry ./api
 ./api type SessionDevice
 ./api type SessionEnd
 ./api type SessionKind
+./api type SettingSaid
 ./api type SetupGuide
 ./api type SetupGuideSection
 ./api type SetupGuideStep

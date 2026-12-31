@@ -5260,6 +5260,7 @@ function WorkspacePage(props: {
           tab={route.tab}
           session={route.session}
           approval={route.approval}
+          change={route.change}
           client={client}
           viaToken={holdsToken(data)}
           providers={data.me?.signIn}

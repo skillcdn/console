@@ -740,3 +740,221 @@ export function settingWith(
   const whole = put(settings[key], rest);
   return { key, whole: isEmpty(whole) ? {} : whole };
 }
+
+/**
+ * One word said of the settings, as the command's `--set` and `--default` say it and a link to
+ * the account's page carries it: the path of a setting, and what it is to be as text, or nothing
+ * where it is put back to its default. A list, `wake` or `costs`, is said whole (`kim,lee`), or
+ * one by one, which leaves the rest as it stands: `+kim` puts one on it and `-lee` takes one off.
+ */
+export interface SettingSaid {
+  readonly path: string;
+  readonly value: string | undefined;
+}
+
+/** What `<path>=<value>` says, or nothing where it is no such word or names no setting. */
+export function settingSaidOf(word: string): SettingSaid | undefined {
+  const at = word.indexOf("=");
+  const said = { path: word.slice(0, Math.max(at, 0)).trim(), value: word.slice(at + 1).trim() };
+  return said.value !== "" && isSettingPath(said.path) ? said : undefined;
+}
+
+/** Whether a path names a setting, or a word under one. */
+export const isSettingPath = (path: string): boolean => settingWith({}, path, 0) !== undefined;
+
+/** The settings that are lists, each with what it stands at where nothing is said of it. */
+const LISTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["wake", ["console"]],
+  ["costs", []],
+]);
+
+/** The words of a list as it was said: between commas, or spaces, which a shell that takes a comma for its own puts in the place of one. */
+const listWords = (value: string): readonly string[] => value.trim().split(/\s*,\s*|\s+/);
+
+/** What of a list is said: all of it, or what is put on it and what is taken off. Nothing for a word that mixes the two, or lacks one between its commas. */
+function listSaid(
+  value: string,
+):
+  | { readonly whole: readonly string[] }
+  | { readonly on: readonly string[]; readonly off: readonly string[] }
+  | undefined {
+  const words = listWords(value);
+  const signed = (sign: string) =>
+    words.filter((word) => word.startsWith(sign)).map((word) => word.slice(1));
+  const [on, off] = [signed("+"), signed("-")];
+  const one = on.length + off.length > 0;
+  return [...words, ...on, ...off].includes("") || (one && on.length + off.length < words.length)
+    ? undefined
+    : one
+      ? { on, off }
+      : { whole: [...new Set(words)] };
+}
+
+/** Whether a word is laid on what stands, whatever that is by then: what somebody else changed meanwhile is no reason to refuse it. */
+export const isLaidOnWhatStands = ({ path, value }: SettingSaid): boolean =>
+  LISTS.has(path) && value !== undefined && "on" in (listSaid(value) ?? {});
+
+/** The members a word names for `costs`, as it names them, with no sign: a login, a handle or an id. */
+export function membersSaid({ path, value }: SettingSaid): readonly string[] {
+  const said =
+    path !== "costs" || value === undefined || value === COSTS_ITSELF ? undefined : listSaid(value);
+  return said === undefined ? [] : "whole" in said ? said.whole : [...said.on, ...said.off];
+}
+
+/** The same word with each member it names by their id, as the console keeps them. */
+export const withMemberIds = (said: SettingSaid, idOf: (named: string) => string): SettingSaid =>
+  said.value === undefined || membersSaid(said).length === 0
+    ? said
+    : {
+        path: said.path,
+        value: listWords(said.value)
+          .map((word) => (/^[+-]/.test(word) ? `${word[0]}${idOf(word.slice(1))}` : idOf(word)))
+          .join(","),
+      };
+
+/** What a word may mean for its key, the likeliest first: a list for one that is one, what reads as JSON, and the word itself. */
+function settingValues(
+  settings: AgentSettings,
+  { path, value }: SettingSaid,
+): readonly unknown[] | string {
+  if (value === undefined) {
+    return [undefined];
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(value);
+  } catch {
+    // No JSON: a name, taken as it is written.
+  }
+  const values = json === undefined ? [value] : [json, value];
+  const stands = LISTS.get(path);
+  if (stands === undefined || value === COSTS_ITSELF || Array.isArray(json)) {
+    return values;
+  }
+  const said = listSaid(value);
+  if (said === undefined) {
+    return "is said whole, as a,b, or one by one, as +a,-b";
+  }
+  if ("whole" in said) {
+    return [said.whole];
+  }
+  const kept = settingAt(settings, path) ?? stands;
+  if (!Array.isArray(kept)) {
+    return `is ${String(kept)} now, and no list to put one on or to take one off: say all of it`;
+  }
+  const left = [...new Set([...kept.filter((one) => !said.off.includes(one)), ...said.on])];
+  return [left.every((one) => stands.includes(one)) ? undefined : left];
+}
+
+/** What a change said word by word comes to: the keys it changes, each whole, and the settings with it in them; or the word that is not taken, and why. */
+export type SettingsLaid =
+  | {
+      readonly change: RestAgentSettingsInput["settings"];
+      readonly settings: AgentSettings;
+    }
+  | { readonly refused: SettingSaid; readonly why: string };
+
+/**
+ * A change laid on the settings as they were read: each word is put into the whole of its key,
+ * one after the other, and read by the settings' own schema before anything is sent. The members
+ * `costs` names are said by their ids (`withMemberIds`).
+ */
+export function settingsLaid(
+  kept: Pick<RestAgentSettings, "settings" | "notRead">,
+  said: readonly SettingSaid[],
+): SettingsLaid {
+  let settings = kept.settings;
+  const change: Record<string, unknown> = {};
+  for (const word of said) {
+    // What is there and was not read is no list to add to: it would be written over.
+    const values =
+      isLaidOnWhatStands(word) && kept.notRead.includes(word.path)
+        ? "was written by a later version and is not read here: say all of it"
+        : settingValues(settings, word);
+    if (typeof values === "string") {
+      return { refused: word, why: values };
+    }
+    let taken: ReturnType<typeof settingWith>;
+    // Read as what it looks like first, and then as text: what the first reading lacked is why.
+    let why: string | undefined;
+    for (const value of values) {
+      const put = settingWith(settings, word.path, value);
+      if (put === undefined) {
+        continue;
+      }
+      const parsed = restAgentSettingsInputSchema.safeParse({ settings: { [put.key]: put.whole } });
+      if (parsed.success) {
+        taken = put;
+        break;
+      }
+      why ??= parsed.error.issues[0]?.message;
+    }
+    if (taken === undefined) {
+      return { refused: word, why: why ?? "it does not read" };
+    }
+    change[taken.key] = taken.whole;
+    settings = changedSettings(settings, { [taken.key]: taken.whole }).settings;
+  }
+  return { change: change as RestAgentSettingsInput["settings"], settings };
+}
+
+/** The words that are its supervisors' to say (`SUPERVISED_SETTING_KEYS`), each with what holds where nobody said it. */
+const SUPERVISED_WORDS: readonly (readonly [path: string, unlessSaid: unknown])[] = [
+  ["runs", "machine"],
+  ["gather.every", GATHERED_UNLESS_SAID.every],
+  ["gather.outsiders.every", GATHERED_UNLESS_SAID.outsiders.every],
+  ["gather.outsiders.hour", GATHERED_UNLESS_SAID.outsiders.hour],
+  ["gather.outsiders.day", GATHERED_UNLESS_SAID.outsiders.day],
+  ["costs", []],
+];
+
+/** One of these words that comes to something else: what holds before it and after, a default as what it is. */
+export interface SupervisedChange {
+  readonly path: string;
+  readonly from: unknown;
+  readonly to: unknown;
+}
+
+/**
+ * What of a supervisor's words is another in `after` than in `before`, by what holds and not by
+ * how it is kept: a default said in so many words is no change, and neither is `costs` with the
+ * same members in another order. Whoever is asked for a change is shown these, and an account
+ * whose change comes to none of them needs nobody.
+ */
+export function supervisedChanges(
+  before: AgentSettings,
+  after: AgentSettings,
+): readonly SupervisedChange[] {
+  return SUPERVISED_WORDS.flatMap(([path, unlessSaid]) => {
+    const [from, to] = [before, after].map((one) => settingAt(one, path) ?? unlessSaid);
+    // Those who stay keep their place, and whoever is put on comes after them.
+    const next =
+      Array.isArray(from) && Array.isArray(to)
+        ? [...from.filter((one) => to.includes(one)), ...to.filter((one) => !from.includes(one))]
+        : to;
+    return JSON.stringify(from) === JSON.stringify(next) ? [] : [{ path, from, to: next }];
+  });
+}
+
+/**
+ * A change of these words and of nothing else, each put into the whole of its key: one that is a
+ * default again is taken away alone, as a field that is cleared is, so that what a later release
+ * wrote beside it stays.
+ */
+export function supervisedChangeOf(
+  settings: AgentSettings,
+  changes: readonly SupervisedChange[],
+): RestAgentSettingsInput["settings"] {
+  let next = settings;
+  const change: Record<string, unknown> = {};
+  for (const { path, to } of changes) {
+    const [, unlessSaid] = SUPERVISED_WORDS.find(([one]) => one === path) ?? [];
+    const isDefault = JSON.stringify(to) === JSON.stringify(unlessSaid);
+    const put = settingWith(next, path, isDefault ? undefined : to);
+    if (put !== undefined) {
+      change[put.key] = put.whole;
+      next = changedSettings(next, { [put.key]: put.whole }).settings;
+    }
+  }
+  return change as RestAgentSettingsInput["settings"];
+}

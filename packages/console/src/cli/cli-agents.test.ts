@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { RestPerson } from "../schemas.js";
+import { agentAccount, CAROL, costMember, idOf, person } from "../testing/fixtures.js";
 import { EXIT, ownWakeMoment } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import { BOB, DECISION, ME, PERSON, RUN, TASK, WHEN, WHEN_SAID } from "./testing/board.js";
@@ -2333,36 +2335,185 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(calls.at(-1)?.body).toEqual({ settings: { secrets: null }, revision: 3 });
   });
 
-  it("says who decides what costs money by what members are called, and sends their ids (ADR-0374)", async () => {
-    const elsewhere = "0199c4d8-0000-7000-8000-000000000077";
-    const named = { ...KEPT, settings: { costs: [BOB.id, elsewhere] } };
+  // Dana is named, and seen by no other rule: nothing here answers a list of the members.
+  const DANA = person({ id: "0199c4d8-0000-7000-8000-000000000077", login: "dana" });
+  const naming = (ids: readonly string[], over: object = {}) => ({
+    ...KEPT,
+    settings: { costs: ids },
+    costMembers: [BOB, DANA].filter(({ id }) => ids.includes(id)).map((one) => costMember(one)),
+    ...over,
+  });
+
+  it("says who can answer what costs money by what members are called, whoever reads it, and sends their ids (ADR-0374)", async () => {
+    const named = naming([BOB.id, DANA.id]);
     const { calls, cli, refuses } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/settings": { body: named },
       "PATCH /api/v1/agents/mira/settings": { body: { ...named, revision: 4 } },
       "GET /api/v1/people": peopleOf(PERSON, BOB),
-      "GET /api/v1/people?login=bob": peopleOf(BOB),
+      "GET /api/v1/people?login=carol": peopleOf(CAROL),
       "GET /api/v1/people?login=nobody": peopleOf(),
       "GET /api/v1/people?login=%40nobody": peopleOf(),
     });
+    const sent = () => calls.at(-1)?.body;
     const read = await cli("agent settings mira");
-    expect(read.out()).toContain("costs: bob, a member not shown to you, beside its supervisors\n");
+    expect(read.out()).toContain("costs: bob, dana, beside its supervisors\n");
+    // One put on it, one taken off, and both in one: each beside whoever else is on it.
+    await cli("agent settings mira --set costs=+carol");
+    expect(sent()).toEqual({ settings: { costs: [BOB.id, DANA.id, CAROL.id] }, revision: 3 });
+    await cli("agent settings mira --set costs=-dana");
+    expect(sent()).toEqual({ settings: { costs: [BOB.id] }, revision: 3 });
+    await cli(["agent", "settings", "mira", "--set", "costs=+carol, -bob"]);
+    expect(sent()).toEqual({ settings: { costs: [DANA.id, CAROL.id] }, revision: 3 });
+    // Said whole it is that and no more.
     await cli("agent settings mira --set costs=bob,bob");
-    expect(calls.at(-2)?.body).toEqual({ settings: { costs: [BOB.id] }, revision: 3 });
-    const itself = { ...KEPT, settings: { costs: "itself" } };
-    const free = fakeConsole({
-      ...accounts("mira"),
-      "GET /api/v1/agents/mira/settings": { body: KEPT },
-      "PATCH /api/v1/agents/mira/settings": { body: { ...itself, revision: 4 } },
-    });
-    const said = await free.cli("agent settings mira --set costs=itself");
-    expect(free.calls.at(-1)?.body).toEqual({ settings: { costs: "itself" }, revision: 3 });
-    expect(said.out()).toContain("costs: itself\n");
+    expect(sent()).toEqual({ settings: { costs: [BOB.id] }, revision: 3 });
+    await cli("agent settings mira --set costs=itself");
+    expect(sent()).toEqual({ settings: { costs: "itself" }, revision: 3 });
     await cli("agent settings mira --default costs");
-    expect(calls.at(-2)?.body).toEqual({ settings: { costs: null }, revision: 3 });
-    await refuses("agent settings mira --set costs=nobody", "Nobody of the workspace is called");
+    expect(sent()).toEqual({ settings: { costs: null }, revision: 3 });
+    // Each is refused as it was typed.
+    await refuses("agent settings mira --set costs=+nobody", "Nobody of the workspace is called");
     await refuses("agent settings mira --set costs=bob,,", "costs does not take bob,,");
-    await refuses("agent settings mira --set costs=none", "costs does not take none");
+    await refuses(
+      "agent settings mira --set costs=bob,+dana",
+      "costs does not take bob,+dana: is said whole, as a,b, or one by one, as +a,-b.",
+    );
+    // One who left, or reports to it by now, stands with why their answer counts for nothing.
+    const out = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira/settings": {
+        body: naming([DANA.id], { costMembers: [costMember(DANA, false)] }),
+      },
+    });
+    expect((await out.cli("agent settings mira")).out()).toContain(
+      "costs: dana (answers nothing now: left, or reports to it), beside its supervisors\n",
+    );
+  });
+
+  it("reads a bare name as a login first, whoever is listed under that handle (ADR-0418)", async () => {
+    // The account @kim is named, and another member signs in as kim.
+    const account = person({ id: idOf(41), login: "acme-kim", kind: "agent", handle: "kim" });
+    const kim = person({ id: idOf(42), login: "kim" });
+    const listed = { body: { ...naming([]), settings: { costs: [account.id, kim.id] } } };
+    const console_ = (members: readonly RestPerson[], found: ReturnType<typeof peopleOf>) =>
+      fakeConsole({
+        ...accounts("mira"),
+        "GET /api/v1/agents/mira/settings": {
+          body: {
+            ...naming([]),
+            settings: { costs: members.map(({ id }) => id) },
+            costMembers: members.map((one) => costMember(one)),
+          },
+        },
+        "PATCH /api/v1/agents/mira/settings": listed,
+        "GET /api/v1/people?login=kim": found,
+      });
+    const costsSaid = async (said: string, members = [account], found = peopleOf(kim)) => {
+      const { calls, cli } = console_(members, found);
+      await cli(`agent settings mira --set costs=${said}`);
+      return (calls.at(-1)?.body as { settings: { costs: unknown } } | undefined)?.settings.costs;
+    };
+    expect(await costsSaid("+kim")).toEqual([account.id, kim.id]);
+    expect(await costsSaid("kim")).toEqual([kim.id]);
+    expect(await costsSaid("-kim")).toEqual([account.id]);
+    expect(await costsSaid("-kim", [account, kim])).toEqual([account.id]);
+    expect(await costsSaid("-KIM", [account, kim])).toEqual([account.id]);
+    // The @ says the account, and so does the bare name where nobody signs in as that.
+    expect(await costsSaid("-@kim", [account, kim])).toEqual([kim.id]);
+    expect(await costsSaid("-kim", [account], peopleOf())).toBeNull();
+  });
+
+  it("lays one put on a list, or taken off, on what somebody else made of it meanwhile, and nothing else", async () => {
+    const changed = refusalOf(409, "agent.settings_changed", "They were changed since.");
+    const routes = () => ({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira/settings": [
+        { body: naming([BOB.id]) },
+        { body: naming([BOB.id, DANA.id], { revision: 4 }) },
+      ],
+      "PATCH /api/v1/agents/mira/settings": [
+        changed,
+        { body: naming([BOB.id, DANA.id], { revision: 5 }) },
+      ],
+      "GET /api/v1/people?login=carol": peopleOf(CAROL),
+    });
+    const { calls, cli } = fakeConsole(routes());
+    const added = await cli("agent settings mira --set costs=+carol");
+    expect(added.out()).toContain("Changed.");
+    expect(calls.filter(({ key }) => key.startsWith("PATCH")).map(({ body }) => body)).toEqual([
+      { settings: { costs: [BOB.id, CAROL.id] }, revision: 3 },
+      { settings: { costs: [BOB.id, DANA.id, CAROL.id] }, revision: 4 },
+    ]);
+    // Said whole it was meant for what was read: that is not laid over another's change.
+    for (const said of ["--set costs=carol", "--set costs=+carol --set runs=hosted"]) {
+      const whole = fakeConsole(routes());
+      const refused = await whole.cli(`agent settings mira ${said}`, { exit: EXIT.failed });
+      expect(refused.err()).toContain("agent.settings_changed");
+      expect(whole.calls.filter(({ key }) => key.startsWith("PATCH"))).toHaveLength(1);
+    }
+    // And a list that never stands still is left after the third try.
+    const busy = fakeConsole({ ...routes(), "PATCH /api/v1/agents/mira/settings": changed });
+    await busy.cli("agent settings mira --set costs=+carol", { exit: EXIT.failed });
+    expect(busy.calls.filter(({ key }) => key.startsWith("PATCH"))).toHaveLength(3);
+  });
+
+  it("answers the account that changes what is its supervisors' with its own page, the change filled in (ADR-0418)", async () => {
+    const supervised = refusalOf(403, "agent.setting_supervised", "A supervisor's to say.");
+    const asked = (me: object = { ...ME, person: agentAccount() }) =>
+      fakeConsole({
+        "GET /api/v1/agents/me/settings": { body: naming([BOB.id]) },
+        "PATCH /api/v1/agents/me/settings": supervised,
+        "GET /api/v1/people?login=carol": peopleOf(CAROL),
+        "GET /api/v1/me": { body: me },
+      });
+    const { calls, cli } = asked();
+    const added = await cli("agent settings --set costs=+carol", { exit: EXIT.failed });
+    expect(added.out()).toBe("");
+    expect(added.err()).toBe(
+      `Nothing was changed. A supervisor's to say: costs. Send one of yours this address, whoever asked you: it opens your settings with the change filled in, and saving it there makes it.\nhttps://console.test/agents/mira/settings?set=costs=%2B${CAROL.id}\n`,
+    );
+    // Who it is it asks only here, and it sends the console nothing more.
+    expect(calls.map(({ key }) => key).slice(-2)).toEqual([
+      "PATCH /api/v1/agents/me/settings",
+      "GET /api/v1/me",
+    ]);
+    // The same for every setting that is theirs; what is its own stays out of the address.
+    const mixed = await asked().cli(
+      "agent settings --default costs --set gather.outsiders.hour=30 --set runs=hosted --set driver=codex --set conversation=daily",
+      { exit: EXIT.failed },
+    );
+    expect(mixed.err()).toContain("A supervisor's to say: costs, gather, runs.");
+    expect(mixed.err()).toContain(
+      "What is yours of it, driver, conversation, say again by itself.\nhttps://console.test/agents/mira/settings?default=costs&set=gather.outsiders.hour=30&set=runs=hosted\n",
+    );
+    // What holds already needs nobody, a default said in so many words among it.
+    for (const said of ["--set costs=+bob", "--set gather.every=60 --set runs=machine"]) {
+      const so = await asked().cli(`agent settings ${said}`);
+      expect(so.out()).toContain("Nothing changed: they were so already.");
+      expect(so.out()).not.toContain("https://");
+    }
+    const partly = await asked().cli(
+      "agent settings --set costs=+bob --set runs=hosted --set driver=codex",
+      { exit: EXIT.failed },
+    );
+    expect(partly.err()).toContain("A supervisor's to say: runs. Send");
+    expect(partly.err()).toContain("/settings?set=runs=hosted\n");
+    const own = await asked().cli("agent settings --set costs=+bob --set driver=codex", {
+      exit: EXIT.failed,
+    });
+    expect(own.err()).toBe(
+      "Nothing was changed. A supervisor's to say, and so already: costs. What is yours of it, driver, say again by itself.\n",
+    );
+    // What the settings do not take is said before anybody is sent anywhere.
+    const wrong = asked();
+    await wrong.refuses("agent settings --set gather.every=5", "is 15 minutes at the least");
+    expect(wrong.calls.map(({ key }) => key)).toEqual(["GET /api/v1/agents/me/settings"]);
+    // Whoever has no page of settings is told the refusal as it stands.
+    const other = await asked({ ...ME, person: PERSON }).cli("agent settings --set runs=hosted", {
+      exit: EXIT.failed,
+    });
+    expect(other.err()).toContain("agent.setting_supervised");
   });
 
   it("names what a later version wrote, and never writes over it for one word beside it", async () => {
@@ -2395,14 +2546,9 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(calls.at(-1)?.body).toEqual({ settings: { gather: { every: 60 } }, revision: 3 });
   });
 
-  it("says what is no setting or no value of one before anything is sent, and the console's refusal as it stands", async () => {
-    const { calls, cli, refuses } = fakeConsole({
+  it("says what is no setting or no value of one before anything is sent", async () => {
+    const { calls, refuses } = fakeConsole({
       "GET /api/v1/agents/me/settings": { body: KEPT },
-      "PATCH /api/v1/agents/me/settings": refusalOf(
-        403,
-        "agent.setting_supervised",
-        "That is for a supervisor of the account to say.",
-      ),
     });
     await refuses("agent settings --set driver", "Not a setting: driver.");
     await refuses("agent settings --set =codex", "Not a setting: =codex.");
@@ -2424,7 +2570,5 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(calls.map((call) => call.key)).toEqual(
       new Array(4).fill("GET /api/v1/agents/me/settings"),
     );
-    const refused = await cli("agent settings --set runs=hosted", { exit: EXIT.failed });
-    expect(refused.err()).toContain("agent.setting_supervised");
   });
 });

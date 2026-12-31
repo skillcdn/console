@@ -7,10 +7,13 @@ import {
   changedSettings,
   cloudSessionOf,
   filledSettings,
+  isLaidOnWhatStands,
+  MAX_COST_MEMBERS,
   MAX_OUTSIDERS_A_DAY,
   MAX_SETTING_ENTRIES,
   MOVED_SETTING_KEYS,
   maySetSetting,
+  membersSaid,
   OWN_SETTING_KEYS,
   readAgentSettings,
   restAgentSettingsInputSchema,
@@ -18,9 +21,15 @@ import {
   restAgentSettingsSchema,
   SUPERVISED_SETTING_KEYS,
   settingAt,
+  settingSaidOf,
+  settingsLaid,
   settingsSaid,
   settingWith,
+  supervisedChangeOf,
+  supervisedChanges,
+  withMemberIds,
 } from "./agent-settings.js";
+import { idOf } from "./testing/fixtures.js";
 
 // An agent account's settings (ADR-0385): what they take, whose word each is, and how a change
 // and a desk's file are taken into them.
@@ -703,5 +712,155 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(settingWith(FULL, "gather..every", 30)).toBeUndefined();
     expect(settingWith(FULL, "", 1)).toBeUndefined();
     expect(settingWith(FULL, "__proto__.polluted", 1)).toBeUndefined();
+  });
+});
+
+describe("a change said word by word (ADR-0385)", () => {
+  const [A, B, C] = [idOf("a1"), idOf("b2"), idOf("c3")];
+  const laid = (settings: AgentSettings, words: readonly string[], notRead: string[] = []) =>
+    settingsLaid(
+      { settings, notRead },
+      words.map((word) => settingSaidOf(word) ?? { path: word, value: undefined }),
+    );
+  const changeOf = (settings: AgentSettings, ...words: string[]) => {
+    const answered = laid(settings, words);
+    return "refused" in answered ? answered.why : answered.change;
+  };
+
+  it("names a setting and what it is to be, and is nothing where it does either not", () => {
+    expect(settingSaidOf(" gather.every = 30 ")).toEqual({ path: "gather.every", value: "30" });
+    expect(settingSaidOf("secrets.env.A=b=c")).toEqual({ path: "secrets.env.A", value: "b=c" });
+    for (const word of ["driver", "=codex", "driver=", "model=opus", "gather..every=30", ""]) {
+      expect(settingSaidOf(word), word).toBeUndefined();
+    }
+  });
+
+  it("puts one on a list and takes one off, and leaves the rest as it stands", () => {
+    const costs = [A, B];
+    expect(changeOf({ costs }, `costs=+${C}`)).toEqual({ costs: [A, B, C] });
+    expect(changeOf({ costs }, `costs=-${A}`)).toEqual({ costs: [B] });
+    expect(changeOf({ costs }, `costs=+${C},-${B}`)).toEqual({ costs: [A, C] });
+    // One that is on it already, and one that is not, change nothing.
+    expect(changeOf({ costs }, `costs=+${A}`)).toEqual({ costs });
+    expect(changeOf({ costs }, `costs=-${C}`)).toEqual({ costs });
+    // Said whole it is that and no more, and one said twice is one.
+    expect(changeOf({ costs }, `costs=${C}, ${C}`)).toEqual({ costs: [C] });
+    // The first one on it and the last one off: nobody named is the default.
+    expect(changeOf({}, `costs=+${A}`)).toEqual({ costs: [A] });
+    expect(changeOf({ costs: [A] }, `costs=-${A}`)).toEqual({ costs: null });
+    // The same shape for the other list, which begins at the console.
+    expect(changeOf({}, "wake=+slack")).toEqual({ wake: ["console", "slack"] });
+    expect(changeOf({ wake: ["console", "slack"] }, "wake=+discord")).toEqual({
+      wake: ["console", "slack", "discord"],
+    });
+    expect(changeOf({ wake: ["console", "slack"] }, "wake=-slack")).toEqual({ wake: null });
+    // Several words of one line stand on each other, a list put back among them.
+    expect(changeOf({ costs }, "costs", `costs=+${C}`, "runs=hosted")).toEqual({
+      costs: [C],
+      runs: "hosted",
+    });
+  });
+
+  it("reads a list whose commas a shell made spaces of", () => {
+    // PowerShell takes the comma between two words for its own, and hands them on with a space.
+    expect(changeOf({ costs: [A, B] }, `costs=+${C} -${A}`)).toEqual({ costs: [B, C] });
+    expect(changeOf({}, "wake=console discord")).toEqual({ wake: ["console", "discord"] });
+    const said = { path: "costs", value: "+minsu -@lee" };
+    expect(membersSaid(said)).toEqual(["minsu", "@lee"]);
+    expect(withMemberIds(said, (named) => (named === "minsu" ? A : B)).value).toBe(`+${A},-${B}`);
+  });
+
+  it("is refused, with the word and why, where it is no change of what stands", () => {
+    const mixed = "is said whole, as a,b, or one by one, as +a,-b";
+    for (const word of [`costs=${A},+${B}`, "costs=+", `costs=+${A},`, "wake=slack,,discord"]) {
+      expect(changeOf({}, word), word).toBe(mixed);
+    }
+    // The account itself is no list: what it is to be is said whole.
+    expect(changeOf({ costs: "itself" }, `costs=+${A}`)).toBe(
+      "is itself now, and no list to put one on or to take one off: say all of it",
+    );
+    expect(changeOf({ costs: "itself" }, `costs=${A}`)).toEqual({ costs: [A] });
+    expect(changeOf({ costs: [A] }, "costs=itself")).toEqual({ costs: "itself" });
+    // Nor is what a later version wrote in its place, which would be written over.
+    const later = laid({}, [`costs=+${A}`], ["costs"]);
+    expect("why" in later && later.why).toContain("was written by a later version");
+    expect(laid({}, [`costs=${A}`], ["costs"])).toMatchObject({ change: { costs: [A] } });
+    // What a setting does not take, by the schema of the settings and its words.
+    const full = Array.from({ length: MAX_COST_MEMBERS }, (_, at) => idOf(at + 100));
+    expect("refused" in laid({ costs: full }, [`costs=+${A}`])).toBe(true);
+    expect("refused" in laid({}, ["costs=+minsu"])).toBe(true);
+    expect(laid({}, ["runs=hosted", "gather.every=5"])).toEqual({
+      refused: { path: "gather.every", value: "5" },
+      why: "is 15 minutes at the least",
+    });
+  });
+
+  it("names members by what whoever says it calls them, each read to an id with its sign kept", () => {
+    const said = { path: "costs", value: "+minsu, -@lee" };
+    expect(membersSaid(said)).toEqual(["minsu", "@lee"]);
+    const ids: Readonly<Record<string, string>> = { minsu: A, "@lee": B };
+    expect(withMemberIds(said, (named) => ids[named] ?? named).value).toBe(`+${A},-${B}`);
+    expect(membersSaid({ path: "costs", value: "minsu,lee" })).toEqual(["minsu", "lee"]);
+    // The account itself is no member, and neither is a place it wakes from.
+    for (const other of ["costs=itself", "wake=+slack", "costs"]) {
+      const word = settingSaidOf(other) ?? { path: other, value: undefined };
+      expect(membersSaid(word)).toEqual([]);
+      expect(withMemberIds(word, () => A)).toEqual(word);
+    }
+  });
+
+  it("is laid on what stands, whatever that is by then, only where it is said one by one", () => {
+    const on = (word: string) =>
+      isLaidOnWhatStands(settingSaidOf(word) ?? { path: word, value: undefined });
+    expect(["costs=+a", "costs=-a,+b", "wake=+slack"].map(on)).toEqual([true, true, true]);
+    expect(["costs=a", "costs=itself", "costs", "runs=hosted", "gather.every=30"].some(on)).toBe(
+      false,
+    );
+  });
+});
+
+describe("what a supervisor is asked to change (ADR-0418)", () => {
+  const [A, B, C] = [idOf("a1"), idOf("b2"), idOf("c3")];
+
+  it("is what would hold otherwise, and no default said in so many words", () => {
+    const said: AgentSettings = {
+      runs: "machine",
+      gather: { every: 60, outsiders: { every: 30, hour: 20, day: 100 } },
+    };
+    expect(supervisedChanges({}, said)).toEqual([]);
+    expect(supervisedChanges(said, {})).toEqual([]);
+    expect(supervisedChanges({ costs: [A, B] }, { costs: [B, A] })).toEqual([]);
+    // What is the account's own is none of it.
+    expect(supervisedChanges({}, { driver: "codex", wake: ["slack"] })).toEqual([]);
+    expect(
+      supervisedChanges(
+        { costs: [A, B] },
+        { runs: "hosted", gather: { every: 60, outsiders: { hour: 5 } }, costs: [C, B] },
+      ),
+    ).toEqual([
+      { path: "runs", from: "machine", to: "hosted" },
+      { path: "gather.outsiders.hour", from: 20, to: 5 },
+      { path: "costs", from: [A, B], to: [B, C] },
+    ]);
+    expect(supervisedChanges({ costs: [A] }, { costs: "itself" })).toEqual([
+      { path: "costs", from: [A], to: "itself" },
+    ]);
+  });
+
+  it("is sent as that and nothing beside it, a word taken away alone", () => {
+    const sent = (before: AgentSettings, after: AgentSettings) =>
+      supervisedChangeOf(before, supervisedChanges(before, after));
+    // The default beside it was said too, and nobody was shown it.
+    expect(sent({}, { gather: { every: 60, outsiders: { hour: 5 } } })).toEqual({
+      gather: { outsiders: { hour: 5 } },
+    });
+    // Put back to its default: emptied, which leaves what a later release wrote there, and never
+    // `null`, which takes that with it.
+    expect(sent({ gather: { every: 30, outsiders: { day: 5 } } }, {})).toEqual({ gather: {} });
+    expect(
+      sent({ gather: { every: 30, outsiders: { day: 5 } } }, { gather: { every: 30 } }),
+    ).toEqual({ gather: { every: 30, outsiders: {} } });
+    expect(sent({ costs: [A], runs: "hosted" }, {})).toEqual({ costs: null, runs: null });
+    expect(sent({ costs: "itself" }, { costs: [B] })).toEqual({ costs: [B] });
   });
 });

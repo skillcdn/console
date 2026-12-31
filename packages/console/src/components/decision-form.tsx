@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type FormEvent, useMemo, useState } from "react";
+import { type ClipboardEvent, type FormEvent, type ReactNode, useMemo, useState } from "react";
 import {
   MAX_BODY_LENGTH,
   MAX_DECIDERS,
@@ -16,7 +16,7 @@ import { isPicture, placing, unusedName } from "./files.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
 import { type TaskSearch, taskLabel } from "./task-form.js";
-import { Button, Chip, formatBytes, PersonChip, shownName } from "./ui.js";
+import { Button, Chip, formatBytes, PersonChip, type PersonShown, shownName } from "./ui.js";
 
 // Raising a decision: the question, what a person needs to know, the options to choose from,
 // and who is to answer (ADR-0042): the person raising it, unless they name another of the
@@ -53,14 +53,18 @@ export function decidersInput(
   return ids.length === 0 || (ids.length === 1 && ids[0] === me?.id) ? {} : { deciderIds: ids };
 }
 
-export interface DecidersFieldProps {
+export interface DecidersFieldProps<Named extends PersonShown = RestPerson> {
   /** What the field is called; whom a decision is for where left out. */
   readonly label?: string | undefined;
   /** How many may be named at most; as many as a decision takes where left out. */
   readonly most?: number | undefined;
+  /** Who is there already and not taken off here, as chips before the others: the word about several people is then left out. */
+  readonly fixed?: ReactNode;
   /** Everyone the decision is for, in the order named. */
-  readonly value: readonly RestPerson[];
-  readonly onChange: (deciders: readonly RestPerson[]) => void;
+  readonly value: readonly Named[];
+  readonly onChange: (deciders: readonly (Named | RestPerson)[]) => void;
+  /** What stands behind the name of one of them, where there is something to say of them. */
+  readonly noteOf?: ((person: Named) => string | undefined) | undefined;
   /** Who may be named: the people of the project, those chosen among them or not. */
   readonly people: readonly RestPerson[];
   /** Whoever is looking, marked among them. */
@@ -79,10 +83,13 @@ export interface DecidersFieldProps {
  * anew (ADR-0096) and who else answers for what an agent account's work costs (ADR-0374) are the
  * same field.
  */
-export function DecidersField(props: DecidersFieldProps) {
+export function DecidersField<Named extends PersonShown = RestPerson>(
+  props: DecidersFieldProps<Named>,
+) {
   const words = useWords();
   const form = words.decisions.form;
   const { value, people, me } = props;
+  const several = props.fixed === undefined && value.length > 1;
   const find = useMemo(
     () => peopleSearch(people.filter((person) => !value.some((chosen) => chosen.id === person.id))),
     [people, value],
@@ -91,6 +98,7 @@ export function DecidersField(props: DecidersFieldProps) {
     <fieldset className="sc-field">
       <legend className="sc-field-label">{props.label ?? form.decider}</legend>
       <div className="sc-chips">
+        {props.fixed}
         {value.map((person) => (
           <Chip
             key={person.id}
@@ -100,6 +108,9 @@ export function DecidersField(props: DecidersFieldProps) {
           >
             <PersonChip person={person} />
             {person.id === me?.id && <span className="sc-muted"> {form.me}</span>}
+            {props.noteOf?.(person) !== undefined && (
+              <span className="sc-muted"> · {props.noteOf(person)}</span>
+            )}
           </Chip>
         ))}
         {value.length === 0 && props.placeholder !== undefined && (
@@ -128,9 +139,9 @@ export function DecidersField(props: DecidersFieldProps) {
           />
         )}
       </div>
-      {(props.hint !== undefined || value.length > 1) && (
+      {(props.hint !== undefined || several) && (
         <p className="sc-field-hint">
-          {[props.hint, value.length > 1 ? form.decidersHint : undefined]
+          {[props.hint, several ? form.decidersHint : undefined]
             .filter((line) => line !== undefined)
             .join(" ")}
         </p>

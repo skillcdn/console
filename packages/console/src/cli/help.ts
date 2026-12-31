@@ -903,12 +903,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: "agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...",
         synopsis: "How it runs: read or changed.",
         about:
-          "How an agent account runs, as the console keeps it; with no handle, your own. Its runner takes a change by itself, between two turns. What is of its machine is in its desk's runner.json instead: product, permissions, browser, autosave, jobs.",
+          "How an agent account runs, as the console keeps it; with no handle, your own. Its runner takes a change between two turns. What is of its machine is in its desk's runner.json: product, permissions, browser, autosave, jobs.",
         options: [
-          "--set, --default: gives a setting a value, or puts it back; several at once are all taken or none.",
-          "driver, wake, conversation, status and cloud.*: the account's own to say, and its supervisors'. wake: what wakes it beside the console, as console,slack. conversation: continuous, daily or weekly. cloud.environment, cloud.session, cloud.repository: its place in its product's cloud. status: false, or what it shows: after (seconds), thinking, working, limited, each with .emoji and .text.",
+          "--set, --default: gives a setting a value, or puts it back; several at once are all taken or none. A list, wake or costs, is said whole, as kim,@lee, or one by one: +kim,-@lee.",
+          "driver, wake, conversation, status and cloud.*: the account's own to say, and its supervisors'. wake: what wakes it beside the console, as slack. conversation: continuous, daily or weekly. cloud.environment, cloud.session, cloud.repository: its place in its product's cloud. status: false, or what it shows: after (seconds), thinking, working, limited, each with .emoji and .text.",
           "secrets.env.<VARIABLE>, secrets.files.<path under work/>: the secret of its store that a session is handed there; the account's alone to say.",
-          "gather.every, gather.outsiders.every, .hour and .day, runs and costs: a supervisor's alone. gather: the minutes between two hand-overs of what woke nobody, 15 at the least; of people outside, .hour how many wakes at once one of them may cause an hour, .day all of them a day. runs: machine or hosted. costs: who decides what costs money: its supervisors unless said, members beside them, as kim,@lee, who answer for what cannot be undone too, or itself.",
+          "gather.every, gather.outsiders.every, .hour and .day, runs and costs: a supervisor's alone; you get an address to send one. gather: the minutes between two hand-overs of what woke nobody, 15 at the least; of people outside, .hour how many wakes at once one may cause an hour, .day all of them a day. runs: machine or hosted. costs: who answers for what costs money or cannot be undone, beside its supervisors; itself: it decides its costs.",
         ],
       },
       signals: {

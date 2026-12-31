@@ -417,13 +417,15 @@ describe("an answer the account was given elsewhere (ADR-0374)", () => {
     expect([colleague.status, await errorOf(colleague)]).toEqual([403, "decision.for_supervisors"]);
     const itself = await answer(mira, asked, { by: ids.mira });
     expect([itself.status, await errorOf(itself)]).toEqual([403, "decision.for_supervisors"]);
-    const answered = await taken(mira, asked, { by: ids.kim, note: "Said at the messenger." });
+    // Kim left this one to Bob, whom nobody named: his word is Kim's here, and the note says so.
+    const note = "Said at the messenger: as @bob says, who said yes.";
+    const answered = await taken(mira, asked, { by: ids.kim, note });
     // Kim's answer, through the account, and a supervisor's to it.
     expect(answered.answer).toMatchObject({
       by: { id: ids.kim },
       agent: "Mira",
       supervisor: true,
-      note: "Said at the messenger.",
+      note,
     });
     // The doing is the account's, which is told nothing of its own act; the feed says whose it was.
     expect(await told()).toEqual([]);
@@ -437,6 +439,8 @@ describe("an answer the account was given elsewhere (ADR-0374)", () => {
       actor: { id: ids.mira },
       data: { option: "Yes", login: "kim", personId: ids.kim },
     });
+    // It was for this question alone: the next is Bob's to answer no more than this one was.
+    expect((await answer(bob, await ask())).status).toBe(403);
   });
 
   it("is told to whose it was, wherever they are and whatever they turned off, and to nobody else it was for", async () => {

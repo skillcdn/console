@@ -1172,6 +1172,10 @@
   margin-bottom: 0;
 }
 
+.sc-agent-approval > .sc-facts + .sc-form-actions {
+  margin-top: var(--sc-space-4);
+}
+
 .sc-agent-approval-row {
   display: flex;
   align-items: start;

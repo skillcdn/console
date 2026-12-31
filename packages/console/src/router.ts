@@ -1,4 +1,10 @@
 import {
+  isSettingPath,
+  type SettingSaid,
+  SUPERVISED_SETTING_KEYS,
+  settingSaidOf,
+} from "./agent-settings.js";
+import {
   isFolderPath,
   isHandle,
   isSecretHost,
@@ -51,6 +57,10 @@ export interface SecretApprovalAsked {
   readonly host: string;
   readonly within: string;
 }
+
+/** The most words of a change an address asks for, and the most they are together: a sign-in leads back to no longer one. */
+const MAX_ASKED_SETTINGS = 10;
+const MAX_ASKED_SETTINGS_LENGTH = 1000;
 
 /** As much of the words as the address keeps: enough for any search, bounded as every input is. */
 const BOARD_WORDS_LENGTH = 200;
@@ -161,6 +171,8 @@ export type Route =
        * address asks nothing, and `unread` where it asks and its values are none.
        */
       readonly approval?: SecretApprovalAsked | "unread" | undefined;
+      /** What is asked to be changed of the settings, on them alone: said as `approval` is. */
+      readonly change?: readonly SettingSaid[] | "unread" | undefined;
     }
   /** What is on the person's plate across their projects. */
   /** What is on the person's plate: a day of the week shown at the top, or today's when the address names none. */
@@ -354,6 +366,34 @@ function approvalAsked(params: URLSearchParams): SecretApprovalAsked | "unread" 
     : "unread";
 }
 
+/**
+ * What an address asks to be changed of an account's settings: words of the settings that are
+ * its supervisors' to say, and no other, all of them or none. What each comes to is read by the
+ * settings' own schema, once they are there. A space before a member is a `+` that whatever
+ * carried the address wrote plain: read as nothing, it would name that member alone in place of
+ * putting them beside the others.
+ */
+function changeAsked(params: URLSearchParams): readonly SettingSaid[] | "unread" | undefined {
+  const [set, back] = [params.getAll("set"), params.getAll("default")];
+  if (set.length + back.length === 0) {
+    return undefined;
+  }
+  const said = [
+    ...back.map((path) => (isSettingPath(path) ? { path, value: undefined } : undefined)),
+    ...set.map((word) =>
+      settingSaidOf(word.startsWith("costs=") ? word.replace(/([=,]) /g, "$1+") : word),
+    ),
+  ].flatMap((one) => one ?? []);
+  return said.length === set.length + back.length &&
+    said.length <= MAX_ASKED_SETTINGS &&
+    [...set, ...back].join("").length <= MAX_ASKED_SETTINGS_LENGTH &&
+    said.every(({ path }) =>
+      SUPERVISED_SETTING_KEYS.some((key) => path === key || path.startsWith(`${key}.`)),
+    )
+    ? said
+    : "unread";
+}
+
 /** The week a plate's address names, or none for this week's; a value that is not a day is nobody's address. */
 function weekShown(params: URLSearchParams): { readonly week: string | undefined } | undefined {
   const week = params.get("week");
@@ -435,7 +475,13 @@ export function matchRoute(pathname: string, search = ""): Route {
     }
     if (tab === "settings") {
       const approval = approvalAsked(params);
-      return { ...agent, tab, ...(approval === undefined ? {} : { approval }) };
+      const change = approval === undefined ? changeAsked(params) : undefined;
+      return {
+        ...agent,
+        tab,
+        ...(approval === undefined ? {} : { approval }),
+        ...(change === undefined ? {} : { change }),
+      };
     }
     return tab === "turns" || tab === "cloud" ? { ...agent, tab } : NOT_FOUND;
   }
@@ -692,6 +738,16 @@ export function agentApprovalHref(handle: string, asked: SecretApprovalAsked): s
   const { name, host, within } = asked;
   const query = new URLSearchParams({ approve: name, host, within });
   return `${agentHref(handle, "settings")}?${query.toString()}`;
+}
+
+/** Where a supervisor of an agent account is asked to change its settings: its page with the change filled in (ADR-0418). */
+export function agentSettingsHref(handle: string, said: readonly SettingSaid[]): string {
+  const query = said.map(({ path, value }) =>
+    value === undefined
+      ? `default=${encodeURIComponent(path)}`
+      : `set=${encodeURIComponent(path)}=${encodeURIComponent(value)}`,
+  );
+  return `${agentHref(handle, "settings")}?${query.join("&")}`;
 }
 
 /** Where an agent account's plate is, with the week of a day at the top, or this week's. */
