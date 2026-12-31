@@ -72,7 +72,7 @@ It ships outside what a version of 0.9 promises to keep ([the driver's page](/do
 
 On the same day the command the `claude-cloud` driver calls was run by hand, Claude Code 2.1.358, signed in, on Windows, each call to a session that is not there: what it refuses and in which words, its words read from the standard input, and a session named by its address.
 On 2026-12-31 one account was set up as its page leads, in a real environment of Claude Code and by a console that ran it itself on Linux: the script installed the command, the session wrote and pushed its desk and named itself, the console's words were taken, and a turn was reported and shown.
-Not seen: a message sent while a turn runs there, a reset, a usage limit, a call that hangs, the driver under a runner of a machine with a real session, and the driver on a Mac; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
+Not seen: a message sent while a turn runs there, a usage limit, a call that hangs, the driver under a runner of a machine with a real session, and the driver on a Mac; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
 
 **How an account takes who writes** ([ADR-0373](/docs/adr/agent-conduct.md)) was tried on 2026-12-30 with both products signed in, Claude Code 2.1.333 and Codex 0.180.0-alpha.5.1, on Windows: some forty invented conversations, each played several times, with the runner's own words, an invented desk and a stand-in for the console.
 Seen: small talk of somebody outside ended on a warm word after a handful of answers, and a real question after that word was answered; a colleague's wish about the setup went to the manager with no word to the colleague to ask themselves;
@@ -93,7 +93,8 @@ Not seen:
 - Claude Code: a session begun by the console's link with its environment, its repository and its message all chosen; and its settings and the form in English.
 
 **A move between a machine and the cloud** ([ADR-0392](/docs/adr/runner-service.md)) was run in tests over a real database, both ways while messages came, with the package's own runner and stand-ins of the products.
-Not seen: one with a real product at either end, an agent that gets ready by itself in a desk it worked in for weeks ([ADR-0412](/docs/adr/agent-accounts.md)), another console asked by the console's own runner, and the runner's service taken out and put back once the account has moved.
+On 2026-12-31 an account of each product was asked to move from its cloud to a machine, and got ready by itself: a note of what should last pushed with its desk, and what it brought and what stays said in lines of its own.
+Not seen: one made with a real product at either end, an agent that gets ready by itself in a desk it worked in for weeks ([ADR-0412](/docs/adr/agent-accounts.md)), another console asked by the console's own runner, and the runner's service taken out and put back once the account has moved.
 
 ## Your browser, and a secret in it
 

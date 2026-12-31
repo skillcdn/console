@@ -265,4 +265,6 @@ Every call runs as the console's own user, so this keeps a product from meeting 
   And, with invented files and no network, which of them `codex login status` and `claude auth status` take for a sign-in.
   Waiting for a person, the first held 60 MB and the second 100 MB.
 - Seen with real accounts (2026-12-31), one of each product, run by a console on Linux with 0.180.0 of Codex: a sign-in of each linked by a person, an environment made as the page leads, the desk written and pushed by the agent there, words taken and answered.
+  Asked to move to a machine, each got ready by itself within two minutes: it pushed a note of what should last, and said what it brought and what stays.
+  The console had neither a login nor a machine for them, said so, and the move was called off.
 - All that was never seen of an account in the cloud stands in one place: [what-was-not-seen-run-yet.md](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).

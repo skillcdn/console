@@ -165,8 +165,9 @@ Where the answer is JSON, the same words follow `Error: failed to send message t
   and a turn nobody told the end of, let go, after which the next message named what the session had been handed and asked it to go on with what was not done, and it did.
   That turn was not told because the session had begun beside its desk, whose hook it did not read; put into the machine's settings meanwhile, the hook ran as that turn ended.
   A session begun beside its desk later had the line put the hook there itself, commit nothing, and name the `AGENTS.md` to read; its turns were reported whole.
+  Asked for a new conversation, the record said that the one there goes on, and it did.
 - **The console sets no window for its context**, and none was found set there: the session says `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=92` by itself, and its `~/.claude/settings.json` holds the hook alone (2.1.358, 2026-12-31).
   So the product's own default stands, by which it compacts near 400,000 tokens on a model whose window is a million, and whoever chose the whole million at their product account has that in their cloud sessions too.
 - **Not seen**: that same second session at the provider's; a message sent while a turn runs there, and whether the session puts it into that turn;
-  a call that hangs, and one ended by an interrupt; a reset under a real session; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
+  a call that hangs, and one ended by an interrupt; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
   the driver under a runner of a machine with a real session; the driver on a Mac; an agent account at work on a task under it for longer than a trial.

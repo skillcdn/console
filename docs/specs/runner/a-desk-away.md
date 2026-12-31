@@ -182,7 +182,7 @@ Whoever supervises the account makes it, on the account's page under Settings, f
 ## What was seen run, and what was not
 
 - The first driver that says it is [`codex-cloud`](the-codex-cloud-driver.md), whose page says what was seen with the real product: a turn that went on after the call that began it was ended, a message held until that turn was over, and the three ways a call's end tells whether its message was sent.
-- The second is [`claude-cloud`](the-claude-cloud-driver.md), of which no message was seen taken by a real session: its page says what was seen and what the tests invent.
+- The second is [`claude-cloud`](the-claude-cloud-driver.md), whose page says what was seen with a real session and what the tests invent.
 - Run against a product of the tests' own, each row of the table above beside the same run under a driver that says nothing, where the test of the thing itself is:
   the files of a signal, the secrets, the permission mode and the browser, the autosave, keeping the product current and the cut in `runner-away.test.ts`;
   the question of the sign-in's end, the word of that end and the secret that carries no day in `runner-product.test.ts`;
