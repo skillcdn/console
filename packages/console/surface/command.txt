@@ -170,6 +170,7 @@ console answer <id> --file
 console answer <id> --note
 console answer <id> --option
 console answer <id> --own
+console answer <id> --revision
 console ask "<question>"
 console ask "<question>" --attach
 console ask "<question>" --body

@@ -332,30 +332,36 @@ describe("decisions", () => {
     // Its context is written anew between the reading and the answer: refused at both addresses,
     // with what it asks now, and nothing is kept.
     const changed = await raised("Buy a seat?");
-    expect(changed.asked).toMatch(/^[\w-]{24}$/);
-    const mended = await sendAs(restDecisionSchema, bob, "PATCH", `${IN}/decisions/${changed.id}`, {
-      body: "Ten seats, for ten years.",
-    });
-    expect(mended.asked).not.toBe(changed.asked);
+    expect(changed.revision).toBeUndefined();
+    const patch = (body: string) =>
+      sendAs(restDecisionSchema, bob, "PATCH", `${IN}/decisions/${changed.id}`, { body });
+    expect((await patch("Ten seats, for ten years.")).revision).toBe(1);
+    // As it was at first, and still not what was read last: a count never comes back.
+    const mended = await patch("One seat.");
+    expect(mended.revision).toBe(2);
+    // Written as it stands, it is not changed.
+    expect((await patch("One seat.")).revision).toBe(2);
     for (const at of [`${IN}/decisions/${changed.id}`, `/api/v1/decisions/${changed.id}`]) {
-      const late = await send(alice, "POST", `${at}/answer`, { option: "1", asked: changed.asked });
-      expect(late.status, at).toBe(409);
-      const { error } = restErrorSchema.parse(await late.json());
-      expect(error.code).toBe("decision.changed_meanwhile");
-      expect(error.decision).toEqual(mended);
+      for (const revision of [0, 1]) {
+        const late = await send(alice, "POST", `${at}/answer`, { option: "1", revision });
+        expect(late.status, at).toBe(409);
+        const { error } = restErrorSchema.parse(await late.json());
+        expect(error.code).toBe("decision.changed_meanwhile");
+        expect(error.decision).toEqual(mended);
+      }
     }
-    // The answer to what it asks now is taken, and an answered one carries no mark.
+    // The answer to what it asks now is taken, and an answered one carries no count.
     const answered = await sendAs(
       restDecisionSchema,
       alice,
       "POST",
       `${IN}/decisions/${changed.id}/answer`,
-      { own: "Two seats", asked: mended.asked },
+      { own: "Two seats", revision: 2 },
     );
     expect(answered.answer).not.toBeNull();
-    expect(answered.asked).toBeUndefined();
+    expect(answered.revision).toBeUndefined();
 
-    // Whom it is for is nothing it asks: the row is written, and the mark is the one read.
+    // Whom it is for is nothing it asks: the row is written, and the answer is to what was read.
     const handedOn = await raised("Buy a desk?");
     const addressed = await sendAs(
       restDecisionSchema,
@@ -365,10 +371,20 @@ describe("decisions", () => {
       { deciderIds: [await idOf(bob)] },
     );
     expect(addressed.decider.login).toBe("bob");
-    expect(addressed.asked).toBe(handedOn.asked);
+    expect(addressed.revision).toBeUndefined();
+    // Nor is what followed, which may be written while it waits.
+    const followed = await sendAs(
+      restDecisionSchema,
+      alice,
+      "PATCH",
+      `${IN}/decisions/${handedOn.id}`,
+      { outcome: "One was lent." },
+    );
+    expect(followed.outcome).toBe("One was lent.");
+    expect(followed.revision).toBeUndefined();
     const taken = await send(bob, "POST", `${IN}/decisions/${handedOn.id}/answer`, {
       option: "2",
-      asked: handedOn.asked,
+      revision: 0,
     });
     expect(taken.status).toBe(200);
 
@@ -380,6 +396,29 @@ describe("decisions", () => {
     expect(
       (await send(alice, "POST", `${IN}/decisions/${unnamed.id}/answer`, { option: "1" })).status,
     ).toBe(200);
+  });
+
+  it("count every change of what is asked, those made at once among them (ADR-0055)", async () => {
+    const asked = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions`,
+      { question: "How many?", options: [{ label: "Yes" }, { label: "No" }] },
+      201,
+    );
+    const at = `${IN}/decisions/${asked.id}`;
+    // Two that counted from one reading would write one number, and an answer to the first text
+    // would be taken for the second.
+    const written = await Promise.all(
+      Array.from({ length: 12 }, (_, seats) =>
+        sendAs(restDecisionSchema, bob, "PATCH", at, { body: `${seats} seats.` }),
+      ),
+    );
+    expect(written.map((one) => one.revision ?? 0).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 12 }, (_, before) => before + 1),
+    );
+    expect((await readAs(restDecisionSchema, alice, at)).revision).toBe(12);
   });
 
   it("keep what was asked as it was once they are answered, and take what followed (ADR-0055)", async () => {

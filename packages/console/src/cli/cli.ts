@@ -5465,11 +5465,15 @@ const answering: Command = async (args, io) => {
     own: { type: "string" },
     note: { type: "string" },
     file: { type: "string" },
+    revision: { type: "string" },
   });
   const id = theOne(
     positionals,
     `Say which decision: ${lineToRun('console answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>]')}`,
   );
+  // Which text of the question the answer is to (ADR-0055). Whoever read it before anything of
+  // it was changed was shown no number, and says none: the first.
+  const revision = versionOf(text(values, "revision")) ?? 0;
   const option = text(values, "option");
   const own = text(values, "own");
   if ((option === undefined) === (own === undefined)) {
@@ -5482,6 +5486,7 @@ const answering: Command = async (args, io) => {
   const { decision: answered, atItsAddress } = await answerReached(session, id, {
     ...(own === undefined ? { option } : { own }),
     ...(note === undefined ? {} : { note }),
+    revision,
   });
   const page = await decisionPage(session, answered.id, atItsAddress);
   // Where the decision stands now, never the note just typed (ADR-0218).
@@ -12906,6 +12911,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "The project holds as many tasks as one may, those put away counted. The work goes on in another project; ask the person which.\n";
     case "goal.too_many":
       return `The project holds as many goals as one may. ${lineToRun("console goals")} lists them; one done or dropped is still a goal.\n`;
+    case "decision.changed_meanwhile":
+      return `Nothing was answered. Read it again, then answer what it asks now: ${lineToRun("console decision <id>")}\n`;
     case "decision.too_many":
       return "The project holds as many decisions as one may. Ask the person in the report instead.\n";
     case "document.too_many":

@@ -3625,10 +3625,10 @@ export const restDecisionSchema = z.object({
   body: z.string(),
   options: z.array(restDecisionOptionSchema),
   /**
-   * While it waits, a mark of what it asks, its question, its context and its options: another
-   * once any of them is, and the same whatever else changes. An answer says it back.
+   * While it waits, how often what it asks was changed since it was asked, and nothing where it
+   * never was. An answer says it back (ADR-0055).
    */
-  asked: z.optional(z.string()),
+  revision: z.optional(z.int()),
   /** The task the decision is about, or `null`. */
   taskId: z.nullable(uuid),
   /** The task's number, when there is a task, or `null`. */
@@ -3875,11 +3875,11 @@ export const restAnswerInputSchema = z
     own: z.optional(line(MAX_OPTION_LABEL_LENGTH)),
     note: z.optional(paragraphs(MAX_NOTE_LENGTH)),
     /**
-     * The decision's `asked` as whoever answers read it: refused with
+     * The decision's `revision` as whoever answers read it, 0 where it had none: refused with
      * `decision.changed_meanwhile` where it asks something else by now. Left out, the answer is
      * to whatever it asks.
      */
-    asked: z.optional(z.string().check(z.minLength(1), z.maxLength(64))),
+    revision: z.optional(z.int().check(z.gte(0))),
   })
   .check(
     z.refine(

@@ -48,7 +48,7 @@ import type { RunnerRecord } from "../db/queries/agent-runners.js";
 import type { AgentRecord } from "../db/queries/agents.js";
 import type { CategoryRecord } from "../db/queries/categories.js";
 import type { CommentRecord } from "../db/queries/comments.js";
-import { type DecisionRecord, markOfAsked } from "../db/queries/decisions.js";
+import type { DecisionRecord } from "../db/queries/decisions.js";
 import type {
   DocumentFileRecord,
   DocumentRecord,
@@ -424,7 +424,9 @@ export function restDecision(decision: DecisionRecord): RestDecision {
       ...(option.key === undefined ? {} : { key: option.key }),
       ...(option.own === true ? { own: true as const } : {}),
     })),
-    ...(decision.answer === undefined ? { asked: markOfAsked(decision) } : {}),
+    ...(decision.answer === undefined && decision.revision > 0
+      ? { revision: decision.revision }
+      : {}),
     taskId: decision.taskId ?? null,
     taskNumber: decision.taskNumber ?? null,
     raisedBy: restPerson(decision.raisedBy),

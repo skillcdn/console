@@ -505,7 +505,11 @@ describe("the console command", () => {
       [`POST ${IN}/decisions/${DECISION.id}/answer`]: { status: 200, body: ANSWERED },
     });
     const h = await cli(`answer ${DECISION.id} --option 2 --note "Said in chat on the 26th."`);
-    expect(calls[0]?.body).toEqual({ option: "2", note: "Said in chat on the 26th." });
+    expect(calls[0]?.body).toEqual({
+      option: "2",
+      note: "Said in chat on the 26th.",
+      revision: 0,
+    });
     // Where the decision stands now: its head and its answer, never the note or the options,
     // which the caller has just typed or read (ADR-0218).
     expect(h.out()).toContain(`decision ${DECISION.id}: Keep the old behaviour?`);
@@ -513,10 +517,50 @@ describe("the console command", () => {
     expect(h.out()).not.toContain("Carefully.");
     expect(h.out()).not.toContain("options:");
     await cli(`answer ${DECISION.id} --own "Neither: wait a week"`);
-    expect(calls[1]?.body).toEqual({ own: "Neither: wait a week" });
+    expect(calls[1]?.body).toEqual({ own: "Neither: wait a week", revision: 0 });
     // One of the two, not both and not neither.
     await refuses(`answer ${DECISION.id}`, "Say the option chosen");
     await refuses(`answer ${DECISION.id} --option 1 --own x`, "Say the option chosen");
+  });
+
+  it("says that a question was changed since it was asked, and answers the one that was read (ADR-0055)", async () => {
+    const changed = { ...DECISION, body: "Ten seats, for ten years.", revision: 2 };
+    const { calls, cli, refuses } = fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: { body: changed },
+      [`POST ${IN}/decisions/${DECISION.id}/answer`]: [
+        {
+          status: 409,
+          body: {
+            error: {
+              code: "decision.changed_meanwhile",
+              message: "It changed.",
+              decision: changed,
+            },
+          },
+        },
+        { body: ANSWERED },
+      ],
+    });
+    // Whoever read it before is told how to read it again, and not the count: an answer that
+    // named it now would be to a text nobody read.
+    const late = await cli(`answer ${DECISION.id} --option 2`, { exit: EXIT.failed });
+    expect(calls.at(-1)?.body).toEqual({ option: "2", revision: 0 });
+    expect(late.err()).toContain("console decision <id>");
+    expect(late.err()).not.toContain("--revision");
+    expect(late.err()).not.toContain("Ten seats");
+    // The reading says what the answer then says back.
+    const read = await cli(`decision ${DECISION.id}`);
+    expect(read.out()).toContain(
+      `waits for ${PERSON.login}. Changed since it was asked: answer it with --revision 2.`,
+    );
+    await cli(`answer ${DECISION.id} --option 2 --revision 2`);
+    expect(calls.at(-1)?.body).toEqual({ option: "2", revision: 2 });
+    await refuses(`answer ${DECISION.id} --option 2 --revision two`, "Not a version number: two");
+  });
+
+  it("says nothing of a change where the question is as it was asked", async () => {
+    const { cli } = fakeConsole({ [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION } });
+    expect((await cli(`decision ${DECISION.id}`)).out()).not.toContain("hanged");
   });
 
   it("waits for a decision for as long as it is told, a request at a time", async () => {

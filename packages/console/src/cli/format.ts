@@ -2185,8 +2185,14 @@ export function formatOptions(decision: RestDecision): string {
  * copy of what they said (ADR-0210), so the line does not call it their words.
  */
 export function formatAnswer(decision: RestDecision): string {
-  const { answer } = decision;
-  const lines = [answeredLine(decision)];
+  const { answer, revision } = decision;
+  // Beside the text it is of (ADR-0055), and nowhere the text is not printed: an answer that
+  // names it is to a question that was read.
+  const lines = [
+    revision === undefined
+      ? answeredLine(decision)
+      : `${answeredLine(decision)} Changed since it was asked: answer it with --revision ${revision}.`,
+  ];
   if (answer !== null && answer.note !== null && answer.note.length > 0) {
     lines.push(`Note: ${answer.note}`);
   }

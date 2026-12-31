@@ -1417,11 +1417,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     ],
   },
   answer: {
-    usage: 'answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>]',
+    usage:
+      'answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>] [--revision <n>]',
     synopsis:
       "Writes a person's answer on a decision: the option they chose, or an answer of their own.",
     about:
-      "Writes on the board the answer a person gave: one of the decision's options by its number, or an answer of their own, which becomes one more option of the decision marked as theirs; and a note about it. Both say what they chose, in neutral words, never the chat copied (ADR-0210). The answer is the person's, written in their name through you (ADR-0021), and the record says so: the decision names you beside them as the agent the answer came through, where an answer given on the pages names the person alone (ADR-0056). A choice they made in chat, in a meeting or by changing the task is written here, with where and when they made it in the note, so that the record is whole and a run that waited goes on. A decision is answered once; what followed is written with console decision <id> --outcome.",
+      "Writes on the board the answer a person gave: one of the decision's options by its number, or an answer of their own, which becomes one more option of the decision marked as theirs; and a note about it. Both say what they chose, in neutral words, never the chat copied (ADR-0210). The answer is the person's, written in their name through you (ADR-0021), and the record says so: the decision names you beside them as the agent the answer came through, where an answer given on the pages names the person alone (ADR-0056). A choice they made in chat, in a meeting or by changing the task is written here, with where and when they made it in the note, so that the record is whole and a run that waited goes on. A decision is answered once; what followed is written with console decision <id> --outcome. --revision is said where console decision <id> prints it: what was asked was changed since it was asked, and the answer is to the text you read (ADR-0055).",
     limits: [
       `own: one line, up to ${MAX_OPTION_LABEL_LENGTH} characters`,
       `note: Markdown, up to ${MAX_NOTE_LENGTH} characters`,
@@ -1429,6 +1430,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     refusals: [
       "decision.not_found: no decision has that id",
       "decision.answered: the decision has an answer already",
+      "decision.changed_meanwhile: what it asks was changed since you read it; read it again with console decision <id>",
       "decision.no_such_option: the option is not one of the decision's",
     ],
   },

@@ -183,7 +183,7 @@ describe("createClient", () => {
   });
 
   it("carries a decision as it asks now with the refusal of an answer to what it asked before", async () => {
-    const decision = aDecision({ body: "Ten seats.", asked: "as-it-asks-now" });
+    const decision = aDecision({ body: "Ten seats.", revision: 2 });
     const { send } = fakeFetch({
       [`POST /api/v1/decisions/${decision.id}/answer`]: {
         status: 409,
@@ -191,7 +191,7 @@ describe("createClient", () => {
       },
     });
     await expect(
-      createClient({ fetch: send }).answerDecision(decision.id, { option: "1", asked: "before" }),
+      createClient({ fetch: send }).answerDecision(decision.id, { option: "1", revision: 1 }),
     ).rejects.toMatchObject({ code: "decision.changed_meanwhile", decision });
   });
 

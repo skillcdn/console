@@ -137,12 +137,12 @@ function AnswerForm(props: {
   const [own, setOwn] = useState(false);
   const [ownText, setOwnText] = useState("");
   const [note, setNote] = useState("");
-  // The mark of what was asked as the answer was chosen: the text above is drawn anew while a
+  // Which text of the question the answer was chosen under: the text above is drawn anew while a
   // note is written, and the answer is to the one it was chosen under.
-  const [asked, setAsked] = useState<string | undefined>(undefined);
+  const [revision, setRevision] = useState<number | undefined>(undefined);
   const chooseOwn = () => {
     if (!own) {
-      setAsked(undefined);
+      setRevision(undefined);
     }
     setOwn(true);
     setChosen(undefined);
@@ -156,13 +156,8 @@ function AnswerForm(props: {
       : { option: chosen };
   // Taken from what is drawn once something is chosen, and again once an answer was refused,
   // which shows what is asked by then.
-  if (
-    answer !== undefined &&
-    asked === undefined &&
-    decision.asked !== undefined &&
-    props.busy !== true
-  ) {
-    setAsked(decision.asked);
+  if (answer !== undefined && revision === undefined && props.busy !== true) {
+    setRevision(decision.revision ?? 0);
   }
   const name = `decision-${decision.id}`;
   return (
@@ -175,9 +170,9 @@ function AnswerForm(props: {
             ...answer,
             ...(note.trim() === "" ? {} : { note: note.trim() }),
             // Where something else is asked by now, the console refuses the answer.
-            ...(asked === undefined ? {} : { asked }),
+            ...(revision === undefined ? {} : { revision }),
           });
-          setAsked(undefined);
+          setRevision(undefined);
         }
       }}
     >
@@ -195,7 +190,7 @@ function AnswerForm(props: {
               onChange={() => {
                 setChosen(option.id);
                 setOwn(false);
-                setAsked(undefined);
+                setRevision(undefined);
               }}
             />
             <span>{option.label}</span>

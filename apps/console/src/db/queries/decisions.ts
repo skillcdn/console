@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   MAX_DECIDERS,
   MAX_DECISIONS_PER_PROJECT,
@@ -57,6 +56,8 @@ export interface DecisionRecord {
   readonly question: string;
   readonly body: string;
   readonly options: readonly RestDecisionOption[];
+  /** How often what it asks was changed while it waited. */
+  readonly revision: number;
   readonly raisedBy: PersonRecord;
   /** The first of those to answer (ADR-0042): the raiser, unless others of the project were named. */
   readonly decider: PersonRecord;
@@ -139,6 +140,7 @@ const decisionColumns = {
   question: decisions.question,
   body: decisions.body,
   options: decisions.options,
+  revision: decisions.revision,
   answer: decisions.answer,
   answerNote: decisions.answerNote,
   answeredAt: decisions.answeredAt,
@@ -208,6 +210,7 @@ function toDecision(row: DecisionRow): DecisionRecord {
     question: row.question,
     body: row.body,
     options: row.options,
+    revision: row.revision,
     raisedBy: toPerson(row.raisedBy),
     decider: toPerson(row.decider),
     deciders: peopleFromJson(row.deciders),
@@ -447,21 +450,6 @@ const whoseOwn = (decision: {
 }): readonly string[] => [decision.raisedById, decision.deciderId, ...decision.deciderIds];
 
 /**
- * A mark of what a decision asks, its question, its context and its options, and of nothing else
- * of it (ADR-0055): `updated_at` moves with whom it is for as well. Long enough that whoever
- * raises a decision finds no two texts of one mark.
- */
-export function markOfAsked(
-  decision: Pick<DecisionRecord, "question" | "body" | "options">,
-): string {
-  const { question, body, options } = decision;
-  return createHash("sha256")
-    .update(JSON.stringify([question, body, options.map(({ id, label, key }) => [id, label, key])]))
-    .digest("base64url")
-    .slice(0, 24);
-}
-
-/**
  * Answers a decision that waits, with one of its options or with the person's own words, and
  * tells the board. The person's own answer becomes one more option, numbered after the ones
  * given and marked `own`, and is the one chosen, so that every reader of the answer finds a
@@ -479,18 +467,19 @@ export async function answerDecision(
     /** The person's own answer, when none of the options is it. */
     readonly own: string | undefined;
     readonly note: string | undefined;
-    /** The mark of what whoever answers read, to be refused where it asks something else by now; nothing where they name none. */
-    readonly asked?: string | undefined;
+    /** The `revision` whoever answers read, to be refused where it asks something else by now; nothing where they name none. */
+    readonly revision?: number | undefined;
     readonly now: Date;
   },
 ): Promise<DecisionRecord> {
-  const { scope, actor, decisionId, option, own, note, asked, now } = input;
+  const { scope, actor, decisionId, option, own, note, revision, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     const [current] = await tx
       .select({
         question: decisions.question,
         body: decisions.body,
         options: decisions.options,
+        revision: decisions.revision,
         answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
@@ -508,7 +497,7 @@ export async function answerDecision(
     if (current.answeredAt !== null) {
       throw new DecisionError("decision.answered");
     }
-    if (asked !== undefined && asked !== markOfAsked(current)) {
+    if (revision !== undefined && revision !== current.revision) {
       throw new DecisionError(
         "decision.changed_meanwhile",
         await readDecision(tx, scope, decisionId),
@@ -719,6 +708,7 @@ export async function updateDecision(
         body: decisions.body,
         answerNote: decisions.answerNote,
         outcome: decisions.outcome,
+        revision: decisions.revision,
         answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
@@ -757,7 +747,13 @@ export async function updateDecision(
           : { outcomeById: actor.id, outcomeAgent: actor.agent ?? null, outcomeAt: now };
       await tx
         .update(decisions)
-        .set({ ...next, ...wrote, updatedAt: now })
+        .set({
+          ...next,
+          ...wrote,
+          // An answer names the text it is to: whoever read the one before is told to read again.
+          revision: current.revision + (changed.includes("body") ? 1 : 0),
+          updatedAt: now,
+        })
         .where(eq(decisions.id, decisionId));
       await recordLinks(
         tx,

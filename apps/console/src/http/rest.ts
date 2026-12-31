@@ -2504,7 +2504,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         option: input.option,
         own: input.own,
         note: input.note,
-        asked: input.asked,
+        revision: input.revision,
         now: clock.now(),
       });
       logger.info(
@@ -3932,7 +3932,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         option: input.option,
         own: input.own,
         note: input.note,
-        asked: input.asked,
+        revision: input.revision,
         now: clock.now(),
       });
       logger.info(
