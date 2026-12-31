@@ -508,7 +508,18 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
   },
   "public.agent_secret_accesses": {
     // The record of the store, a line for each thing done, with when (`created_at`).
-    [SECRETS]: ["name", "action", "actor_id", "agent", "seeded", "host", "within", "created_at"],
+    [SECRETS]: [
+      "name",
+      "action",
+      "actor_id",
+      "agent",
+      "seeded",
+      "host",
+      "within",
+      "place",
+      "to_id",
+      "created_at",
+    ],
     [BARE]: ["id", "person_id"],
   },
   "public.agent_secret_approvals": {

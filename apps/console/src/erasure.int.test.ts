@@ -214,6 +214,7 @@ const STAYS = [
   "public.agent_accounts.set_by_id",
   "public.agent_secrets.set_by_id",
   "public.agent_secret_accesses.actor_id",
+  "public.agent_secret_accesses.to_id",
   "public.agent_secret_approvals.approved_by_id",
   "public.agent_secret_offers.offered_by_id",
   "public.goals.created_by_id",

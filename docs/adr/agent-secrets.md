@@ -39,9 +39,21 @@ Spec: [operating-model.md](../architecture/operating-model.md), "The operating m
 
 ## ADR-0198: A lasting secret changes hands by a page or an offer, a passing value as its person chose
 
-A secret that lasts is kept in the account's store, or where a command-line tool keeps its own sign-in, and in no file, message, task or desk; a value used once or soon changed, a code or a temporary password, goes the way its person chose, a chat among them, which the agent does not refuse.
+A secret that lasts is kept in the account's store, or where a command-line tool keeps its own sign-in, and in no file, message, task or desk; a value used once or soon changed, a code or a temporary password, goes the way its person chose, a chat among them, which the agent does not refuse and, where its store keeps the value, names as it sends (ADR-0398).
 The desk's `AGENTS.md` names the two ways a lasting secret changes hands: from a person at the account's settings page, whose address the agent sends whole with the name to use and no command (ADR-0184); to another agent account by an offer (ADR-0169), never in a message.
 A tool that signs in as the account comes before a token, and a token the account makes is one for a service, not one for each task.
 Why: an agent that finds no way where it looks says there is none, or hands a person a command; a rule that holds a code as it holds a key makes work wait for a store nobody needs; a token cut to each task reaches less far than the sign-in the account holds, and each is one more to keep, rotate and end.
 Rejected: a rule by kind of value in more words, which is not read, where the agent can judge; the two ways said in the task and the skill alone, which no session reads at the moment it asks.
 Spec: [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "How the person is involved".
+
+## ADR-0398: What an agent writes is looked through for a secret before it leaves, and nothing in it is guessed
+
+What an agent account writes, on the board, to a member, to a plugin or at a messenger, the console looks through once for the values of that account's store and for what is a credential by its form alone; what a person's agent writes, for such forms alone; what a person writes on the pages, for nothing.
+Of a store only what hardly a sentence holds by chance is looked for, by how a value is mixed: one that could be a word, a name, a host, a path or a short id is missed rather than held.
+Words with a secret in them are not taken, and the refusal names the secret and never shows it.
+Where members alone read, the board or a direct conversation with one, the account sends them again with the secret named (`--secret`), for whoever asked for it there (ADR-0198), and that is on its record; where anybody else may read, nothing lets them through.
+The API looks in one place, before a route does anything, so a new route is looked through unless it is named with why not; the command asks the console before it sends to a messenger itself.
+Why: a secret said cannot be taken back, and a sentence on it in every session costs all and is forgotten.
+Rejected: a list of words, a weighing of letters or a model, which hold up plain words, a turn each; a check in each route, which the next one forgets.
+Open: a program of the account's own that calls a messenger passes no check of the console's.
+Spec: [rest/agent-secrets.md](../specs/rest/agent-secrets.md), "A secret in what an agent writes"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages".

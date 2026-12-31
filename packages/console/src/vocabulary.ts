@@ -569,10 +569,11 @@ export type TranscriptPictureType = (typeof TRANSCRIPT_PICTURE_TYPES)[number];
 
 /**
  * What was done to a secret of an agent account's store (ADR-0087), as the account's record
- * says it: set, by the account or seeded by a supervisor; read, by the account; or removed; and
- * a sign-in it is typed into approved by a supervisor, or that approval taken back (ADR-0331).
+ * says it: set, by the account or seeded by a supervisor; read, by the account; or removed; a
+ * sign-in it is typed into approved by a supervisor, or that approval taken back (ADR-0331); and
+ * said, by the account, which named it to let its value through in words of its own (ADR-0398).
  */
-export const SECRET_ACCESSES = ["set", "read", "removed", "approved", "revoked"] as const;
+export const SECRET_ACCESSES = ["set", "read", "removed", "approved", "revoked", "said"] as const;
 
 export type SecretAccess = (typeof SECRET_ACCESSES)[number];
 

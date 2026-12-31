@@ -4289,6 +4289,7 @@ const ACCESS_TONES = {
   removed: "warning",
   approved: "accent",
   revoked: "warning",
+  said: "warning",
 } as const;
 
 export interface AgentSecretAccessListProps {

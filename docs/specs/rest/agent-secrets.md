@@ -68,7 +68,59 @@ An approval stays through a new value and another manager, holds for nothing whi
 The account's page asks for one by the address the account hands over, `/agents/<handle>/settings?approve=<name>&host=<host>&within=<within>`:
 it says that the console cannot tell who wrote the link, shows the two hosts whole and the secret's name and for how long an approval holds, says where the three are none it can approve, and approves by a press of its own button and by nothing else; the list of those approved, each with the way to take it back, stands on the same page.
 
-`GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "host", "within", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
+`GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "host", "within", "place", "to", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
 `total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/live-pages.md)).
 A line says what was done to which secret (`set`, `read` or `removed`, or a sign-in with it `approved` or `revoked`), by whom, through which agent where they acted with a token, and whether it was a supervisor's doing, with the two hosts of the sign-in where it is of one and `null` for both otherwise; never a value.
+A line whose action is `said` says that the account let the secret through in what it wrote ([below](#a-secret-in-what-an-agent-writes)), with `place`, where, `/projects/<key>`, `/agents` or `/decisions` at the console, by its route, or a messenger's name, and `to`, the member it was said to, `null` where it was to nobody alone; both are `null` on every other line.
+Its `name` is the secret's, or the form's where the store keeps no such value.
 A rotation of the deployment's secret ([ADR-0127](../../adr/deploy.md)) seals each value again as it was and notes nothing on the record: nobody set, read or removed a value.
+
+## A secret in what an agent writes
+
+What an agent sends to be kept or handed on is looked through for a secret before the route does anything with it ([ADR-0398](../../adr/agent-secrets.md)), on every route that changes something: the strings of the JSON, its keys among them, the fields of a form, the names of its files, and each file.
+A file is read as UTF-16 where its mark says so and as UTF-8 otherwise, with colour codes and broken letters in it too.
+One with a NUL byte in its first 8 KB, and no such mark, is binary and taken as it is, and so is a path in the address.
+A body and a field of a form are looked through as they came, since a route may keep them or hand them on so, and what is JSON as it reads besides, however its letters are spelled: of a field, up to 256 KiB, the most any route reads as JSON.
+
+**Who is looked over.** An agent account, on whatever it signs in with, a token it made for an agent of its own among it: for the values of its own store and for the forms below.
+A person's agent, whoever holds a token of theirs: for the forms alone.
+A person on the console's own pages: for nothing.
+Only who may write there is told of a secret: whoever may not is answered as ever.
+
+**Which values of a store.** One is looked for by the parts of it that tell, of twelve characters or more, with no blank, no quotation's mark and no sign an address is parted by.
+A part tells by one of its runs between `-`, `_`, `.`, `/` and `:`, where letters and digits change into each other four times at least:
+from twelve characters on where it holds letters of both cases, from 20 where of one, from 32 where it is hexadecimal; without a digit, where capitals and small letters change again and again beside one or two alone.
+It tells as well where it reads as a password: letters, digits and one of `! $ % ^ *` between them.
+Where no part tells, a word that reads as a program draws a password with any signs of a keyboard is looked for whole, as it is and as JSON spells it, without the name of the setting ahead of it and the quotation marks around it:
+letters of both cases, two signs at the least that no name has, three where there is no digit, one of them other than the `,`, `;` and `=` of a list, and hardly two characters of a kind next to each other.
+An address with a key in it, a file of settings and a private key are known by such parts, a line of a key by itself too, and a value broken over lines, indented or quoted there is read whole.
+A part over 64 characters is looked for by the last 64 of it that tell, and not at all where none do.
+
+A value with no such part is never held: `true`, a port, a user's name, a machine's, a host, a mail address, a path, a date, a UUID, a cloud's short id, words of any language, written `%EC%9A%B4` in an address too.
+Where one could be an ordinary word it is missed rather than held: a password of words, one in six drawn from twelve letters and digits, one in fifty of twenty, a key of small letters or in hexadecimal that is shorter than said above.
+Of those a program draws with signs, one in seven of 16 characters is missed, one in thirteen of 20 and one in twenty-three of 32 where it draws from every sign of a keyboard, and fewer where from `!@#$%^&*` alone;
+but four in ten of 15 where from `- _ . : !` alone, as a browser does, since names are put together with those.
+What is drawn as a key is looked for like one, though it is none: a commit's hash, a digest, the id of a folder on a drive.
+Of several values that differ in their last few characters alone, some may be missed, and so is one the deployment's key does not open, which the account cannot read either.
+
+**Which forms.** Each by its maker's own beginning and length, where a word begins, by the name in brackets:
+a sign-in of a console (`console-token`), a private key's block (`private-key`), a token of GitHub (`github-token`), GitLab (`gitlab-token`), Slack (`slack-token`), a Discord bot (`discord-token`), Cloudflare (`cloudflare-token`) or DigitalOcean (`digitalocean-token`), and a key of Claude (`claude-key`) or OpenAI (`openai-key`).
+A placeholder of one, `ghp_xxxx` say, is none, and a run longer than any token, over 4,096 characters, is held by what it begins with.
+The runner takes the same values and forms out of what leaves its machine ([the transcript](../runner/the-transcript.md)), by the same look, so what it cleaned is held back here only where its copy of the store is the older one.
+
+**The refusal** is `409 secret.in_words`: nothing was done, and its message names each secret, by its name in the store or by what its form says it is, and never shows a part of one.
+The console logs who, which names and which route.
+
+**Where it was asked for.** A header, `console-secret: <name>, <name>`, names what this one request may hold, as the command's `--secret <name>` does: with every secret of the words named they are taken, and each is a line of the account's record, `said`, with the project or the agent account they went to.
+The line is written before the route takes the words, so one stands for a writing the route refused after it too.
+A person has no such record.
+What is written to a plugin (`/api/v1/plugins/<key>/commands`, `/invoke`, `/files` and `/x`) may be handed to somebody outside, and no name lets a secret through there.
+Nor does one in an offer: what stands beside the value offered, its note above all, is kept in the clear, and is looked through for that value as well.
+
+**Which routes are not looked through:** those that take a secret as one, for a store, a plugin, a pack or a product's sign-in; and what a runner reports, whose record of a session is cleaned instead. `NOT_LOOKED_THROUGH` in `apps/console/src/http/words-held.ts` is the list, each with why.
+
+**Before a messenger.** `POST /api/v1/agents/me/words` is asked by the account's command before it sends words to a messenger itself, which the console does not carry.
+For the account itself, on a session of its own (`secret.own_session`, `agent.not_found` for a person); the body is `{ "texts", "said"? }` within 256 KiB, and nothing of the texts is kept: up to `MAX_AGENT_WORDS`, each looked through for itself, the words and the name of a thread or a post they open.
+It answers `{ "held": [{ "name", "what" }, ...] }`: what they hold, by the name to let it through by and as a sentence says it, empty where they hold nothing.
+With `said`, `{ "secrets": [name, ...], "place", "to"? }`, the command says that it lets those through and where, the messenger by its wake source's name and the login of the member who reads there: `held` is then what is left, and where nothing is, each secret found is a line of the record.
+The line is written before the words are sent, so one stands for a sending the messenger refused after it too.

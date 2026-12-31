@@ -1345,7 +1345,7 @@ export const en = {
       },
       secrets: {
         name: "Its secrets",
-        says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone. Beside each stand its name, the address of the service it is used at, when it was set and by whom, the day its value ends, and the sign-ins with it that were approved, by whom and when. A record says who set, read or removed one, or approved a sign-in with one or took that back, when, and through which agent. Whoever supervises the account reads all of this, and never a value.",
+        says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone. Beside each stand its name, the address of the service it is used at, when it was set and by whom, the day its value ends, and the sign-ins with it that were approved, by whom and when. A record says who set, read or removed one, or approved a sign-in with one or took that back, when, and through which agent, and where and to whom the account sent one. Whoever supervises the account reads all of this, and never a value.",
       },
     },
     /** For whoever is no member and wrote where an agent account reads, to it or not: they read this group. */
@@ -4135,6 +4135,7 @@ export const en = {
             removed: "removed",
             approved: "approved",
             revoked: "revoked",
+            said: "sent",
           },
         },
         /**

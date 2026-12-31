@@ -1490,6 +1490,10 @@ export const agentSecretAccesses = pgTable(
     /** The sign-in approved or taken back, as its approval says it; null for anything else done. */
     host: text(),
     within: text(),
+    /** Where the value was said (ADR-0398): a project or a part of the console by its address, or a messenger; null for anything else done. */
+    place: text(),
+    /** The member it was said to there, where it was to one: kept as a reference, so that no name of them outlasts them (ADR-0352). */
+    toId: uuid().references(() => people.id),
     createdAt: createdAt(),
   },
   (table) => [
