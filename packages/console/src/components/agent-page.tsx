@@ -4039,7 +4039,8 @@ export interface AgentSecretListProps {
  * `--file` (ADR-0184). Never a value.
  */
 export function AgentSecretList(props: AgentSecretListProps) {
-  const page = useWords().agents.page;
+  const { agents, common } = useWords();
+  const page = agents.page;
   const words = page.settings.secrets;
   const { name, setName, wrong, field: named } = useSecretName();
   const problem = useId();
@@ -4085,7 +4086,11 @@ export function AgentSecretList(props: AgentSecretListProps) {
                 variant="ghost"
                 size="sm"
                 disabled={busy}
-                onClick={() => props.onRemove(secret.name)}
+                onClick={() => {
+                  if (window.confirm(common.removeSecretAsk(secret.name))) {
+                    props.onRemove(secret.name);
+                  }
+                }}
               >
                 {words.remove}
               </Button>

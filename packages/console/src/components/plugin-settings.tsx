@@ -1052,7 +1052,16 @@ function SecretRow(props: {
             {words.common.save}
           </Button>
           {setting.set && (
-            <Button variant="ghost" disabled={props.busy} onClick={props.onRemove}>
+            <Button
+              variant="ghost"
+              disabled={props.busy}
+              onClick={() => {
+                const name = pluginWord(setting.name, props.language);
+                if (window.confirm(words.common.removeSecretAsk(name))) {
+                  props.onRemove();
+                }
+              }}
+            >
               {words.common.remove}
             </Button>
           )}
@@ -1120,7 +1129,11 @@ function KeyedSecretRow(props: {
               size="sm"
               disabled={props.busy}
               aria-label={settings.secretKeyRemove(kept.key)}
-              onClick={() => props.onRemove(kept.key)}
+              onClick={() => {
+                if (window.confirm(words.common.removeSecretAsk(kept.key))) {
+                  props.onRemove(kept.key);
+                }
+              }}
             >
               {words.common.remove}
             </Button>

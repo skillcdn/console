@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { agentPath, restAgentSessionSchema } from "@skillcdn/console/api";
 import type { Page } from "playwright";
@@ -238,6 +239,35 @@ describe("the recurring work of an agent account (ADR-0397)", () => {
     await kept.getByRole("button", { name: "Remove it" }).click();
     await expect.poll(() => kept.getByRole("listitem").count(), { timeout: 15_000 }).toBe(1);
     expect(await kept.textContent()).toContain("morning-board");
+    await page.context().close();
+  });
+});
+
+describe("the secrets of an agent account", () => {
+  it("are taken away only once it was asked, since no copy of a value is kept", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const value = randomBytes(12).toString("hex");
+    await sent(page, "PUT", "/api/v1/agents/mira/secrets/mail.token", { value });
+    await page.goto(`${console_.origin}/agents/mira/settings`);
+    // Of the secrets kept, and not of the record of what became of them, which goes on naming it.
+    const secret = page
+      .getByRole("list", { name: "Secrets", exact: true })
+      .getByRole("listitem")
+      .filter({ hasText: "mail.token" });
+    const remove = secret.getByRole("button", { name: "Remove" });
+    const asked: string[] = [];
+    page.once("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await remove.click();
+    expect(asked).toEqual([
+      expect.stringContaining("Remove mail.token? The console keeps no copy"),
+    ]);
+    expect(await secret.count()).toBe(1);
+    page.once("dialog", (dialog) => void dialog.accept());
+    await remove.click();
+    await secret.waitFor({ state: "detached" });
     await page.context().close();
   });
 });

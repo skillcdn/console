@@ -107,6 +107,9 @@ export const en = {
     cancel: "Cancel",
     save: "Save",
     remove: "Remove",
+    /** Asked before a secret goes, an agent account's or a plugin's. */
+    removeSecretAsk: (name: string) =>
+      `Remove ${name}? The console keeps no copy of its value. Whoever needs it again has to put it in again.`,
     change: "Change",
     edit: "Edit",
     done: "Done",

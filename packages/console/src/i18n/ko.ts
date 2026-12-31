@@ -65,6 +65,8 @@ export const ko: Messages = {
     cancel: "취소",
     save: "저장",
     remove: "제거",
+    removeSecretAsk: (name) =>
+      `${asObject(name)} 삭제할까요? 콘솔에 값의 사본이 남지 않습니다. 다시 쓰려면 값을 새로 넣어야 합니다.`,
     change: "변경",
     edit: "편집",
     done: "확인",

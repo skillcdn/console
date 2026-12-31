@@ -2,7 +2,7 @@
 "@skillcdn/console": patch
 ---
 
-Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 588 words, lost 1 and takes 3 in another form.
+Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 589 words, lost 1 and takes 3 in another form.
 
 Whoever hands `createConsole` a pack of their own adds what is gained, or a page throws or leaves a gap where it reads one; nothing reads what is lost. A group marked whole is new, with the number of its words. A pack typed as `Messages` is told each of these by the compiler, and the English pack, `en`, has them all to begin from.
 
@@ -29,7 +29,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `agents.page.turns`: `callsNotKnown`, `endsNotKnown`, `notKnownSeries`, `sizeNotKnown`
 - `agents.page.turns.ends`: `unheard`
 - `board`: `connect` (whole, 3)
-- `common`: `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `administratorsWaiting`, `fields` (whole, 15), `notShown` (whole, 4)
+- `common`: `removeSecretAsk`, `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `administratorsWaiting`, `fields` (whole, 15), `notShown` (whole, 4)
 - `decisions`: `cost` (whole, 2)
 - `errors`: `connect.agent_account_only`, `decision.changed_meanwhile`, `decision.for_supervisors`, `decision.not_yours_to_relay`, `person.still_in`, `outsider.is_member`, `outsider.is_place`, `agent.too_many_writers`, `agent.setting_own`, `agent.setting_supervised`, `agent.settings_changed`, `agent.settings_too_large`, `agent.no_hosting`, `agent.sign_in_not_begun`, `agent.sign_in_not_linked`, `agent.sign_in_unread`,
   `agent.environment_not_found`, `agent.too_many_environments`, `secret.in_words`, `agent.too_many_reports`, `wake.comes_again`, `agent.login_taken`, `agent.has_login`, `agent.no_login`, `request.limited`, `request.too_slow`, `invitation.label_invalid`, `invitation.label_taken`, `invitation.name_invalid`, `invitation.no_address`, `invitation.no_room`, `invitation.not_now`, `invitation.not_open`,

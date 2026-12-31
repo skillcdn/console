@@ -635,8 +635,18 @@ describe("a form the console refused", () => {
     expect(await row.locator("code:text-is('T-three')").count()).toBe(0);
 
     // A key let go makes room, and the same press is taken: the key is listed, and the fields
-    // hold nothing.
-    await row.locator('button[aria-label="Remove the value under T-one"]').click();
+    // hold nothing. The value is gone for good, so it is asked first, and stays where it is not meant.
+    const remove = row.locator('button[aria-label="Remove the value under T-one"]');
+    const asked: string[] = [];
+    admin.once("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await remove.click();
+    expect(asked).toEqual([expect.stringContaining("Remove T-one? The console keeps no copy")]);
+    await row.locator("code:text-is('T-one')").waitFor();
+    admin.once("dialog", (dialog) => void dialog.accept());
+    await remove.click();
     await row.locator("code:text-is('T-one')").waitFor({ state: "detached" });
     expect(await key.inputValue()).toBe("T-three");
     await row.locator("button:text-is('Save')").click();
