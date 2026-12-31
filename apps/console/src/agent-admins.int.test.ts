@@ -10,9 +10,12 @@ import {
   restPersonSchema,
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { anybodyAdministers } from "./db/queries/administering.js";
 import { grantAdministrator, revokeAdministrator } from "./db/queries/admins.js";
-import { createSession } from "./db/queries/sessions.js";
+import { beginHosted, endHosted } from "./db/queries/hosting.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
+import { agentSettings } from "./db/schema.js";
 import { apiOf, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -308,24 +311,56 @@ describe("the last administrator (ADR-0180)", () => {
     expect((await patch(alice, otisId, { role: "admin" })).status).toBe(200);
     expect(await revokeAdministrator(h.testDatabase.database, operator)).toBe("unlisted");
 
-    // An account the console runs signs in nowhere itself: it came once a session was made for it.
-    await createSession(h.testDatabase.database, {
-      personId: otisId,
-      tokenHash: "of-its-runner",
-      expiresAt: new Date(Date.now() + 60_000),
-      now: new Date(),
-      userAgent: null,
-      from: { address: null, country: null, region: null, city: null },
-      kind: "command",
-      name: "its runner",
-      madeFor: "runner",
-    });
+    expect((await patch(alice, otisId, { role: "member" })).status).toBe(200);
     expect((await patch(alice, miraId, { role: "admin" })).status).toBe(200);
-    expect((await patch(mira, aliceId, { role: "member" })).status).toBe(200);
-    expect((await patch(mira, miraId, { role: "member" })).status).toBe(200);
-    expect(await grantAdministrator(h.testDatabase.database, { ...operator, login: "Alice" })).toBe(
-      "granted",
-    );
+  });
+
+  it("is an account the console runs, from its first run on, at rest as much as at work", async () => {
+    const { database } = h.testDatabase;
+    const workspaceId = (await ensureWorkspace(database, { name: "Acme", now: new Date() })).id;
+    const operator = { workspaceId, host: "gh", now: new Date() } as const;
+    const alone = async () => {
+      expect((await patch(alice, aliceId, { role: "member" })).status).toBe(200);
+      expect(await anybodyAdministers(database, workspaceId)).toBe(true);
+      expect(await revokeAdministrator(database, { ...operator, login: "acme-otis" })).toBe("last");
+      const back = await grantAdministrator(database, { ...operator, login: "Alice" });
+      expect(back).toBe("granted");
+    };
+    expect((await patch(alice, miraId, { role: "member" })).status).toBe(200);
+    expect((await patch(alice, otisId, { role: "admin" })).status).toBe(200);
+    expect((await patch(alice, aliceId, { role: "member" })).status).toBe(409);
+
+    // It signs in nowhere itself: a session is made for each run of it, and goes with the run.
+    const settings = { runs: "hosted", driver: "codex-cloud" } as const;
+    await drizzleOf(database)
+      .insert(agentSettings)
+      .values({ personId: otisId, settings })
+      .onConflictDoUpdate({ target: agentSettings.personId, set: { settings } });
+    const run = { personId: otisId, instance: miraId, now: new Date() };
+    const begun = await beginHosted(database, {
+      ...run,
+      tokenHash: "of-its-run",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await alone();
+    await endHosted(database, { ...run, sessionId: begun?.sessionId ?? "", rests: true });
+    await alone();
+
+    // Of the two who would go at once, one stays, though the other is at rest.
+    for (let round = 0; round < 3; round += 1) {
+      const [left, taken] = await Promise.all([
+        patch(alice, aliceId, { role: "member" }),
+        revokeAdministrator(database, { ...operator, login: "acme-otis" }),
+      ]);
+      expect([
+        [200, "last"],
+        [409, "revoked"],
+      ]).toContainEqual([left.status, taken]);
+      expect(await anybodyAdministers(database, workspaceId)).toBe(true);
+      for (const login of ["Alice", "acme-otis"]) {
+        await grantAdministrator(database, { ...operator, login });
+      }
+    }
     expect((await patch(alice, otisId, { role: "member" })).status).toBe(200);
     expect((await patch(alice, miraId, { role: "admin" })).status).toBe(200);
   });

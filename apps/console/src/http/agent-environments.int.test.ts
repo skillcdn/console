@@ -21,6 +21,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { hashToken } from "../auth/secrets.js";
 import { COMMAND_SESSION_PREFIX } from "../auth/sessions.js";
 import { drizzleOf } from "../db/client.js";
+import { cameAmong } from "../db/queries/administering.js";
 import { findSessionsStanding, sweepSessions } from "../db/queries/sessions.js";
 import { agentReports, sessions } from "../db/schema.js";
 import { type As, apiOf, bearer, boardOf, errorOf, workIn } from "../testing/api.js";
@@ -100,6 +101,23 @@ describe("a sign-in of an agent account for an environment", () => {
     expect((await get(there, agentPath("me", "secrets"))).status).toBe(401);
     ahead = 0;
     await end(made.environment.id);
+  });
+
+  it("has its account here from the first thing asked with it, and not by being made", async () => {
+    const id = await makeAgent(alice, { login: "hana", handle: "otis", name: "Otis" });
+    const path = agentPath("otis", "environments");
+    const makes = () =>
+      sendAs(restAgentEnvironmentMadeSchema, alice, "POST", path, { name: "Nightly" }, 201);
+    const came = async () => (await cameAmong(h.database, [id])).has(id);
+    const [unused, made] = [await makes(), await makes()];
+    expect(await came()).toBe(false);
+    expect((await get(bearer(made.secret), REST_ROUTES.me)).status).toBe(200);
+    await expect.poll(came, { timeout: 20_000 }).toBe(true);
+    // What was once so stays so when what it was by is gone.
+    for (const { environment } of [unused, made]) {
+      expect((await send(alice, "DELETE", `${path}/${environment.id}`)).status).toBe(204);
+    }
+    expect(await came()).toBe(true);
   });
 
   it("is answered once, kept as its hash, and told of on the board in no word of its secret", async () => {

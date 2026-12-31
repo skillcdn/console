@@ -6,7 +6,7 @@ import {
   restNotificationsSchema,
   SIGN_IN_PARAM,
 } from "@skillcdn/console/api";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSecrets } from "./auth/secrets.js";
@@ -44,6 +44,8 @@ let aliceId: string;
 let daveId: string;
 let workspaceId: string;
 let now = new Date("2026-12-14T09:00:00.000Z");
+/** What the readings run by hand warned of. */
+const warned: { readonly msg: string }[] = [];
 const directory = createFixtureDirectory();
 const google = createFixtureProvider("google");
 const organization = createFixtureOrganization({ Alice: "1001", bob: "1002" });
@@ -153,7 +155,10 @@ beforeAll(async () => {
     database: testDatabase.database,
     workspaceId: async () => workspaceId,
     clock: { now: () => now },
-    logger: pino({ level: "silent" }),
+    logger: pino(
+      { level: "warn" },
+      { write: (line: string) => void warned.push(JSON.parse(line) as { msg: string }) },
+    ),
   };
   sync = new WorkspaceDirectorySync({
     ...options,
@@ -466,6 +471,42 @@ describe("the Workspace's directory, connected", () => {
     expect(body.organization).toMatchObject({ readAt: now.toISOString(), members: 2 });
     expect(body.google).toMatchObject({ readAt: now.toISOString(), members: 2, failure: null });
     expect(directory.calls.listUsers).toBe(lists + 1);
+  });
+
+  it("takes the last administrator out where it says so, and whoever runs the console is told, by each way it is read", async () => {
+    const roles = (role: "admin" | "member", ...ids: string[]) =>
+      db().update(people).set({ role }).where(inArray(people.id, ids));
+    const NOBODY = "nobody administers the workspace any more";
+    const told = (lines: readonly { readonly msg?: unknown }[]) =>
+      lines.filter(({ msg }) => String(msg).startsWith(NOBODY)).length;
+    const isIn = (active: boolean) =>
+      directory.users.set("2001", { email: "dave@acme.test", active });
+    // Dave is in by the directory, and administers alone.
+    dave = await h.signIn("dave");
+    await roles("admin", daveId);
+    await roles("member", aliceId, miraId);
+    expect([told(warned), told(h.logs)]).toEqual([0, 0]);
+
+    // By the clock.
+    isIn(false);
+    await sync.sync();
+    expect(await statusOf(daveId)).toMatchObject({ status: "deactivated" });
+    await sync.sync();
+    expect([told(warned), told(h.logs)]).toEqual([1, 0]);
+
+    // As it is connected again, by Dave himself.
+    isIn(true);
+    await sync.sync();
+    dave = await h.signIn("dave");
+    isIn(false);
+    expect((await attempt(dave)).location).toBe("/settings?directory=connected");
+    expect(await statusOf(daveId)).toMatchObject({ status: "deactivated" });
+    expect([told(warned), told(h.logs)]).toEqual([1, 1]);
+
+    await roles("admin", aliceId, miraId);
+    await roles("member", daveId);
+    isIn(true);
+    await sync.sync();
   });
 
   it("is let go at an administrator's word on the console's own pages, and taken back at Google", async () => {

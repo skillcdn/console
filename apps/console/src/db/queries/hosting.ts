@@ -16,6 +16,7 @@ import {
   runnerRole,
   sessions,
 } from "../schema.js";
+import { noteCame } from "./administering.js";
 import { tellAgent } from "./changes.js";
 import { isErased, type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -323,6 +324,8 @@ export async function beginHosted(
     if (session === undefined) {
       throw new Error("session insert returned no row");
     }
+    // The run ends with the session, at every rest; that the account was here does not.
+    await noteCame(tx, personId, now);
     await tellAgent(tx, personId);
     return { sessionId: session.id, state: row.state ?? undefined, kept: row.kept };
   });

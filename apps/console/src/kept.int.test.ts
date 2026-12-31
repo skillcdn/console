@@ -237,7 +237,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     ],
     [SETTINGS]: ["language", "home", "agent_line_closed", "notifications"],
     [SIGN_INS]: ["last_login_at"],
-    [ACCOUNT]: ["kind", "handle", "avatar_seed", "avatar_parts"],
+    [ACCOUNT]: ["kind", "handle", "avatar_seed", "avatar_parts", "came_at"],
     [ERASED]: [
       "erased_at",
       "erased_handle",
@@ -277,6 +277,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "id",
       "key",
       "name",
+      "configured_name",
       "next_task_number",
       "members_synced_at",
       "people_visibility",

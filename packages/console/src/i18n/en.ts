@@ -1303,7 +1303,7 @@ export const en = {
       title: "Of an agent account",
       account: {
         name: "The account",
-        says: "What it is called, its picture, what it does and whom it reports to. What it writes on the board is kept as a person's is.",
+        says: "What it is called, its picture, what it does, whom it reports to and when it was first here. What it writes on the board is kept as a person's is.",
       },
       standing: {
         name: "How it stands",

@@ -996,6 +996,7 @@ export async function erasePerson(
         agentLineClosed: false,
         notifications: null,
         lastLoginAt: null,
+        cameAt: null,
         outOfDirectoryAt: null,
         erasedAt: now,
         erasedHandle: handle === null ? null : handleDigest(handle),

@@ -6,6 +6,7 @@ import {
 } from "@skillcdn/console/api";
 import type { BrowserSaid } from "@skillcdn/core";
 import type { Database } from "../db/client.js";
+import { noteCame } from "../db/queries/administering.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import {
   createSession,
@@ -323,15 +324,17 @@ export class Sessions {
       now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS
     ) {
       // A session lives as long as it is used, and is noted as used from where; one made for an
-      // environment ends on the day it was made with, however much it is used. The answer does
-      // not wait for the note.
-      touchSession(database, session.id, {
+      // environment ends on the day it was made with, however much it is used, and by it its
+      // account came (`noteCame`). The answer does not wait for the note.
+      const environment = session.madeFor === "environment";
+      const came = environment ? noteCame(database, session.person.id, now) : Promise.resolve();
+      const touched = touchSession(database, session.id, {
         now,
-        expiresAt:
-          session.madeFor === "environment" ? session.expiresAt : new Date(now.getTime() + ttlMs),
+        expiresAt: environment ? session.expiresAt : new Date(now.getTime() + ttlMs),
         // A request whose address is not known leaves where the session was seen as it was.
         from: client.address === undefined ? undefined : placeOf(client),
-      }).catch((error: unknown) => {
+      });
+      Promise.all([came, touched]).catch((error: unknown) => {
         logger.warn({ err: error }, "a session could not be noted as used");
       });
     }

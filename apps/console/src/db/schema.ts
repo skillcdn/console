@@ -104,9 +104,10 @@ export const workspaces = pgTable(
     key: text().notNull(),
     name: text().notNull(),
     /**
-     * The name last taken from the configuration (`WORKSPACE_NAME`, or the control database's),
-     * where an administrator gave the workspace another since: `name` then stands until the
-     * configuration says something else than this. Null where nobody did, `name` being it.
+     * The name last taken from the configuration (`WORKSPACE_NAME`), kept since an administrator
+     * first changed something: where `name` is another, it stands until the configuration says
+     * something else than this. Null where `name` is the configuration's, and where a deployment
+     * of several workspaces keeps it in the control database.
      */
     configuredName: text(),
     /**
@@ -278,6 +279,13 @@ export const people = pgTable(
     notifications: jsonb().$type<ChosenNotifications>(),
     /** When the member last signed in; null for an agent account nobody has signed in with yet. */
     lastLoginAt: instant(),
+    /**
+     * When an agent account that signs in nowhere itself was first here as itself: by a run of
+     * the console's own (ADR-0390), or by what an environment made for it asked (ADR-0393). It
+     * stays when the session it came by ends. Apart from `lastLoginAt`, which says whether the
+     * login the account is made for is anybody's yet. Null until then.
+     */
+    cameAt: instant(),
     /**
      * When a reading of the Workspace's directory at Google (ADR-0242) found the member out of
      * it, suspended, archived or gone, and deactivated them; null where none did. Only such a

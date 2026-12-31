@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { listings, people, sessions } from "../schema.js";
+import { listings, people } from "../schema.js";
 
 // Whether an administrator is left (ADR-0180): the one answer everything asks that takes the role
 // away, takes a member out, or says of a workspace that nobody administers it.
@@ -10,11 +10,26 @@ const WAITING_SAID = 5;
 
 /**
  * Whether a member has been here as themselves, so that what their role lets them do can be done:
- * they signed in, or, as an agent account that signs in nowhere itself (ADR-0393), a session was
- * made for it (ADR-0390).
+ * they signed in, or, as an agent account that signs in nowhere itself (ADR-0393), came another
+ * way (`noteCame`). Of the row alone: a session that ended takes nothing of it away.
  */
-const hasCome = (): SQL =>
-  sql`(${people.lastLoginAt} is not null or exists (select 1 from ${sessions} where ${sessions.personId} = ${people.id}))`;
+const hasCome = (): SQL => sql`(coalesce(${people.lastLoginAt}, ${people.cameAt}) is not null)`;
+
+/**
+ * Notes that an agent account is here as itself without a sign-in: a run of it begins at the
+ * console, or an environment made for it asks something. Once: what is noted stands.
+ */
+export async function noteCame(
+  handle: Database | Transaction,
+  personId: string,
+  now: Date,
+): Promise<void> {
+  const on = "select" in handle ? handle : drizzleOf(handle);
+  await on
+    .update(people)
+    .set({ cameAt: now })
+    .where(and(eq(people.id, personId), isNull(people.cameAt), isNull(people.erasedAt)));
+}
 
 /** Who has the role and is in, whether or not they ever came. */
 const named = (workspaceId: string): SQL | undefined =>

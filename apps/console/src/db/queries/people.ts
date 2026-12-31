@@ -937,8 +937,8 @@ async function keepAdministrator(
 }
 
 /**
- * Says what a person is and tells the board. The board keeps at least one administrator in: the
- * count is taken under the lock on the workspace row, so that two changes at once cannot both
+ * Says what a person is and tells the board. The board keeps at least one administrator who
+ * has been here as themselves (`administering.ts`): the count is taken under the lock on the workspace row, so that two changes at once cannot both
  * take the last one away. A change to what is already so writes nothing.
  */
 export async function updatePersonRole(
@@ -1230,7 +1230,8 @@ export async function peopleWithReports(
  * nothing says who of them is in, every request of theirs is refused, and an administrator
  * lets them go here as anyone else, which is what erasing them asks first. Deactivating takes
  * the listing they came in on away, so that signing in again admits nobody; reactivating lists
- * them again. The board keeps at least one administrator in. What is already so writes nothing.
+ * them again. The board keeps at least one administrator who has been here as themselves. What is
+ * already so writes nothing.
  * Whether who asks is in is asked before the change (ADR-0352), which may be of themselves: one
  * who takes themselves out was in until then, and one who was let go takes nobody back in.
  */

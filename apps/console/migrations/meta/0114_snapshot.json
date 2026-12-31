@@ -5248,6 +5248,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "came_at": {
+          "name": "came_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "out_of_directory_at": {
           "name": "out_of_directory_at",
           "type": "timestamp with time zone",
