@@ -442,8 +442,12 @@ describe("a sign-in at the product's own page", () => {
       }
       await work;
       const next = await role(product.spawn, { dir });
-      const after = await linking();
-      if (after?.state === "failed") {
+      const { items, linking: after } = await read();
+      if (step === "signed" && items.length > 0) {
+        // They were signed in before it was ended, as the next test holds.
+        expect(after).toBeNull();
+        await send(alice, "DELETE", `${signInsPath}/codex-cloud`);
+      } else if (after?.state === "failed") {
         expect(after.problem).toBe("cut");
       } else {
         // Nobody had taken it yet: the next process does.
@@ -459,6 +463,31 @@ describe("a sign-in at the product's own page", () => {
     await role(product.spawn);
     await expect.poll(async () => (await linking())?.problem, within).toBe("cut");
     expect(existsSync(dir)).toBe(true);
+  });
+
+  it("is linked where its person signed in before the process that is closed ended it", async () => {
+    const product = codexSignIn();
+    const one = await role(product.spawn);
+    await begin("codex-cloud");
+    await expect.poll(async () => (await linking())?.state, within).toBe("shown");
+    let work: Promise<void> | undefined;
+    await drizzleOf(h.database).transaction(async (tx) => {
+      const waiting = async () => {
+        const { rows } = await tx.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        return rows[0]?.waiting;
+      };
+      await tx.execute(sql`lock table agent_product_links in access exclusive mode`);
+      // It looks at what was begun as it is closed, and ends nothing before it has looked.
+      await expect.poll(waiting, within).toBe(1);
+      work = one.close();
+      product.runs[0]?.signs("in-time");
+      await expect.poll(waiting, within).toBe(2);
+    });
+    await work;
+    expect(await read()).toMatchObject({ items: [{ driver: "codex-cloud" }], linking: null });
+    expect(one.linked()).toBe(1);
   });
 
   it("is taken by one process, however many ask for it at a time", async () => {
