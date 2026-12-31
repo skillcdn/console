@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "configured_name" text;

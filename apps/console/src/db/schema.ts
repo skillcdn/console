@@ -104,6 +104,12 @@ export const workspaces = pgTable(
     key: text().notNull(),
     name: text().notNull(),
     /**
+     * The name last taken from the configuration (`WORKSPACE_NAME`, or the control database's),
+     * where an administrator gave the workspace another since: `name` then stands until the
+     * configuration says something else than this. Null where nobody did, `name` being it.
+     */
+    configuredName: text(),
+    /**
      * Tasks were numbered per workspace until projects came (ADR-0008); the number is the
      * project's now, and nothing reads or writes this one. It is still named here, so a release
      * that drops it comes in two steps, as the rollout contract asks (expand, then contract): the
