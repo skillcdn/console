@@ -592,7 +592,9 @@ async function seedDecision(
       options: decision.options.map((label) => ({ label })),
       taskId: decision.task === undefined ? null : (board.get(decision.task)?.id ?? null),
       ...(runId === undefined ? {} : { runId }),
-      deciderIds: decision.to.map(cast.idOf),
+      ...(decision.cost === undefined
+        ? { deciderIds: decision.to.map(cast.idOf) }
+        : { cost: decision.cost }),
     },
     (decision.files ?? []).map(uploadOf),
   );
@@ -857,6 +859,8 @@ async function seedAgents(
       value: "invented-for-the-preview",
       expiresOn: dayFrom(now, 9),
     });
+    // Who else than whoever supervises her answers for what she costs (ADR-0374).
+    await admin.setAgentSettings("mira", { settings: { costs: [cast.idOf("dana")] } });
     await own.setSecret("slack.token", { value: "invented-for-the-preview" });
     await admin.seedAgentSecret("mira", "preview.password", { value: "invented-for-the-preview" });
     await own.secret("git.token");

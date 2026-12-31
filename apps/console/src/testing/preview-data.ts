@@ -982,6 +982,8 @@ export interface DecisionData {
   readonly options: readonly string[];
   readonly by: Who;
   readonly through?: string;
+  /** What it costs, of an agent account's (ADR-0374): the console says who answers it, and `to` names nobody. */
+  readonly cost?: string;
   /** Who is to answer; several where any of them may. */
   readonly to: readonly Member[];
   readonly files?: readonly PreviewFile[];
@@ -1111,6 +1113,14 @@ export const WAITING: readonly DecisionData[] = [
     by: "eli",
     to: ["bob", "dana"],
     task: "Redirect every address of the old site to its new page",
+  },
+  {
+    question: "Do we take a second seat at the service that tests the site in every browser?",
+    body: "With one seat the checks of the relaunch wait for each other, about forty minutes a release. With two they run side by side.",
+    options: ["Take the seat", "Stay with one"],
+    by: "mira",
+    cost: "39 dollars a month, for one more seat, until it is cancelled",
+    to: [],
   },
   {
     question: "Does the relaunch ship with a dark theme?",
