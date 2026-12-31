@@ -15,7 +15,7 @@ import type {
   RestVerdictInput,
   TaskState,
 } from "../api.js";
-import { formatDay } from "../dates.js";
+import { dateOf, formatDay } from "../dates.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import type { TaskFormKind } from "../router.js";
 import { TASK_STATES } from "../vocabulary.js";
@@ -161,7 +161,9 @@ export function TaskView(props: TaskViewProps) {
     task.goalId === null
       ? undefined
       : props.goals?.find((candidate) => candidate.id === task.goalId);
-  const day = (value: string) => formatDay(value, tag);
+  // The year is left out by the same today the due days are counted from.
+  const now = props.today === undefined ? undefined : dateOf(props.today);
+  const day = (value: string) => formatDay(value, tag, now);
 
   if (props.form === "edit") {
     return (
