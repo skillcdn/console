@@ -3,6 +3,7 @@ import { MAX_LOGIN_LENGTH } from "./limits.js";
 import { AUTH_ROUTES } from "./routes.js";
 import { PROVIDER_KEYS, type ProviderKey } from "./vocabulary.js";
 
+export { isUnheard } from "./agent-state.js";
 export { type NoticeInLanguages, noticeInLanguages } from "./notice-languages.js";
 
 // What the pages of a deployment that holds several workspaces ask of its front door (ADR-0367):

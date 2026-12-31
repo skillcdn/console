@@ -32,6 +32,7 @@ It is answered to whoever sees the account, and left out where its runner has sa
 Which windows there are is the product's to say, and none is expected: a plan that keeps no short window is answered without one.
 `runner` is what its runner last said of itself and what was chosen for it, `{ "delivered", "latest", "session", "machine", "runner", "product", "offers", "running", "settings" }`, answered to the account's supervisors and to the account, `null` to anyone else.
 The console says when it last heard and claims nothing more ([ADR-0020](../../adr/runs-and-reviews.md)): a runner not heard from for five minutes is noted `unheard` by the worker, and its next heartbeat says how the agent stands again.
+One a supervisor stopped is not: it stays `stopped`, and `heardAt` says how long its runner is silent.
 
 ## The heartbeat and the stream of signals
 

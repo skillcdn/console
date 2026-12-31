@@ -5,7 +5,7 @@ import type {
   RestStanding,
 } from "@skillcdn/console/api";
 import { NOTICE_KEYS } from "@skillcdn/console/api";
-import { and, asc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { answersFor } from "../../auth/policy.js";
 import {
@@ -656,6 +656,37 @@ async function readWhatTold(
         ),
       );
   }
+}
+
+/**
+ * Whether a notice of the console's own that a member was told of stands for them still, neither
+ * closed nor over: that it is mended they are told by it, and by nothing else before.
+ */
+export async function isToldAndStands(
+  database: Database,
+  of: {
+    readonly workspaceId: string;
+    readonly personId: string;
+    readonly key: NoticeKey;
+    readonly item: string;
+  },
+): Promise<boolean> {
+  const [mark] = await drizzleOf(database)
+    .select({ item: pluginNotices.item })
+    .from(pluginNotices)
+    .where(
+      and(
+        ofOwn(of.workspaceId),
+        eq(pluginNotices.personId, of.personId),
+        eq(pluginNotices.notice, of.key),
+        eq(pluginNotices.item, of.item),
+        isNotNull(pluginNotices.toldEventId),
+        isNull(pluginNotices.closedAt),
+        isNull(pluginNotices.clearedAt),
+      ),
+    )
+    .limit(1);
+  return mark !== undefined;
 }
 
 /**

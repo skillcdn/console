@@ -1077,8 +1077,8 @@ export async function listSignals(
 /**
  * Notes the runners not heard from since `before` as `unheard`, and tells the workspace of each,
  * by nobody: what the worker does on a schedule. A runner never heard from is not noted, one
- * noted already is not noted again, and neither is one that rests at the console (ADR-0380).
- * How many were.
+ * noted already is not noted again, and neither is one that rests at the console (ADR-0380), nor
+ * one of an account a supervisor stopped, which stays `stopped`. How many were.
  */
 export async function noteUnheardRunners(
   database: Database,
@@ -1098,6 +1098,8 @@ export async function noteUnheardRunners(
           eq(people.status, "active"),
           // One the console let go of with nothing to do says nothing, and is not missed.
           notExists(restsAtConsole(tx)),
+          // Nor is one a supervisor stopped, whose machine may be off: it stands as it was meant to.
+          isNull(agentRunners.stopSignal),
         ),
       )
       .for("update", { of: agentRunners });

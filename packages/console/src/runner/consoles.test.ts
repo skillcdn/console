@@ -553,6 +553,13 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     at.state = { state: "unheard", heardAt: "2026-11-01T00:00:00.000Z" };
     at.items.push({ kind: "decision", at: work.now() });
     expect(await work.asks()).toHaveLength(1);
+    // Stopped there, by whoever ended its runner there for good: nothing wakes it there either.
+    at.state = { state: "stopped", heardAt: "2026-11-01T00:00:00.000Z" };
+    at.items.push({ kind: "decision", at: work.now() });
+    expect(await work.asks()).toHaveLength(1);
+    at.state = { state: "stopped", heardAt: new Date(work.now()).toISOString() };
+    at.items.push({ kind: "decision", at: work.now() });
+    expect(await work.asks()).toEqual([]);
     at.state = { state: "running", heardAt: "2027-01-11T10:00:00.000Z" };
     at.items.push({ kind: "decision", at: work.now() });
     expect(await work.asks()).toEqual([]);

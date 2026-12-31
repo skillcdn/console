@@ -8,6 +8,7 @@ import {
   restEventsSchema,
   restNoticesSchema,
   restNotificationsSchema,
+  restRunnerHeartbeatInputSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
@@ -15,6 +16,7 @@ import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { recordHeartbeat, sendSignal } from "./db/queries/agent-runners.js";
 import { EVENTS_CHANNEL, recordEvent } from "./db/queries/events.js";
 import {
   beginHosted,
@@ -34,6 +36,7 @@ import {
 } from "./db/queries/member-directories.js";
 import { notificationsOfEvents } from "./db/queries/notifications.js";
 import { lookForNotices, noteJoined, tellOwnNotices } from "./db/queries/own-notices.js";
+import { toPerson } from "./db/queries/people.js";
 import { deleteExpiredTokens } from "./db/queries/tokens.js";
 import { noteBoundsNear } from "./db/queries/usage.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
@@ -1967,6 +1970,154 @@ describe("what is kept of a thing", () => {
     expect(await kept()).toEqual(["account unheard"]);
     await lasting();
     expect(await kept()).toEqual([]);
+  });
+});
+
+describe("an account that was stopped, or whose work was cut", () => {
+  const account = async () => {
+    const [row] = await db().select().from(people).where(eq(people.id, miraId));
+    return toPerson(row as NonNullable<typeof row>);
+  };
+  /** A supervisor's word to the account, by nobody who would not be told of it. */
+  const signal = async (kind: "stop" | "restart") =>
+    sendSignal(h.database, {
+      account: await account(),
+      kind,
+      by: undefined,
+      source: "person",
+      key: undefined,
+      text: "",
+      names: [],
+      set: undefined,
+      now,
+    });
+  /** What its runner says of it, as each half minute. */
+  const beats = async (reason: "resumed" | "was_cut" | "completed") =>
+    recordHeartbeat(h.database, {
+      account: await account(),
+      heartbeat: restRunnerHeartbeatInputSchema.parse({
+        state: "running",
+        reason,
+        delivered: 0,
+        session: null,
+        machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+        runner: "0.9.0",
+        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+        offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+        running: { model: null, effort: null },
+        sources: [],
+        usage: [],
+        reasonAt: now.toISOString(),
+        signIn: null,
+      }),
+      now,
+    });
+  /** What bob is told of how it stands, since he was last asked of: by the feed's event, or by a notice of the console's own. */
+  let upTo = 0;
+  const heard = async () => {
+    await pass();
+    const { items } = await readAs(
+      restNotificationsSchema,
+      bob,
+      `${REST_ROUTES.notifications}?limit=100`,
+    );
+    const fresh = items.filter(({ event }) => event.id > upTo).reverse();
+    upTo = Math.max(upTo, ...items.map(({ event }) => event.id));
+    // Of her alone: another of his accounts falls silent by the same clock.
+    const ofHers = fresh.filter(({ event }) => event.data.personId === miraId);
+    return ofHers.flatMap(({ event: { kind, data } }) =>
+      kind === "agent.state_changed"
+        ? [`${data.state} ${data.detail}`]
+        : data.standing?.key === "account"
+          ? [`own ${data.standing.what}`]
+          : [],
+    );
+  };
+  const stateOf = async () =>
+    (
+      await db()
+        .select({ state: agentRunners.state })
+        .from(agentRunners)
+        .where(eq(agentRunners.personId, miraId))
+    )[0]?.state;
+
+  beforeEach(async () => {
+    await heard();
+  });
+
+  it("stays stopped while its machine is off, and is said to run again once it does", async () => {
+    await signal("stop");
+    expect(await heard()).toEqual(["stopped stop"]);
+    later(60 * MINUTE);
+    await watch();
+    expect(await stateOf()).toBe("stopped");
+    expect(await heard()).toEqual([]);
+    expect(await whoSees()).toEqual({});
+    // Started again as its machine is on again.
+    await signal("restart");
+    await beats("resumed");
+    expect(await heard()).toEqual(["running resumed"]);
+    await lasting();
+    expect(await heard()).toEqual([]);
+  });
+
+  it("is said to run again where it was started before its machine was on", async () => {
+    await signal("stop");
+    expect(await heard()).toEqual(["stopped stop"]);
+    later(60 * MINUTE);
+    await signal("restart");
+    // It is to run now, and nothing runs it: the silence of one that is missed.
+    await watch();
+    expect(await stateOf()).toBe("unheard");
+    later(4 * MINUTE);
+    await beats("resumed");
+    expect(await heard()).toEqual(["running resumed"]);
+    // Silent for a few minutes once more: nobody was told, and nobody hears of the end.
+    later(6 * MINUTE);
+    await watch();
+    later(2 * MINUTE);
+    await beats("resumed");
+    expect(await heard()).toEqual([]);
+  });
+
+  it("is said to run again once, where the console told of its silence meanwhile", async () => {
+    await signal("stop");
+    later(60 * MINUTE);
+    await signal("restart");
+    await watch();
+    later(11 * MINUTE);
+    expect(await heard()).toEqual(["stopped stop", "own unheard"]);
+    await beats("resumed");
+    expect(await heard()).toEqual([]);
+    await lasting();
+    expect(await heard()).toEqual(["own over"]);
+  });
+
+  it("is said to go on with what was cut to nobody who hears that it runs again", async () => {
+    // Cut and back within minutes: that is all there is to say.
+    later(6 * MINUTE);
+    await watch();
+    await beats("was_cut");
+    expect(await heard()).toEqual(["running was_cut"]);
+    await beats("completed");
+    // Gone for long enough to be told of: its end says it, once.
+    later(6 * MINUTE);
+    await watch();
+    later(11 * MINUTE);
+    expect(await heard()).toEqual(["own unheard"]);
+    await beats("was_cut");
+    expect(await heard()).toEqual([]);
+    await beats("completed");
+    await lasting();
+    expect(await heard()).toEqual(["own over"]);
+    // Whoever closed that notice hears of no end of it, and so of this.
+    later(2 * 60 * MINUTE);
+    await watch();
+    later(11 * MINUTE);
+    expect(await heard()).toEqual(["own unheard"]);
+    await close(bob);
+    await beats("was_cut");
+    expect(await heard()).toEqual(["running was_cut"]);
   });
 });
 

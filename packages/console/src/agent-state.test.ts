@@ -3,6 +3,7 @@ import {
   accountUseTone,
   inOrder,
   isBeingSetUp,
+  isUnheard,
   lengthParts,
   MACHINE_USE_FULL,
   MACHINE_USE_NEAR,
@@ -240,6 +241,19 @@ describe("how an agent account is shown to stand", () => {
       expect(needsLook(at("stopped", "stop"))).toBe(false);
       expect(needsLook(at("running", "was_cut"))).toBe(false);
       expect(needsLook({ state: null })).toBe(false);
+    });
+
+    it("is not heard from where the console says so, and once stopped by its runner's last word", () => {
+      const heardAt = "2026-11-24T03:00:00.000Z";
+      const after = (ms: number) => Date.parse(heardAt) + ms;
+      const minutes = 60_000;
+      expect(isUnheard({ state: "unheard", heardAt }, after(0))).toBe(true);
+      expect(isUnheard({ state: "stopped", heardAt }, after(5 * minutes))).toBe(false);
+      expect(isUnheard({ state: "stopped", heardAt }, after(6 * minutes))).toBe(true);
+      expect(isUnheard({ state: "stopped", heardAt: null }, after(6 * minutes))).toBe(false);
+      // Of one that is to run the console says it, and nobody before.
+      expect(isUnheard({ state: "running", heardAt }, after(60 * minutes))).toBe(false);
+      expect(isUnheard(null)).toBe(false);
     });
 
     it("stands first in a list where it needs a look, the rest by name, and those that are out last", () => {

@@ -19,6 +19,7 @@ import {
   comments,
   decisions,
   events,
+  notifications,
   people,
   projects,
   runs,
@@ -32,7 +33,7 @@ import { calledInWords } from "./agent-runners.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
-import { toldOf } from "./own-notices.js";
+import { isToldAndStands, toldOf } from "./own-notices.js";
 import { actors, type PersonRecord, personColumns, toPerson } from "./people.js";
 import { forgetTelling, noticeToldOf, toldBy } from "./plugin-notices.js";
 import { excerptOf } from "./runs.js";
@@ -974,18 +975,51 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
 }
 
 /**
+ * Whether the last a member heard of how an account stands is that it was stopped. One started
+ * again while its machine was off yet stands as something else before it runs, and whoever waits
+ * for it is owed the word all the same; not by this event where a notice of the console's own told
+ * them more of it meanwhile, whose end says it.
+ */
+async function lastHeardStopped(
+  database: Database,
+  event: EventRecord,
+  personId: string,
+  accountId: string,
+): Promise<boolean> {
+  const [last] = await drizzleOf(database)
+    .select({ state: sql<string | null>`${events.data}->>'state'` })
+    .from(notifications)
+    .innerJoin(events, eq(events.id, notifications.eventId))
+    .where(
+      and(
+        eq(notifications.personId, personId),
+        eq(notifications.aboutId, accountId),
+        lt(notifications.eventId, event.id),
+        or(
+          eq(events.kind, "agent.state_changed"),
+          and(
+            eq(events.kind, "workspace.notified"),
+            sql`${events.data}->'standing'->>'key' = 'account'`,
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(notifications.eventId))
+    .limit(1);
+  return last?.state === "stopped";
+}
+
+/**
  * What an agent account's standing tells whom it reports to: that it was stopped and runs again
- * after, and that it waits to go on with work that was cut. What is broken of it is a notice of
- * the console's own, and is told as one (`ownTellings`).
+ * after, and that it waits to go on with work that was cut, but to whoever a notice of the
+ * console's own tells that it runs again. What is broken of it is such a notice, and is told as
+ * one (`ownTellings`).
  */
 async function agentTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
   const { login, state, was, detail, until } = event.data;
   // One that its runner goes on with by itself is running and does nothing until then.
   const waiting = state === "running" && detail === "was_cut" && (was ?? null) !== null;
-  if (
-    login === undefined ||
-    !(waiting || state === "stopped" || (state === "running" && was === "stopped"))
-  ) {
+  if (login === undefined || !(waiting || state === "stopped" || state === "running")) {
     return [];
   }
   const [account] = await drizzleOf(database)
@@ -1006,8 +1040,23 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   if (account === undefined || account.managerId === null) {
     return [];
   }
+  const { managerId: personId } = account;
+  if (
+    waiting
+      ? await isToldAndStands(database, {
+          workspaceId: event.workspaceId,
+          personId,
+          key: "account",
+          item: account.id,
+        })
+      : state === "running" &&
+        was !== "stopped" &&
+        !(await lastHeardStopped(database, event, personId, account.id))
+  ) {
+    return [];
+  }
   const concerned = new Concerned();
-  concerned.add([account.managerId], "agent");
+  concerned.add([personId], "agent");
   const about = calledInWords({ ...account, login });
   const stands = waiting
     ? `waits: its work was cut, and its runner goes on with it by itself${until === undefined ? "" : ` at ${until}`}`

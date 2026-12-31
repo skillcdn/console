@@ -38,6 +38,7 @@ The front page asks for what stands with its first requests and is drawn once it
   While nothing is known, a runner that is not heard from say, what it said last neither stands anew nor is said to be mended.
   So it is of every account at the console, its sign-in and its messengers while nothing runs accounts there: that is one notice to the administrators and none of each, whose supervisor could not mend it.
 - **What somebody did on purpose is none**: an account that was stopped, one that rests, one that is out.
+  One that was stopped stays `stopped` however long its machine is off, and is missed only once it was started again and nothing runs it.
   An account that [moves](../runner/at-the-console.md) between a machine and the cloud runs nowhere for some minutes, and is missed only where nothing runs it once those ten are over, or while it has not moved yet.
 
 ## `GET /api/v1/notices` and `POST /api/v1/notices/close`

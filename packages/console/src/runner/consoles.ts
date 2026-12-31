@@ -1,3 +1,4 @@
+import { isUnheard } from "../agent-state.js";
 import { lineToRun } from "../cli/to-run.js";
 import type { ConsoleClient, FetchLike } from "../client.js";
 import { boundedText } from "../desk-records.js";
@@ -316,6 +317,7 @@ async function look(
   one: OtherConsole,
   before: Seen,
   offKnown: boolean,
+  now: number,
   signal: AbortSignal,
 ): Promise<Found | Fault> {
   try {
@@ -332,7 +334,7 @@ async function look(
       // that one was last heard is told.
       const { state } = await one.client.agent(me.person.handle, signal);
       const heardAt = state?.heardAt ?? null;
-      if (heardAt !== null && state?.state !== "unheard") {
+      if (heardAt !== null && !isUnheard(state, now)) {
         return { one, agent, deaf, unread: 0, fresh: [], seen: before, off: [] };
       }
       since = Math.max(since, heardAt === null ? 0 : Date.parse(heardAt));
@@ -566,6 +568,7 @@ function passOf(
         one,
         seen ?? { signal: 0, since: momentOf(`first:${name}`), ids: [] },
         kept.has(`off:${name}`),
+        now(),
         signal,
       );
       if (signal.aborted) {

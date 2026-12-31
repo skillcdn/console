@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import type { RestAgentEnvironment, RestAgentEnvironmentMade } from "./agent-environment.js";
 import type { HostedDriver } from "./agent-hosting.js";
 import { settingsSaid } from "./agent-settings.js";
+import { isUnheard } from "./agent-state.js";
 import { finishedWith } from "./agent-turns.js";
 import type { ConsoleClient } from "./client.js";
 import { AgentCloud } from "./components/agent-cloud.js";
@@ -234,7 +235,7 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
         answered={answered.value?.has(kept.settings.driver ?? "") === true}
         host={here?.host ?? ""}
         move={move.value.move}
-        unheard={agent.state?.state === "unheard"}
+        unheard={isUnheard(agent.state)}
         environments={
           environments.value?.items.some((environment) => environment.standing === "good") ?? true
         }

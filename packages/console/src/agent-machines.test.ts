@@ -88,6 +88,13 @@ describe("the machines the agent accounts run on (ADR-0293)", () => {
       on("mira", { user: "agents" }, measured(3 * GIB, 9 * GIB)),
       on("nell", { user: "agents" }, measured(4 * GIB, 8 * GIB, LATER)),
       on("pax", {}, measured(6 * GIB, 2 * GIB), { state: aStanding("unheard", "no_heartbeat") }),
+      // Stopped, and its machine's runner silent since: the console calls that no more than stopped.
+      on("quinn", {}, measured(5 * GIB, 2 * GIB), {
+        state: aStanding("stopped", "stop", { heardAt: AT }),
+      }),
+      on("rhea", {}, measured(GIB, 2 * GIB), {
+        state: aStanding("stopped", "stop", { heardAt: new Date().toISOString() }),
+      }),
     ]);
     expect(
       machine?.users.map(({ user, agents, memory }) => [
@@ -97,7 +104,9 @@ describe("the machines the agent accounts run on (ADR-0293)", () => {
       ]),
     ).toEqual([
       ["agents", ["mira", "nell"], 4 * GIB],
+      ["rhea", ["rhea"], GIB],
       ["pax", ["pax"], undefined],
+      ["quinn", ["quinn"], undefined],
     ]);
   });
 

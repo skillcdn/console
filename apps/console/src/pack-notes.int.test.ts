@@ -914,15 +914,26 @@ describe("the round of a person who keeps the pack (ADR-0178)", () => {
     expect(await rounds()).toBe(before + 1);
     expect(await told("2026-12-26T19:00:00.000Z", "noor")).toEqual([]);
     expect(await rounds()).toBe(before + 1);
+    // So is one that was stopped here, as where its runner was moved for good.
+    await db()
+      .update(agentRunners)
+      .set({ state: "stopped", stopSignal: 1 })
+      .where(eq(agentRunners.personId, ids.get("noor") ?? ""));
+    now = new Date("2026-12-27T01:00:00.000Z");
+    await leave("eli", { body: "One while it is stopped here." });
+    expect(await told("2026-12-27T18:00:00.000Z", "noor")).toMatchObject([
+      { kind: "skills", event: { kind: "workspace.notes_waiting" } },
+    ]);
+    expect(await rounds()).toBe(before + 2);
     // One that turned the kind off has the wake alone.
     await send(as("noor"), "PUT", `${REST_ROUTES.notifications}/settings`, {
       kinds: { skills: false },
     });
-    now = new Date("2026-12-27T01:00:00.000Z");
+    now = new Date("2026-12-28T01:00:00.000Z");
     await leave("eli", { body: "And one more." });
     const raised = await written();
-    expect(await told("2026-12-27T18:00:00.000Z", "noor")).toEqual([]);
-    expect(await rounds()).toBe(before + 2);
+    expect(await told("2026-12-28T18:00:00.000Z", "noor")).toEqual([]);
+    expect(await rounds()).toBe(before + 3);
     expect(await written()).toBe(raised);
   });
 });

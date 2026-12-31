@@ -91,6 +91,7 @@ export async function takeStillnessOut(
     const missedByNobody = and(
       isNotNull(agentRunners.heardAt),
       or(isNull(agentRunners.state), ne(agentRunners.state, "unheard")),
+      isNull(agentRunners.stopSignal),
       notExists(restsAtConsole(tx)),
     );
     await tx

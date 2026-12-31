@@ -394,6 +394,7 @@ describe("the time of a workspace that is opened again", () => {
           done: await run(3, sinceThen(-11 * HOUR), "finished"),
           there: await runner("bob", quiet, { state: "running" }),
           missed: await runner("carol", sinceThen(-DAY), { state: "unheard" }),
+          stopped: await runner("hugo", sinceThen(-DAY), { state: "stopped", stopSignal: 1 }),
           never: await runner("finn", null),
           left: await runner("dana", quiet, { state: "running" }, { leftAt: quiet }),
           back: await runner("eli", quiet, { state: "running" }, { leftAt: sinceThen(-DAY) }),
@@ -462,6 +463,11 @@ describe("the time of a workspace that is opened again", () => {
         // One missed by then stays missed, and one at rest at the console is heard of no later.
         expect(await runnerOf(ids.missed)).toMatchObject({
           state: "unheard",
+          heardAt: sinceThen(-DAY),
+        });
+        // Nobody misses one that was stopped: its runner's last word is as old as it was.
+        expect(await runnerOf(ids.stopped)).toMatchObject({
+          state: "stopped",
           heardAt: sinceThen(-DAY),
         });
         expect(await runnerOf(ids.rests)).toMatchObject({

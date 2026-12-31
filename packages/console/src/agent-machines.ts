@@ -1,4 +1,5 @@
 import { HOSTED_MACHINE } from "./agent-hosting.js";
+import { isUnheard } from "./agent-state.js";
 import type { RestAgent, RestAgentRunner } from "./schemas.js";
 
 // The machines the agent accounts run on (ADR-0293), as an administrator looks after them: what
@@ -152,7 +153,7 @@ const newestOf = (agents: readonly RestAgent[]): RunnerLoad | undefined =>
  * from measured last. A figure that look gave none of is none, never a nought in its place.
  */
 const lookOf = (agents: readonly RestAgent[]): RunnerLoad | undefined =>
-  newestOf(agents.filter((agent) => agent.state?.state !== "unheard"));
+  newestOf(agents.filter((agent) => !isUnheard(agent.state)));
 
 /**
  * What the looks newer than one found in their accounts, together; nothing where that look's

@@ -5,6 +5,7 @@ import {
   usageNear,
   usageStanding,
 } from "@skillcdn/console/api";
+import { isUnheard } from "@skillcdn/console/front-door/api";
 import { and, asc, count, eq, gt, isNull, like, or, type SQL, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { DomainError } from "../../errors.js";
@@ -420,10 +421,12 @@ export async function packRoundKeeper(
   if (kind === "person" || row.heardAt === null) {
     return told ? { ...round, woken: false, told, dayStart: undefined, short: false } : undefined;
   }
+  const { state } = row;
+  const heardAt = row.heardAt.toISOString();
   return {
     ...round,
     woken: true,
-    told: told && row.state === "unheard",
+    told: told && isUnheard(state === null ? null : { state, heardAt }, now.getTime()),
     dayStart: row.dayStart ?? undefined,
     // Near by its share, or because the product says so itself, as every page reads a window;
     // of the windows the model it runs with draws on (ADR-0262): the week of another model

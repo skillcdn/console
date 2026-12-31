@@ -761,6 +761,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     /** The bars drawn: a machine's two, and none of an account. */
     const bars = (html: string) => count(html, '<svg class="sc-progress-track"');
 
+    it("say of a stopped account whose runner is silent since how it stands and no figure, and of one whose runner goes on what it uses", () => {
+      const last = (heardAt: string) => ({ state: aStanding("stopped", "stop", { heardAt }) });
+      const seen = textOf(
+        drawn(
+          listOf(
+            on("ivo", { memory: 9 * GIB }, whole(), last(new Date().toISOString())),
+            on("pax", { memory: 3 * GIB }, whole(), last("2026-11-24T03:00:00.000Z")),
+          ),
+        ),
+      );
+      expect(seen).toMatch(/I ivo .*Memory +9\.0 GB/);
+      expect(seen).toMatch(/P pax +Stopped/);
+      expect(seen).not.toContain("3.0 GB");
+    });
+
     it("say a machine in one row and its accounts as cells of figures, the one that holds the most first", () => {
       const list = listOf(
         on("nell", { user: "shared", memory: 2 * GIB, cpu: 10 }),

@@ -105,6 +105,22 @@ export function shownState(agent: Standing): ShownState | undefined {
   return { ...state, state: atWork ? "at_work" : "free" };
 }
 
+/** After how long without a word of its runner the console says so of an account (ADR-0085). */
+const UNHEARD_AFTER_MS = 5 * 60_000;
+
+/**
+ * Whether the runner of an account is not heard from. The console calls one so that is to run,
+ * and leaves one a supervisor stopped as `stopped`: of that its runner's last word tells.
+ */
+export const isUnheard = (
+  state: Pick<RestAgentState, "state" | "heardAt"> | null | undefined,
+  now: number = Date.now(),
+): boolean =>
+  state?.state === "unheard" ||
+  (state?.state === "stopped" &&
+    state.heardAt !== null &&
+    now - Date.parse(state.heardAt) > UNHEARD_AFTER_MS);
+
 const LOOKED_AT: ReadonlySet<AgentState | undefined> = new Set(["refused", "failed", "unheard"]);
 
 /**

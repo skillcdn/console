@@ -15,6 +15,7 @@ import {
   coresWords,
   inOrder,
   isBeingSetUp,
+  isUnheard,
   machineUseTone,
   reasonMoment,
   STANDINGS,
@@ -478,7 +479,7 @@ export function AgentMachineList(props: {
             >
               {machine.users.map(({ user, agents, memory: holds, cpu, newer }) => {
                 const [first] = agents;
-                const quiet = agents.every((agent) => agent.state?.state === "unheard");
+                const quiet = agents.every((agent) => isUnheard(agent.state));
                 const own = partOf(cpu, cores === null ? null : cores * 100);
                 return (
                   <li key={user} className="sc-task-row">
