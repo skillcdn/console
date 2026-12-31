@@ -1557,6 +1557,14 @@ export const en = {
           things: ["Name and picture of any member whose exact login they enter, to add them"],
         },
         {
+          name: "Supervisors of an agent account",
+          things: [
+            "Its transcript and settings",
+            "name, login and picture of whoever is named to decide on its costs",
+          ],
+          note: "The account reads that name too. Both see it even where they do not see the member otherwise.",
+        },
+        {
           name: "Administrators",
           things: [
             "Every project",
