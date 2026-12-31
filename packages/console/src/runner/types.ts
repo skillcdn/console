@@ -1079,6 +1079,19 @@ export interface WakeSource {
     },
   ): Promise<WakeSaid>;
   /**
+   * Who alone reads what is said at a place, beside the account itself (ADR-0398): the other end
+   * of a direct conversation, as one account of each workspace the console may know them by, as
+   * the source asks who wrote. Nobody where more read there or may later, a channel, a group, a
+   * thread of either, where the other end is of another organization, or where the messenger does
+   * not say. The account's own command asks before it lets a secret through there, and a source
+   * that leaves this out lets none.
+   */
+  onlyReader?(
+    host: Pick<WakeHost, "secret" | "fetch"> & Partial<Pick<WakeHost, "kept">>,
+    where: string,
+    options: { readonly signal: AbortSignal },
+  ): Promise<readonly WakeAccount[]>;
+  /**
    * Shows how the agent stands, where the source's messenger has a place for it (ADR-0170): the
    * runner decides which, and the source how. Said when it changes, and again every half
    * minute while it stands, so that a source keeps what it shows from lapsing and tries again

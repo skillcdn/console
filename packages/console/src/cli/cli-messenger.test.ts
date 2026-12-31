@@ -5,6 +5,7 @@ import { PERSON, WHEN } from "./testing/board.js";
 import {
   type Answer,
   fakeConsole,
+  LOOKED_THROUGH,
   memoryStore,
   memoryUnsent,
   ORIGIN,
@@ -195,7 +196,7 @@ describe("configuring, as the person", () => {
         readStdin: async () => "**Done.** See the board.\n",
       });
       expect(plain.out()).toBe(`Sent to slack:G0TEAM, as the message ${at(0)}.\n`);
-      expect(calls.map((call) => call.key)).toEqual([SECRET, POST]);
+      expect(calls.map((call) => call.key)).toEqual([LOOKED_THROUGH, SECRET, POST]);
       expect(posts()[0]?.body).toEqual({
         channel: "G0TEAM",
         markdown_text: "**Done.** See the board.",
@@ -271,6 +272,7 @@ describe("configuring, as the person", () => {
         });
         expect(unsaid.err(), args.join(" ")).toContain("console agent say <source>:<conversation>");
       }
+      expect(calls).toEqual([]);
       // What is spelled as no conversation or as no moment is refused by the source, with nothing
       // asked of the messenger.
       await refuses("agent say slack:general", "(not_a_conversation)", {
@@ -283,7 +285,7 @@ describe("configuring, as the person", () => {
         now: () => NOW,
         readStdin: async () => "Hello.",
       });
-      expect(calls).toEqual([]);
+      expect(calls.map((call) => call.key)).toEqual([LOOKED_THROUGH, LOOKED_THROUGH]);
     });
 
     it("says that an account keeps no token to send with, and the messenger's refusal in its own word", async () => {
@@ -297,7 +299,7 @@ describe("configuring, as the person", () => {
         now: () => NOW,
         readStdin: async () => "Hello.",
       });
-      expect(bare.calls.map((call) => call.key)).toEqual([SECRET]);
+      expect(bare.calls.map((call) => call.key)).toEqual([LOOKED_THROUGH, SECRET]);
       const away = fakeConsole({
         [SECRET]: { body: KEPT_TOKEN },
         [POST]: { body: { ok: false, error: "not_in_channel" } },
@@ -456,7 +458,7 @@ describe("configuring, as the person", () => {
       // --again with nothing kept is a mistake, answered with the line that sends words.
       await refuses(
         ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
-        `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
+        `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there, or another sending there is refused. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
         mira(""),
       );
       expect(posts()).toEqual([]);
@@ -507,7 +509,7 @@ describe("configuring, as the person", () => {
         ...mira("", NOTHING_PIPED),
         exit: EXIT.usage,
       });
-      expect(none.err()).toContain("until words of yours are sent there.");
+      expect(none.err()).toContain("until words of yours are sent there, or another");
       expect(none.err()).not.toContain("until they are sent");
     });
 
@@ -532,7 +534,7 @@ describe("configuring, as the person", () => {
       unsent.kept.clear();
       await refuses(
         ["agent", "say", thread, "--seen", at(30), "--again"],
-        `Nothing is kept to send to ${thread}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there. With your words on standard input: console agent say ${thread} --seen ${at(30)}\n`,
+        `Nothing is kept to send to ${thread}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there, or another sending there is refused. With your words on standard input: console agent say ${thread} --seen ${at(30)}\n`,
         mira(""),
       );
     });
@@ -644,6 +646,282 @@ describe("configuring, as the person", () => {
       expect(stuck.out()).toContain(
         "\nThe words kept for slack:G0TEAM could not be taken away on this machine: send none there with --again until another sending there is refused.\n",
       );
+    });
+  });
+
+  describe("words with a secret in them (ADR-0398)", () => {
+    const WHOAMI = "POST https://slack.com/api/auth.test";
+    const WRITERS = "POST /api/v1/agents/me/writers";
+    const infoOf = (channel: string) =>
+      `GET https://slack.com/api/conversations.info?channel=${channel}`;
+    const HELD = {
+      body: { held: [{ name: "mail.password", what: "your secret mail.password" }] },
+    };
+    const CLEAN = { body: { held: [] } };
+    const WORDS = "It is hunter-two.\n";
+    /** What the account says there: the console answers what `looked` says, in turn. */
+    const asked = ({
+      looked = [HELD, CLEAN],
+      info = { id: "D0BOB", is_im: true, user: "U0BOB" },
+      member = {
+        login: "bob",
+        kind: "person",
+        supervisor: true,
+        administrator: false,
+        line: "manager",
+      },
+      table = {},
+    }: {
+      looked?: Answer[];
+      info?: unknown;
+      member?: unknown;
+      table?: Record<string, Answer>;
+    } = {}) => {
+      const fake = fakeConsole({
+        [LOOKED_THROUGH]: looked,
+        [SECRET]: { body: KEPT_TOKEN },
+        [WHOAMI]: { body: { ok: true, user_id: "U0MIRA", team_id: "T0ACME" } },
+        [infoOf("D0BOB")]: { body: { ok: true, channel: info } },
+        [infoOf("G0TEAM")]: { body: { ok: true, channel: { id: "G0TEAM", is_mpim: true } } },
+        [WRITERS]: {
+          body: { items: [{ workspace: "T0ACME", account: "U0BOB", told: true, member }] },
+        },
+        [POST]: { body: { ok: true, channel: "D0BOB", ts: at(0) } },
+        ...table,
+      });
+      const unsent = memoryUnsent();
+      const say = (
+        args: string,
+        { words = WORDS, ...over }: { words?: string; exit?: number } = {},
+      ) =>
+        fake.cli(`agent say ${args}`, {
+          store: memoryStore(one(ORIGIN, "cns_t_secret", "acme-mira")).store,
+          unsent: unsent.store,
+          now: () => NOW,
+          readStdin: async () => words,
+          stdinSoFar: async () => "",
+          ...over,
+        });
+      return {
+        ...fake,
+        say,
+        unsent,
+        posts: () => fake.calls.filter((call) => call.key === POST),
+        looks: () =>
+          fake.calls.filter((call) => call.key === LOOKED_THROUGH).map(({ body }) => body),
+      };
+    };
+
+    it("sends nothing and keeps nothing: it says which, and where one member alone reads there, how they are sent", async () => {
+      const there = asked();
+      const refused = await there.say("slack:D0BOB", { exit: EXIT.failed });
+      expect(refused.err()).toContain(
+        "Nothing was sent: your words hold your secret mail.password. Take it out, or, where @bob asked for it here, send it again with --secret mail.password.",
+      );
+      expect(refused.err() + refused.out()).not.toContain("hunter");
+      expect(there.posts()).toEqual([]);
+      expect(there.unsent.kept.size).toBe(0);
+      expect(there.looks()).toEqual([{ texts: [WORDS] }]);
+    });
+
+    it("sends them to that one member with the secret named, once the console noted where", async () => {
+      const there = asked();
+      const sent = await there.say("slack:D0BOB --secret mail.password");
+      expect(sent.out()).toBe(`Sent to slack:D0BOB, as the message ${at(0)}.\n`);
+      expect(there.looks()).toEqual([
+        { texts: [WORDS] },
+        { texts: [WORDS], said: { secrets: ["mail.password"], place: "slack", to: "bob" } },
+      ]);
+      expect(there.posts()).toHaveLength(1);
+      // Another name than the one that is in them lets nothing through.
+      const other = asked();
+      const refused = await other.say("slack:D0BOB --secret deploy.key", { exit: EXIT.failed });
+      expect(refused.err()).toContain("--secret mail.password.");
+      expect(other.posts()).toEqual([]);
+    });
+
+    it("lets nothing through where anybody else reads, whatever is named", async () => {
+      const OUTSIDE =
+        "Nothing was sent: your words hold your secret mail.password, and others than one member of the console may read it there. Take it out.";
+      for (const [what, where, there] of [
+        ["a conversation of several", "slack:G0TEAM", asked()],
+        ["a thread of one", `slack:G0TEAM:${at(60)}`, asked()],
+        ["with somebody who is no member", "slack:D0BOB", asked({ member: null })],
+        [
+          "with somebody of another organization",
+          "slack:D0BOB",
+          asked({ info: { id: "D0BOB", is_im: true, user: "U0BOB", is_ext_shared: true } }),
+        ],
+        [
+          "where the messenger does not say",
+          "slack:D0BOB",
+          asked({ table: { [infoOf("D0BOB")]: { body: { ok: false, error: "missing_scope" } } } }),
+        ],
+      ] as const) {
+        const refused = await there.say(`${where} --secret mail.password`, { exit: EXIT.failed });
+        expect(refused.err(), what).toContain(OUTSIDE);
+        expect(refused.err(), what).not.toContain("--secret");
+        expect(there.posts(), what).toEqual([]);
+        // Nothing was let through, so nothing of it is on the record either.
+        expect(there.looks(), what).toEqual([{ texts: [WORDS] }]);
+      }
+    });
+
+    it("keeps no words with a secret in them on this machine, where another wrote since or the messenger refused", async () => {
+      const there = asked({
+        table: {
+          "GET https://slack.com/api/conversations.history?channel=D0BOB&limit=50": {
+            body: {
+              ok: true,
+              has_more: false,
+              messages: [
+                { type: "message", user: "U0BOB", text: "Now, please.", ts: at(30) },
+                { type: "message", user: "U0BOB", text: "The password?", ts: at(600) },
+              ],
+            },
+          },
+        },
+      });
+      const held = await there.say(`slack:D0BOB --seen ${at(600)} --secret mail.password`, {
+        exit: EXIT.failed,
+      });
+      expect(held.out()).toContain(
+        `with your words on standard input again:\nconsole agent say slack:D0BOB --seen ${at(30)} --secret mail.password\n`,
+      );
+      expect(there.unsent.kept.size).toBe(0);
+      expect(there.posts()).toEqual([]);
+    });
+
+    it("takes away older words kept for the place where words of now are refused and not kept, so that --again sends none of those", async () => {
+      const PLACE = JSON.stringify([ORIGIN, "acme-mira", "slack:D0BOB"]);
+      const OTHER = JSON.stringify([ORIGIN, "acme-mira", "slack:G0TEAM"]);
+      const REPLY = JSON.stringify([ORIGIN, "acme-mira", `slack:D0BOB:${at(600)}`]);
+      const older = { words: "The old answer.", keptAt: "2026-11-10T18:00:00.000Z" };
+      const table = {
+        "GET https://slack.com/api/conversations.history?channel=D0BOB&limit=50": {
+          body: {
+            ok: true,
+            has_more: false,
+            messages: [
+              { type: "message", user: "U0BOB", text: "Now, please.", ts: at(30) },
+              { type: "message", user: "U0BOB", text: "The password?", ts: at(600) },
+            ],
+          },
+        },
+      };
+      for (const [what, flags] of [
+        ["since another wrote", ` --seen ${at(600)} --secret mail.password`],
+        ["for the secret in them", " --secret deploy.key"],
+      ] as const) {
+        const there = asked({ table });
+        there.unsent.kept.set(PLACE, older).set(OTHER, older);
+        // What a reply there left is of another sending, which nothing took the place of.
+        there.unsent.kept.set(REPLY, { ...older, to: "D0BOB" });
+        await there.say(`slack:D0BOB${flags}`, { exit: EXIT.failed });
+        expect([...there.unsent.kept.keys()], what).toEqual([OTHER, REPLY]);
+        const again = await there.say(`slack:D0BOB --seen ${at(30)} --again`, {
+          exit: EXIT.usage,
+        });
+        expect(again.err(), what).toContain("Nothing is kept to send to slack:D0BOB:");
+        expect(there.posts(), what).toEqual([]);
+      }
+      // The words --again was to send are the ones refused: they stay, to be sent with the secret named.
+      const named = asked({ looked: [HELD, HELD, CLEAN] });
+      named.unsent.kept.set(PLACE, { ...older, words: WORDS });
+      await named.say(`slack:D0BOB --seen ${at(30)} --again`, { words: "", exit: EXIT.failed });
+      expect(named.unsent.kept.get(PLACE)?.words).toBe(WORDS);
+    });
+
+    it.each([
+      [
+        "are kept still where the machine would not take them away",
+        {},
+        "The words kept for slack:D0BOB could not be taken away on this machine: send none there with --again until another sending there is refused.",
+      ],
+      [
+        "may be kept still where the machine could not read what it keeps",
+        { unread: true },
+        "What is kept on this machine could not be read: words kept for slack:D0BOB may be kept still. Send none there with --again until another sending there is refused.",
+      ],
+    ] as const)("says that older words %s", async (_what, how, STILL) => {
+      const stuck = {
+        sent: async (place: { readonly key: string }) => ({
+          took: [],
+          kept: [place.key],
+          marked: [],
+          saved: false,
+          ...how,
+        }),
+      };
+      const there = asked();
+      Object.assign(there.unsent.store, stuck);
+      const refused = await there.say("slack:D0BOB", { exit: EXIT.failed });
+      expect(refused.err()).toContain(`--secret mail.password. ${STILL}`);
+      const since = asked({
+        looked: [HELD, CLEAN, HELD, CLEAN],
+        table: {
+          "GET https://slack.com/api/conversations.history?channel=D0BOB&limit=50": {
+            body: {
+              ok: true,
+              has_more: false,
+              messages: [{ type: "message", user: "U0BOB", text: "Now, please.", ts: at(30) }],
+            },
+          },
+        },
+      });
+      Object.assign(since.unsent.store, stuck);
+      const args = `slack:D0BOB --seen ${at(600)} --secret mail.password`;
+      expect((await since.say(args, { exit: EXIT.failed })).out()).toContain(
+        `\n${STILL}\nJudge again`,
+      );
+      const json = await since.say(`${args} --json`, { exit: EXIT.failed });
+      expect(JSON.parse(json.out())).toMatchObject({ sent: false, stale: ["slack:D0BOB"] });
+    });
+
+    it("sends nothing where another secret came into the store between the console's two looks", async () => {
+      const there = asked({ looked: [HELD, HELD] });
+      const refused = await there.say("slack:D0BOB --secret mail.password", { exit: EXIT.failed });
+      expect(refused.err()).toContain(
+        "Nothing was sent: your words hold your secret mail.password. Take it out.",
+      );
+      expect(there.looks()).toHaveLength(2);
+      expect(there.posts()).toEqual([]);
+      expect(there.unsent.kept.size).toBe(0);
+    });
+
+    it("takes a secret's name after --secret, and never its value", async () => {
+      const there = asked();
+      const refused = await there.say('slack:D0BOB --secret "my pass word"', { exit: EXIT.usage });
+      expect(refused.err()).toContain("--secret takes the name of a secret");
+      expect(refused.err()).not.toContain("my pass word");
+      expect(there.calls).toEqual([]);
+    });
+
+    it("names a secret on what else the command writes, for the console to let through", async () => {
+      const fake = fakeConsole({
+        "POST /api/v1/projects/web/tasks": {
+          status: 409,
+          body: refusalOf(
+            409,
+            "secret.in_words",
+            "What was written holds your secret mail.password.",
+          ).body,
+        },
+      });
+      const refused = await fake.cli('task new "Sign in" --body -', {
+        readStdin: async () => WORDS,
+        exit: EXIT.failed,
+      });
+      expect(refused.err()).toContain("secret.in_words");
+      await fake.cli('task new "Sign in" --body - --secret mail.password --secret github-token', {
+        readStdin: async () => WORDS,
+        exit: EXIT.failed,
+      });
+      expect(
+        fake.calls
+          .filter((call) => call.key.startsWith("POST "))
+          .map((call) => new Headers(call.init?.headers).get("console-secret")),
+      ).toEqual([null, "mail.password, github-token"]);
     });
   });
 

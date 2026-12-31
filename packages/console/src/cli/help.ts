@@ -1786,7 +1786,8 @@ const EVERYWHERE = `What holds for every command of console.
 
 Options: --json answers with the console's own JSON; --project <key> names the project to work in,
 over CONSOLE_PROJECT and over what console use kept in this directory; --url <origin> names another
-console, and --account <login> the account where a console has several.
+console, --account <login> the account where a console has several, --secret <name> as the refusal
+secret.in_words says.
 A listing (tasks, decisions, runs) is a page at a time: --limit <n> and --offset <n>, and a last
 line says when there is more. A Markdown body given as - is read from standard input.
 Commands on a run (report, hand-in, ask, finish, fail) act on your one open run in the project;

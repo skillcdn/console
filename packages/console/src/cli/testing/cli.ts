@@ -40,10 +40,14 @@ export interface Says {
   readonly unlisted?: boolean;
 }
 
+/** What every sending at a messenger asks the console first (ADR-0398): whether the words hold a secret. */
+export const LOOKED_THROUGH = "POST /api/v1/agents/me/words";
+
 /**
  * A console that answers from a table: one answer per route, or several in turn. A route the
  * table does not list is answered 404 and fails the test once it is over: a command that asked
- * for the wrong thing would otherwise read as one the console refused.
+ * for the wrong thing would otherwise read as one the console refused. Words it is asked to look
+ * through hold no secret where the table says nothing else.
  */
 export function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says = {}) {
   const calls: { key: string; init: RequestInit | undefined; body: unknown }[] = [];
@@ -64,7 +68,7 @@ export function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says
     const key = `${init?.method ?? "GET"} ${url.replace(ORIGIN, "")}`;
     const raw = init?.body;
     calls.push({ key, init, body: typeof raw === "string" ? JSON.parse(raw) : undefined });
-    const entry = table[key];
+    const entry = table[key] ?? (key === LOOKED_THROUGH ? { body: { held: [] } } : undefined);
     const answer = Array.isArray(entry) ? (entry.length > 1 ? entry.shift() : entry[0]) : entry;
     if (answer === undefined) {
       unlisted.add(key);

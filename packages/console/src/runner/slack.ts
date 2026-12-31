@@ -3487,6 +3487,42 @@ const workspacesOf = (me: z.infer<typeof whoamiSchema>): readonly (string | unde
   workspaceOf(me.enterprise_id),
 ];
 
+/** What the messenger answers of one conversation: whether it is direct, with whom, and whether they are of another organization. */
+const INFO_URL = "https://slack.com/api/conversations.info";
+const infoSchema = z.object({
+  ok: z.literal(true),
+  channel: z.object({
+    id,
+    is_im: z.literal(true),
+    user: id,
+    is_ext_shared: z.optional(z.unknown()),
+  }),
+});
+
+/** The one member at the other end of a direct conversation, by the account's workspace and its organization (`WakeSource.onlyReader`). */
+async function onlyReaderOf(
+  host: Pick<WakeHost, "secret" | "fetch">,
+  where: string,
+  until: AbortSignal,
+): Promise<readonly WakeAccount[]> {
+  const channel = NAMED.exec(where)?.[1];
+  const token = channel === undefined ? undefined : await host.secret(SLACK_USER_TOKEN);
+  if (channel === undefined || token === undefined) {
+    return [];
+  }
+  const [own, asked] = await Promise.all([
+    ownAsked(host, token, until),
+    askedOf(host, token, INFO_URL, { channel }, until),
+  ]);
+  const read = asked.ok ? infoSchema.safeParse(asked.answer) : undefined;
+  const direct = read?.success === true ? read.data.channel : undefined;
+  return direct?.id !== channel || (direct.is_ext_shared ?? false) !== false
+    ? []
+    : own.flatMap((workspace) =>
+        workspace === undefined ? [] : [{ workspace, account: direct.user }],
+      );
+}
+
 /** Where a place is, as a line of the source's says it. */
 const placeSaid = (place: { readonly channel: string; readonly thread: string | undefined }) =>
   place.thread === undefined
@@ -6143,5 +6179,6 @@ export const slack: WakeSource = {
   writer: (named) => (isWriter(named) ? named : undefined),
   read: (host, where, options) => readOf(host, where, options),
   say: (host, where, options) => sayOf(host, where, options),
+  onlyReader: (host, where, { signal }) => onlyReaderOf(host, where, signal),
   show: (host, status, options) => showSlackStatus(host, SLACK_USER_TOKEN, status, options),
 };

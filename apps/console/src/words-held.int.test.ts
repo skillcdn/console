@@ -15,13 +15,16 @@ import {
   restTaskSchema,
   SECRET_HEADER,
 } from "@skillcdn/console/api";
+import { type CliIo, runCli } from "@skillcdn/console/cli";
 import { redactorOf } from "@skillcdn/console/runner";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { comments, documents, events, people } from "./db/schema.js";
+import { putMessengerAccount } from "./db/queries/messenger-accounts.js";
+import { comments, documents, events, people, pluginInstalls } from "./db/schema.js";
 import { routeName } from "./http/points.js";
 import { NOT_LOOKED_THROUGH, NOTHING_OPENS } from "./http/words-held.js";
 import { apiOf, bearer, errorOf, formOf } from "./testing/api.js";
+import { SIGN_IN_URL } from "./testing/harness.js";
 import { pluginApiOf, pluginsOn } from "./testing/plugin-console.js";
 import { HELLO_PLUGIN_DIR } from "./testing/plugins.js";
 
@@ -562,6 +565,116 @@ describe("words an account is about to say at a messenger", () => {
       saysNone(await refused.text());
     }
     expect(await record()).toEqual(before);
+  });
+});
+
+describe("the account's own command at a messenger", () => {
+  /** What Slack was asked to send. */
+  const sent: unknown[] = [];
+  /** Slack, as far as a sending asks it: a direct conversation with Bob, and a group. */
+  const slack = (url: URL, body: string | undefined): unknown => {
+    const channel = url.searchParams.get("channel");
+    switch (url.pathname) {
+      case "/api/auth.test":
+        return { ok: true, user_id: "U0MIRA", team_id: "T0ACME" };
+      case "/api/conversations.info":
+        return {
+          ok: true,
+          channel:
+            channel === "D0BOB"
+              ? { id: channel, is_im: true, user: "U0BOB" }
+              : { id: channel, is_mpim: true },
+        };
+      case "/api/chat.postMessage":
+        sent.push(JSON.parse(body ?? "null"));
+        return { ok: true, ts: "1762801000.000100" };
+      default:
+        return { ok: false, error: "unknown_method" };
+    }
+  };
+  /** Runs `console agent say` as Mira, against this console and that Slack. */
+  const say = async (line: string, words: string) => {
+    let printed = "";
+    const nothing = async (): Promise<never> => {
+      throw new Error("no files here");
+    };
+    const print = (text: string) => {
+      printed += text;
+    };
+    const io: CliIo = {
+      env: { CONSOLE_URL: SIGN_IN_URL, CONSOLE_TOKEN: command },
+      stdout: print,
+      stderr: print,
+      fetch: async (url, init) =>
+        url.startsWith(SIGN_IN_URL)
+          ? h.app.fetch(new Request(url, init))
+          : Response.json(
+              slack(new URL(url), typeof init?.body === "string" ? init.body : undefined),
+            ),
+      readStdin: async () => words,
+      readFile: nothing,
+      readBytes: nothing,
+      writeBytes: nothing,
+      store: {
+        load: async () => undefined,
+        save: async () => "nowhere",
+        clear: async () => undefined,
+      },
+      directory: { load: async () => undefined, save: async () => "nowhere" },
+      sleep: async () => undefined,
+      now: () => Date.now(),
+    };
+    return { code: await runCli(["agent", "say", ...line.split(" ")], io), printed };
+  };
+
+  beforeAll(async () => {
+    await send(bearer(command), "PUT", agentPath("me", "secrets", "slack.user_token"), {
+      value: "a token of nobody's",
+    });
+    const handle = drizzleOf(h.database);
+    const [bobs] = (
+      await handle
+        .select({ id: people.id, login: people.login, of: people.workspaceId })
+        .from(people)
+    ).filter(({ login }) => login === "bob");
+    // Who Bob is at Slack, as a plugin that may say so said it.
+    await handle.update(pluginInstalls).set({ consent: ["people:read", "people:accounts"] });
+    await putMessengerAccount(h.database, {
+      workspaceId: bobs?.of ?? "",
+      plugin: "hello",
+      messenger: "slack",
+      team: "T0ACME",
+      account: "U0BOB",
+      personId: bobs?.id ?? "",
+      actor: undefined,
+      loaded: ["hello"],
+      most: 100,
+      now: new Date(),
+    });
+  });
+
+  it("asks this console before it sends, and says a secret to the one member who asked for it alone", async () => {
+    const before = (await record()).length;
+    expect((await say("slack:G0TEAM", "Good morning.")).printed).toContain("Sent to slack:G0TEAM");
+    const group = await say("slack:G0TEAM --secret mail.password", PASSWORD);
+    expect(group.code).toBe(1);
+    expect(group.printed).toContain("others than one member of the console may read it there");
+    const asked = await say("slack:D0BOB", PASSWORD);
+    expect(asked.code).toBe(1);
+    expect(asked.printed).toContain(
+      "where @bob asked for it here, send it again with --secret mail.password.",
+    );
+    saysNone(group.printed + asked.printed);
+    expect(sent).toHaveLength(1);
+    expect(await record()).toHaveLength(before);
+    const named = await say("slack:D0BOB --secret mail.password", PASSWORD);
+    expect(named.printed).toContain("Sent to slack:D0BOB");
+    expect(sent.at(-1)).toMatchObject({ channel: "D0BOB", markdown_text: PASSWORD });
+    expect((await record())[0]).toMatchObject({
+      name: "mail.password",
+      place: "slack",
+      to: { id: bobId },
+    });
   });
 });
 

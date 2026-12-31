@@ -5,6 +5,7 @@ import {
   DISCORD_PARTS_MOST,
   DISCORD_SAY_MOST,
   type DiscordPart,
+  onlyReaderOf,
   readOf,
   sayOf,
 } from "./discord-say.js";
@@ -57,6 +58,41 @@ const say = (at: Places, where: string, words: string, more: Partial<Options> = 
       ...more,
     }),
   );
+
+describe("who alone reads what is said at a place of Discord's (ADR-0398)", () => {
+  const until = new AbortController().signal;
+  const channelOf = (more: Record<string, unknown>) =>
+    discordPlaces({
+      rest: (asked) =>
+        asked.path === `/channels/${DIRECT}` ? { json: { id: DIRECT, ...more } } : undefined,
+    });
+
+  it("is the other end of a direct conversation, as each server the bot is in may know them", async () => {
+    expect(await onlyReaderOf(discordPlaces().host, DIRECT, until)).toEqual([
+      { workspace: SERVER, account: TOM, place: "direct" },
+    ]);
+  });
+
+  it("is nobody in a channel, a thread or a conversation of several, and where Discord does not say", async () => {
+    for (const [what, at, where] of [
+      ["a channel", discordPlaces(), CHANNEL],
+      ["a thread", discordPlaces(), THREAD],
+      ["a thread, by its channel", discordPlaces(), `${CHANNEL}:${THREAD}`],
+      ["a conversation of several", channelOf({ type: 3, recipients: [{ id: TOM }] }), DIRECT],
+      [
+        "a direct one with two in it",
+        channelOf({ type: 1, recipients: [{ id: TOM }, { id: NOVA }] }),
+        DIRECT,
+      ],
+      ["one that names nobody", channelOf({ type: 1 }), DIRECT],
+      ["what Discord refuses", discordPlaces({ rest: () => refuses(403, 50001) }), DIRECT],
+      ["an account with no token", discordPlaces({ token: undefined }), DIRECT],
+      ["no place", discordPlaces(), "general"],
+    ] as const) {
+      expect(await onlyReaderOf(at.host, where, until), what).toEqual([]);
+    }
+  });
+});
 
 type ReadOptions = Parameters<NonNullable<WakeSource["read"]>>[2];
 const read = (at: Places, where: string, more: Partial<ReadOptions> = {}) =>

@@ -59,6 +59,8 @@ interface WakeSource {
         crossed?: WakePart[];
       }
   >;
+  /** Who alone reads what is said at a place, beside the account itself: the other end of a direct conversation, by each workspace the console may know them by. */
+  onlyReader?(host: Pick<WakeHost, "secret" | "fetch">, where: string, options: { signal: AbortSignal }): Promise<{ workspace: string; account: string }[]>;
   /** Shows how the agent stands, where the source's messenger has a place for it: the runner decides which, the source how. */
   show?(
     host: Pick<WakeHost, "secret" | "fetch" | "wait" | "log" | "kept">,
@@ -306,6 +308,9 @@ Told the last message the account read there (`seen`), it checks at the moment o
 It answers that the words were sent, under which moment, and what others wrote between the check and the sending where they did; or what was written since, as parts, with the moment to send after;
 or why nothing was sent, in a short name, `no_token`, `not_a_conversation`, `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word or a short name of the source's, with `unknown` where the messenger was asked to send and gave no answer that can be read: the words may stand there all the same, and the command says so in place of `Nothing was sent`.
 Here too a source may give its own sentence for a refusal (`says`).
+
+**A source may say who alone reads at a place** (`onlyReader`), beside the account itself ([ADR-0398](../../adr/agent-secrets.md)): the other end of a direct conversation, as one account of each workspace the console may know them by, and nobody where more read there, where they are of another organization or where the messenger does not say.
+`console agent say` asks it before it lets a secret through, and lets none through at a source that leaves it out.
 
 **Both are handed** a secret of the account's store, the network and who wrote a message as the console says it, and, where the command runs at the desk or in a folder under it, what the source keeps as the runner last wrote it (`kept`, `work/runner-kept-<source>.json`), to be read and written back nowhere.
 

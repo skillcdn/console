@@ -59,7 +59,13 @@ export const COMPOSED_ANSWERS = {
     "taken?",
     "stale?",
   ],
-  "console agent say, not sent for what was written since": ["key", "sent", "since", "seen"],
+  "console agent say, not sent for what was written since": [
+    "key",
+    "sent",
+    "since",
+    "seen",
+    "stale?",
+  ],
   "console agent say, sent in part": [
     "key",
     "sent",

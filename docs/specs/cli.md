@@ -39,6 +39,8 @@ A table a group, each row a command: what it asks the console, and what it says.
 `...` is `/api/v1/projects/<key>`, the project the command works in.
 Everywhere: `--json` prints the console's own answer as JSON, in the shapes of `@skillcdn/console/api`, or an answer the command puts together of several, kept alike ([what a release keeps](stability.md)).
 `--url <origin>` names the console this one command talks to, which must be one signed in to here; `--account <login>` the account there, where several are (`agent <handle>` takes `--account <service>=<name>` too, for what the agent is called elsewhere: a word that is a login kept here is the account); `--project <key>` the project.
+`--secret <name>`, as often as there are secrets, lets a secret of the account's through in what the command writes, where the refusal (`secret.in_words`) offers it: it goes as the header `console-secret` ([A secret in what an agent writes](rest/agent-secrets.md#a-secret-in-what-an-agent-writes)).
+A plugin's command reads its own `--secret`, where it has one, and none is let through there.
 A Markdown body given as `-` is read from standard input.
 A file a person or an agent wrote, and what is piped in, is read in the encoding the mark it begins with names (UTF-8, UTF-16), UTF-8 where it begins with none, and the mark is left out: Windows PowerShell 5.1 begins every file with one, and no editor shows it.
 A day is given as `2026-10-24`, `today`, `tomorrow` or `+7` (days from today by this machine's clock);

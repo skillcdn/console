@@ -105,6 +105,7 @@ console agent say, not sent for what was written since --json: key
 console agent say, not sent for what was written since --json: sent
 console agent say, not sent for what was written since --json: since
 console agent say, not sent for what was written since --json: seen
+console agent say, not sent for what was written since --json: stale (may be left out)
 console agent say, sent in part --json: key
 console agent say, sent in part --json: sent
 console agent say, sent in part --json: why

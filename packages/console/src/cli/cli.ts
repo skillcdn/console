@@ -147,7 +147,15 @@ import {
   type RunnerEnd,
   type RunnerOptions,
 } from "../runner/runner.js";
-import type { Driver, Service, ServiceCommand, ServiceInput, WakeHost } from "../runner/types.js";
+import { secretFlags, secretsSaid } from "../runner/secret-forms.js";
+import type {
+  Driver,
+  Service,
+  ServiceCommand,
+  ServiceInput,
+  WakeHost,
+  WakeSource,
+} from "../runner/types.js";
 import {
   hasLogin,
   hostOfLogin,
@@ -182,6 +190,7 @@ import {
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
 import { secretHostOf } from "../secret-host.js";
+import { isSecretName } from "../secret-name.js";
 import { agentLoginOf, deskRemoteOf, messengersOf } from "../services.js";
 import { setupGuideOf, setupGuideText, setupSentenceOf } from "../setup-guide.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
@@ -623,6 +632,7 @@ export const GLOBAL_OPTIONS: OptionSpec = {
   url: { type: "string" },
   account: { type: "string" },
   project: { type: "string" },
+  secret: { type: "string", multiple: true },
 };
 
 /**
@@ -744,6 +754,18 @@ const texts = (values: Values, name: string): string[] => {
   }
   return typeof value === "string" ? [value] : [];
 };
+
+/** The secrets the words of a command are let through with, by name (`--secret`, ADR-0398): what is no such name is no name here either. */
+function secretsNamed(values: Values): readonly string[] {
+  const names = texts(values, "secret");
+  const none = names.find((name) => !isSecretName(name));
+  if (none !== undefined) {
+    throw misuse(
+      "--secret takes the name of a secret, as the refusal of what you wrote says it, and never its value.",
+    );
+  }
+  return names;
+}
 
 interface Session {
   readonly client: ConsoleClient;
@@ -958,7 +980,7 @@ async function open(io: CliIo, values: Values): Promise<Session> {
           ?.timeZone
       : undefined,
   );
-  const client = clientOf(io, url, token);
+  const client = clientOf(io, url, token, secretsNamed(values));
   const projectNamed = (): ReturnType<Session["projectNamed"]> => {
     const flagged = text(values, "project");
     if (flagged !== undefined) {
@@ -8648,10 +8670,12 @@ function sayLine(to: string, values: Values, opens = true): string {
         ? [`--thread=${thread}`]
         : ["--thread", thread]),
     ...(secret ? ["--private"] : []),
+    ...secretsNamed(values).flatMap((name) => ["--secret", name]),
   ];
   const names = [
     ...(thread === undefined ? [] : ["--thread"]),
     ...(secret ? ["--private"] : []),
+    ...(secretsNamed(values).length === 0 ? [] : ["--secret"]),
     ...where.filter((_, index) => index % 2 === 0),
   ];
   return (
@@ -8659,6 +8683,61 @@ function sayLine(to: string, values: Values, opens = true): string {
     `${command} (with ${names.join(" and ")} as this command was given, quoted for your shell)`
   );
 }
+
+/**
+ * Has the console look words through for a secret before a messenger is asked to send them
+ * (ADR-0398): the console does not carry them, so nothing else would. What they hold is said by
+ * its name, and nothing is sent: a thread's name, which everybody reads first, with the words
+ * that open it. A secret named with `--secret` is let through to one member of
+ * the console alone, in a direct conversation with them, and stands on the account's record; in
+ * a channel or a group it is not, since somebody else reads there, or will. Answers whether one
+ * was, since such words are kept nowhere on this machine, or the refusal where they do not go.
+ */
+const lookedThrough = async (
+  session: Session,
+  source: WakeSource,
+  host: Awaited<ReturnType<typeof messengerHost>>,
+  goes: string,
+  texts: readonly string[],
+  values: Values,
+): Promise<{ readonly through: boolean } | { readonly refusal: string }> => {
+  const { held } = await session.client.lookThroughWords({ texts: [...texts] });
+  if (held.length === 0) {
+    return { through: false };
+  }
+  const signal = AbortSignal.timeout(30_000);
+  const readers = (await source.onlyReader?.(host, goes, { signal })) ?? [];
+  const asked = readers.length === 0 ? [] : ((await host.writers?.(readers, signal)) ?? []);
+  const reader = asked.find(({ member }) => member !== null)?.member;
+  if (reader === undefined || reader === null) {
+    return {
+      refusal: `Nothing was sent: your words hold ${secretsSaid(held)}, and others than one member of the console may read it there. Take it out.`,
+    };
+  }
+  const who = reader.login === null ? "the member there" : `@${reader.login}`;
+  const secrets = secretsNamed(values);
+  const left = held.filter(({ name }) => !secrets.includes(name));
+  if (left.length > 0) {
+    return {
+      refusal: `Nothing was sent: your words hold ${secretsSaid(held)}. Take it out, or, where ${who} asked for it here, send it again with ${secretFlags(held)}.`,
+    };
+  }
+  const again = await session.client.lookThroughWords({
+    texts: [...texts],
+    said: {
+      secrets: [...secrets],
+      place: source.name,
+      ...(reader.login === null ? {} : { to: reader.login }),
+    },
+  });
+  if (again.held.length > 0) {
+    // Another secret came into the store between the two.
+    return {
+      refusal: `Nothing was sent: your words hold ${secretsSaid(again.held)}. Take it out.`,
+    };
+  }
+  return { through: true };
+};
 
 /**
  * The wake sources at which a reply to a message leaves what follows its first message for
@@ -8772,7 +8851,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         ? ` or, for what a reply left, to ${conversation} itself`
         : "";
     throw misuse(
-      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there${orThere}. With your words on standard input: ${sayLine(sending, values)}`,
+      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there${orThere}, or another sending there is refused. With your words on standard input: ${sayLine(sending, values)}`,
     );
   }
   // What a reply left goes to the conversation itself as plain messages: a thread opened with
@@ -8789,7 +8868,37 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const goes = kept?.to ?? named[2];
   /** The place this sending writes to, named whole. */
   const sentTo = `${named[1]}:${goes}`;
-  const said = await source.say(await messengerHost(session, io, named[1]), goes, {
+  const host = await messengerHost(session, io, named[1]);
+  /**
+   * That words which should be gone are kept still, where the machine would not take them away,
+   * or may be, where it could not read what it keeps: that is known of the place named alone.
+   */
+  const staleSaid = (stale: readonly string[], unread: boolean): string =>
+    stale.length === 0
+      ? ""
+      : unread
+        ? `What is kept on this machine could not be read: words kept for ${stale.join(" and ")} may be kept still. Send none there with --again until another sending there is refused.`
+        : `The words kept ${stale.length === 1 && stale[0] === key ? `for ${key}` : `under ${stale.join(" and ")}`} could not be taken away on this machine: send none there with --again until another sending there is refused.`;
+  /**
+   * Takes away what is kept for the place where words given with this command were refused
+   * there and are not kept themselves: it is of before them, and `--again` is to send what was
+   * refused last or nothing. The words `--again` was to send stay, as after every refusal.
+   */
+  const givenUp = async (): Promise<UnsentGone> =>
+    kept !== undefined || store === undefined || place === undefined
+      ? NOTHING_GONE
+      : await store.sent(place, { alone: true });
+  // Words that carry a secret on purpose are printed in no line and kept in no file: what the
+  // machine keeps for the place is taken away as ever, and nothing takes its room.
+  const texts = thread === undefined ? [words] : [words, thread];
+  const looked = await lookedThrough(session, source, host, goes, texts, values);
+  if ("refusal" in looked) {
+    const gone = await givenUp();
+    const stale = staleSaid(gone.kept, gone.unread === true);
+    throw failed(`${looked.refusal}${stale === "" ? "" : ` ${stale}`}`);
+  }
+  const keepsWords = !looked.through;
+  const said = await source.say(host, goes, {
     words,
     ...(seen === undefined ? {} : { seen }),
     ...(thread === undefined ? {} : { thread }),
@@ -8840,16 +8949,6 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           ];
     return `The words kept under ${taken.join(" and ")} before this sending are taken away. If this sending was ${were}, written otherwise or not, ${what} to ${conversation} on standard input.`;
   };
-  /**
-   * That words which should be gone are kept still, where the machine would not take them away,
-   * or may be, where it could not read what it keeps: that is known of the place named alone.
-   */
-  const staleSaid = (stale: readonly string[], unread: boolean): string =>
-    stale.length === 0
-      ? ""
-      : unread
-        ? `What is kept on this machine could not be read: words kept for ${stale.join(" and ")} may be kept still. Send none there with --again until another sending there is refused.`
-        : `The words kept ${stale.length === 1 && stale[0] === key ? `for ${key}` : `under ${stale.join(" and ")}`} could not be taken away on this machine: send none there with --again until another sending there is refused.`;
   /** Both for a program: `taken` and `stale`, each where there is any. */
   const goneOf = (taken: readonly string[], stale: readonly string[]) => ({
     ...(taken.length === 0 ? {} : { taken }),
@@ -8903,15 +9002,24 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // again are the ones kept already.
     const keeps =
       kept !== undefined ||
-      (store !== undefined &&
+      (keepsWords &&
+        store !== undefined &&
         place !== undefined &&
         (await store.save(place, { words, keptAt: new Date(io.now()).toISOString() })));
+    const gone = keeps ? NOTHING_GONE : await givenUp();
+    const stale = staleSaid(gone.kept, gone.unread === true);
     const next = `${key} --seen ${said.seen}`;
-    const held = { key, sent: false, since: partsOf(said.since), seen: said.seen };
+    const held = {
+      key,
+      sent: false,
+      since: partsOf(said.since),
+      seen: said.seen,
+      ...(gone.kept.length === 0 ? {} : { stale: gone.kept }),
+    };
     answer(io, session, own("console agent say, not sent for what was written since", held), () =>
       keeps
         ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until words of yours are sent there${kept?.to === undefined ? "" : ` or to ${sentTo} itself`}, or another sending there is refused. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
-        : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${sayLine(next, values)}`,
+        : `${partLines(said.since)}\n${stale === "" ? "" : `${stale}\n`}Judge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${sayLine(next, values)}`,
     );
     return EXIT.failed;
   }
@@ -8939,8 +9047,14 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       store === undefined || place === undefined
         ? NOTHING_GONE
         : stands.parts > 0 || kept !== undefined || under === key
-          ? await store.sent(place, { alone: thread !== undefined, rest })
-          : { ...NOTHING_GONE, saved: await store.save({ ...place, key: under }, rest) };
+          ? await store.sent(place, {
+              alone: thread !== undefined,
+              ...(keepsWords ? { rest } : {}),
+            })
+          : {
+              ...NOTHING_GONE,
+              saved: keepsWords && (await store.save({ ...place, key: under }, rest)),
+            };
     // Neither came through and none of the words stands: what is kept under the place named is
     // kept rightly, and is not to be gone. With --again it is the one copy of the words sent.
     const stays = !gone.saved && stands.parts === 0;
@@ -12728,8 +12842,14 @@ async function otherConsolesOf(
  * A client of the console at `url`, naming the command on every request (ADR-0025). A redirect
  * is not followed: the token goes to the address the command resolved, and nowhere it is sent on to.
  */
-function clientOf(io: CliIo, url: string, token?: string): ConsoleClient {
+function clientOf(
+  io: CliIo,
+  url: string,
+  token?: string,
+  secrets: readonly string[] = [],
+): ConsoleClient {
   return createClient({
+    secrets,
     baseUrl: url,
     fetch: (input, init) => io.fetch(input, { ...init, redirect: "manual" }),
     ...(token === undefined ? {} : { token }),

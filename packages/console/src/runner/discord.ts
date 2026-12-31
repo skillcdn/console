@@ -47,7 +47,7 @@ import {
   momentOfSnowflake,
   snowflakeOf,
 } from "./discord-rest.js";
-import { readOf, sayOf } from "./discord-say.js";
+import { onlyReaderOf, readOf, sayOf } from "./discord-say.js";
 import {
   discordPresenceOf,
   discordShowsAgain,
@@ -716,5 +716,6 @@ export const discord: WakeSource = {
   // How the account writes and reads there by its own command (ADR-0192, ADR-0326): the lines
   // a wake ends with and names what was said before with are taken as they are written.
   say: sayOf,
+  onlyReader: (host, where, { signal }) => onlyReaderOf(host, where, signal),
   read: readOf,
 };

@@ -566,6 +566,7 @@ console workspace usage
 console <command> --account
 console <command> --json
 console <command> --project
+console <command> --secret
 console <command> --url
 console <command> --help
 console --version

@@ -20,6 +20,8 @@ A page of [the command line's specification](../cli.md), which says what holds f
 | `agent secrets <handle> --approved` | `GET /api/v1/agents/<handle>/secret-approvals` | the sign-ins approved for the account's browser, a line each ([ADR-0331](../../adr/agent-browser.md)): the secret, the two hosts, who approved it and when; for a supervisor |
 | `agent secret <handle> <name> --approve\|--revoke --host <host> --within <host>` | `POST /api/v1/agents/<handle>/secret-approvals`, or `DELETE` of the one it finds in the listing | that the account's browser types the secret into a sign-in of `--host` within pages of `--within`, with the line that takes it back; or that it does so no more; for a supervisor |
 
+A secret of the store that stands in what a command writes is not taken by the console, and `--secret <name>` names one that was asked for there: [what holds for every command](../cli.md#the-commands), [A secret in what an agent writes](../rest/agent-secrets.md#a-secret-in-what-an-agent-writes).
+
 Some commands need more than their row:
 
 - `secret <name>`: `--expires` or `--file` with `--set` left out is a mistake, answered with a sentence before the console is asked for anything (exit 2), so that a day meant for a secret reads no value: one kept already is given its day by being set anew.

@@ -44,6 +44,7 @@ Not seen on a machine:
   what your runner brings of what was written while nothing listened, with the line that says it comes late ([ADR-0325](/docs/adr/messenger.md)), in it who joined or left a private channel, and a conversation you said to follow, kept by the console ([ADR-0323](/docs/adr/messenger.md));
   and what people outside the console write ([ADR-0354](/docs/adr/messenger.md)): a guest and an account of another organization told from a full member by Slack's own answer, a message of theirs handed over gathered and read by an agent,
   a conversation that wakes you at once for an hour after your answer, a wake that waited for its writer to be done and for a turn's end, and your word of a writer taken by a source that listens.
+- **A secret in your words** ([ADR-0398](/docs/adr/agent-secrets.md)): one let through by its name in a direct conversation, at Slack or at Discord.
 - **Discord:** a thread joined by your word, an application made in an agent's browser and its token kept from the page;
   a session gone on with after a break, a limit of Discord's kept to, and a token taken out of the store or replaced while the source listens;
   what people outside the console write there, gathered and handed over ([ADR-0354](/docs/adr/messenger.md)).

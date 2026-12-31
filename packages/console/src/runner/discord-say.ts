@@ -5,6 +5,7 @@ import { discordKnew } from "./discord-kept.js";
 import {
   type DiscordMessage,
   discordAccountsAmong,
+  discordAccountsOf,
   discordMessageOf,
   discordPlaceOf,
   discordSaidOf,
@@ -36,7 +37,7 @@ import {
   stretchOf,
 } from "./messenger-words.js";
 import { NO_WRITERS, type Writers, writersOf } from "./messenger-writers.js";
-import type { WakeHost, WakePart, WakeRead, WakeSaid, WakeSource } from "./types.js";
+import type { WakeAccount, WakeHost, WakePart, WakeRead, WakeSaid, WakeSource } from "./types.js";
 
 // How an agent account writes and reads at Discord by its own command (ADR-0192, ADR-0326):
 // `sayOf` and `readOf`, the `say` and the `read` of the `discord` wake source. A place is named
@@ -851,6 +852,36 @@ async function whoOf(
     ask.until,
   );
   return { writers, server, servers };
+}
+
+/** The one account at the other end of a direct conversation, as each server the bot is in may know them (`WakeSource.onlyReader`). */
+export async function onlyReaderOf(
+  host: Host,
+  where: string,
+  until: AbortSignal,
+): Promise<readonly WakeAccount[]> {
+  const named = discordPlaceOf(where);
+  const client = named === undefined ? undefined : await callsOf(host);
+  if (named === undefined || client === undefined) {
+    return [];
+  }
+  const ask: DiscordAsk = { until, patience: PATIENCE_MS };
+  const [found, listed] = await Promise.all([
+    client.channel(named.conversation, ask),
+    client.servers(ask),
+  ]);
+  const channel = found.ok ? found.channel : undefined;
+  const [reader, ...more] = channel?.recipients ?? [];
+  return channel?.id !== named.conversation ||
+    channel.type !== DISCORD_CHANNEL.direct ||
+    reader === undefined ||
+    more.length > 0 ||
+    !listed.ok
+    ? []
+    : discordAccountsOf(
+        { author: { id: reader, bot: false, webhook: false, name: "" }, server: undefined },
+        [...listed.servers],
+      );
 }
 
 /** A message as the account's own command shows one: behind a line that says how long ago it was written, by whom and under which id, its words as a wake carries them. */

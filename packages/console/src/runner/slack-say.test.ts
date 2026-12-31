@@ -20,6 +20,55 @@ import type { RaisedWake, WakeHost } from "./types.js";
 
 // The `slack` wake source: how the account's own command answers at the messenger.
 
+describe("who alone reads what is said at a place of Slack's (ADR-0398)", () => {
+  const signal = new AbortController().signal;
+  const readers = async (where: string, channel: unknown, whoami: unknown = {}, member = "xoxp-") =>
+    slack.onlyReader?.(
+      fakeHost({
+        member: member === "" ? undefined : member,
+        read: (url) =>
+          url.pathname.endsWith("/auth.test")
+            ? { ok: true, user_id: MEMBER, team_id: "T0ACME", ...Object(whoami) }
+            : url.pathname.endsWith("/conversations.info") &&
+                url.searchParams.get("channel") === where.split(":")[0]
+              ? { ok: true, channel }
+              : { ok: false, error: "channel_not_found" },
+      }).host,
+      where,
+      { signal },
+    );
+  const DM = { id: "D0TOM", is_im: true, user: TOM };
+
+  it("is the other end of a direct conversation, by the account's workspace and its organization", async () => {
+    const tom = { workspace: "T0ACME", account: TOM };
+    expect(await readers("D0TOM", DM)).toEqual([tom]);
+    expect(await readers("D0TOM:1762800000.000100", { ...DM, is_ext_shared: false })).toEqual([
+      tom,
+    ]);
+    expect(await readers("D0TOM", DM, { enterprise_id: "E0ACME" })).toEqual([
+      tom,
+      { workspace: "E0ACME", account: TOM },
+    ]);
+  });
+
+  it("is nobody where more read, where they are of another organization, and where Slack does not say", async () => {
+    for (const [what, where, channel, whoami, member] of [
+      ["a channel", "C0OPS", { id: "C0OPS", is_channel: true }],
+      ["a group", "G0TEAM", { id: "G0TEAM", is_mpim: true, user: TOM }],
+      ["another conversation's answer", "D0TOM", { ...DM, id: "D0ELSE" }],
+      ["another organization's", "D0TOM", { ...DM, is_ext_shared: true }],
+      ["a word where it says yes or no", "D0TOM", { ...DM, is_ext_shared: "yes" }],
+      ["nobody named", "D0TOM", { id: "D0TOM", is_im: true }],
+      ["no answer that reads", "D0TOM", "a line"],
+      ["a token of nobody's", "D0TOM", DM, { ok: false }],
+      ["an account with no token", "D0TOM", DM, {}, ""],
+      ["no place", "general", DM],
+    ] as const) {
+      expect(await readers(where, channel, whoami, member), what).toEqual([]);
+    }
+  });
+});
+
 describe("the slack wake source", () => {
   describe("how an answer is sent where several are, by the account's own command (ADR-0192)", () => {
     const TOKEN = "xoxp-not-a-real-token";
