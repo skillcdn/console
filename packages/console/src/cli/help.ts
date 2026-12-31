@@ -432,7 +432,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis: "Asks a person to decide.",
     about: `Asks a person to decide: one question, ${MIN_OPTIONS} to ${MAX_OPTIONS} options, and in the body what they need to know. They may answer in words of their own instead: act on that as given.`,
     options: [
-      "--to: who decides, the person you work for unless said. Of several, the first answer ends it.",
+      "--to: who decides; unless said, the person you work for, or an agent account's manager. Of several, the first answer ends it.",
       "--cost: for an agent account, where the thing costs money or cannot be undone: how much and for what, or what. Its supervisors answer that, and whom they named: leave --to out.",
       "--task: the task it is about, where you have several runs open, or none on it; --run <id> where two are on one task.",
       `--attach: a file with it; ${PICTURE}.`,

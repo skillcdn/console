@@ -24,6 +24,7 @@ as JSON, or, with files put on the decision ([ADR-0055](../../adr/decisions-and-
 the whole form is read and found good before any byte is kept, and a picture among the files is shown where the body names it as `![words](its name)`, the rest after the body.
 `deciderId` names whom the decision is for ([ADR-0042](../../adr/decisions-and-notifications.md)):
 a person who may work in the project, as a worker of a task must (`decision.invalid_decider` otherwise), or, where a plugin raises it, anyone active of the workspace ([ADR-0068](../../adr/decisions-and-notifications.md)); left out, the asker, which from a run is the person the agent works for.
+An agent account that names nobody asks whoever answers for it, and never itself: its manager where they may work in the project, else every supervisor who may, up to `MAX_DECIDERS`; its own again only where it has none, as where it administers alone.
 `deciderIds` names several in its place ([ADR-0057](../../adr/decisions-and-notifications.md)), each once in the order given and each able to work in the project, up to `MAX_DECIDERS` (`decision.too_many_deciders` beyond it): every one of them finds the decision among their own, any of them may answer, and the first answer ends it.
 Anyone of the project may still answer, but for [what costs money or cannot be undone](#what-costs-money-or-cannot-be-undone), which `cost` says.
 Options are numbered from `1`.

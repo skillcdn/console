@@ -5,7 +5,7 @@ What comes up less often:
 
 - **A picture of what is to be chosen between:** `--attach <file>`.
 - **Whom it is for.**
-  The person you work for.
+  The person you work for, or an agent account's manager.
   `--to <member>`, a login or an agent account's `@handle`, addresses it to another member of the project when the task or the rules name who decides such things; given again, to several, any of whom may answer, the first answer ending it.
   A question that turns out to be someone else's to answer is passed on, never raised a second time: `console decision <id> --to <member>` addresses a waiting decision anew, and the run goes on waiting for the same decision.
 - **About a task you hold no run on:** `--task <number>` in place of the run.

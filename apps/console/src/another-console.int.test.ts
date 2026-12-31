@@ -264,8 +264,8 @@ const STANDINGS: Readonly<
     },
   },
   lead: {
-    // Raised by an account under it and named for nobody: news of that account.
-    told: "1 agent",
+    // Raised by an account under it and named for nobody: a decision that is theirs to answer.
+    told: "1 decision",
     async happens(member) {
       made += 1;
       const handle = `noor-${made}`;

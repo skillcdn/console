@@ -477,7 +477,7 @@ describe("what a member is told of (ADR-0157)", () => {
     await choose(bob, { kinds: { decision: false } });
   });
 
-  it("tells a manager of a decision their agent account raised and named nobody for, which waits for the account itself", async () => {
+  it("tells a manager who is told of no decision of one their agent account raised and named nobody for, or itself", async () => {
     const DECISIONS = projectPath("ops", "decisions");
     const ask = (cookie: string, question: string, more: Record<string, unknown> = {}) =>
       send(cookie, "POST", DECISIONS, {
@@ -490,12 +490,18 @@ describe("what a member is told of (ADR-0157)", () => {
     const page = await told(bob);
     expect(page.said).toHaveLength(before + 1);
     expect(page.said[0]).toMatchObject({ kind: "agent", event: "decision.raised", read: false });
+    // One it keeps to itself is answered by nobody who attends it, so its manager is told too.
+    const own = { deciderIds: [miraId] };
+    expect((await ask(mira, "Do I clear the old mirror's log?", own)).status).toBe(201);
+    const kept = await told(bob);
+    expect(kept.said).toHaveLength(before + 2);
+    expect(kept.said[0]).toMatchObject({ kind: "agent", event: "decision.raised", read: false });
     // Named to somebody, it is theirs; and a person who names nobody asks themselves.
     expect((await ask(mira, "Is the old mirror still used?", { deciderIds: [eliId] })).status).toBe(
       201,
     );
     expect((await ask(alice, "Do I ship the mirror on Friday?")).status).toBe(201);
-    expect((await told(bob)).said).toHaveLength(before + 1);
+    expect((await told(bob)).said).toHaveLength(before + 2);
   });
 
   it("answers a notification only while its member may still see what it is of", async () => {

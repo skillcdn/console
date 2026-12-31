@@ -52,7 +52,7 @@
   The package ships `console`, a thin client of the REST API with no logic of its own, which a person signs in once with a token they made.
   An agent takes a task (`console take`: a run begins, or the one this sign-in left open goes on; a run another sign-in began is ended only with `--over` ([ADR-0222](../adr/runs-and-reviews.md));
   the task is the person's and in progress), reports (`console report`), hands in a link or a file (`console hand-in`), asks for a decision (`console ask`: the run waits, and the command waits a while for the answer;
-  the decision is addressed to the person the agent works for unless another of the project is named, and a person finds the decisions addressed to them on one page, [ADR-0042](../adr/decisions-and-notifications.md)) and ends the run (`console finish`,
+  the decision is addressed to the person the agent works for, an agent account's to its manager, unless another of the project is named, and a person finds the decisions addressed to them on one page, [ADR-0042](../adr/decisions-and-notifications.md)) and ends the run (`console finish`,
   at the end the task describes, which is a person's word where they shape the work as it goes ([ADR-0246](../adr/runs-and-reviews.md)), `fail` or `abandon`).
   Each is one or two requests of the REST API ([specs/rest.md](../specs/rest.md)), the one surface of the console;
   the command costs an agent nothing until it is used, and an agent learns it from its help, a table of the commands by who runs them and a page for a command or one of its forms, each within a bound in bytes,

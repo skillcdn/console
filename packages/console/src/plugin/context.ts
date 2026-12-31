@@ -371,7 +371,11 @@ export interface DecisionAsk {
    * without comparing labels.
    */
   readonly options: readonly { readonly label: string; readonly key?: string }[];
-  /** Who is to answer: a person who may work in the project; the administrator who enabled the plugin when left out. */
+  /**
+   * Who is to answer: an active person of the workspace. When left out, whoever the call is made
+   * as: a person themselves, for an agent account whoever answers for it (ADR-0042), and the
+   * administrator who enabled the plugin where it asks of its own accord.
+   */
   readonly deciderId?: string;
   /** Several to answer (ADR-0057), in place of `deciderId`: any of them may, and the first answer ends it; up to MAX_DECIDERS. */
   readonly deciderIds?: readonly string[];

@@ -8,10 +8,11 @@ How these pages are kept is in [README.md](README.md).
 ## ADR-0042, ADR-0057, ADR-0096, ADR-0291: A decision is addressed to one person or several, and the first answer ends it
 
 A decision is addressed to whoever raised it unless they name others: one person or several, up to `MAX_DECIDERS`, each of whom may work in its project, but for a plugin's decision (ADR-0068).
+An agent account that names nobody asks its manager, or where they may not work there every supervisor who may, and itself only where it has none.
 Each finds it among their own decisions and on their plate; whom it is for is whom it waits for and no lock, so whoever may work in the project answers, but for what an agent account asks for a cost (ADR-0374), and the first answer ends it.
 While it waits, whoever may answer it may address it anew; an answered one stays as it was addressed, and a plugin's as the plugin addressed it.
 A member's decisions are read as lists of their own, what waits for them, what they asked of others and the record, each counted and read on by itself.
-Why: a decision nobody feels addressed by waits for everyone; an approval that is any of several people's must reach whoever is in; a question that reached the wrong person is otherwise raised again, and the first waits for good.
+Why: a decision nobody feels addressed by waits for everyone, and one an account asks of itself for good; an approval that is any of several people's must reach whoever is in; a question that reached the wrong person is otherwise raised again, and the first waits for good.
 Rejected: a decision addressed to a role or a project's owners, whose it is being nobody's again; only its decider answering, which stops a colleague who knows while the decider is away; a decision answered only when everyone has, a vote the raiser builds from a decision for each person; a reason required to hand one on, a field more for what the task's discussion holds;
 handing on kept to the decider, the raiser or an owner, where whoever is trusted to answer is trusted to say who should.
 Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<key>/decisions`", "`PUT /api/v1/projects/<key>/decisions/<id>/deciders`" and "`GET /api/v1/decisions?open=&raised=&limit=&offset=`".

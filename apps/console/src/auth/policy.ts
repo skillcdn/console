@@ -478,7 +478,7 @@ const answerSaidOf = (person: PersonRecord): SQL =>
   sql`(${decisions.answerRelayed} and ${decisions.answeredById} = ${person.id}::uuid and exists (select 1 from ${people} where ${people.id} = ${decisions.raisedById} and (${supervises(person)} or ${namedForCosts(person.id)})))`;
 
 /**
- * On a `decisions` row: whether what an agent account under `person` asked of nobody may be told
+ * On a `decisions` row: whether what an agent account under `person` asked of itself may be told
  * them (ADR-0158): as any decision that reaches them, and where they may see its project, since
  * it is addressed to that account alone and is answered there by whoever may work in it.
  */

@@ -18,7 +18,7 @@ import {
   restTaskSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf, type Transaction } from "./db/client.js";
 import { grantAdministrator, revokeAdministrator } from "./db/queries/admins.js";
@@ -378,10 +378,10 @@ describe("what an agent account asks for a cost (ADR-0374)", () => {
     const plain = await sendAs(restDecisionSchema, token, "POST", DECISIONS, body(), 201);
     expect(plain).not.toHaveProperty("cost");
     expect((await answer(bob, plain)).status).toBe(200);
-    // Nor of what an account asks without it, as every question of before stands.
-    const old = await sendAs(restDecisionSchema, mira, "POST", DECISIONS, body(), 201);
-    expect(named(old)).toEqual([ids.mira]);
-    expect((await taken(bob, old)).answer?.by.id).toBe(ids.bob);
+    // Nor of who may answer what an account asks without it, though that is for its manager too.
+    const other = await sendAs(restDecisionSchema, mira, "POST", DECISIONS, body(), 201);
+    expect(named(other)).toEqual([ids.kim]);
+    expect((await taken(bob, other)).answer?.by.id).toBe(ids.bob);
   });
 
   it("is answered by a supervisor's own agent in their name", async () => {
@@ -968,6 +968,7 @@ describe("what waits as who answers it changes (ADR-0374)", () => {
         .where(
           and(
             eq(decisions.raisedById, ids.mira),
+            isNotNull(decisions.cost),
             isNull(decisions.answeredAt),
             sql`${decisions.deciderIds} = array[${id}::uuid]`,
           ),

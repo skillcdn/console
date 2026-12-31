@@ -914,8 +914,8 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
       .where(eq(people.id, decision.raisedById))
       .limit(1);
     if (raiser?.kind === "agent" && raiser.managerId !== null) {
-      // One it raised and named nobody for is addressed to itself, whom nobody attends: its
-      // manager is the one there is to answer it.
+      // One it raised for itself alone waits for whom nobody attends: its manager is the one
+      // there is to answer it.
       nobodyElse = asked.length > 0 && asked.every((id) => id === decision.raisedById);
       concerned.add(
         nobodyElse ? [raiser.managerId] : asked.filter((id) => id === raiser.managerId),

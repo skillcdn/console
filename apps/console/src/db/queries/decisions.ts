@@ -35,7 +35,7 @@ import {
 } from "./people.js";
 import { mayWorkIn, type ProjectRecord, projectIconOf, visibleTo } from "./projects.js";
 import type { FileRecord } from "./runs.js";
-import { askedIn, costAnswerersOf, holdAnswerers } from "./who-answers.js";
+import { askedIn, askedWhereNobodyIsNamed, costAnswerersOf, holdAnswerers } from "./who-answers.js";
 
 // The questions that need a person. A decision is raised once and answered once; both are
 // one transaction with the event that records them. Every read is scoped to the project, but
@@ -323,7 +323,7 @@ export async function raiseDecision(
       )[];
       readonly taskId?: string | null;
       readonly runId?: string | undefined;
-      /** Who is to answer: a person who may work in the project; the actor when left out. */
+      /** Who is to answer: a person who may work in the project; when left out, the actor, or for an agent account whoever answers for it (`askedWhereNobodyIsNamed`). */
       readonly deciderId?: string | undefined;
       /** Everyone to answer (ADR-0057), in place of `deciderId`: each a person who may work in the project, up to MAX_DECIDERS; the first answer ends the decision. */
       readonly deciderIds?: readonly string[] | undefined;
@@ -360,7 +360,8 @@ export async function raiseDecision(
       throw new DecisionError("decision.too_many");
     }
     // Whom it is for (ADR-0042, ADR-0057): the people named, each once in the order named, else
-    // the one person named, else the actor; everyone but the actor must be able to work here.
+    // the one person named, else the actor or, for an agent account, whoever answers for it;
+    // everyone but the actor must be able to work here.
     const said =
       decision.deciderIds !== undefined && decision.deciderIds.length > 0
         ? decision.deciderIds
@@ -370,7 +371,13 @@ export async function raiseDecision(
     const named =
       said ??
       (decision.cost === undefined
-        ? [actor.id]
+        ? actor.itself === true
+          ? [actor.id]
+          : await askedWhereNobodyIsNamed(tx, {
+              projectId: scope.projectId,
+              asker: actor.id,
+              anywhere: actor.plugin !== undefined,
+            })
         : await costAddressees(tx, scope.projectId, actor.id));
     const deciderIds = [...new Set(named)];
     if (deciderIds.length > MAX_DECIDERS) {

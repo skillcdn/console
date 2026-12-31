@@ -1,8 +1,9 @@
 import { MAX_DECIDERS } from "@skillcdn/console/api";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   answersCostsOf,
+  answersFor,
   mayWorkIn,
   namedForCosts,
   projectInUse,
@@ -120,6 +121,38 @@ export async function askedIn(
   return (first.length > 0 ? first : able)
     .slice(0, MAX_DECIDERS)
     .flatMap((one) => here.get(one.id) ?? []);
+}
+
+/**
+ * Whom a question is for where it names nobody and is for no cost (ADR-0042). A person's is for
+ * themselves, whose agent asks it. An agent account's is for whoever answers for the account, or
+ * it would ask itself and wait: its manager, where they may work in the project, else every
+ * supervisor who may; its own again where there is none, as where it administers alone. A
+ * plugin's question reaches its people outside the project too (`anywhere`), so that being in is
+ * enough. Those named for its costs answer its costs alone.
+ */
+export async function askedWhereNobodyIsNamed(
+  tx: Transaction,
+  input: { readonly projectId: string; readonly asker: string; readonly anywhere: boolean },
+): Promise<readonly string[]> {
+  const manages = sql<boolean>`coalesce(${people.managerId} = ${answering.id}, false)`;
+  const rows = await tx
+    .select({ id: answering.id, manages })
+    .from(people)
+    .innerJoin(answering, and(eq(answering.workspaceId, people.workspaceId), answersFor(answering)))
+    .where(
+      and(
+        eq(people.id, input.asker),
+        input.anywhere ? undefined : mayWorkIn(input.projectId, answering.id),
+      ),
+    )
+    .orderBy(desc(manages), answering.id)
+    .limit(MAX_DECIDERS);
+  const [first] = rows;
+  if (first === undefined) {
+    return [input.asker];
+  }
+  return first.manages ? [first.id] : rows.map((row) => row.id);
 }
 
 /**

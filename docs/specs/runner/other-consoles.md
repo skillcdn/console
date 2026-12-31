@@ -73,7 +73,7 @@ The test `told-elsewhere.int.test.ts` makes each happen to all three.
 | The console ends its run, which it had not heard from | `ready` | nothing | `ready` |
 | It is put in a project | `added` | `added` | `added` |
 | An account that reports to it fails, is refused or falls silent | `agent` | `agent` | `agent` |
-| An account that reports to it asks a decision and names nobody for it | `agent` | `agent` | `agent` |
+| An account that reports to it asks a decision and names nobody for it | `decision` | `decision` | `decision` |
 | Notes wait on the skills it keeps | `skills` | `skills` | `skills` |
 | The directory of members is read no more, and it is an administrator | `workspace` | `workspace` | `workspace` |
 
