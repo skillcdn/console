@@ -34,7 +34,7 @@ Where there is no `PLUGINS_DIR` any more it says so of each plugin that is on, a
 Where another run holds the migrations' lock for longer than it waits, or its own session that waits for it or holds it is ended, the role ends with `70` instead, in words that name the plugin and say to run it again: a process that serves tries the migrations again and never the upgrades.
 
 A plugin whose records are behind its code, because the role did not run or a step failed, stays enabled and is loaded: a plugin is written to read the records of the version before.
-It is said, though: `problems` on `GET /api/v1/plugins` names the data version of the records and of the code, to an administrator on the settings page and to whoever runs `console plugins`.
+It is said, though: `problems` on `GET /api/v1/plugins` names the data version of the records and of the code, and `console plugins` prints it.
 `GET /readyz` is the console's; a plugin's state is on `GET /api/v1/plugins`.
 
 ### Why a plugin does not run
