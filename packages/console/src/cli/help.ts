@@ -1730,7 +1730,23 @@ export function meantAfter(
       lines: ["console person deactivate <member>", "console person erase <member> --for-good"],
     };
   }
+  // How a secret stands is on the listing: by its name alone its value is printed.
+  if (name === "secret" && word === "status") {
+    return { word, typed: [plural] };
+  }
   const form = held(FORM_MEANT, word)?.find((one) => one === "" || isForm(one));
+  // Whoever makes a page has none yet, and a new one takes a title.
+  if (
+    form === "write" &&
+    ["create", "add", "new"].includes(word) &&
+    !more.some((one) => one === "--title" || one.startsWith("--title="))
+  ) {
+    return { word, lines: formsOf(name, form) };
+  }
+  // A run is named by its id, and the latest on a task by the task's number behind a flag.
+  if (name === "run" && form === "" && !(more[0] ?? "").includes("-")) {
+    return { word, typed: [name, "--task", ...more] };
+  }
   if (form !== undefined) {
     return { word, typed: [name, ...(form === "" ? [] : [form]), ...more] };
   }
@@ -1742,6 +1758,10 @@ export function meantAfter(
   const ofRun = name === "run" && which.includes("-");
   if (name === "task" || name === "run") {
     const onTask = held(DONE_ON_A_TASK, word);
+    // A file of a task goes by the task's number and its name; by one word alone it is an id.
+    if (onTask === "file" && (others[0] ?? "-").startsWith("-")) {
+      return { word, lines: held(MEANT_BY, "files") ?? [] };
+    }
     if (onTask !== undefined && !ofRun) {
       return { word, typed: [onTask, ...more] };
     }

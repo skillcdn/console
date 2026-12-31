@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type CliIo, COMMAND_WORDS, EXIT } from "./cli.js";
 import { COMMAND_HELP, formsOf, HELP_BOUNDS, helpFor, MEANT_BY } from "./help.js";
 import type { Install } from "./install.js";
@@ -134,7 +134,7 @@ describe("the console command", () => {
       ],
       [`Not signed in at ${at}: console login --url ${at}.`, { directory: bound() }],
       [
-        `Not signed in at ${at}: console login --url ${at}.`,
+        `Not signed in at ${at} as nobody@organization.example: console login --url ${at}.`,
         { directory: bound("nobody@organization.example"), store: memoryStore(signedIn).store },
       ],
       ["Several accounts are signed in at", { directory: bound(), store: memoryStore(two).store }],
@@ -165,17 +165,31 @@ describe("the console command", () => {
       ["task reply 37 Seen", "console comment 37 Seen"],
       ["task status 37", "console task 37"],
       ["task delete 37", "console task archive 37"],
+      ["task file 37 notes.txt", "console file 37 notes.txt"],
+      ["task update 37 --state done", "console task edit 37 --state done"],
+      ["run show 37", "console run --task 37"],
+      [`run show ${ID}`, `console run ${ID}`],
+      [
+        "doc create guides/new --title New --body Hi",
+        "console doc write guides/new --title New --body Hi",
+      ],
+      ["secret status git.token", "console secrets"],
+      // What would be read of a file or of standard input is not read to see whether it is taken.
+      ["task comment 37 --file words.md", "console comment 37 --file words.md"],
+      ["task comment 37 -", "console comment 37 -"],
       [`run ${ID} finish --summary x`, `console finish --run ${ID} --summary x`],
       [`run report ${ID} half`, `console report --run ${ID} half`],
       [`decision answer ${ID} --option 2`, `console answer ${ID} --option 2`],
       ["project use web", "console use web"],
     ];
     const { calls, cli } = fakeConsole({}, { unlisted: true });
+    const unread = vi.fn(async () => "Seen.");
     const said = async (typed: string): Promise<string> => {
       const before = calls.length;
-      const ran = await cli(typed, { exit: EXIT.usage });
+      const ran = await cli(typed, { exit: EXIT.usage, readFile: unread, readStdin: unread });
       expect(ran.out()).toBe("");
       expect(calls.length, typed).toBe(before);
+      expect(unread, typed).not.toHaveBeenCalled();
       return ran.err();
     };
     for (const [typed, offered] of wrong) {
@@ -185,13 +199,21 @@ describe("the console command", () => {
       // Typed next, it is taken: what it ends on is the console's, which has none of these.
       const next = offered.replace(/^console /, "").replaceAll("'", '"');
       const directory = memoryDirectory().store;
-      await cli(next, { exit: EXIT.failed, readBytes: async () => new Uint8Array(1), directory });
+      const words = async () => "Seen.";
+      const read = { readBytes: async () => new Uint8Array(1), readFile: words, readStdin: words };
+      await cli(next, { exit: EXIT.failed, ...read, directory });
     }
     // Where the words are none the command takes, its forms, each with what it takes.
     for (const [typed, starts] of [
       ["task fail 37 no", "Not a form of task: fail. console fail [--summary "],
       ["task comment 37", "Not a form of task: comment. console comment <number|id> "],
       ["task take 37 --quietly", "Not a form of task: take. console take <number|id> "],
+      // An edit of nothing, a page with no title, a task's file with no name, words beside a run's id.
+      ["task update 37", "Not a form of task: update. console task edit <number|id> "],
+      [`goal update ${ID}`, "Not a form of goal: update. console goal <id>  or  console goal new "],
+      ["doc create guides/new --body Hi", "Not a form of doc: create. console doc write <path> "],
+      ["task file 37", "Not a form of task: file. console file <number> <name>  or  console task "],
+      [`run abandon ${ID} "no longer"`, "Not a form of run: abandon. console abandon "],
       [
         "person delete dana",
         "Not a form of person: delete. console person deactivate <member>  or  console person erase <member> --for-good\n",
@@ -231,6 +253,9 @@ describe("the console command", () => {
       "workspace",
     ]) {
       expect((await cli([thing, "help"])).out(), thing).toBe((await cli(["help", thing])).out());
+      // A line the command prints carries its console where that is not the default.
+      const at = [thing, "help", "--url", "https://other.example"];
+      expect((await cli(at)).out(), thing).toBe((await cli(["help", thing])).out());
     }
     expect(calls).toEqual([]);
   });

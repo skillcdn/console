@@ -81,12 +81,13 @@ export function workingInOnly(key: string): void {
 
 /**
  * The commands that do not take the only project there is: without its name they read the
- * organization's, or refuse. A line about that project names it for them.
+ * organization's, are on no project, or refuse. A line about that project names it for them.
  */
 const OF_A_NAMED_PROJECT: ReadonlySet<string> = new Set([
   "skills",
   "skill",
   "rules",
+  "plugin",
   "goal new",
   "goal edit",
   "member add",

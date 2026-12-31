@@ -874,13 +874,17 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(forms).toEqual(
       expect.arrayContaining(["new", "edit", "archive", "restore", "follow", "mute"]),
     );
-    for (const form of forms.filter((word) => !["new", "back"].includes(word))) {
+    for (const form of forms.filter((word) => !["new", "back", "edit"].includes(word))) {
       expect(await said("task", "12", form), form).toBe(
         `The form goes before the task: console task ${form} 12\n`,
       );
     }
-    // One the form would refuse as it stands is not offered: its forms are. Turning a task back
-    // wants the words of what is left.
+    // One the form would refuse as it stands is not offered: its forms are. An edit wants what to
+    // change.
+    expect(await said("task", "12", "edit")).toMatch(
+      /^The form goes before the task: console task edit <number\|id> \[--title <title>\] /,
+    );
+    // Turning a task back wants the words of what is left.
     const back =
       'The form goes before the task: console task pass <number|id> ["<markdown>"|--file <path>]  or  console task back <number|id> "<markdown>"|--file <path>\n';
     expect(await said("task", "12", "back")).toBe(back);

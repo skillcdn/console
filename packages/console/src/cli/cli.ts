@@ -4875,17 +4875,28 @@ const newTask: Command = async (args, io) => {
   return EXIT.ok;
 };
 
+/** Whether an edit says nothing to change: none of its fields was typed. */
+const saysNothing = (values: Values, fields: OptionSpec): boolean =>
+  Object.keys(fields).every((field) => values[field] === undefined);
+
+const EDITED_TASK: OptionSpec = {
+  ...TASK_FIELDS,
+  title: { type: "string" },
+  body: { type: "string" },
+  file: { type: "string" },
+};
+
 const editTask: Command = async (args, io) => {
-  const { values, positionals } = parse(args, {
-    ...TASK_FIELDS,
-    title: { type: "string" },
-    body: { type: "string" },
-    file: { type: "string" },
-  });
+  const { values, positionals } = parse(args, EDITED_TASK);
   const ref = theOne(
     positionals,
     `Say which task: ${lineToRun("console task edit <number|id> --due <day> [--category <key>] ...")}`,
   );
+  if (saysNothing(values, EDITED_TASK)) {
+    throw misuse(
+      "Say what to change: --title, --body, --state, --priority, --category, --goal, --starts, --due, --worker, --reviewer or --parent; none clears a field.",
+    );
+  }
   const body = await bodyOf(io, values, text(values, "body"));
   const session = await open(io, values);
   const project = await session.project();
@@ -4895,11 +4906,6 @@ const editTask: Command = async (args, io) => {
     ...(body === undefined ? {} : { body }),
     ...(await taskFieldsOf(io, session, project, values)),
   };
-  if (Object.keys(patch).length === 0) {
-    throw misuse(
-      "Say what to change: --title, --body, --state, --priority, --category, --goal, --starts, --due, --worker, --reviewer or --parent; none clears a field.",
-    );
-  }
   const found = await taskTyped(project, ref);
   const changed = await project.updateTask(found.id, patch);
   const page = await taskPage(session, changed.number);
@@ -6649,12 +6655,19 @@ const newGoal: Command = async (args, io) => {
   return EXIT.ok;
 };
 
+const EDITED_GOAL: OptionSpec = { ...GOAL_FIELDS, title: { type: "string" } };
+
 const editGoal: Command = async (args, io) => {
-  const { values, positionals } = parse(args, { ...GOAL_FIELDS, title: { type: "string" } });
+  const { values, positionals } = parse(args, EDITED_GOAL);
   const id = theOne(
     positionals,
     `Say which goal: ${lineToRun("console goal edit <id> --state <state> ...")}`,
   );
+  if (saysNothing(values, EDITED_GOAL)) {
+    throw misuse(
+      "Say what to change: --title, --body, --state, --category, --starts or --due; none clears a category or a day.",
+    );
+  }
   const title = text(values, "title");
   const state = goalStateOf(text(values, "state"));
   const category = categoryOf(text(values, "category"), true);
@@ -6670,11 +6683,6 @@ const editGoal: Command = async (args, io) => {
     ...(startsOn === undefined ? {} : { startsOn }),
     ...(dueOn === undefined ? {} : { dueOn }),
   };
-  if (Object.keys(patch).length === 0) {
-    throw misuse(
-      "Say what to change: --title, --body, --state, --category, --starts or --due; none clears a category or a day.",
-    );
-  }
   const project = await session.projectSaid();
   const changed = await project.updateGoal(id, patch);
   // The fields sent, and the goal's head as it stands now: never its body (ADR-0218).
@@ -6832,7 +6840,8 @@ const abandon: Command = async (args, io) => {
     file: { type: "string" },
     ...RUN_OPTIONS,
   });
-  if (positionals.length > 1 || (positionals.length === 1 && text(values, "task") !== undefined)) {
+  const flagged = text(values, "task") ?? text(values, "run");
+  if (positionals.length > 1 || (positionals.length === 1 && flagged !== undefined)) {
     throw misuse(`Say which run: ${lineToRun("console abandon --task <number|id>")}, or its id`);
   }
   const summary = await bodyOf(io, values, text(values, "summary"));
@@ -14008,7 +14017,7 @@ function missingWords(failure: Exclude<Resolution, { ok: true }>): string {
     case "environment_half":
       return `Of CONSOLE_URL and CONSOLE_TOKEN only ${failure.have} is set: set both, or neither.`;
     case "no_login":
-      return `Not signed in at ${failure.url}: ${lineToRun(`console login --url ${failure.url}`)}.`;
+      return `Not signed in at ${failure.url}${failure.account === undefined ? "" : ` as ${failure.account}`}: ${lineToRun(`console login --url ${failure.url}`)}.`;
     case "ambiguous":
       return `Several accounts are signed in at ${failure.url}: add --account <login>.`;
   }
@@ -14066,6 +14075,19 @@ function noSuchForm(name: string, word: string): CliExit {
   return misuse(
     `Not a form of ${name}: ${word}.${forms.length === 0 ? "" : ` Its forms with a page: ${forms.join(", ")}. console help ${name} says each in a line.`}`,
   );
+}
+
+/** Whether what follows a command's name is the word `help` alone, beside the flags every command takes. */
+function asksHelp(rest: readonly string[]): boolean {
+  if (!rest.includes("help")) {
+    return false;
+  }
+  try {
+    const { positionals } = parse(rest, {});
+    return positionals.length === 1 && positionals[0] === "help";
+  } catch {
+    return false;
+  }
 }
 
 /** Thrown where a command that is only asked whether it takes some words would do anything. */
@@ -14712,7 +14734,7 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
       throw notCommand(name);
     }
     // One word alone after a thing asks for its page: none of them is likely to be called so.
-    if (rest.length === 1 && rest[0] === "help" && isThing(name)) {
+    if (isThing(name) && asksHelp(rest)) {
       return await help(io, [name]);
     }
     await notAForm(io, name, rest);

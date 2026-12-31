@@ -907,14 +907,23 @@ describe("the console command", () => {
     const named = await cli("comment 7 Seen");
     expect(`${named.out()}${named.err()}`).not.toContain(SAID);
     // A take there names the project in the lines that read its pack, which without it read the
-    // organization's.
+    // organization's, and in those of its plugins, whose commands are on no project without it.
+    const hello = {
+      key: "hello",
+      name: { en: "Hello" },
+      agentNote: null,
+      description: { en: "Greetings." },
+      roles: ["greeter"],
+    };
     const taken = await fakeConsole({
       ...TAKE,
+      [`GET ${IN}/rules`]: { body: { ...RULES, plugins: [hello] } },
       "GET /api/v1/projects": pageOf(PROJECT),
     }).cli("take 7", { env: UNBOUND });
     expect(taken.out()).toContain(
       "\nBegin with the job's skill: console skill <path> --project web where the task names one, else the one for this kind of job, where console skills --kinds --project web says",
     );
+    expect(taken.out()).toContain("Start with console plugin hello --project web.");
     expect(taken.out()).toContain('\n  console report "<what you found or did>" --task 7\n');
     expect(taken.out().endsWith(`\n${SAID}`)).toBe(true);
   });
@@ -936,6 +945,7 @@ describe("the console command", () => {
       "doc write rules --title Rules --body Rest.",
       "doc archive /rules/",
       "doc restore rules.md",
+      "doc attach rules note.txt",
     ]) {
       await refuses(args, new RegExp(`^${SAY.replaceAll(/[.]/g, "\\.")}\n$`), {
         exit: EXIT.failed,

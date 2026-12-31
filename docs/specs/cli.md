@@ -91,9 +91,9 @@ A line that repeats what was typed says `'<as typed>'` for a word of more than 2
 A word that is no command and is the last word of a form names the forms that end in it, each as it is typed after `console`, by their command's name (`Not a command: write. It is a form: doc write, rules write.`), so that a form typed without its command is typed again whole.
 A word after a thing that is no form of it and says what another line does is answered with that line, with the rest as it was typed (`Not a form of task: show. console task 12`, for `console task show 12`), wherever a number stands before it or behind.
 What is done on a run takes the number by its flag (`console finish --task 12`, for `console task finish 12`).
-The line is offered only where the command takes it as it stands, and else the usage of the command that was meant; where several lines may be meant they are said.
+The line is offered only where its words are ones the command takes, and else the usage of the command that was meant; where several lines may be meant they are said.
 A word that says nothing the command knows is refused with the forms there are after a task, a run, a decision or a goal, and is read as a name after the others.
-`help` as the one word after a thing prints its page (`console team help`); a page of the project called so is read as `console doc /help`.
+`help` as the one word after a thing prints its page (`console team help`); a page of the project called so is read as `console doc help.md`.
 A form is the word a usage has directly after its command's name, with a page of its own or without one; a form typed as a flag (`skills --search`) or after a key (`plugin <key> records`) ends in no word typed at the top, and is not among them.
 A word that is tried for what another command does, `search`, `review` or `comments` say, is answered with the line to type (`Not a command: search. console tasks --search "<words>"  or  console docs --search "<words>"`).
 Any other word that is no command names the nearest commands there are, three at the most (`Not a command: taks. Nearest: take, tasks, task. console help lists the commands.`).
