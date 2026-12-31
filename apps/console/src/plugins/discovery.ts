@@ -38,6 +38,8 @@ export interface Discovery {
   /** The plugins that read, in the order they may be enabled: a plugin after those it requires. */
   readonly plugins: readonly InstalledPlugin[];
   readonly failed: readonly FailedPlugin[];
+  /** The directory they were read from, as it is configured and as it is; none for a reading of no directory. */
+  readonly folders?: readonly string[] | undefined;
 }
 
 const packageSchema = z.object({
@@ -311,5 +313,6 @@ export async function discoverPlugins(
   return {
     plugins: ordered,
     failed: failed.sort((a, b) => a.key.localeCompare(b.key)),
+    folders: [...new Set([root, resolve(pluginsDir)])],
   };
 }

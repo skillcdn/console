@@ -502,6 +502,16 @@ export async function anyPluginEnabled(database: Database): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** The plugins that are on in the database's workspace, by key. */
+export async function enabledPlugins(database: Database): Promise<string[]> {
+  const rows = await drizzleOf(database)
+    .select({ key: pluginInstalls.key })
+    .from(pluginInstalls)
+    .where(eq(pluginInstalls.state, "enabled"))
+    .orderBy(pluginInstalls.key);
+  return rows.map(({ key }) => key);
+}
+
 /** How much of what went wrong with a plugin its event keeps. */
 const MAX_PLUGIN_PROBLEM_LENGTH = 500;
 /** And how many reasons of one that does not run. */

@@ -69,7 +69,7 @@ const kinds = async (): Promise<string[]> =>
 /** The role, as a deployment runs it: configured by the environment, with what it logs kept. */
 const migrate = async (
   /** What the environment says beside the database and the plugins: the board's name, where the task is given one. */
-  environment: Record<string, string> = { WORKSPACE_NAME: "Acme" },
+  environment: Record<string, string | undefined> = { WORKSPACE_NAME: "Acme" },
   /** How long it waits for the migrations' lock; as a deployment's does where left out. */
   lockWaitMs?: number,
   /** Where its lines are kept, for a test that reads them while the role still runs. */
@@ -238,6 +238,17 @@ describe("the migrate role, with a plugin in the image", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  }, 120_000);
+
+  it("names an enabled plugin where the deployment has no plugins' directory any more", async () => {
+    const lines = await migrate({ PLUGINS_DIR: undefined });
+    expect(lines.at(-1)).toMatchObject({
+      level: 40,
+      msg: "an enabled plugin will not run after this",
+      plugin: "ledger",
+      problems: ["its package is not in this image"],
+    });
+    expect(lines.map((line) => line.msg)).not.toContain("plugin upgrades applied");
   }, 120_000);
 
   it("leaves the board's name as it is, the role being configured with none", async () => {

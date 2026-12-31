@@ -1,8 +1,9 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { allowedReadRoots } from "./paths.js";
+import { allowedReadRoots, HOST_ENTRY, saidFromThere } from "./paths.js";
 
 const made: string[] = [];
 
@@ -27,5 +28,49 @@ describe("allowedReadRoots", () => {
     expect(roots).toContain(await realpath(checkout));
     expect(new Set(roots).size).toBe(roots.length);
     expect(roots.some((root) => root.endsWith("console"))).toBe(true);
+  });
+});
+
+describe("saidFromThere", () => {
+  const folder = resolve("/srv/acme/plugins");
+  const real = resolve("/data/plugins-7");
+  const inside = { packageName: "@acme/rota", dir: join(real, "node_modules", "@acme", "rota") };
+  const says = (words: string, plugin: Parameters<typeof saidFromThere>[2] = inside) =>
+    saidFromThere(words, [real, folder], plugin).replaceAll(sep, "/");
+
+  it("says a file of the plugins from their directory, by whichever of its names it was read", () => {
+    const manifest = join("node_modules", "@acme", "rota", "console-plugin.json");
+    for (const root of [folder, real]) {
+      expect(says(`ENOENT: no such file or directory, open '${join(root, manifest)}'`)).toBe(
+        "ENOENT: no such file or directory, open 'node_modules/@acme/rota/console-plugin.json'",
+      );
+      expect(says(`at ${pathToFileURL(join(root, "node_modules", "left", "a.js")).href}:3`)).toBe(
+        "at node_modules/left/a.js:3",
+      );
+    }
+    expect(says(`scandir '${folder}'`)).toBe("scandir '.'");
+  });
+
+  it("says a plugin linked in from elsewhere by its package, and the console's own from the console", () => {
+    const linked = { packageName: "rota", dir: resolve("/home/ada/work/rota") };
+    const host = HOST_ENTRY.slice(dirname(dirname(dirname(HOST_ENTRY))).length + 1);
+    expect(
+      says(`Cannot find module '${join(linked.dir, "a.js")}' imported from ${HOST_ENTRY}`, linked),
+    ).toBe(
+      `Cannot find module 'node_modules/rota/a.js' imported from the console's ${host.replaceAll(sep, "/")}`,
+    );
+    expect(says(`'${linked.dir}' is a directory`, linked)).toBe(
+      "'node_modules/rota' is a directory",
+    );
+  });
+
+  it("leaves what a plugin says of anything else as it said it", () => {
+    for (const words of [
+      "GET /api/v2/rota answered 502",
+      `read ${folder}-old${sep}rota and ${real}0`,
+      "it does not load (a+b)*c",
+    ]) {
+      expect(saidFromThere(words, [real, folder], inside)).toBe(words);
+    }
   });
 });

@@ -201,7 +201,15 @@ import {
   waysOf,
 } from "./notices.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
-import { loadProblems, type PluginProblem, packageProblem, schemaProblem } from "./problems.js";
+import { saidFromThere } from "./paths.js";
+import {
+  loadProblems,
+  PACKAGE_GONE,
+  type PluginProblem,
+  packageProblem,
+  problemTold,
+  schemaProblem,
+} from "./problems.js";
 import {
   type CallKind,
   type CallResult,
@@ -329,12 +337,24 @@ const describedWith = (
 const saidToAll = (notice: PluginNotice, install: PluginInstallRecord): ItemsForAll =>
   notice.to === "named" ? new Map() : itemsOf(install.notices, notice.key);
 
-/** Everything the registry has to say against a plugin. */
-const problemsOf = (entry: Entry): PluginProblem[] => [
-  ...entry.problems,
-  ...(entry.notLoaded?.said ?? []),
-  ...(entry.schemaProblem === undefined ? [] : [entry.schemaProblem.said]),
-];
+/** Everything the registry has to say against a plugin, to anybody: the log alone says where things are. */
+const problemsOf = (entry: Entry, { folders = [] }: Discovery): PluginProblem[] =>
+  [
+    ...entry.problems,
+    ...(entry.notLoaded?.said ?? []),
+    ...(entry.schemaProblem === undefined ? [] : [entry.schemaProblem.said]),
+  ].map((problem) => problemTold(problem, (words) => saidFromThere(words, folders, entry)));
+
+/** What there is of a plugin whose package this image does not carry: what its install says. */
+const goneOf = ({ key, version }: PluginInstallRecord): Entry => ({
+  key,
+  packageName: key,
+  version,
+  dir: undefined,
+  manifest: undefined,
+  description: undefined,
+  problems: [PACKAGE_GONE],
+});
 
 const inWords = (problems: readonly PluginProblem[]): string =>
   problems.map(({ words }) => words).join("; ");
@@ -821,6 +841,11 @@ export class Plugins {
     });
   }
 
+  /** The workspace whose plugins these are, found once and kept. */
+  workspace(): Promise<WorkspaceRecord> {
+    return this.options.workspace();
+  }
+
   /** The handler every call on `ctx` goes through: who may, and what the console does. */
   readonly contextHandler = (call: ContextCall): Promise<unknown> => this.context(call);
 
@@ -1034,7 +1059,7 @@ export class Plugins {
       now: this.options.clock.now(),
     };
     const what = this.told.as(entry.key);
-    const problems = problemsOf(entry);
+    const problems = problemsOf(entry, this.options.discovery);
     const problem = inWords(problems);
     if (problem === "") {
       if (this.told.by.over(what)) {
@@ -1509,7 +1534,7 @@ export class Plugins {
         ? board.key
         : undefined;
     const problems = [
-      ...problemsOf(entry),
+      ...problemsOf(entry, this.options.discovery),
       ...unconsented(manifest, install),
       ...recordsBehind(manifest, install, hidden),
       ...failing.map((row) => saidOfFailing(row, hidden)),
@@ -1807,7 +1832,10 @@ export class Plugins {
     });
   }
 
-  /** The plugins a member may know of: every one for an administrator, the enabled ones for a member. */
+  /**
+   * The plugins a member may know of: the enabled ones for a member, and every one for an
+   * administrator, one that is on and whose package this image does not carry among them.
+   */
   async list(person: PersonRecord): Promise<RestPlugins> {
     const workspace = await this.options.workspace();
     const installs = new Map(
@@ -1816,7 +1844,11 @@ export class Plugins {
     const admin = configuresPlugins(person);
     const jobs = await readAllJobs(this.options.database, workspace.id);
     const items: RestPlugin[] = [];
-    for (const entry of [...this.entries.values()].sort((a, b) => a.key.localeCompare(b.key))) {
+    const gone = [...installs.values()].filter(
+      ({ key, state }) => admin && state !== "disabled" && !this.entries.has(key),
+    );
+    const entries = [...this.entries.values(), ...gone.map(goneOf)];
+    for (const entry of entries.sort((a, b) => a.key.localeCompare(b.key))) {
       const install = installs.get(entry.key);
       if (!admin && install?.state !== "enabled") {
         continue;
@@ -1915,14 +1947,12 @@ export class Plugins {
 
   /** One plugin whole, or none for a key no plugin has, or one a member may not know of. */
   async get(key: string, person: PersonRecord): Promise<RestPluginDetail | undefined> {
-    const entry = this.entries.get(key);
-    if (entry === undefined) {
-      return undefined;
-    }
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, key);
     const admin = configuresPlugins(person);
-    if (!admin && install?.state !== "enabled") {
+    const known = this.entries.get(key);
+    const entry = known ?? (admin && install !== undefined ? goneOf(install) : undefined);
+    if (entry === undefined || (!admin && install?.state !== "enabled")) {
       return undefined;
     }
     const jobs = await readJobs(this.options.database, workspace.id, key);
@@ -2018,7 +2048,7 @@ export class Plugins {
     if (entry.manifest === undefined || entry.description === undefined) {
       throw new PluginRefusal(
         "plugin.unavailable",
-        `the plugin cannot run: ${inWords(problemsOf(entry))}`,
+        `the plugin cannot run: ${inWords(problemsOf(entry, this.options.discovery))}`,
       );
     }
     return entry as Entry & { manifest: PluginManifest; description: PluginDescription };
@@ -2343,9 +2373,11 @@ export class Plugins {
    * consent in this process may run in another, by the version before, and is ended there too.
    */
   async disable(key: string, by: Administrator): Promise<RestPluginDetail> {
-    const entry = this.entryOf(key);
     const workspace = await this.options.workspace();
     const install = await findInstall(this.options.database, workspace.id, key);
+    // One whose package is gone is turned off as any other: it is on for a process that has it.
+    const entry =
+      this.entries.get(key) ?? (install === undefined ? this.entryOf(key) : goneOf(install));
     if (install === undefined || install.state === "disabled") {
       throw new PluginRefusal("plugin.disabled", "the plugin is not enabled");
     }
@@ -2453,7 +2485,7 @@ export class Plugins {
     if (entry.manifest === undefined) {
       throw new PluginRefusal(
         "plugin.unavailable",
-        `the plugin cannot be configured: ${inWords(entry.problems)}`,
+        `the plugin cannot be configured: ${inWords(problemsOf(entry, this.options.discovery))}`,
       );
     }
     const workspace = await this.options.workspace();
@@ -2704,7 +2736,7 @@ export class Plugins {
     reader: PersonRecord,
     page: { readonly limit: number; readonly offset: number; readonly kind?: string | undefined },
   ): Promise<{ readonly items: EventRecord[]; readonly more: boolean }> {
-    this.entryOf(key);
+    // Of one whose package is gone too: what it did stands, and why it stopped is among it.
     const workspace = await this.options.workspace();
     return listEventsOfPlugin(this.options.database, workspace.id, key, reader, page);
   }

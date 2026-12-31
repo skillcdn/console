@@ -9,11 +9,37 @@ export interface PluginProblem {
   readonly reason: RestPluginReason;
 }
 
-/** How much a reason keeps of what a plugin, a parser or the database said. */
+/** How much of what a plugin, a parser or the database said is told with a reason. */
 const MAX_REASON_WORDS = 500;
 
-const kept = (words: string): string =>
-  firstOf(withoutForbiddenCodePoints(words, "text"), MAX_REASON_WORDS);
+const kept = (words: string): string => withoutForbiddenCodePoints(words, "text");
+
+/** An enabled plugin the image does not carry: there is nothing of it here but its install. */
+export const PACKAGE_GONE: PluginProblem = {
+  words: "its package is not in this image",
+  reason: { why: "not_installed" },
+};
+
+/**
+ * A problem as anybody is told it, a member with no part in running the console among them:
+ * what a system or the plugin said comes through `said` first, and is cut to what a reason
+ * holds after.
+ */
+export function problemTold(
+  problem: PluginProblem,
+  said: (words: string) => string,
+): PluginProblem {
+  const { detail, said: theirs, ...reason } = problem.reason;
+  const told = (words: string): string => firstOf(said(words), MAX_REASON_WORDS);
+  return {
+    words: said(problem.words),
+    reason: {
+      ...reason,
+      ...(detail === undefined ? {} : { detail: told(detail) }),
+      ...(theirs === undefined ? {} : { said: told(theirs) }),
+    },
+  };
+}
 
 /** Something in the package that whoever makes the plugin puts right. */
 export const packageProblem = (words: string): PluginProblem => ({

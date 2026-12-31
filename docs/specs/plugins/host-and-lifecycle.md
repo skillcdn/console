@@ -30,6 +30,7 @@ An upgrade runs as the plugin itself, with every role of its own, and reaches th
 Each step that went through moves the install one data version on and leaves `plugin.upgraded`; a step that fails stops that plugin there with `plugin.failed` and its reason, and the other plugins go on.
 The role's last line, `plugin upgrades applied`, says how many steps ran and how many plugins are left behind their code (`failed`, with their keys in `behind`), and is an error where there is one; the role ends well either way, since the console's own migrations went through.
 An enabled plugin this image does not take, a version whose `console` leaves this console out say, or one whose package is not in it, is a warning of its own before that line, `an enabled plugin will not run after this`, with its key (`plugin`) and why (`problems`): the role ends well all the same, and the workspace is served without it.
+Where there is no `PLUGINS_DIR` any more it says so of each plugin that is on, and nothing is upgraded.
 Where another run holds the migrations' lock for longer than it waits, or its own session that waits for it or holds it is ended, the role ends with `70` instead, in words that name the plugin and say to run it again: a process that serves tries the migrations again and never the upgrades.
 
 A plugin whose records are behind its code, because the role did not run or a step failed, stays enabled and is loaded: a plugin is written to read the records of the version before.
@@ -41,6 +42,8 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
 `problems` on `GET /api/v1/plugins` and on a plugin's own route says in English why a plugin does not run, or what is wrong in one that runs; the command prints it.
 `reasons` says the same in the same order, each by a word and what it names: `{ "why": "console", "range": ">=0.8 <0.9", "version": "0.9.0" }` for a version made for another console.
 The words are those of `restPluginReasonSchema`.
+A plugin that is on and whose package the image does not have, one with no `PLUGINS_DIR` any more say, stays on an administrator's list by its key with `not_installed`, and is disabled there as any other.
+No path of the server is in either, nor in the event: a file is said from the plugins' directory or its package's own, and the log alone says where that is.
 The settings pages say each in the reader's language with what to do about it, in the list of the plugins and on the plugin's page, and a reason they have no words for as `problems` has it.
 What the plugin's own code said is in `said`, shown as it is and marked as the plugin's words; what the console or its database has to say beyond the reason is in `detail`, in English.
 The `plugin.failed` event of a plugin that does not run carries its `reasons`, five at most.

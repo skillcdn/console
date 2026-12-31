@@ -11,8 +11,10 @@ import { listInstalls, recordPluginFailure, upgradeInstall } from "../db/queries
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import type { Discovery } from "./discovery.js";
+import type { Discovery, FailedPlugin } from "./discovery.js";
 import type { PluginHost } from "./host.js";
+import { saidFromThere } from "./paths.js";
+import { PACKAGE_GONE } from "./problems.js";
 import { MigrationsWaitRefusal, type PluginSqlService } from "./sql.js";
 
 export interface UpgradeOptions {
@@ -36,6 +38,22 @@ export interface UpgradeOutcome {
 }
 
 /**
+ * Says that this image does not take a plugin that is on: why its package did not read, or that
+ * it carries none of that key. Said by the `migrate` role and by nobody else before the roles
+ * start; the workspace goes on without the plugin.
+ */
+export function sayWillNotRun(logger: Logger, key: string, unread?: FailedPlugin): void {
+  logger.warn(
+    {
+      plugin: key,
+      version: unread?.version,
+      problems: (unread?.problems ?? [PACKAGE_GONE]).map(({ words }) => words),
+    },
+    "an enabled plugin will not run after this",
+  );
+}
+
+/**
  * Runs the pending upgrades of every enabled plugin; answers how many steps ran, and which
  * plugins failed. Throws where only the migrations' lock was in the way: the run is to be made again.
  */
@@ -52,21 +70,22 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
     }
     const plugin = discovery.plugins.find((candidate) => candidate.key === install.key);
     if (plugin === undefined) {
-      // Said here and by nobody else before the roles start: this image does not take it, a
-      // version made for another console say, and the workspace goes on without it.
       const unread = discovery.failed.find((candidate) => candidate.key === install.key);
-      logger.warn(
-        {
-          plugin: install.key,
-          version: unread?.version,
-          problems: unread?.problems.map(({ words }) => words) ?? [
-            "its package is not in this image",
-          ],
-        },
-        "an enabled plugin will not run after this",
-      );
+      sayWillNotRun(logger, install.key, unread);
       continue;
     }
+    /** Says that the plugin is left behind, whole in the log, and on its board with no path of the server. */
+    const leftBehind = async (problem: string, problems?: readonly string[]): Promise<void> => {
+      logger.error({ plugin: plugin.key, problems }, problem);
+      await recordPluginFailure(database, {
+        workspaceId: workspace.id,
+        key: plugin.key,
+        projectId: install.boardProjectId,
+        problem: saidFromThere(problem, discovery.folders ?? [], plugin),
+        now: clock.now(),
+      });
+      failures.push(plugin.key);
+    };
     if (install.consent.includes("storage:sql") && options.sql !== undefined) {
       try {
         await options.sql.provision(plugin.key);
@@ -88,16 +107,9 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
             { cause: error },
           );
         }
-        const problem = `the plugin's schema or migrations failed: ${error instanceof Error ? error.message : String(error)}`;
-        logger.error({ plugin: plugin.key }, problem);
-        await recordPluginFailure(database, {
-          workspaceId: workspace.id,
-          key: plugin.key,
-          projectId: install.boardProjectId,
-          problem,
-          now: clock.now(),
-        });
-        failures.push(plugin.key);
+        await leftBehind(
+          `the plugin's schema or migrations failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
         continue;
       }
     }
@@ -106,16 +118,9 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
       continue;
     }
     if (install.dataVersion > target) {
-      const problem = `the records are at data version ${install.dataVersion}, newer than the code's ${target}`;
-      logger.error({ plugin: plugin.key }, problem);
-      await recordPluginFailure(database, {
-        workspaceId: workspace.id,
-        key: plugin.key,
-        projectId: install.boardProjectId,
-        problem,
-        now: clock.now(),
-      });
-      failures.push(plugin.key);
+      await leftBehind(
+        `the records are at data version ${install.dataVersion}, newer than the code's ${target}`,
+      );
       continue;
     }
     const loaded = await host.load({
@@ -125,16 +130,10 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
       memoryMb: options.memoryMb,
     });
     if (!loaded.ok) {
-      const problem = `the server module did not load for its upgrades: ${loaded.error}`;
-      logger.error({ plugin: plugin.key, problems: loaded.problems }, problem);
-      await recordPluginFailure(database, {
-        workspaceId: workspace.id,
-        key: plugin.key,
-        projectId: install.boardProjectId,
-        problem,
-        now: clock.now(),
-      });
-      failures.push(plugin.key);
+      await leftBehind(
+        `the server module did not load for its upgrades: ${loaded.error}`,
+        loaded.problems,
+      );
       continue;
     }
     options.onLoaded?.(plugin.key, loaded.description);
@@ -164,17 +163,10 @@ export async function runPluginUpgrades(options: UpgradeOptions): Promise<Upgrad
         timeoutMs: PLUGIN_LIFECYCLE_MS,
       });
       if (!result.ok) {
-        const problem = `the upgrade to ${upgrade.to} failed: ${result.error.code}: ${result.error.message}`;
-        logger.error({ plugin: plugin.key }, problem);
-        await recordPluginFailure(database, {
-          workspaceId: workspace.id,
-          key: plugin.key,
-          projectId: install.boardProjectId,
-          problem,
-          now: clock.now(),
-        });
+        await leftBehind(
+          `the upgrade to ${upgrade.to} failed: ${result.error.code}: ${result.error.message}`,
+        );
         failed = true;
-        failures.push(plugin.key);
         break;
       }
       version = upgrade.to;

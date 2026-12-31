@@ -3,16 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as rest } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import {
   agentPath,
   pluginPath,
   projectPath,
   REST_ROUTES,
+  restEventsSchema,
+  restPluginDetailSchema,
   restPluginsSchema,
   restWritersSchema,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { Plugins } from "../plugins/registry.js";
 import { PluginScheduler } from "../plugins/scheduler.js";
@@ -197,6 +201,7 @@ const h = pluginsOn(
         counts: COUNTS,
         falls: FALLS,
         late: {},
+        older: {},
         trips: TRIPS,
         often: OFTEN,
       });
@@ -296,6 +301,128 @@ describe("a plugin that does not load", () => {
       await later.plugins.stop();
     }
     expect((await disabling("late")).status).toBe(200);
+  }, 120_000);
+});
+
+describe("a plugin that is on, on a console that does not carry it as it did", () => {
+  /** Another console over the same database, whose image carries these plugins; ended by `end`. */
+  const consoleWith = async (carried: Readonly<Record<string, Written>>) => {
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    sources.push(root);
+    const { plugins } = await startPlugins({
+      database: h.database,
+      workspace: h.workspace,
+      root: await install(root, carried),
+      env: process.env,
+      clock: { now: () => new Date() },
+      logger: pino({ level: "silent" }),
+    });
+    const there = createHarness(h.testDatabase, {
+      providers: [createFixtureProvider("gh")],
+      admins: ["alice"],
+      plugins,
+    });
+    const api = apiOf(there);
+    return {
+      ...api,
+      root,
+      listed: async (as: string) =>
+        (await api.readAs(restPluginsSchema, as, REST_ROUTES.plugins)).items,
+      end: async () => {
+        await plugins.stop();
+        await there.close();
+      },
+    };
+  };
+
+  it("stays on an administrator's list with why where its package is gone, and is turned off there", async () => {
+    await enable(admin, "base", { consent: [] });
+    const gone = {
+      key: "base",
+      version: "1.2.0",
+      state: "failed",
+      problems: ["its package is not in this image"],
+      reasons: [{ why: "not_installed" }],
+      pages: [],
+    };
+    // A console with no plugins at all, and one with another.
+    const none = createHarness(h.testDatabase, {
+      providers: [createFixtureProvider("gh")],
+      admins: ["alice"],
+    });
+    const there = await consoleWith({ falls: {} });
+    try {
+      const { items } = await apiOf(none).readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
+      expect(items).toEqual([expect.objectContaining(gone)]);
+      expect(await there.listed(admin)).toEqual([
+        expect.objectContaining(gone),
+        expect.objectContaining({ key: "falls", state: "installed", reasons: [] }),
+      ]);
+      // Nothing of it is a member's to use, and it is none of theirs to know.
+      expect(await there.listed(member)).toEqual([]);
+      expect((await there.get(member, pluginPath("base"))).status).toBe(404);
+      const detail = await there.readAs(restPluginDetailSchema, admin, pluginPath("base"));
+      expect(detail).toMatchObject({ ...gone, enabledAt: expect.any(String) });
+      // What happened with it is read on its page still, by an administrator alone.
+      const { items: happened } = await there.readAs(restEventsSchema, admin, detail.events);
+      expect(happened.map(({ kind }) => kind)).toContain("plugin.enabled");
+      expect((await there.get(member, detail.events)).status).toBe(404);
+      const off = await there.send(admin, "POST", pluginPath("base", "disable"), {});
+      expect(off.status, await off.clone().text()).toBe(200);
+      expect(restPluginDetailSchema.parse(await off.json())).toMatchObject({
+        ...gone,
+        enabledAt: null,
+      });
+      expect((await there.listed(admin)).map(({ key }) => key)).toEqual(["falls"]);
+      expect((await detailOf(admin, "base")).state).toBe("disabled");
+      expect(
+        await refused(await there.send(admin, "POST", pluginPath("lost", "disable"), {})),
+      ).toEqual([404, "plugin.not_found"]);
+    } finally {
+      await there.end();
+      await none.close();
+    }
+  }, 120_000);
+
+  it("says where its files are from the plugins' directory, and nobody where that is on the server", async () => {
+    for (const key of ["base", "older"]) {
+      await enable(admin, key, { consent: [] });
+    }
+    const there = await consoleWith({
+      base: { module: 'import "./gone.js"; export default {};' },
+      older: { manifest: { console: "<0.1.0" } },
+      late: {},
+    });
+    try {
+      const unread = join(there.root, "node_modules", "console-plugin-late");
+      await rm(join(unread, "console-plugin.json"));
+      const again = await discoverPlugins(there.root);
+      expect(JSON.stringify(again.failed)).toContain(JSON.stringify(there.root).slice(1, -1));
+
+      const own = await there.listed(member);
+      const [base] = own;
+      expect(own.map(({ key }) => key)).toEqual(["base", "older"]);
+      expect(base?.reasons).toEqual([{ why: "load", said: expect.any(String) }]);
+      const where = join("node_modules", "console-plugin-base", "server", "gone.js");
+      for (const words of [base?.problems[0], base?.reasons?.[0]?.said]) {
+        expect(words?.replaceAll("\\", "/")).toContain(`'${where.replaceAll("\\", "/")}'`);
+      }
+      // Nor does the board say it, which was told as the console began.
+      const events = await get(member, `${pluginPath("base", "events")}?kind=plugin.failed`);
+      const told = await events.text();
+      expect(told).toContain("gone.js");
+      for (const said of [JSON.stringify(own), JSON.stringify(await there.listed(admin)), told]) {
+        for (const place of [there.root, tmpdir(), process.cwd()]) {
+          expect(said).not.toContain(JSON.stringify(place).slice(1, -1));
+          expect(said).not.toContain(pathToFileURL(place).href);
+        }
+      }
+    } finally {
+      await there.end();
+    }
+    for (const key of ["base", "older"]) {
+      expect((await disabling(key)).status, key).toBe(200);
+    }
   }, 120_000);
 });
 

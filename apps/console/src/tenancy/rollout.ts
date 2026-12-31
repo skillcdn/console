@@ -17,7 +17,7 @@ import {
 } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { upgradePlugins } from "../roles/migrate.js";
+import { nameLeftOut, upgradePlugins } from "../roles/migrate.js";
 import { APP_NAME } from "../version.js";
 import { wordsToFinish } from "./half-made.js";
 import { openWorkspaceKeys } from "./keys.js";
@@ -124,16 +124,15 @@ export async function rollOutWorkspaces(
      */
     const upgradePluginsOf = async (row: WorkspaceRow): Promise<void> => {
       const unit = workspaceConfigOf(config, row);
-      if (plugins === undefined || unit === undefined) {
+      if (unit === undefined) {
         return;
       }
-      const upgraded = await upgradePlugins(
-        unit,
-        logger.child({ slug: row.slug }),
-        undefined,
-        lockWaitMs,
-        plugins.of(row),
-      );
+      const its = logger.child({ slug: row.slug });
+      if (plugins === undefined) {
+        await nameLeftOut(unit, its);
+        return;
+      }
+      const upgraded = await upgradePlugins(unit, its, undefined, lockWaitMs, plugins.of(row));
       steps += upgraded.steps;
       if (upgraded.failed.length > 0) {
         pluginsBehind[row.slug] = upgraded.failed;

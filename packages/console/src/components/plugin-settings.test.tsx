@@ -747,6 +747,32 @@ describe("a plugin's settings page", () => {
     expect(failing).toContain(">문제<");
     expect(badges(row({ problems: [] }))).toBe(1);
     expect(badges(row({ state: "failed", problems: ["the server did not start"] }))).toBe(1);
+    // To wait for consent is nothing wrong with it: how it stands says it, and no red mark.
+    const waits = row({
+      state: "needs_consent",
+      problems: ["this version asks for more than was consented to (people:read)"],
+      reasons: [{ why: "consent", capabilities: ["people:read"] }],
+    });
+    expect(badges(waits)).toBe(1);
+    expect(waits).not.toContain(">문제<");
+    expect(waits).toContain(">동의 필요<");
+  });
+
+  it("offers of a plugin whose package the console does not carry to turn it off, and nothing it could not do", () => {
+    const gone = {
+      ...DETAIL,
+      state: "failed" as const,
+      problems: ["its package is not in this image"],
+      reasons: [{ why: "not_installed" }],
+    };
+    const page = render(gone);
+    expect(page).toContain("플러그인 패키지가 이 콘솔에 없습니다.");
+    expect(page).toContain(">비활성화<");
+    expect(page).not.toContain(`/api/v1/plugins/${DETAIL.key}/export`);
+    expect(page).not.toContain('aria-label="역할"');
+    expect(render({ ...gone, reasons: [{ why: "package" }] })).toContain(
+      `/api/v1/plugins/${DETAIL.key}/export`,
+    );
   });
 
   it("says in the list and on its page why a plugin does not run, in the reader's words, and what it said as it said it", () => {

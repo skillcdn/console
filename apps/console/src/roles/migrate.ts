@@ -1,9 +1,10 @@
 import type { Config } from "../config/config.js";
 import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { MIGRATE_ROLE_LOCK_WAIT_MS, migrateDatabase } from "../db/migrate.js";
+import { enabledPlugins } from "../db/queries/plugins.js";
 import type { Logger } from "../logger.js";
 import type { SharedPlugins } from "../plugins/catalogue.js";
-import type { UpgradeOutcome } from "../plugins/upgrades.js";
+import { sayWillNotRun, type UpgradeOutcome } from "../plugins/upgrades.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { blobStoreOf, buildPlugins } from "./api.js";
 
@@ -37,8 +38,27 @@ export async function runMigrate(
   } else {
     logger.error({ ...built, left: indexes.failed }, "indexes built");
   }
-  if (config.plugins.dir !== undefined) {
+  if (config.plugins.dir === undefined) {
+    await nameLeftOut(config, logger);
+  } else {
     await upgradePlugins(config, logger, hostEntry, lockWaitMs);
+  }
+}
+
+/** Names the plugins that are on where the deployment has no directory of plugins, and so carries none. */
+export async function nameLeftOut(config: Config, logger: Logger): Promise<void> {
+  const database = createDatabase({
+    connectionString: config.database.url,
+    ca: config.database.ca,
+    maxConnections: 1,
+    applicationName: `${APP_NAME}-migrate`,
+  });
+  try {
+    for (const key of await enabledPlugins(database)) {
+      sayWillNotRun(logger, key);
+    }
+  } finally {
+    await database.close();
   }
 }
 

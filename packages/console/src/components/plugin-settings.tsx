@@ -169,8 +169,9 @@ export function PluginSettingsList(props: PluginSettingsListProps) {
             </span>
           ))}
           <span className="sc-task-row-meta">
-            {/* A plugin that runs with something wrong in it, a job that keeps failing say (ADR-0128). */}
-            {plugin.problems.length > 0 && plugin.state !== "failed" && (
+            {/* A plugin that runs with something wrong in it, a job that keeps failing say (ADR-0128).
+                One that does not run says so by how it stands: to wait for consent is nothing wrong. */}
+            {plugin.problems.length > 0 && plugin.state === "enabled" && (
               <Badge tone="danger">{settings.hasProblems}</Badge>
             )}
             <Badge tone={STATE_TONES[plugin.state]}>
@@ -1842,6 +1843,9 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
     detail.state === "installed" || detail.state === "disabled" || detail.state === "needs_consent";
   // One that waits for consent here, or fails, may still run in a process of the version before.
   const canDisable = detail.enabledAt !== null;
+  // With its package gone from the console, its roles are not known, and nothing of its data is
+  // exported or removed from here.
+  const carried = !detail.reasons?.some(({ why }) => why === "not_installed");
   return (
     <>
       <div className="sc-page-head">
@@ -1968,7 +1972,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
           </div>
         </section>
       )}
-      {detail.grants !== null && (
+      {carried && detail.grants !== null && (
         <RolesSection
           detail={detail}
           plugins={props.plugins ?? []}
@@ -1992,57 +1996,63 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
           <EventFeed events={events} empty={<p className="sc-muted">{settings.noEvents}</p>} />
         )}
       </section>
-      <section className="sc-panel sc-panel-form" aria-label={settings.data}>
-        <h2 className="sc-section-title">{settings.data}</h2>
-        <div>
-          <div className="sc-settings-row">
-            <div>
-              <p className="sc-settings-label">{settings.export}</p>
-              <p className="sc-settings-hint">{settings.exportHint}</p>
+      {carried && (
+        <section className="sc-panel sc-panel-form" aria-label={settings.data}>
+          <h2 className="sc-section-title">{settings.data}</h2>
+          <div>
+            <div className="sc-settings-row">
+              <div>
+                <p className="sc-settings-label">{settings.export}</p>
+                <p className="sc-settings-hint">{settings.exportHint}</p>
+              </div>
+              <div className="sc-settings-control">
+                <LinkButton href={`/api/v1/plugins/${detail.key}/export`}>
+                  {settings.exportLink}
+                </LinkButton>
+              </div>
             </div>
-            <div className="sc-settings-control">
-              <LinkButton href={`/api/v1/plugins/${detail.key}/export`}>
-                {settings.exportLink}
-              </LinkButton>
+            <div className="sc-settings-row">
+              <div>
+                <p className="sc-settings-label">{settings.purge}</p>
+                <p className="sc-settings-hint">{settings.purgeHint}</p>
+              </div>
+              <div className="sc-settings-control">
+                {purged ? (
+                  <p className="sc-settings-hint">{settings.purged}</p>
+                ) : canDisable ? (
+                  <p className="sc-settings-hint">{settings.purgeDisabledFirst}</p>
+                ) : (
+                  <form
+                    className="sc-plugin-line"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void act(async () => {
+                        await plugin.purge(confirm);
+                        setPurged(true);
+                      }, props.onPurged);
+                    }}
+                  >
+                    <input
+                      className="sc-input sc-plugin-line-input"
+                      value={confirm}
+                      placeholder={settings.purgeConfirm(detail.key)}
+                      aria-label={settings.purgeConfirm(detail.key)}
+                      onChange={(event) => setConfirm(event.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      variant="danger"
+                      disabled={busy || confirm !== detail.key}
+                    >
+                      {settings.purge}
+                    </Button>
+                  </form>
+                )}
+              </div>
             </div>
           </div>
-          <div className="sc-settings-row">
-            <div>
-              <p className="sc-settings-label">{settings.purge}</p>
-              <p className="sc-settings-hint">{settings.purgeHint}</p>
-            </div>
-            <div className="sc-settings-control">
-              {purged ? (
-                <p className="sc-settings-hint">{settings.purged}</p>
-              ) : canDisable ? (
-                <p className="sc-settings-hint">{settings.purgeDisabledFirst}</p>
-              ) : (
-                <form
-                  className="sc-plugin-line"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void act(async () => {
-                      await plugin.purge(confirm);
-                      setPurged(true);
-                    }, props.onPurged);
-                  }}
-                >
-                  <input
-                    className="sc-input sc-plugin-line-input"
-                    value={confirm}
-                    placeholder={settings.purgeConfirm(detail.key)}
-                    aria-label={settings.purgeConfirm(detail.key)}
-                    onChange={(event) => setConfirm(event.target.value)}
-                  />
-                  <Button type="submit" variant="danger" disabled={busy || confirm !== detail.key}>
-                    {settings.purge}
-                  </Button>
-                </form>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
     </>
   );
 }

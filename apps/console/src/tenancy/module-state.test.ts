@@ -37,6 +37,7 @@ const KEPT: Readonly<Record<string, string>> = {
     "the names a bound may have, which are the source's own words",
   "transcript-turns.ts EARLIER": "a day before every other, which a sum begins at",
   "db/queries/agent-environments.ts NEVER": "when a sign-in nobody used yet was last used",
+  "plugins/paths.ts PACKAGES": "where the console's own packages are, which is the image's",
   "version.ts IfStatement": "ends a process whose own manifest is not read",
   // A list a function makes for itself, by the name of another function: no module's.
   "jobs/briefings.ts named": "a list within a function, by the name of a function beside it",
