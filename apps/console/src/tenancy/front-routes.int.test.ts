@@ -370,8 +370,9 @@ describe("an invitation", () => {
     const before = (await listWorkspaceRows(deployment.control)).length;
     const over = await invited({ days: -1 });
     const notTheirs = await invited({ login: "carol" });
-    // Alice administers a workspace here, and Bob is nobody at all: they are answered the same.
-    for (const person of ["alice", "bob"]) {
+    // Alice administers a workspace here, and Dana is nobody at all: they are answered the same. It
+    // is not Bob, who tries wrong codes enough below: ten in a minute, and he is asked to wait.
+    for (const person of ["alice", "dana"]) {
       const visitor = await visiting(person);
       for (const code of [newToken("cns_w_"), over, notTheirs]) {
         const refused = await visitor.make({ code, name: "Uninvited", label: "uninvited" });
