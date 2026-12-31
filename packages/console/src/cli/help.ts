@@ -1348,6 +1348,7 @@ const EVERYWHERE = `What holds for every command of console.
 
 --json: the console's own answer, for a program.
 --project <key>: the project to work in, over CONSOLE_PROJECT and over the one this folder is bound to.
+  Where none is named, the only one you may work in; what changes how others work in it wants its name.
 --url <origin>, --account <login>: another console, or another of your sign-ins at one.
 --secret <name>: only as the refusal secret.in_words says.
 - in place of a text reads it from standard input; --file <path> reads it from a file.

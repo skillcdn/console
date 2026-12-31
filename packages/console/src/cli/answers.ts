@@ -22,6 +22,7 @@ export const COMPOSED_ANSWERS = {
     "projectName",
     "projectArchived",
     "projectSource",
+    "onlyProject",
     "command",
   ],
   "console whoami, its command": ["version", "install"],

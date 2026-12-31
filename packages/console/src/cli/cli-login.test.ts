@@ -751,7 +751,7 @@ describe("the console command", () => {
       "Bearer cns_a_handed",
     );
     expect(who.out()).toContain(
-      "@mira (mira@acme.example, member) at Acme, https://console.test; in no project yet; signed in as the account itself",
+      "@mira (mira@acme.example, member) at Acme, https://console.test; no project named here, and you are in none yet; signed in as the account itself",
     );
     // Its desk names no project, and the help sends an agent here for where the skill is.
     expect(who.out()).toContain(
@@ -1430,26 +1430,24 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
         const { cli } = fakeConsole({ ...table, "GET /api/v1/projects": projects });
         const words = await cli("whoami", { env: pair });
         const json = await cli("whoami --json", { env: pair });
-        const { project, projectName, projectSource } = JSON.parse(json.out());
-        return { words: words.out(), json: { project, projectName, projectSource } };
+        const { project, projectName, projectSource, onlyProject } = JSON.parse(json.out());
+        return { words: words.out(), json: { project, projectName, projectSource, onlyProject } };
       };
-      const none = { project: null, projectName: null, projectSource: null };
+      const none = { project: null, projectName: null, projectSource: null, onlyProject: null };
       const several = await said(pageOf(PROJECT, { ...PROJECT, key: "ops" }));
       expect(several.words).toBe(
         `alice (member) at Acme, ${ORIGIN}; no project named here: --project <key>, of web, ops\n${LINES}`,
       );
       expect(several.json).toEqual(none);
+      // The only one is no binding: an agreement sends its agents to the board where this names a
+      // project, and a folder that is bound to none names none, by its words and to a program.
       const only = await said(pageOf(PROJECT));
       expect(only.words).toBe(
-        `alice (member) at Acme, ${ORIGIN}; project web (The web app), the only one you may work in\n${LINES}`,
+        `alice (member) at Acme, ${ORIGIN}; no project named here: a command on the board works in web, the only one you may work in\n${LINES}`,
       );
-      expect(only.json).toEqual({
-        project: "web",
-        projectName: "The web app",
-        projectSource: { kind: "only" },
-      });
+      expect(only.json).toEqual({ ...none, onlyProject: "web" });
       const no = await said(pageOf());
-      expect(no.words).toContain("; in no project yet\n");
+      expect(no.words).toContain("; no project named here, and you are in none yet\n");
       expect(no.json).toEqual(none);
       // A console that does not say which there are leaves the rest of the answer as it is.
       const unsaid = await said(refusalOf(503, "http.unavailable", "Not now."));

@@ -444,6 +444,7 @@ import {
   signInAgain,
   typedAgain,
   withAtHand,
+  workingInOnly,
 } from "./to-run.js";
 import { NOTHING_GONE, SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
 
@@ -848,12 +849,18 @@ interface Session {
    * directory; where none is, the only one the member may work in (ADR-0112).
    */
   project(): Promise<ProjectClient>;
+  /**
+   * The same for what changes how others work in it, its rules, its members, its goals: only
+   * where it is named, since nobody said that this is the project they mean. `orElse` ends the
+   * refusal with what else may have been meant.
+   */
+  projectSaid(orElse?: string): Promise<ProjectClient>;
   /** The key of that project, or nothing where none is named and there is not one alone. */
   projectKey(): Promise<string | undefined>;
   /** The key with what named it, for `whoami` to say (ADR-0112); nothing when none is named. */
   projectNamed(): { readonly key: string; readonly source: ProjectSource } | undefined;
-  /** The projects the member may work in, asked once and only where none is named; nothing where the console does not say. */
-  projectsHere(): Promise<readonly RestProject[] | undefined>;
+  /** The projects the member may work in, asked once and only where none is named. */
+  projectsHere(): Promise<readonly RestProject[]>;
 }
 
 /**
@@ -970,24 +977,15 @@ function keysOf(projects: readonly RestProject[]): string {
 /**
  * What a command in a project says where none was named: the projects there are to name, since
  * a list asked for next is one more request, and the line that names one for every command here;
- * or that there is none to name. Where the console does not say them, the line that asks it.
+ * or that there is none to name.
  */
-async function noProject(
+const noProject = async (
   client: ConsoleClient,
-  projects: readonly RestProject[] | undefined,
-): Promise<string> {
-  if (projects?.length === 0) {
-    const none = await inNoProject(client).catch(() => undefined);
-    if (none !== undefined) {
-      return none;
-    }
-  }
-  const list =
-    projects === undefined || projects.length === 0
-      ? `<key>, one that ${lineToRun("console projects")} lists.`
-      : `<key>: ${keysOf(projects)}.`;
-  return `Say which project, --project ${list} For every command in this folder: ${lineToRun("console use <key>")}.`;
-}
+  projects: readonly RestProject[],
+): Promise<string> =>
+  projects.length === 0
+    ? await inNoProject(client)
+    : `Say which project, --project <key>: ${keysOf(projects)}. For every command in this folder: ${lineToRun("console use <key>")}.`;
 
 /** The one project there is, where there is one alone: what a command that names none works in (ADR-0112). */
 const onlyOf = (projects: readonly RestProject[] | undefined): RestProject | undefined =>
@@ -1124,16 +1122,20 @@ async function open(io: CliIo, values: Values): Promise<Session> {
       ? undefined
       : { key: directory.project, source: { kind: "directory", directory: directory.directory } };
   };
-  let listing: Promise<readonly RestProject[] | undefined> | undefined;
-  // Whatever kept the console from saying them, what is told is that no project was named.
+  let listing: Promise<readonly RestProject[]> | undefined;
   const projectsHere = () => {
-    listing ??= client.projects().then(
-      ({ items }) => items,
-      () => undefined,
-    );
+    listing ??= client.projects().then(({ items }) => items);
     return listing;
   };
   const projectKey = async () => projectNamed()?.key ?? onlyOf(await projectsHere())?.key;
+  // A key typed on the command is in front of whoever typed it; one the directory or the
+  // environment named is not, and is said with the refusal.
+  const projectOf = (named: NonNullable<ReturnType<typeof projectNamed>>): ProjectClient =>
+    named.source.kind === "flag"
+      ? client.project(named.key)
+      : namingUnseen(client.project(named.key), () =>
+          unseenProjectWords(url, named, resolved.account),
+        );
   return {
     client,
     url,
@@ -1153,15 +1155,17 @@ async function open(io: CliIo, values: Values): Promise<Session> {
         if (only === undefined) {
           throw failed(await noProject(client, projects));
         }
+        workingInOnly(only.key);
         return client.project(only.key);
       }
-      // A key typed on the command is in front of whoever typed it; one the directory or the
-      // environment named is not, and is said with the refusal.
-      return named.source.kind === "flag"
-        ? client.project(named.key)
-        : namingUnseen(client.project(named.key), () =>
-            unseenProjectWords(url, named, resolved.account),
-          );
+      return projectOf(named);
+    },
+    async projectSaid(orElse = "") {
+      const named = projectNamed();
+      if (named === undefined) {
+        throw failed(`${await noProject(client, await projectsHere())}${orElse}`);
+      }
+      return projectOf(named);
     },
   };
 }
@@ -2406,18 +2410,23 @@ const whoami: Command = async (args, io) => {
     }
   }
   const missing = named !== undefined && projectName === undefined;
-  // Where nothing names one, the projects there are to name, which would be asked for next.
-  const projects = named === undefined ? await session.projectsHere() : undefined;
+  // Where nothing names one, that is said first, and the only one there is after it: an
+  // agreement sends its agents to the board where this names a project, which a folder that is
+  // bound to none does not. Those there are to name would be asked for next.
+  const projects =
+    named === undefined ? await session.projectsHere().catch(() => undefined) : undefined;
   const only = onlyOf(projects);
   const projectWords =
     named === undefined
-      ? only !== undefined
-        ? `; project ${only.key} (${only.name}), the only one you may work in`
-        : projects === undefined
-          ? "; no project named here"
-          : projects.length === 0
-            ? "; in no project yet"
-            : `; no project named here: --project <key>, of ${keysOf(projects)}`
+      ? `; no project named here${
+          only !== undefined
+            ? `: a command on the board works in ${only.key}, the only one you may work in`
+            : projects === undefined
+              ? ""
+              : projects.length === 0
+                ? ", and you are in none yet"
+                : `: --project <key>, of ${keysOf(projects)}`
+        }`
       : projectName === undefined
         ? `; project ${named.key}, named by ${sourceWords(named.source)}, which this console does not have or does not show you`
         : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (${lineForAnother(`console project restore ${named.key}`)})` : ""}`;
@@ -2436,10 +2445,11 @@ const whoami: Command = async (args, io) => {
     io,
     session,
     joined("console whoami", me, {
-      project: key ?? only?.key ?? null,
-      projectName: projectName ?? only?.name ?? null,
+      project: key ?? null,
+      projectName: projectName ?? null,
       projectArchived,
-      projectSource: named?.source ?? (only === undefined ? null : { kind: "only" }),
+      projectSource: named?.source ?? null,
+      onlyProject: only?.key ?? null,
       command: own("console whoami, its command", {
         version: io.version ?? null,
         install: io.install ?? null,
@@ -4623,7 +4633,7 @@ const rules: Command = async (args, io) => {
       );
       return EXIT.ok;
     }
-    const project = await session.project();
+    const project = await session.projectSaid(" What the organization adds: --workspace.");
     if (none) {
       try {
         const put = await project.archiveDocument(RULES_PATH);
@@ -6369,6 +6379,10 @@ const folderTyped = (word: string): string => word.replace(/^\/+|\/+$/g, "").rep
 /** The same of one page: a word that would leave nothing, the root of the folders, stays as it was typed and is refused. */
 const pageTyped = (word: string): string => folderTyped(word) || word;
 
+/** The project a page is written in: the page of its rules is everybody's, as `rules write` is. */
+const projectOfPage = (session: Session, path: string): Promise<ProjectClient> =>
+  path === RULES_PATH ? session.projectSaid() : session.project();
+
 /**
  * A page read by its path; where there is none, and the path is a folder's, that is what is said,
  * with the line that lists it.
@@ -6465,7 +6479,7 @@ const write: Command = async (args, io) => {
   }
   const baseVersion = versionOf(text(values, "base"));
   const session = await open(io, values);
-  const project = await session.project();
+  const project = await projectOfPage(session, path);
   let title = text(values, "title");
   if (title === undefined) {
     // Without a title, the page keeps the one it has; a new page needs one.
@@ -6506,7 +6520,7 @@ const attach: Command = async (args, io) => {
   }
   const label = text(values, "label");
   const session = await open(io, values);
-  const project = await session.project();
+  const project = await projectOfPage(session, pageTyped(path));
   let bytes: Uint8Array;
   try {
     bytes = await io.readBytes(file);
@@ -6537,7 +6551,7 @@ const archive: Command = async (args, io) => {
     theOne(positionals, `Say which page: ${lineToRun("console doc archive <path>")}`),
   );
   const session = await open(io, values);
-  const project = await session.project();
+  const project = await projectOfPage(session, path);
   const put = await project.archiveDocument(path);
   answer(
     io,
@@ -6555,7 +6569,7 @@ const restore: Command = async (args, io) => {
     theOne(positionals, `Say which page: ${lineToRun("console doc restore <path>")}`),
   );
   const session = await open(io, values);
-  const project = await session.project();
+  const project = await projectOfPage(session, path);
   const back = await project.restoreDocument(path);
   answer(io, session, back, () => `Restored ${back.path} (${back.title}).`);
   return EXIT.ok;
@@ -6623,7 +6637,7 @@ const newGoal: Command = async (args, io) => {
   // Counted from the workspace's today, which the login knows.
   const startsOn = dayOf(io, text(values, "starts"));
   const dueOn = dayOf(io, text(values, "due"));
-  const project = await session.project();
+  const project = await session.projectSaid();
   const made = await project.createGoal({
     title,
     ...(body === undefined ? {} : { body }),
@@ -6662,7 +6676,7 @@ const editGoal: Command = async (args, io) => {
       "Say what to change: --title, --body, --state, --category, --starts or --due; none clears a category or a day.",
     );
   }
-  const project = await session.project();
+  const project = await session.projectSaid();
   const changed = await project.updateGoal(id, patch);
   // The fields sent, and the goal's head as it stands now: never its body (ADR-0218).
   answer(io, session, changed, () => formatGoalChanged(changed, Object.keys(patch).map(fieldWord)));
@@ -13779,7 +13793,7 @@ const member: Command = async (args, io) => {
       );
       return EXIT.ok;
     }
-    const project = await session.project();
+    const project = await session.projectSaid();
     const added = await project.addMember(input);
     answer(io, session, added, () => formatMemberLine(added));
     return EXIT.ok;
@@ -13792,7 +13806,7 @@ const member: Command = async (args, io) => {
     );
     const wanted = projectRoleOf(role);
     const session = await open(io, values);
-    const project = await session.project();
+    const project = await session.projectSaid();
     const changed = await project.updateMember((await personOf(session, login)).id, {
       role: wanted,
     });
@@ -13803,7 +13817,7 @@ const member: Command = async (args, io) => {
     const { values, positionals } = parse(rest, {});
     const login = theOne(positionals, `Say whom: ${lineToRun("console member remove <member>")}`);
     const session = await open(io, values);
-    const project = await session.project();
+    const project = await session.projectSaid();
     const found = await personOf(session, login);
     await project.removeMember(found.id);
     answer(
@@ -14239,6 +14253,8 @@ interface ConsoleSeen {
   refusedIn?: string | undefined;
   /** The console the last refused request went to, by its origin. */
   refusedAt?: string | undefined;
+  /** The key of the project the last request that changed something in one named. */
+  changedIn?: string | undefined;
 }
 
 /** The key of the project an address of the REST API names, held to a key's shape: it goes into a line someone runs. */
@@ -14553,6 +14569,14 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
       }
       return response;
     };
+  // Where a command changed something in the only project there is, which nobody had named, it
+  // says which that is (ADR-0112), here for all of them.
+  const sayOnly = (say: (text: string) => void): void => {
+    const only = atHand()?.only;
+    if (only !== undefined && only === seen.changedIn) {
+      say(`In ${only}, the only project you may work in.\n`);
+    }
+  };
   const asOften = askingAgain((input, init) => io.fetch(input, init), kept, sayWait);
   const seeing =
     (ask: FetchLike, seen: ConsoleSeen): FetchLike =>
@@ -14563,6 +14587,8 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
       if (!response.ok) {
         seen.refusedIn = projectNamedBy(input);
         seen.refusedAt = new URL(input).origin;
+      } else if ((init?.method ?? "GET") !== "GET") {
+        seen.changedIn = projectNamedBy(input) ?? seen.changedIn;
       }
       // A console older than this command works with is refused here (ADR-0038); `serve`
       // carries the pages' own requests, which are not the command's to judge.
@@ -14612,11 +14638,13 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
     }
     notAForm(name, rest);
     const exit = await command(rest, watched);
+    sayOnly(rest.includes("--json") ? io.stderr : io.stdout);
     if (name !== "whoami") {
       await noticeVersions(io, seen);
     }
     return exit;
   } catch (error) {
+    sayOnly(io.stderr);
     if (error instanceof CliExit) {
       // A command that was not understood says what it takes, where the sentence did not.
       const forms =

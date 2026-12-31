@@ -30,6 +30,7 @@ import {
   ORIGIN,
   one,
   pageOf,
+  peopleOf,
   refusalOf,
   SIGNED_IN,
   UNBOUND,
@@ -873,6 +874,79 @@ describe("the console command", () => {
         calls.map((call) => call.key),
         args,
       ).not.toContain("GET /api/v1/projects");
+    }
+  });
+
+  it("names the only project there is wherever it changed something in it that nobody had named (ADR-0112)", async () => {
+    const SAID = "In web, the only project you may work in.\n";
+    const table = {
+      "GET /api/v1/projects": pageOf(PROJECT),
+      [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body: COMMENT },
+      [OPEN_RUNS]: pageOf(RUN),
+      [`POST ${IN}/runs/${RUN.id}/end`]: { body: { ...RUN, status: "finished" } },
+      [`PATCH ${IN}/runs/${RUN.id}`]: { body: { ...RUN, status: "finished" } },
+      [`GET ${IN}/tasks/${TASK.id}`]: MISSING,
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: pageOf(TASK),
+    };
+    const { cli } = fakeConsole(table);
+    const words = await cli("comment 7 Seen", { env: UNBOUND });
+    expect(words.out().endsWith(`\n${SAID}`)).toBe(true);
+    // A program reads the console's answer alone.
+    const json = await cli("comment 7 Seen --json", { env: UNBOUND });
+    expect(JSON.parse(json.out())).toMatchObject({ id: COMMENT.id });
+    expect(json.err()).toBe(SAID);
+    // Said as well where what came after the change was refused, and once.
+    const ended = await cli("finish", { env: UNBOUND, exit: EXIT.failed });
+    expect(ended.err().split(SAID)).toHaveLength(2);
+    // Nothing where the project was named, and nothing where nothing was changed.
+    for (const args of ["comment 7 Seen --project web", "tasks"]) {
+      const quiet = await cli(args, { env: UNBOUND });
+      expect(`${quiet.out()}${quiet.err()}`, args).not.toContain(SAID);
+    }
+    const named = await cli("comment 7 Seen");
+    expect(`${named.out()}${named.err()}`).not.toContain(SAID);
+    // A take there names the project in the lines that read its pack, which without it read the
+    // organization's.
+    const taken = await fakeConsole({
+      ...TAKE,
+      "GET /api/v1/projects": pageOf(PROJECT),
+    }).cli("take 7", { env: UNBOUND });
+    expect(taken.out()).toContain(
+      "\nBegin with the job's skill: console skill <path> --project web where the task names one, else the one for this kind of job, where console skills --kinds --project web says",
+    );
+    expect(taken.out()).toContain('\n  console report "<what you found or did>" --task 7\n');
+    expect(taken.out().endsWith(`\n${SAID}`)).toBe(true);
+  });
+
+  it("asks for the project where what is changed is how others work in it, the only one too (ADR-0112)", async () => {
+    const { refuses } = fakeConsole({
+      "GET /api/v1/projects": pageOf(PROJECT),
+      "GET /api/v1/me": { body: ME },
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
+    });
+    const SAY =
+      "Say which project, --project <key>: web. For every command in this folder: console use <key>.";
+    for (const args of [
+      "goal new Beta",
+      `goal edit ${GOAL.id} --title Beta`,
+      "member add bob",
+      "member role bob owner",
+      "member remove bob",
+      "doc write rules --title Rules --body Rest.",
+      "doc archive /rules/",
+      "doc restore rules.md",
+    ]) {
+      await refuses(args, new RegExp(`^${SAY.replaceAll(/[.]/g, "\\.")}\n$`), {
+        exit: EXIT.failed,
+        env: UNBOUND,
+      });
+    }
+    for (const args of ["rules write --body Rest.", "rules write none"]) {
+      await refuses(args, `${SAY} What the organization adds: --workspace.\n`, {
+        exit: EXIT.failed,
+        env: UNBOUND,
+      });
     }
   });
 

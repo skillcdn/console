@@ -23,6 +23,7 @@ console whoami --json: project
 console whoami --json: projectName
 console whoami --json: projectArchived
 console whoami --json: projectSource
+console whoami --json: onlyProject
 console whoami --json: command
 console whoami, its command --json: version
 console whoami, its command --json: install

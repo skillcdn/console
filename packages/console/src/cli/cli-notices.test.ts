@@ -471,16 +471,24 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     }
     expect(calls).toHaveLength(0);
     await refuses("task mute 99", "task.not_found: The task was not found.", { exit: EXIT.failed });
-    // In a directory that names no project, the command says so, with the line that lists them
-    // where the console does not say which there are.
-    await refuses(
-      "task follow 7",
-      "Say which project, --project <key>, one that console projects lists.",
-      {
-        exit: EXIT.failed,
-        env: UNBOUND,
-      },
-    );
+  });
+
+  it("says in its own words and code what kept it from asking which projects there are (ADR-0112)", async () => {
+    // A project named at the next try would be refused as this one is: that none was named is
+    // not what is in the way.
+    for (const [answer, said, exit] of [
+      [refusalOf(503, "http.unavailable", "Not now."), "http.unavailable: Not now.", EXIT.failed],
+      [
+        refusalOf(426, "client.outdated", "This command is too old."),
+        "client.outdated: This command is too old.",
+        EXIT.incompatible,
+      ],
+    ] as const) {
+      const { refuses } = fakeConsole({ "GET /api/v1/projects": answer });
+      for (const args of ["task follow 7", "goal new Beta"]) {
+        await refuses(args, said, { exit, env: UNBOUND });
+      }
+    }
   });
 
   it("says on a task that its notifications were turned on or off by hand, and nothing where they are as the settings have them", async () => {

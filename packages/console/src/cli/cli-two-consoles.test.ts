@@ -133,11 +133,6 @@ describe("a command at a console that is not the default, where two accounts are
     ])[] = [
       // Which project, where none is named.
       [
-        "console projects",
-        "tasks",
-        { "GET /api/v1/projects": refusalOf(500, "internal", "It went wrong.") },
-      ],
-      [
         "console project new <key>",
         "tasks",
         {

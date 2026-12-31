@@ -31,6 +31,8 @@ export interface AtHand {
   };
   /** What the working directory is bound to, its console as an origin. */
   directory?: DirectorySettings | undefined;
+  /** The only project the member may work in, where nothing named one and the command took it. */
+  only?: string | undefined;
   /** The logins kept on this machine. */
   credentials?: Credentials | undefined;
   /** The console the command turned out to go to, and the account there, once it knows. */
@@ -68,6 +70,29 @@ export function goingTo(
     at.going = { url, account, via };
   }
 }
+
+/** Says that the command works in the only project there is, which nothing had named (ADR-0112). */
+export function workingInOnly(key: string): void {
+  const at = hand.getStore();
+  if (at !== undefined) {
+    at.only = key;
+  }
+}
+
+/**
+ * The commands that do not take the only project there is: without its name they read the
+ * organization's, or refuse. A line about that project names it for them.
+ */
+const OF_A_NAMED_PROJECT: ReadonlySet<string> = new Set([
+  "skills",
+  "skill",
+  "rules",
+  "goal new",
+  "goal edit",
+  "member add",
+  "member role",
+  "member remove",
+]);
 
 /** The commands that ask nothing of a console: what they print holds wherever they are run. */
 export const OF_NO_CONSOLE: ReadonlySet<string> = new Set(["help", "version", "logins"]);
@@ -146,11 +171,12 @@ const says = (command: string, flag: string): boolean =>
  */
 export function flagsToRun(command: string): readonly string[] {
   const at = hand.getStore();
-  const name = command.split(" ")[1] ?? "";
+  const [, name = "", form = ""] = command.split(" ");
   if (at === undefined || OF_NO_CONSOLE.has(name)) {
     return [];
   }
-  const project = at.typed.project;
+  const wantsItsName = OF_A_NAMED_PROJECT.has(name) || OF_A_NAMED_PROJECT.has(`${name} ${form}`);
+  const project = at.typed.project ?? (wantsItsName ? at.only : undefined);
   const flags =
     project === undefined ||
     OF_NO_PROJECT.has(name) ||

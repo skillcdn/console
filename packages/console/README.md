@@ -103,7 +103,7 @@ console serve dist                                # a console of your own, built
 - **A person signs it in once per console:** `login` keeps the token with the console's address and the account in `$XDG_CONFIG_HOME/skillcdn-console/credentials.json` (`~/.config` when unset), and sends it only to the console that issued it.
   `CONSOLE_URL` and `CONSOLE_TOKEN` in the environment, together, stand in for a login, for a hook or a job.
   A token is never taken on the command line.
-- **A command on the board works in one project:** `--project <key>`, else `CONSOLE_PROJECT`, else what `console use <key>` wrote to `.skillcdn-console.json` in the working directory or one above it, else the only one you may work in.
+- **A command on the board works in one project:** `--project <key>`, else `CONSOLE_PROJECT`, else what `console use <key>` wrote to `.skillcdn-console.json` in the working directory or one above it, else the only one you may work in; what changes how others work in it, its rules, goals and members, asks for the name.
   That file holds the project and the console's address, never a token, and is committed in a private repository only.
   `console whoami` says which project it is and what named it.
 - **What an administrator or an owner does on the pages** the command does as well, as the person, with the same refusals ([ADR-0021](https://github.com/skillcdn/console/blob/main/docs/adr/sign-in.md)): `workspace`, `person`, `project`, `member`, `category` and `rules write`.
