@@ -1,3 +1,9 @@
 {
-  "from": "0.9.0"
+  "from": "0.9.0",
+  "releases": {
+    "0.9.0": {
+      "apps/console/migrations": "0120_own_notices.sql",
+      "apps/console/drizzle-control": "0008_still_since.sql"
+    }
+  }
 }
