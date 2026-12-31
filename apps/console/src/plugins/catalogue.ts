@@ -141,6 +141,7 @@ export class PluginCatalogue {
         ok: false,
         error: error instanceof Error ? error.message : String(error),
         problems: [],
+        why: "host",
       }),
     );
     this.read.set(plugin.key, reading);
@@ -186,11 +187,12 @@ export class PluginCatalogue {
         ok: false,
         error: "no plugin host could be started for it: as many as the process has were at work",
         problems: [],
+        why: "host",
       };
     }
     if (this.closed) {
       this.room.leave(lodger);
-      return { ok: false, error: "the process is shutting down", problems: [] };
+      return { ok: false, error: "the process is shutting down", problems: [], why: "host" };
     }
     const host = new PluginHost({
       entry: this.entry,
@@ -218,7 +220,10 @@ export async function openPluginCatalogue(
   const image = await readPluginImage(options.plugins.dir);
   const { plugins, failed } = image.discovery;
   for (const one of failed) {
-    options.logger.warn({ plugin: one.key, problems: one.problems }, "a plugin failed to read");
+    options.logger.warn(
+      { plugin: one.key, problems: one.problems.map(({ words }) => words) },
+      "a plugin failed to read",
+    );
   }
   options.logger.info(
     {

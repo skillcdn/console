@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { EVIL_PLUGIN_DIR, HELLO_PLUGIN_DIR, writePluginsDir } from "../testing/plugins.js";
-import { discoverPlugins } from "./discovery.js";
+import { discoverPlugins, type FailedPlugin } from "./discovery.js";
 
 const made: string[] = [];
 
@@ -62,6 +62,8 @@ afterEach(async () => {
   }
 });
 
+const wordsOf = (plugin: FailedPlugin) => plugin.problems.map(({ words }) => words);
+
 describe("discoverPlugins", () => {
   it("reads the plugins the image installed, from the fixtures", async () => {
     const root = await writePluginsDir(await scratch(), [
@@ -87,8 +89,14 @@ describe("discoverPlugins", () => {
     const found = await discoverPlugins(root);
     expect(found.plugins.map((plugin) => plugin.key)).toEqual(["good"]);
     const problems = Object.fromEntries(
-      found.failed.map((plugin) => [plugin.key, plugin.problems[0] ?? ""]),
+      found.failed.map((plugin) => [plugin.key, wordsOf(plugin)[0] ?? ""]),
     );
+    expect(found.failed.map((plugin) => plugin.problems[0]?.reason.why)).toEqual([
+      "package",
+      "not_installed",
+      "plugin_api",
+      "package",
+    ]);
     expect(Object.keys(problems)).toEqual(["broken", "missing", "old", "settings"]);
     expect(problems.broken).toMatch(/^console-plugin\.json could not be read: /);
     expect(problems.missing).toMatch(/^the package is not installed: /);
@@ -106,10 +114,15 @@ describe("discoverPlugins", () => {
     await fakePlugin(root, "any", manifestOf("any"));
     const found = await discoverPlugins(root, { consoleVersion: "0.4.4" });
     expect(found.plugins.map((plugin) => plugin.key)).toEqual(["fits", "any"]);
-    expect(found.failed.map((plugin) => `${plugin.key}: ${plugin.problems[0]}`)).toEqual([
-      "newer: the plugin is built for a console ^0.3.0; this console is 0.4.4",
-      "older: the plugin is built for a console >=0.4.5 <0.6; this console is 0.4.4",
+    expect(found.failed.map((plugin) => `${plugin.key}: ${wordsOf(plugin)[0]}`)).toEqual([
+      "newer: the plugin is built for a console ^0.3.0; this console is 0.4.4: it needs a version made for this console",
+      "older: the plugin is built for a console >=0.4.5 <0.6; this console is 0.4.4: it needs a version made for this console",
     ]);
+    expect(found.failed[0]?.problems[0]?.reason).toEqual({
+      why: "console",
+      range: "^0.3.0",
+      version: "0.4.4",
+    });
     // The default is the console's own version, which the fixtures are written for.
     expect((await discoverPlugins(root)).plugins.map((plugin) => plugin.key)).toContain("any");
   });
@@ -148,7 +161,7 @@ describe("discoverPlugins", () => {
     const found = await discoverPlugins(root);
     expect(found.plugins.map((plugin) => plugin.key)).toEqual(["inside"]);
     const problems = Object.fromEntries(
-      found.failed.map((plugin) => [plugin.key, plugin.problems.join("; ")]),
+      found.failed.map((plugin) => [plugin.key, wordsOf(plugin).join("; ")]),
     );
     expect(problems.climbs).toMatch(/^console-plugin\.json: web: /);
     expect(problems.linked).toBe("console-plugin.json: web leads out of the package");
@@ -163,10 +176,11 @@ describe("discoverPlugins", () => {
     await fakePlugin(root, "two", manifestOf("same"));
     const found = await discoverPlugins(root);
     expect(found.plugins).toEqual([]);
-    expect(found.failed.map((plugin) => `${plugin.packageName}: ${plugin.problems[0]}`)).toEqual([
+    expect(found.failed.map((plugin) => `${plugin.packageName}: ${wordsOf(plugin)[0]}`)).toEqual([
       "one: the key same is also the key of two",
       "two: the key same is also the key of one",
     ]);
+    expect(found.failed[0]?.problems[0]?.reason).toEqual({ why: "same_key", other: "two" });
   });
 
   it("orders a plugin after what it requires, and fails one whose requirement is missing or failed", async () => {
@@ -183,10 +197,15 @@ describe("discoverPlugins", () => {
     await fakePlugin(root, "loop-b", manifestOf("loop-b", { requires: { "loop-a": "*" } }));
     const found = await discoverPlugins(root);
     expect(found.plugins.map((plugin) => plugin.key)).toEqual(["crm", "leave", "finance"]);
-    expect(found.failed.map((plugin) => `${plugin.key}: ${plugin.problems[0]}`)).toEqual([
+    expect(found.failed.map((plugin) => `${plugin.key}: ${wordsOf(plugin)[0]}`)).toEqual([
       "loop-a: requires loop-a through a cycle",
       "loop-b: requires loop-a, which failed",
       "orphan: requires nothing, which is not installed",
+    ]);
+    expect(found.failed.map((plugin) => plugin.problems[0]?.reason)).toEqual([
+      { why: "package", detail: "requires loop-a through a cycle" },
+      { why: "requires_failed", other: "loop-a" },
+      { why: "requires_missing", other: "nothing" },
     ]);
   });
 

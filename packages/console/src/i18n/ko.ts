@@ -583,6 +583,37 @@ export const ko: Messages = {
       choose: "선택…",
       addOne: "추가…",
     },
+    reasons: {
+      console: (range, version) =>
+        `콘솔 ${range}에 맞춘 버전인데, 이 콘솔은 ${version}입니다. 이 콘솔의 버전에 맞는 새 버전이 필요합니다.`,
+      pluginApi:
+        "이 콘솔에서 실행할 수 없는 방식으로 만든 플러그인입니다. 이 콘솔의 버전에 맞는 새 버전이 필요합니다.",
+      package: "플러그인 패키지에 잘못된 곳이 있습니다. 플러그인을 만든 쪽에 알려 주세요.",
+      notInstalled:
+        "플러그인 패키지가 이 콘솔에 없습니다. 콘솔 운영자에게 다시 설치해 달라고 하세요.",
+      sameKey: (other) =>
+        `키가 같은 패키지(${other})가 또 있습니다. 콘솔 운영자에게 둘 중 하나만 남겨 달라고 하세요.`,
+      requiresMissing: (plugin) =>
+        `함께 필요한 플러그인 ${asSubject(plugin)} 설치되어 있지 않습니다. 콘솔 운영자에게 설치해 달라고 하세요.`,
+      requiresFailed: (plugin) =>
+        `함께 필요한 플러그인 ${asSubject(plugin)} 실행되지 않습니다. 그 플러그인의 문제를 먼저 해결하세요.`,
+      load: "시작하지 못했습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요.",
+      loadTime:
+        "제때 시작하지 못했습니다. 콘솔이 잠시 뒤 다시 시도합니다. 계속되면 플러그인을 만든 쪽에 알려 주세요.",
+      loadMemory:
+        "시작하면서 쓸 수 있는 메모리를 넘겼습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요.",
+      host: "지금은 시작할 수 없습니다. 콘솔이 잠시 뒤 다시 시도합니다.",
+      schema: "플러그인이 쓸 데이터베이스를 준비하지 못했습니다. 콘솔 운영자에게 알려 주세요.",
+      schemaWaits:
+        "플러그인이 쓸 데이터베이스를 준비하고 있습니다. 콘솔이 잠시 뒤 다시 시도합니다.",
+      consent: "새 버전에 권한이 더 필요합니다. 어떤 권한인지 확인하고 다시 활성화하세요.",
+      recordsBehind: (project) =>
+        `플러그인의 데이터가 아직 이 버전에 맞게 바뀌지 않았습니다. 콘솔 운영자에게 업데이트를 다시 실행해 달라고 하세요.${project === undefined ? "" : ` 이유는 프로젝트 ${project}의 멤버와 관리자가 볼 수 있습니다.`}`,
+      jobFailing: (job, since, project) =>
+        `예약 실행 ${asSubject(job)} ${since}부터 계속 실패하고 있습니다. ${project === undefined ? "이유는 플러그인 설정의 ‘일어난 일’에 있습니다." : `이유는 프로젝트 ${project}의 멤버와 관리자가 볼 수 있습니다.`}`,
+      own: (words) => `플러그인이 남긴 말: ${words}`,
+      detail: (words) => `자세한 내용: ${words}`,
+    },
     frameUnavailable: "지금은 표시할 수 없습니다.",
     capability: {
       files: { name: "파일", opens: "레코드에 파일을 붙입니다. 콘솔이 허용한 용량까지." },

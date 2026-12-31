@@ -201,6 +201,7 @@ import {
   waysOf,
 } from "./notices.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
+import { loadProblems, type PluginProblem, packageProblem, schemaProblem } from "./problems.js";
 import {
   type CallKind,
   type CallResult,
@@ -240,9 +241,9 @@ interface Entry {
   readonly manifest: PluginManifest | undefined;
   description: PluginDescription | undefined;
   /** Why the plugin cannot run, or not as it says: the package did not read, or its two halves differ. */
-  problems: string[];
+  problems: PluginProblem[];
   /** Why the module did not load, and when it is asked for again; nothing once it did. */
-  notLoaded?: { readonly said: readonly string[]; readonly againAt: number } | undefined;
+  notLoaded?: { readonly said: readonly PluginProblem[]; readonly againAt: number } | undefined;
   /** The attempt under way for a module that did not load, which all who ask meanwhile wait for. */
   loading?: Promise<void> | undefined;
   /** Whether the log says that the hooks and jobs of a module that did not load wait. */
@@ -251,7 +252,7 @@ interface Entry {
    * Why its schema is not what it must be, until provisioning goes through; `waits` where only
    * the migrations' lock was in the way, and the process tries again by itself.
    */
-  schemaProblem?: { readonly said: string; readonly waits: boolean } | undefined;
+  schemaProblem?: { readonly said: PluginProblem; readonly waits: boolean } | undefined;
 }
 
 /** Why a plugin that is not enabled answers nothing: one that waits for consent says so, for that is what mends it. */
@@ -329,11 +330,31 @@ const saidToAll = (notice: PluginNotice, install: PluginInstallRecord): ItemsFor
   notice.to === "named" ? new Map() : itemsOf(install.notices, notice.key);
 
 /** Everything the registry has to say against a plugin. */
-const problemsOf = (entry: Entry): string[] => [
+const problemsOf = (entry: Entry): PluginProblem[] => [
   ...entry.problems,
   ...(entry.notLoaded?.said ?? []),
   ...(entry.schemaProblem === undefined ? [] : [entry.schemaProblem.said]),
 ];
+
+const inWords = (problems: readonly PluginProblem[]): string =>
+  problems.map(({ words }) => words).join("; ");
+
+/** What is said of a plugin whose version here asks for more than was consented to: it runs again once an administrator consents. */
+function unconsented(
+  manifest: PluginManifest | undefined,
+  install: PluginInstallRecord | undefined,
+): PluginProblem[] {
+  const capabilities =
+    install?.state === "needs_consent" ? [...unconsentedOf(manifest, install)] : [];
+  return capabilities.length === 0
+    ? []
+    : [
+        {
+          words: `this version asks for more than was consented to (${capabilities.join(", ")}): an administrator enables it again, with consent`,
+          reason: { why: "consent", capabilities },
+        },
+      ];
+}
 
 /** Refuses what would run a plugin's code in a workspace that is suspended (ADR-0361). */
 export class PluginsSuspendedError extends Error {
@@ -666,7 +687,7 @@ function recordsBehind(
   manifest: PluginManifest | undefined,
   install: PluginInstallRecord | undefined,
   hidden?: string | undefined,
-): string[] {
+): PluginProblem[] {
   if (
     manifest === undefined ||
     install === undefined ||
@@ -677,9 +698,13 @@ function recordsBehind(
   }
   const behind = `its records are at data version ${install.dataVersion} and its code at ${manifest.dataVersion}: the upgrades did not run, or one failed; the migrate role runs them`;
   return [
-    hidden === undefined
-      ? `${behind}, and plugin.failed in the feed says why one failed`
-      : `${behind}, and why one failed is said in its board project ${hidden}, which you are not in; a member of it or an administrator reads plugin.failed among its events`,
+    {
+      words:
+        hidden === undefined
+          ? `${behind}, and plugin.failed in the feed says why one failed`
+          : `${behind}, and why one failed is said in its board project ${hidden}, which you are not in; a member of it or an administrator reads plugin.failed among its events`,
+      reason: { why: "records_behind", ...(hidden === undefined ? {} : { project: hidden }) },
+    },
   ];
 }
 
@@ -716,11 +741,20 @@ function jobsFailing(
  * project to a reader who may not, so that nobody is sent to an event they cannot read. The
  * reason itself is never said here: it is what the plugin's code said, about a project's work.
  */
-function saidOfFailing(row: PluginJobRecord, hidden: string | undefined): string {
+function saidOfFailing(row: PluginJobRecord, hidden: string | undefined): PluginProblem {
   const since = (row.failedSince ?? new Date(0)).toISOString().replace(/\.\d{3}Z$/, "Z");
-  return hidden === undefined
-    ? `the job ${row.name} has failed since ${since}: plugin.failed among its events says why`
-    : `the job ${row.name} has failed since ${since}: why is said in its board project ${hidden}, which you are not in; a member of it or an administrator reads plugin.failed among its events`;
+  return {
+    words:
+      hidden === undefined
+        ? `the job ${row.name} has failed since ${since}: plugin.failed among its events says why`
+        : `the job ${row.name} has failed since ${since}: why is said in its board project ${hidden}, which you are not in; a member of it or an administrator reads plugin.failed among its events`,
+    reason: {
+      why: "job_failing",
+      job: row.name,
+      since,
+      ...(hidden === undefined ? {} : { project: hidden }),
+    },
+  };
 }
 
 export class Plugins {
@@ -812,7 +846,10 @@ export class Plugins {
         problems: [...failed.problems],
       });
       if (this.options.told === undefined) {
-        logger.warn({ plugin: failed.key, problems: failed.problems }, "a plugin failed to read");
+        logger.warn(
+          { plugin: failed.key, problems: failed.problems.map(({ words }) => words) },
+          "a plugin failed to read",
+        );
       }
     }
     for (const plugin of discovery.plugins) {
@@ -827,7 +864,10 @@ export class Plugins {
       };
       this.entries.set(plugin.key, entry);
       if (host === undefined) {
-        entry.problems.push("the console has no plugin host");
+        entry.problems.push({
+          words: "the console has no plugin host",
+          reason: { why: "host" },
+        });
         continue;
       }
       await this.load(entry, plugin, host);
@@ -902,7 +942,9 @@ export class Plugins {
       entry.description = reply.description;
       if (reply.description.pluginApi !== manifest.pluginApi) {
         entry.problems.push(
-          `the server module was built against plugin API ${reply.description.pluginApi}; the manifest says ${manifest.pluginApi}`,
+          packageProblem(
+            `the server module was built against plugin API ${reply.description.pluginApi}; the manifest says ${manifest.pluginApi}`,
+          ),
         );
       }
       if (this.options.told === undefined) {
@@ -911,7 +953,7 @@ export class Plugins {
       return;
     }
     entry.notLoaded = {
-      said: [`the server module did not load: ${reply.error}`, ...reply.problems],
+      said: loadProblems(reply),
       againAt: Date.now() + (this.options.failedForMs ?? FAILED_FOR_MS),
     };
     if (this.options.told === undefined && !this.stopped) {
@@ -992,13 +1034,18 @@ export class Plugins {
       now: this.options.clock.now(),
     };
     const what = this.told.as(entry.key);
-    const problem = problemsOf(entry).join("; ");
+    const problems = problemsOf(entry);
+    const problem = inWords(problems);
     if (problem === "") {
       if (this.told.by.over(what)) {
         await recordPluginRecovery(this.options.database, said);
       }
     } else if (this.told.by.first(what, problem)) {
-      await recordPluginFailure(this.options.database, { ...said, problem });
+      await recordPluginFailure(this.options.database, {
+        ...said,
+        problem,
+        reasons: problems.map(({ reason }) => reason),
+      });
     }
   }
 
@@ -1043,10 +1090,7 @@ export class Plugins {
       );
     }
     // A refusal of the console's own says what to do; what the database said stays in the log.
-    const said =
-      error instanceof PluginRefusal
-        ? `the plugin's schema could not be provisioned: ${error.message}${waits ? ", which the console does by itself" : ""}`
-        : "the plugin's schema could not be provisioned";
+    const said = schemaProblem(error instanceof PluginRefusal ? error.message : undefined, waits);
     entry.schemaProblem = { said, waits };
   }
 
@@ -1464,6 +1508,12 @@ export class Plugins {
       !(await seesProject(this.options.database, workspace.id, install.boardProjectId, person))
         ? board.key
         : undefined;
+    const problems = [
+      ...problemsOf(entry),
+      ...unconsented(manifest, install),
+      ...recordsBehind(manifest, install, hidden),
+      ...failing.map((row) => saidOfFailing(row, hidden)),
+    ];
     return {
       key: entry.key,
       name: manifest?.name ?? { en: entry.key },
@@ -1472,11 +1522,8 @@ export class Plugins {
       version: entry.version,
       console: manifest?.console ?? null,
       state: this.stateOf(entry, install),
-      problems: [
-        ...problemsOf(entry),
-        ...recordsBehind(manifest, install, hidden),
-        ...failing.map((row) => saidOfFailing(row, hidden)),
-      ],
+      problems: problems.map(({ words }) => words),
+      reasons: problems.map(({ reason }) => reason),
       roles: held,
       declaredRoles: Object.entries(manifest?.roles ?? {}).map(([key, role]) => ({
         key,
@@ -1971,7 +2018,7 @@ export class Plugins {
     if (entry.manifest === undefined || entry.description === undefined) {
       throw new PluginRefusal(
         "plugin.unavailable",
-        `the plugin cannot run: ${problemsOf(entry).join("; ")}`,
+        `the plugin cannot run: ${inWords(problemsOf(entry))}`,
       );
     }
     return entry as Entry & { manifest: PluginManifest; description: PluginDescription };
@@ -2406,7 +2453,7 @@ export class Plugins {
     if (entry.manifest === undefined) {
       throw new PluginRefusal(
         "plugin.unavailable",
-        `the plugin cannot be configured: ${entry.problems.join("; ")}`,
+        `the plugin cannot be configured: ${inWords(entry.problems)}`,
       );
     }
     const workspace = await this.options.workspace();

@@ -748,6 +748,41 @@ describe("a plugin's settings page", () => {
     expect(badges(row({ problems: [] }))).toBe(1);
     expect(badges(row({ state: "failed", problems: ["the server did not start"] }))).toBe(1);
   });
+
+  it("says in the list and on its page why a plugin does not run, in the reader's words, and what it said as it said it", () => {
+    const failed = {
+      ...DETAIL,
+      state: "failed" as const,
+      problems: ["for programs", "for programs too"],
+      reasons: [
+        { why: "console", range: ">=0.8 <0.9", version: "0.9.0" },
+        { why: "load", said: "Error: <b>no such file</b>" },
+      ],
+    };
+    const list = drawnIn(
+      KOREAN,
+      <PluginSettingsList
+        plugins={[failed as RestPlugin]}
+        language="ko"
+        href={(one) => `/settings/plugins/${one.key}`}
+      />,
+    );
+    for (const html of [list, render(failed)]) {
+      expect(html).toContain(
+        "콘솔 &gt;=0.8 &lt;0.9에 맞춘 버전인데, 이 콘솔은 0.9.0입니다. 이 콘솔의 버전에 맞는 새 버전이 필요합니다.",
+      );
+      expect(html).toContain("플러그인이 남긴 말: Error: &lt;b&gt;no such file&lt;/b&gt;");
+      expect(html).not.toContain("for programs");
+    }
+    const waiting = render({
+      ...DETAIL,
+      state: "needs_consent",
+      problems: ["for programs"],
+      reasons: [{ why: "consent", capabilities: ["people:read"] }],
+    });
+    expect(waiting).toContain("실행할 수 없는 이유");
+    expect(waiting).toContain("새 버전에 권한이 더 필요합니다.");
+  });
 });
 
 describe("capabilityText", () => {

@@ -770,6 +770,7 @@ describe("what a plugin is called for by the console", () => {
     const afterTwo = await detail();
     expect(afterTwo.state).toBe("enabled");
     expect(afterTwo.problems).toEqual([problem]);
+    expect(afterTwo.reasons).toEqual([{ why: "job_failing", job: "broken", since }]);
     expect(afterTwo.jobs?.find((job) => job.name === "broken")).toMatchObject({
       lastRunAt: time.scheduler.toISOString(),
       lastOutcome: "failed",
@@ -793,6 +794,9 @@ describe("what a plugin is called for by the console", () => {
       ).toEqual([]);
       expect((await detail(member)).problems).toEqual([
         `the job broken has failed since ${since}: why is said in its board project ${BOARD}, which you are not in; a member of it or an administrator reads plugin.failed among its events`,
+      ]);
+      expect((await detail(member)).reasons).toEqual([
+        { why: "job_failing", job: "broken", since, project: BOARD },
       ]);
       expect((await detail()).problems).toEqual([problem]);
       // An upgrade that failed is told the same way: why is an event of that project too.

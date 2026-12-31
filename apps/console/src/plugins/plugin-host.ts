@@ -150,6 +150,7 @@ class PluginThread {
         ok: false,
         error: `the server module did not load within ${loadMs} ms`,
         problems: [],
+        why: "time",
       });
     }, loadMs);
     this.worker.on("message", (message: FromWorker) => {
@@ -189,6 +190,7 @@ class PluginThread {
           ok: false,
           error: `what the server module says of itself is over the ${FRAME_BYTES_AT_MOST} bytes a frame holds`,
           problems: [],
+          why: "definition",
         },
       });
     }
@@ -248,7 +250,13 @@ class PluginThread {
     if (this.state === "loaded") {
       leave(why, reason);
     } else {
-      this.described({ ok: false, error: reason, problems: [] });
+      const outgrown = why === "memory" || why === "bytes";
+      this.described({
+        ok: false,
+        error: reason,
+        problems: [],
+        why: outgrown ? "memory" : "ended",
+      });
     }
   }
 

@@ -102,6 +102,7 @@ import {
 } from "./limits.js";
 import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notifications.js";
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
+import { restPluginReasonSchema } from "./plugin/rest-schemas.js";
 import { isSecretHost } from "./secret-host.js";
 import { isSecretName } from "./secret-name.js";
 import { notRefused, takenText, takenTrimmed } from "./text.js";
@@ -4071,6 +4072,8 @@ export const restEventDataSchema = z.object({
   problem: z.optional(z.string()),
   /** For `plugin.failed` where the plugin was ended: why, and the job or the hook it was ended in, if one. */
   ended: z.optional(z.lazy(() => restPluginEndSchema)),
+  /** For `plugin.failed` where the plugin does not run: why, each by its reason. */
+  reasons: z.optional(z.array(restPluginReasonSchema)),
   during: z.optional(z.object({ kind: z.string(), name: z.string() })),
   /**
    * For `plugin.notified` (ADR-0337): the notice of the plugin the console told members of, its

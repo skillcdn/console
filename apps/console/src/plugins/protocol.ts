@@ -103,9 +103,23 @@ export type ToHost =
       readonly error?: WireError;
     };
 
+/**
+ * Why a module did not load, where it is not the module that says so: not in its time, it held more
+ * than it may, its thread ended, what it declares is not a plugin's definition, or the host could
+ * not be brought up for it. Left out, `error` is what the module's own code threw.
+ */
+export const LOAD_FAILURES = ["time", "memory", "ended", "definition", "host"] as const;
+
+export type LoadFailure = (typeof LOAD_FAILURES)[number];
+
 export type LoadReply =
   | { readonly ok: true; readonly description: PluginDescription }
-  | { readonly ok: false; readonly error: string; readonly problems: readonly string[] };
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly problems: readonly string[];
+      readonly why?: LoadFailure | undefined;
+    };
 
 /**
  * Why a plugin's thread is over, in the console's own words: it held more in its heap than it may,

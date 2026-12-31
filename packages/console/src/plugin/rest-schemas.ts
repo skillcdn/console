@@ -150,6 +150,42 @@ export const restPluginNoticeCloseInputSchema = z.object({
 });
 export type RestPluginNoticeCloseInput = z.infer<typeof restPluginNoticeCloseInputSchema>;
 
+/**
+ * Why a plugin does not run, or what is wrong in one that runs, as a page says it in its own
+ * language. Read as a word, so that a reason a newer console adds is read too:
+ * - `console`: this version takes the consoles of `range`, and this one is `version`;
+ * - `plugin_api`: it was written against a plugin API this console does not serve;
+ * - `package`: something in its package is wrong;
+ * - `not_installed`: its package is not there;
+ * - `same_key`: the package named `other` has its key as well;
+ * - `requires_missing`, `requires_failed`: `other`, a plugin it needs, is not installed, or failed;
+ * - `load`: its module did not load; `load_time`: not in time; `load_memory`: it held more than it may;
+ * - `host`: the console could not start it just now, and tries again by itself;
+ * - `schema`: its place in the database could not be made ready; `schema_waits`: it waits for another
+ *   run that does that, and the console tries again by itself;
+ * - `consent`: its new version asks for `capabilities` nobody consented to yet;
+ * - `records_behind`: its records were not brought to this version;
+ * - `job_failing`: its job `job` has failed run after run since `since`.
+ *
+ * Why the last two came to be is an event of the plugin's; `project` names the project whose
+ * members read it, for a reader who is none of them.
+ */
+export const restPluginReasonSchema = z.object({
+  why: z.string(),
+  range: z.optional(z.string()),
+  version: z.optional(z.string()),
+  other: z.optional(z.string()),
+  capabilities: z.optional(z.array(z.string())),
+  job: z.optional(z.string()),
+  since: z.optional(instant),
+  project: z.optional(z.string()),
+  /** What the plugin's own code said, as it said it. */
+  said: z.optional(z.string()),
+  /** What the console or its database has to say of it beyond the reason, in English. */
+  detail: z.optional(z.string()),
+});
+export type RestPluginReason = z.infer<typeof restPluginReasonSchema>;
+
 /** A plugin as a member may know of it: what it is, how it stands, and what the member may do with it. */
 export const restPluginSchema = z.object({
   key: z.string(),
@@ -165,8 +201,10 @@ export const restPluginSchema = z.object({
    */
   console: z.nullable(z.string()),
   state: z.enum(PLUGIN_STATES),
-  /** Why the plugin failed, or waits for consent; empty otherwise. */
+  /** Why the plugin does not run, or what is wrong in one that runs, in English; empty otherwise. */
   problems: z.array(z.string()),
+  /** The same in the same order, each by its reason; left out by a console of before them. */
+  reasons: z.optional(z.array(restPluginReasonSchema)),
   /** The asker's roles in the plugin; every role for an administrator. */
   roles: z.array(z.string()),
   /** The roles the plugin declares, by key, with their names. */

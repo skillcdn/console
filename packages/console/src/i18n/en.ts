@@ -652,6 +652,43 @@ export const en = {
       choose: "Choose…",
       addOne: "Add…",
     },
+    /**
+     * Why a plugin does not run, or what is wrong in one that runs, and what to do about it
+     * (`restPluginReasonSchema`).
+     */
+    reasons: {
+      console: (range: string, version: string) =>
+        `This version is for consoles ${range}, and this one is ${version}. It needs a new version made for this console.`,
+      pluginApi:
+        "This console cannot run a plugin made this way. It needs a new version made for this console.",
+      package: "Something is wrong in the plugin's package. Tell whoever makes the plugin.",
+      notInstalled:
+        "Its package is not on this console. Ask whoever runs the console to install it again.",
+      sameKey: (other: string) =>
+        `Another package, ${other}, has the same key. Ask whoever runs the console to keep one of the two.`,
+      requiresMissing: (plugin: string) =>
+        `It needs the plugin ${plugin}, which is not installed. Ask whoever runs the console to install it.`,
+      requiresFailed: (plugin: string) =>
+        `It needs the plugin ${plugin}, which cannot run. See to that one first.`,
+      load: "It could not start. If this goes on, tell whoever makes the plugin.",
+      loadTime:
+        "It did not start in time. The console tries again by itself; if this goes on, tell whoever makes the plugin.",
+      loadMemory:
+        "It held more memory than it may as it started. If this goes on, tell whoever makes the plugin.",
+      host: "It could not be started just now. The console tries again by itself.",
+      schema: "Its place in the database could not be made ready. Tell whoever runs the console.",
+      schemaWaits:
+        "Its place in the database is being made ready. The console tries again by itself.",
+      consent: "The new version asks for more. Look at what it asks, and enable it again.",
+      recordsBehind: (project: string | undefined) =>
+        `Its data was not brought to this version. Ask whoever runs the console to run the update again.${project === undefined ? "" : ` The members of the project ${project} and administrators can see why.`}`,
+      jobFailing: (job: string, since: string, project: string | undefined) =>
+        `Its job ${job} has failed since ${since}. ${project === undefined ? "“What happened” in the plugin's settings says why." : `The members of the project ${project} and administrators can see why.`}`,
+      /** What the plugin's own code said, as it said it. */
+      own: (words: string) => `The plugin said: ${words}`,
+      /** What the console found, in the words of its log. */
+      detail: (words: string) => `Details: ${words}`,
+    },
     /** What stands in for a frame the console has nothing to show in. */
     frameUnavailable: "This can't be shown right now.",
     /**

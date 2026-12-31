@@ -235,6 +235,10 @@ describe("a plugin that does not load", () => {
     const { items } = await readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
     const broken = items.find(({ key }) => key === "broken");
     expect(broken?.problems).toEqual([expect.stringContaining("it does not load")]);
+    // In its own words, which the pages mark as such, beside the reason they have words for.
+    expect(broken?.reasons).toEqual([
+      { why: "load", said: expect.stringContaining("it does not load") },
+    ]);
     expect(items.filter(({ problems }) => problems.length > 0).map(({ key }) => key)).toEqual([
       "broken",
     ]);
@@ -658,6 +662,10 @@ describe("a new version of a plugin that asks more than was consented to", () =>
 
   it("does nothing until an administrator consents, on a console that starts with it", async () => {
     expect(await states(admin)).toEqual([["grows", "needs_consent"]]);
+    const listed = await api.readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
+    expect(listed.items[0]?.reasons).toEqual([
+      { why: "consent", capabilities: more.filter((one) => !before.includes(one)) },
+    ]);
     expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
     expect(await byItself(plugins)).toEqual(still);
     expect(await told(api)).toEqual([false]);

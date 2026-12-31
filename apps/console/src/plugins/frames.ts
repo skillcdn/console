@@ -15,6 +15,7 @@ import type { FromHost } from "./protocol.js";
 import {
   ANSWER_BYTES_AT_MOST,
   CALL_BYTES_AT_MOST,
+  LOAD_FAILURES,
   MESSAGE_BYTES_AT_MOST,
   THREAD_ENDS,
 } from "./protocol.js";
@@ -281,7 +282,11 @@ const isLoadReply = (value: unknown): boolean =>
   isRecord(value) &&
   (value.ok === true
     ? isRecord(value.description)
-    : value.ok === false && isString(value.error) && Array.isArray(value.problems));
+    : value.ok === false &&
+      isString(value.error) &&
+      Array.isArray(value.problems) &&
+      value.problems.every(isString) &&
+      (value.why === undefined || LOAD_FAILURES.some((why) => why === value.why)));
 
 const isCallResult = (value: unknown): boolean =>
   isRecord(value) &&

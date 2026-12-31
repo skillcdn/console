@@ -621,6 +621,7 @@ entry ./api
 ./api restPluginOperationSchema
 ./api restPluginPageSchema
 ./api restPluginPurgeInputSchema
+./api restPluginReasonSchema
 ./api restPluginRecordPageSchema
 ./api restPluginRecordReadSchema
 ./api restPluginRecordSchema
@@ -1017,6 +1018,7 @@ entry ./api
 ./api type RestPluginOperation
 ./api type RestPluginPage
 ./api type RestPluginPurgeInput
+./api type RestPluginReason
 ./api type RestPluginRecord
 ./api type RestPluginRecordPage
 ./api type RestPluginRecordRead

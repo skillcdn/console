@@ -161,6 +161,7 @@ describe("the migrate role, with a plugin in the image", () => {
     const plugin = await listed();
     expect(plugin?.state).toBe("enabled");
     expect(plugin?.problems[0]).toContain("its records are at data version 2 and its code at 3");
+    expect(plugin?.reasons).toEqual([{ why: "records_behind" }]);
     expect((await h.plugins.invoke("ledger", "command", "all", {}, alice)).text).toBe("3");
   }, 120_000);
 

@@ -4,6 +4,7 @@ import type { Messages } from "../i18n/en.js";
 import { useWords } from "../i18n/index.js";
 import { type IconName, isIconName } from "../icons/index.js";
 import { PLUGIN_CAPABILITIES, type PluginCapability } from "../plugin/capabilities.js";
+import { wordsForPluginProblems } from "../plugin-reason.js";
 import { settingsHref } from "../router.js";
 import type {
   RestEvent,
@@ -133,13 +134,16 @@ const STATE_TONES: Readonly<
   orphaned: "warning",
 };
 
+const problemsOf = (plugin: RestPlugin, words: Messages, language: string) =>
+  wordsForPluginProblems(plugin, words, (instant) => formatInstant(instant, language));
+
 export interface PluginSettingsListProps {
   readonly plugins: readonly RestPlugin[];
   readonly language: string;
   readonly href: (plugin: RestPlugin) => string;
 }
 
-/** Every plugin in a row: its name, its key, its version, how it stands. */
+/** Every plugin in a row: its name, its key, its version, how it stands, and why one does not run or what is wrong in it. */
 export function PluginSettingsList(props: PluginSettingsListProps) {
   const words = useWords();
   const settings = words.plugins.settings;
@@ -159,6 +163,11 @@ export function PluginSettingsList(props: PluginSettingsListProps) {
               )}
             </span>
           </a>
+          {problemsOf(plugin, words, props.language).map(({ says, said }) => (
+            <span key={says} className="sc-task-row-project">
+              {[says, ...said].join(" ")}
+            </span>
+          ))}
           <span className="sc-task-row-meta">
             {/* A plugin that runs with something wrong in it, a job that keeps failing say (ADR-0128). */}
             {plugin.problems.length > 0 && plugin.state !== "failed" && (
@@ -1858,12 +1867,23 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
       {unread === detail && <Callout tone="danger">{settings.unread}</Callout>}
       {detail.problems.length > 0 && (
         <Callout
-          tone="danger"
-          title={detail.state === "failed" ? settings.problems : settings.problemsRunning}
+          tone={detail.state === "needs_consent" ? "warning" : "danger"}
+          title={
+            detail.state === "failed" || detail.state === "needs_consent"
+              ? settings.problems
+              : settings.problemsRunning
+          }
         >
           <ul className="sc-plugin-problems">
-            {detail.problems.map((problem) => (
-              <li key={problem}>{problem}</li>
+            {problemsOf(detail, words, language).map(({ says, said }) => (
+              <li key={says}>
+                {says}
+                {said.map((line) => (
+                  <p key={line} className="sc-note">
+                    {line}
+                  </p>
+                ))}
+              </li>
             ))}
           </ul>
         </Callout>

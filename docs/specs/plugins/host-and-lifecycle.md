@@ -35,6 +35,15 @@ A plugin whose records are behind its code, because the role did not run or a st
 It is said, though: `problems` on `GET /api/v1/plugins` names the data version of the records and of the code, to an administrator on the settings page and to whoever runs `console plugins`.
 `GET /readyz` is the console's; a plugin's state is on `GET /api/v1/plugins`.
 
+### Why a plugin does not run
+
+`problems` on `GET /api/v1/plugins` and on a plugin's own route says in English why a plugin does not run, or what is wrong in one that runs; the command prints it.
+`reasons` says the same in the same order, each by a word and what it names: `{ "why": "console", "range": ">=0.8 <0.9", "version": "0.9.0" }` for a version made for another console.
+The words are those of `restPluginReasonSchema`.
+The settings pages say each in the reader's language with what to do about it, in the list of the plugins and on the plugin's page, and a reason they have no words for as `problems` has it.
+What the plugin's own code said is in `said`, shown as it is and marked as the plugin's words; what the console or its database has to say beyond the reason is in `detail`, in English.
+The `plugin.failed` event of a plugin that does not run carries its `reasons`, five at most.
+
 ## The host
 
 - The `api` and `worker` roles each spawn a child process for each plugin from the console's own code (`dist/plugin-host.js`), as `node --permission --allow-fs-read=<PLUGINS_DIR>,<each plugin's directory>,<the host's own directory> --allow-worker dist/plugin-host.js`.

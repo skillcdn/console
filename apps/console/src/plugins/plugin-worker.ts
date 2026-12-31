@@ -433,7 +433,12 @@ async function main(): Promise<void> {
   if (typeof moduleApi.registerHooks !== "function") {
     post({
       t: "loaded",
-      reply: { ok: false, error: "the host needs Node.js 24 or newer", problems: [] },
+      reply: {
+        ok: false,
+        error: "the host needs Node.js 24 or newer",
+        problems: [],
+        why: "host",
+      },
     });
     return;
   }
@@ -448,6 +453,7 @@ async function main(): Promise<void> {
           ok: false,
           error: "the default export is not what definePlugin({...}) yields",
           problems: [],
+          why: "definition",
         },
       });
       return;
@@ -456,7 +462,12 @@ async function main(): Promise<void> {
   } catch (error) {
     const reply =
       error instanceof PluginDefinitionError
-        ? { ok: false as const, error: "the definition is invalid", problems: error.problems }
+        ? {
+            ok: false as const,
+            error: "the definition is invalid",
+            problems: error.problems,
+            why: "definition" as const,
+          }
         : {
             ok: false as const,
             error:

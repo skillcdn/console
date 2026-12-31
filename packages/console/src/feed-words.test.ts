@@ -280,6 +280,18 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
   ["plugin.failed", { problem: "no manifest" }, "the plugin leave failed: no manifest"],
   [
     "plugin.failed",
+    {
+      problem: "for programs",
+      reasons: [
+        { why: "console", range: "^0.8.0", version: "0.9.0" },
+        { why: "load", said: "Error: no" },
+      ],
+    },
+    "the plugin leave failed: This version is for consoles ^0.8.0, and this one is 0.9.0. It needs a new version made for this console. It could not start. If this goes on, tell whoever makes the plugin. The plugin said: Error: no",
+    "플러그인 leave가 실패했습니다: 콘솔 ^0.8.0에 맞춘 버전인데, 이 콘솔은 0.9.0입니다. 이 콘솔의 버전에 맞는 새 버전이 필요합니다. 시작하지 못했습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요. 플러그인이 남긴 말: Error: no",
+  ],
+  [
+    "plugin.failed",
     { problem: "for programs", ended: { why: "memory", memoryMb: 512 } },
     "the plugin leave was ended: it held more than the 512 MB of memory it may. If this goes on, tell whoever makes the plugin",
     "플러그인 leave가 종료되었습니다: 쓸 수 있는 메모리 512MB를 넘겼습니다. 계속되면 플러그인을 만든 쪽에 알려 주세요",

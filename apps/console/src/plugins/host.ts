@@ -620,6 +620,7 @@ class HostProcess {
         ok: false,
         error: "the plugin's host ended while the module loaded",
         problems: [],
+        why: "ended",
       });
     }
   }
@@ -723,7 +724,7 @@ class HostProcess {
 
   private async startOnce(): Promise<LoadReply> {
     if (this.stopping) {
-      return { ok: false, error: "the plugin's host was told to end", problems: [] };
+      return { ok: false, error: "the plugin's host was told to end", problems: [], why: "host" };
     }
     this.resting = false;
     let reply: LoadReply;
@@ -735,6 +736,7 @@ class HostProcess {
         ok: false,
         error: `the plugin's host could not be started: ${error instanceof Error ? error.message : String(error)}`,
         problems: [],
+        why: "host",
       };
     }
     if (!reply.ok) {
@@ -749,7 +751,12 @@ class HostProcess {
       const timer = setTimeout(
         () => {
           this.loading = undefined;
-          resolve({ ok: false, error: "the plugin's host did not answer the load", problems: [] });
+          resolve({
+            ok: false,
+            error: "the plugin's host did not answer the load",
+            problems: [],
+            why: "time",
+          });
         },
         (startMs ?? 0) + LOAD_REPLY_MS,
       );
@@ -757,7 +764,12 @@ class HostProcess {
       if (this.send({ t: "load", plugin: this.plugin, withinMs: startMs, strayMs }) === 0) {
         clearTimeout(timer);
         this.loading = undefined;
-        resolve({ ok: false, error: "the plugin's host is not there", problems: [] });
+        resolve({
+          ok: false,
+          error: "the plugin's host is not there",
+          problems: [],
+          why: "host",
+        });
       }
     });
   }

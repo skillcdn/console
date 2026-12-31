@@ -2,6 +2,7 @@ import {
   firstOf,
   type PluginCommandOutcome,
   type RestPluginEnd,
+  type RestPluginReason,
   withoutForbiddenCodePoints,
 } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
@@ -503,6 +504,8 @@ export async function anyPluginEnabled(database: Database): Promise<boolean> {
 
 /** How much of what went wrong with a plugin its event keeps. */
 const MAX_PLUGIN_PROBLEM_LENGTH = 500;
+/** And how many reasons of one that does not run. */
+const MAX_PLUGIN_REASONS = 5;
 
 /** A plugin failed in a way a person should see: the event says what went wrong. */
 export async function recordPluginFailure(
@@ -512,6 +515,8 @@ export async function recordPluginFailure(
     readonly key: string;
     readonly projectId?: string | undefined;
     readonly problem: string;
+    /** Why it does not run, where it does not. */
+    readonly reasons?: readonly RestPluginReason[] | undefined;
     /** Why it was ended and in which of its parts, where it was. */
     readonly ended?:
       | {
@@ -537,6 +542,9 @@ export async function recordPluginFailure(
           withoutForbiddenCodePoints(input.problem, "text"),
           MAX_PLUGIN_PROBLEM_LENGTH,
         ),
+        ...(input.reasons === undefined
+          ? {}
+          : { reasons: input.reasons.slice(0, MAX_PLUGIN_REASONS) }),
         ...input.ended,
       },
       now: input.now,

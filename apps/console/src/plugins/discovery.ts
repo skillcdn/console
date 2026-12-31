@@ -13,6 +13,7 @@ import {
 } from "@skillcdn/console/plugin";
 import * as z from "zod";
 import { APP_VERSION } from "../version.js";
+import { type PluginProblem, packageProblem } from "./problems.js";
 
 export interface InstalledPlugin {
   readonly key: string;
@@ -30,7 +31,7 @@ export interface FailedPlugin {
   readonly packageName: string;
   readonly version: string | undefined;
   readonly dir: string | undefined;
-  readonly problems: readonly string[];
+  readonly problems: readonly PluginProblem[];
 }
 
 export interface Discovery {
@@ -43,6 +44,11 @@ const packageSchema = z.object({
   name: z.string().min(1).max(214).optional(),
   version: z.string().min(1).max(100).optional(),
   dependencies: z.record(z.string(), z.string()).optional(),
+});
+
+const requiresFailed = (other: string): PluginProblem => ({
+  words: `requires ${other}, which failed`,
+  reason: { why: "requires_failed", other },
 });
 
 const PACKAGE_NAME = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
@@ -71,21 +77,23 @@ export async function readPluginPackage(
   dir: string,
   consoleVersion: string = APP_VERSION,
 ): Promise<InstalledPlugin | FailedPlugin> {
-  const problems: string[] = [];
+  const problems: PluginProblem[] = [];
   let version: string | undefined;
   try {
     const pkg = packageSchema.safeParse(await readJson(join(dir, "package.json")));
     if (!pkg.success) {
-      problems.push("package.json is not a package manifest");
+      problems.push(packageProblem("package.json is not a package manifest"));
     } else {
       version = pkg.data.version;
       if (version === undefined) {
-        problems.push("package.json names no version");
+        problems.push(packageProblem("package.json names no version"));
       }
     }
   } catch (error) {
     problems.push(
-      `package.json could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      packageProblem(
+        `package.json could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      ),
     );
   }
   let manifestValue: unknown;
@@ -93,13 +101,17 @@ export async function readPluginPackage(
     manifestValue = await readJson(join(dir, "console-plugin.json"));
   } catch (error) {
     problems.push(
-      `console-plugin.json could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      packageProblem(
+        `console-plugin.json could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      ),
     );
     return { key: packageName, packageName, version, dir, problems };
   }
   const parsed = parsePluginManifest(manifestValue);
   if (!parsed.ok) {
-    problems.push(...parsed.problems.map((problem) => `console-plugin.json: ${problem}`));
+    problems.push(
+      ...parsed.problems.map((problem) => packageProblem(`console-plugin.json: ${problem}`)),
+    );
     const key =
       typeof manifestValue === "object" &&
       manifestValue !== null &&
@@ -110,17 +122,19 @@ export async function readPluginPackage(
   }
   const manifest = parsed.manifest;
   if (!(PLUGIN_API_MAJORS as readonly number[]).includes(manifest.pluginApi)) {
-    problems.push(
-      `the plugin was written against plugin API ${manifest.pluginApi}; this console serves ${PLUGIN_API_MAJORS.join(", ")} (currently ${CURRENT_PLUGIN_API})`,
-    );
+    problems.push({
+      words: `the plugin was written against plugin API ${manifest.pluginApi}; this console serves ${PLUGIN_API_MAJORS.join(", ")} (currently ${CURRENT_PLUGIN_API}): it needs a version made for this console`,
+      reason: { why: "plugin_api" },
+    });
   }
   // The consoles the plugin declares it runs on, read where pluginApi is: a console outside the
   // range fails the plugin with the range and its own version, so that whoever installs reads
   // which of the two to move.
   if (manifest.console !== undefined && !satisfiesRange(consoleVersion, manifest.console)) {
-    problems.push(
-      `the plugin is built for a console ${manifest.console}; this console is ${consoleVersion}`,
-    );
+    problems.push({
+      words: `the plugin is built for a console ${manifest.console}; this console is ${consoleVersion}: it needs a version made for this console`,
+      reason: { why: "console", range: manifest.console, version: consoleVersion },
+    });
   }
   problems.push(...(await pathsLeavingPackage(dir, manifest)));
   if (problems.length > 0 || version === undefined) {
@@ -136,7 +150,10 @@ export async function readPluginPackage(
  * path out of the package would read whatever the console may read; the manifest's schema
  * refuses a step back, and this holds whatever reaches it.
  */
-async function pathsLeavingPackage(dir: string, manifest: PluginManifest): Promise<string[]> {
+async function pathsLeavingPackage(
+  dir: string,
+  manifest: PluginManifest,
+): Promise<PluginProblem[]> {
   const root = await realpath(dir);
   const within = (path: string): boolean => path.startsWith(`${root}${sep}`);
   const named: readonly (readonly [string, string | undefined])[] = [
@@ -153,7 +170,7 @@ async function pathsLeavingPackage(dir: string, manifest: PluginManifest): Promi
         ] as const,
     ),
   ];
-  const problems: string[] = [];
+  const problems: PluginProblem[] = [];
   for (const [field, path] of named) {
     if (path === undefined) {
       continue;
@@ -166,7 +183,7 @@ async function pathsLeavingPackage(dir: string, manifest: PluginManifest): Promi
       // Not there: what is missing is said where it is read, and leads nowhere meanwhile.
     }
     if (!within(lexical) || !within(real)) {
-      problems.push(`console-plugin.json: ${field} leads out of the package`);
+      problems.push(packageProblem(`console-plugin.json: ${field} leads out of the package`));
     }
   }
   return problems;
@@ -196,7 +213,10 @@ export async function discoverPlugins(
           version: undefined,
           dir: undefined,
           problems: [
-            `the package is not installed: ${error instanceof Error ? error.message : String(error)}`,
+            {
+              words: `the package is not installed: ${error instanceof Error ? error.message : String(error)}`,
+              reason: { why: "not_installed" },
+            },
           ],
         } satisfies FailedPlugin;
       }
@@ -216,13 +236,17 @@ export async function discoverPlugins(
   for (const [key, plugins] of byKey) {
     if (plugins.length > 1) {
       for (const plugin of plugins) {
+        const other = plugins
+          .filter((one) => one !== plugin)
+          .map((one) => one.packageName)
+          .join(", ");
         failed.push({
           ...plugin,
           problems: [
-            `the key ${key} is also the key of ${plugins
-              .filter((other) => other !== plugin)
-              .map((other) => other.packageName)
-              .join(", ")}`,
+            {
+              words: `the key ${key} is also the key of ${other}`,
+              reason: { why: "same_key", other },
+            },
           ],
         });
       }
@@ -237,7 +261,7 @@ export async function discoverPlugins(
   const placed = new Set<string>();
   const visiting = new Set<string>();
   const failedKeys = new Set(failed.map((plugin) => plugin.key));
-  const fail = (plugin: InstalledPlugin, problem: string) => {
+  const fail = (plugin: InstalledPlugin, problem: PluginProblem) => {
     available.delete(plugin.key);
     failedKeys.add(plugin.key);
     failed.push({ ...plugin, problems: [problem] });
@@ -247,7 +271,7 @@ export async function discoverPlugins(
       return true;
     }
     if (visiting.has(plugin.key)) {
-      fail(plugin, `requires ${plugin.key} through a cycle`);
+      fail(plugin, packageProblem(`requires ${plugin.key} through a cycle`));
       return false;
     }
     visiting.add(plugin.key);
@@ -257,15 +281,18 @@ export async function discoverPlugins(
         fail(
           plugin,
           failedKeys.has(required)
-            ? `requires ${required}, which failed`
-            : `requires ${required}, which is not installed`,
+            ? requiresFailed(required)
+            : {
+                words: `requires ${required}, which is not installed`,
+                reason: { why: "requires_missing", other: required },
+              },
         );
         visiting.delete(plugin.key);
         return false;
       }
       if (!place(found)) {
         if (available.has(plugin.key)) {
-          fail(plugin, `requires ${required}, which failed`);
+          fail(plugin, requiresFailed(required));
         }
         visiting.delete(plugin.key);
         return false;
