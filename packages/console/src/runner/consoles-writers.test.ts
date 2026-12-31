@@ -262,6 +262,13 @@ describe("who wrote, asked of the account's other consoles (ADR-0394)", () => {
     expect(old.at.asked).toHaveLength(1);
   });
 
+  it("asks nothing of one its host has too many of", async () => {
+    const a = consoleOf({ host: "a.example", knows: { [KIM]: person("kim") } });
+    const over = { ...a, one: { ...a.one, unasked: "not asked" } };
+    expect(await asking(consoleOf({ host: "home.example", told: [] }), [over]).line(KIM)).toBe("");
+    expect(a.at.asked).toEqual([]);
+  });
+
   it("asks nothing of a console the account turned off", async () => {
     const a = consoleOf({ host: "a.example:8443", knows: { [KIM]: person("kim") } });
     const { line } = asking(consoleOf({ host: "home.example", told: [] }), [a], ["a.example_8443"]);

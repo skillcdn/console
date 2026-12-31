@@ -7391,6 +7391,17 @@ const runner: Command = async (args, io) => {
     }
     return others ?? [];
   };
+  /** Those there are to ask: with a product that works away, those its command finds there, in the account's store. */
+  const consolesFor = (driver: string): OtherConsoles => {
+    if (!worksInCloud(driver)) {
+      return consoles;
+    }
+    return async () => {
+      const others = await consoles();
+      const kept = others.length === 0 ? [] : keptConsoles((await session.client.secrets()).items);
+      return others.filter(({ url }) => kept.some((one) => one.url === url));
+    };
+  };
   const installer = installerOf(io, host);
   const installs = installer === undefined ? undefined : oneInstall(installer);
   /** The machine as this runner says it with every heartbeat, and as it leaves the account by. */
@@ -7542,7 +7553,7 @@ const runner: Command = async (args, io) => {
           const source = modules.wakeSources.get(name);
           return source === undefined || source.run === undefined ? [] : [source];
         }),
-        consoles,
+        consoles: consolesFor(read.config.driver),
         fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
         socket: (url) => host.socket(url),
         // What a source keeps of what it brought the agent, ids and moments and never a word,

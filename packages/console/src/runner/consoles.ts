@@ -51,6 +51,8 @@ export interface OtherConsole {
   readonly since: string | undefined;
   /** Whether it is signed in there as the account itself (`login --self`), and not with a token. */
   readonly self?: boolean | undefined;
+  /** Why it is asked nothing, where the runner's host has a bound on how many are: said where the consoles stand. */
+  readonly unasked?: string | undefined;
   readonly client: Pick<
     ConsoleClient,
     "me" | "agent" | "signals" | "notifications" | "notificationSettings" | "writers"
@@ -226,6 +228,19 @@ function standsLine(said: readonly string[]): string {
     }
   }
   return `${said.length}`;
+}
+
+/** Those that are asked nothing since there are too many, as one of the consoles in that line: some by their host, and how many more. */
+function unaskedSaid(all: readonly OtherConsole[]): readonly string[] {
+  const over = all.filter((one) => one.unasked !== undefined);
+  const hosts = over.map((one) => new URL(one.url).host);
+  let shown = Math.min(hosts.length, 3);
+  while (shown > 0 && hosts.slice(0, shown).join(", ").length > MAX_RUNNER_LINE_LENGTH / 2) {
+    shown -= 1;
+  }
+  const more = hosts.length - shown;
+  const named = [...hosts.slice(0, shown), ...(more === 0 ? [] : [`+${more}`])];
+  return over.length === 0 ? [] : [`not asked (${over[0]?.unasked}): ${named.join(", ")}`];
 }
 
 /** Whether what is told under a kind only waits: a kind this package does not have may ask something. */
@@ -527,6 +542,9 @@ function passOf(
         said.push(standsAs(one, "off"));
         continue;
       }
+      if (one.unasked !== undefined) {
+        continue;
+      }
       const seen = seenOf(kept, name);
       if (seen === undefined && momentOf(`first:${name}`) === 0) {
         kept.set(`first:${name}`, `${now()}`);
@@ -562,7 +580,7 @@ function passOf(
         faults.push({ one, fault: looked });
       }
     }
-    host.stands(failing ? "waiting" : "connected", standsLine(said));
+    host.stands(failing ? "waiting" : "connected", standsLine([...unaskedSaid(all), ...said]));
 
     const fresh = found.filter((each) => each.fresh.length > 0);
     const kinds = fresh.flatMap((each) => each.fresh.map(({ kind }) => kind));

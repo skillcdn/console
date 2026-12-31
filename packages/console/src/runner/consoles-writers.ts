@@ -41,7 +41,9 @@ export function askingElsewhere(
   const resting = new Map<string, number>();
   return async (messenger, accounts, signal) => {
     const found = new Map<string, WriterElsewhere[]>();
-    const all = (await others().catch(() => [])).filter((one) => !off(consolePlace(one.url)));
+    const all = (await others().catch(() => [])).filter(
+      (one) => one.unasked === undefined && !off(consolePlace(one.url)),
+    );
     if (all.length === 0 || accounts.length === 0 || signal.aborted) {
       return found;
     }

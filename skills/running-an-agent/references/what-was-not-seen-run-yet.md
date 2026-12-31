@@ -93,7 +93,7 @@ Not seen:
 - Claude Code: a session begun by the console's link with its environment, its repository and its message all chosen; and its settings and the form in English.
 
 **A move between a machine and the cloud** ([ADR-0392](/docs/adr/runner-service.md)) was run in tests over a real database, both ways while messages came, with the package's own runner and stand-ins of the products.
-Not seen: one with a real product at either end, what an agent finds of its machine with `--check` in a desk it worked in for weeks, and the runner's service taken out and put back once the account has moved.
+Not seen: one with a real product at either end, an agent that gets ready by itself in a desk it worked in for weeks ([ADR-0412](/docs/adr/agent-accounts.md)), another console asked by the console's own runner, and the runner's service taken out and put back once the account has moved.
 
 ## Your browser, and a secret in it
 

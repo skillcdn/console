@@ -24,11 +24,15 @@ const HEARD_FOR_MS = 90_000;
 /** How long an account whose run failed is left before it is begun again. */
 const AGAIN_AFTER_MS = 60_000;
 
+/** Whether an account has to be there for what no signal says. */
+const listens = (row: Pick<HostedRow, "wake" | "elsewhere">): boolean =>
+  row.wake.length > 0 || row.elsewhere;
+
 /** What a look found, for whoever decides whether the workspace is looked after at all. */
 export interface HostedLook {
   /** How many accounts are to run at the console. */
   readonly accounts: number;
-  /** Whether one of them has to be there for what no signal says: it listens at a messenger. */
+  /** Whether one of them has to be there for what no signal says: it listens at a messenger, or is a member of another console. */
   readonly listens: boolean;
 }
 
@@ -36,8 +40,8 @@ export interface HostedAccounts {
   /**
    * Looks once at who is to run. `all` says whether an account is run with nothing waiting for
    * it, as every one is while its workspace is in use; else only one something waits for, or
-   * that listens at a messenger, or that is in the middle of something. Without `room` none is
-   * begun: the process looks after as many workspaces as it does.
+   * that listens at a messenger or at another console, or that is in the middle of something.
+   * Without `room` none is begun: the process looks after as many workspaces as it does.
    */
   look(how: { readonly all: boolean; readonly room: boolean }): Promise<HostedLook>;
   /** How many runners there are. */
@@ -159,7 +163,7 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
         all ||
         row.waiting ||
         row.unfinished ||
-        row.wake.length > 0 ||
+        listens(row) ||
         host.sends.busy({ workspace: place.key, personId: id });
       if (run !== undefined) {
         if (why !== undefined || !wanted) {
@@ -180,7 +184,7 @@ export function createHostedAccounts(options: HostedAccountsOptions): HostedAcco
         now: clock.now(),
       });
     }
-    return { accounts: rows.length, listens: rows.some((row) => row.wake.length > 0) };
+    return { accounts: rows.length, listens: rows.some(listens) };
   };
 
   return {

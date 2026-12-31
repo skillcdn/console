@@ -23,7 +23,7 @@ A runner whose product works away writes nothing for the product on its own mach
 | Starts the product with the permission mode and the browser `runner.json` names | Says neither: what runs unasked there, and a browser, are the environment's own |
 | Commits and pushes the desk when a session ends (`autosave`) | Asks git nothing: the agent commits and pushes where it works |
 | Tells the agent to keep its product current, of a newer command, of a command the console refuses as too old, of a `runner.json` that does not read, of the end of the product's sign-in there and a secret that carries no day, of a process that passed a day | Tells the agent none of it: each is about the runner's machine, where the agent can do nothing. The heartbeat and the runner's log say them to people as before |
-| Asks the other consoles its command is signed in at what they have for it | Asks none, whether it runs on a machine or at the console ([other-consoles.md](other-consoles.md)) |
+| Asks the other consoles its command is signed in at what they have for it | Asks those the account keeps a sign-in for in its secret store ([other-consoles.md](other-consoles.md#where-the-sign-ins-are-kept)) |
 | Writes what an update asks of an account to a file where it is long | Says it in the message whole |
 
 The jobs of `runner.json`, the look at the machine's load, what keeps the runner and the heartbeat's `machine` are the runner's own machine's and stay as they are.

@@ -8,6 +8,7 @@ The wake says which console, how many and of which kinds, and the command that r
 What that console tells a person nothing of by itself (`ready`, `commented`, `answered`) is named once, with the command that turns it on.
 The agent's page and `console agent <handle>` show each such console, as whom the account is signed in there and since when, and a sign-in it takes no more.
 `console agent listen consoles:<host> --off` has the runner ask one nothing.
+An account whose product works in the cloud keeps those sign-ins in its secret store, as `console.<host>`: `console login --url <address>` there puts one in, a move to the cloud brings them along, and the console's own runner asks with them as a runner on a machine does.
 
 Whoever writes at a messenger and is nobody the account's own console knows is asked of those consoles as well, each for the servers and workspaces it is told of: `(@kim at console.example.com, a member there, no supervisor of yours)`.
 A member there wakes the account at once, within the same bounds; whoever is none is gathered there as anybody outside.

@@ -223,7 +223,8 @@ src/
   hosting/       the agent accounts that run at the console (ADR-0380), for the runner role alone:
                  host.ts (what a process of the role is, one at work at a time), accounts.ts (who
                  of a workspace is to run, looked at every few seconds), account.ts (one account:
-                 the package's runner, given rows in the place of a desk), sends.ts (a call of a
+                 the package's runner, given rows in the place of a desk), consoles.ts (the other
+                 consoles it is a member of, by the sign-ins in its secret store), sends.ts (a call of a
                  product's command: a folder, a home and an environment of its own, ADR-0386),
                  places.ts (how many calls at once), products.ts (the products' commands,
                  fetched and held to their integrity, ADR-0388), sign-ins.ts (a product's sign-in as the
@@ -465,7 +466,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/hosting/` covers the accounts that run at the console ([ADR-0380](../../docs/adr/runner-service.md)): `accounts.int.test.ts` runs them with the package's runner over the console's own API, the product a stand-in:
   who runs, who waits and why, one conversation over the end of a process, a rest in a quiet workspace, and that of two processes one alone writes and hands on.
   `sends.test.ts` holds every call to its own account's sign-in, folder and environment, whatever goes on beside it and however it ends; `products.int.test.ts` what is fetched as a product's command and what is refused, from a registry of the test's own;
-  `host.int.test.ts` and `src/db/runner-lock.int.test.ts` one process at work at a time, whatever becomes of its lock; `places.test.ts` whose turn it is, and `fetch.test.ts` how a runner asks.
+  `host.int.test.ts` and `src/db/runner-lock.int.test.ts` one process at work at a time, whatever becomes of its lock; `places.test.ts` whose turn it is, and `fetch.test.ts` how a runner asks; `src/adapters/public-fetch.test.ts` where another console an account names is asked, and where not.
+  `src/agent-moves.int.test.ts` covers a move from the press to the first word there ([ADR-0412](../../docs/adr/agent-accounts.md)): who asks, what the account says of it, when the worker makes it, and what ends it.
   `sign-ins.int.test.ts` holds each account of two workspaces to its own product's sign-in, whatever fails between, a renewal that races another among it, and what is told of an end;
   `linking.int.test.ts` a sign-in at a product's page, from the link to the files, `sign-in-files.test.ts` one brought as a file, and `src/http/product-sign-ins.int.test.ts` who may link one and what is answered of it.
   `src/roles/runner.int.test.ts` runs the role as the image does, and `src/tenancy/runner.int.test.ts` over the workspaces of a deployment, each account answered by the API of its own.

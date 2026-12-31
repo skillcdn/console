@@ -357,6 +357,8 @@ const LOOK_EVERY_MS = 2000;
 export interface HeldSignIns extends SignIns {
   /** Whether a product's command waits for a person: their workspace is held until it does no more. */
   waits(): boolean;
+  /** What opens them, and whatever else the accounts of the workspace keep sealed. */
+  readonly secrets: Secrets;
   /** Ends what is being linked, and stops looking. */
   close(): Promise<void>;
 }
@@ -398,6 +400,7 @@ export function holdSignIns(options: {
   return {
     ...createSignIns({ database, secrets, instance, clock }),
     waits: () => linking.under() > 0,
+    secrets,
     async close() {
       clearInterval(timer);
       await linking.close();

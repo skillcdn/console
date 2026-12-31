@@ -2,9 +2,10 @@ import process from "node:process";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../config/config.js";
 import { drizzleOf } from "../db/client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { whileHeld } from "./host.js";
+import { createHostedHost, whileHeld } from "./host.js";
 
 // What a process of the runner role does with its lock (ADR-0380): it works while it has it and
 // at no other time, whatever becomes of the lock, of the start of its work and of the process
@@ -65,6 +66,21 @@ function process_(name: string, log: string[], fails = 0) {
     },
   };
 }
+
+describe("what every account at the console is run with", () => {
+  it("reaches no address of the console's own network where an account names one, with no word of a test", async () => {
+    const { elsewhere } = await createHostedHost(
+      loadConfig({ DATABASE_URL: testDatabase.connectionString }, () => {
+        throw new Error("no file is read");
+      }),
+      pino({ level: "silent" }),
+    );
+    for (const url of ["https://127.0.0.1:9/api/v1/me", "https://10.0.0.1/"]) {
+      await expect(elsewhere(url)).rejects.toThrow("the host is at no public address");
+    }
+    await expect(elsewhere("http://one.example/")).rejects.toThrow("none that is asked from here");
+  });
+});
 
 describe("a process of the role that runs accounts at the console", () => {
   it("works alone: the next begins once the one before has let go of everything", async () => {

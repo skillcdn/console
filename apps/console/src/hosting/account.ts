@@ -13,7 +13,7 @@ import {
   runnerStateOf,
   withLeftBehind,
 } from "@skillcdn/console/runner";
-import { hashToken, newToken } from "../auth/secrets.js";
+import { hashToken, newToken, type Secrets } from "../auth/secrets.js";
 import { COMMAND_SESSION_PREFIX } from "../auth/sessions.js";
 import type { Database } from "../db/client.js";
 import {
@@ -28,6 +28,7 @@ import {
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
+import { consolesOf } from "./consoles.js";
 import { noSooner } from "./fetch.js";
 import type { Room } from "./places.js";
 import { findUntil, type Products } from "./products.js";
@@ -56,6 +57,8 @@ export interface HostedHost {
   readonly linkRoom: Room;
   readonly modules: RunnerModules;
   readonly wakes: Pick<NonNullable<RunnerOptions["wakes"]>, "fetch" | "socket">;
+  /** What another console of an account's is asked with: public addresses alone. */
+  readonly elsewhere: FetchLike;
   readonly clock: Clock;
   readonly random: () => number;
   /** The runner's own durations, for a test to shorten. */
@@ -74,6 +77,8 @@ export interface HostedPlace {
   readonly fetch: FetchLike;
   /** The sign-ins of the workspace's accounts: opened for a call, and told what the product says of them. */
   readonly signIns: Pick<SignIns, "keeper" | "ends" | "out">;
+  /** Opens what the accounts keep of their own: here, their sign-ins at other consoles. */
+  readonly secrets: Secrets;
   readonly logger: Logger;
 }
 
@@ -256,6 +261,12 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
     const zone = me.workspace.timeZone ?? undefined;
     let state = stateFirst;
     const kept: Record<string, readonly (readonly [string, string])[]> = { ...keptFirst };
+    const consoles = consolesOf({
+      database,
+      secrets: place.secrets,
+      accountId: personId,
+      fetch: host.elsewhere,
+    });
     while (!stopping) {
       const read = await client.agentSettings("me");
       if (stopping) {
@@ -377,6 +388,7 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
         },
         wakes: {
           ...host.wakes,
+          consoles,
           sources: config.wake.flatMap((name) => {
             const source = host.modules.wakeSources.get(name);
             return source?.run === undefined ? [] : [source];

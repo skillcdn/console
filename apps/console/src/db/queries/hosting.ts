@@ -11,12 +11,14 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentHosted,
   agentRunners,
+  agentSecrets,
   agentSettings,
   people,
   runnerRole,
   sessions,
 } from "../schema.js";
 import { noteCame } from "./administering.js";
+import { isKeptSignIn } from "./agent-secrets.js";
 import { tellAgent } from "./changes.js";
 import { isErased, type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -34,6 +36,8 @@ export interface HostedRow {
   readonly cloud: AgentSettings["cloud"];
   /** The wake sources it listens to beside the console's own, which a runner at rest hears nothing of. */
   readonly wake: readonly string[];
+  /** Whether it keeps a sign-in at another console, which no signal here tells of either (ADR-0394). */
+  readonly elsewhere: boolean;
   /** Whether a signal waits that its runner did not take, and that no supervisor's stop holds back. */
   readonly waiting: boolean;
   /**
@@ -63,6 +67,7 @@ export async function hostedAccounts(database: Database): Promise<HostedRow[]> {
       waits: agentHosted.waits,
       restingAt: agentHosted.restingAt,
       leftAt: agentHosted.leftAt,
+      elsewhere: sql<boolean>`exists (select 1 from ${agentSecrets} where ${agentSecrets.personId} = ${people.id} and ${isKeptSignIn})`,
       unfinished: sql<boolean>`coalesce(${agentHosted.state} ?| array['limited', 'atWork', 'cut'] or jsonb_array_length(coalesce(${agentHosted.state} -> 'kept', '[]'::jsonb)) > 0, false) or coalesce(${agentHosted.behind} ? 'left', false)`,
     })
     .from(agentSettings)
@@ -84,6 +89,7 @@ export async function hostedAccounts(database: Database): Promise<HostedRow[]> {
       driver: settings.driver,
       cloud: settings.cloud,
       wake: settings.wake ?? [],
+      elsewhere: row.elsewhere,
       waiting:
         row.nextSignal !== null &&
         row.stopSignal === null &&

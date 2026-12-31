@@ -481,6 +481,23 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     expect(consoles.place?.("not a host")).toBeUndefined();
   });
 
+  it("asks nothing of those its host has too many of, and names them before the others", async () => {
+    const a = another(ALL_ON);
+    const b = another({ ...ALL_ON, url: "https://b.example" });
+    const over = ["b", "c", "d", "e"].map((name) => ({
+      ...b.one,
+      url: `https://${name}.example`,
+      unasked: "one is",
+    }));
+    const work = working(() => [a.one, ...over]);
+    b.at.items.push({ kind: "review", at: STARTED });
+    expect(await work.asks()).toEqual([]);
+    expect(b.at.asked).toBe(0);
+    expect(work.stands).toEqual([
+      "connected: not asked (one is): b.example, c.example, d.example, +1; a.example (mira, 2026-12-01)",
+    ]);
+  });
+
   it("says once which kinds that console tells a person nothing of by default, in the first wake from it or alone where nothing waits", async () => {
     const { one, at } = another({});
     const work = working(() => [one]);

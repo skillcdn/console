@@ -10,6 +10,7 @@ import {
   restAgentHostingSchema,
   restAgentMoveReadSchema,
   restAgentSchema,
+  restAgentSecretSchema,
   restAgentSettingsSchema,
   restHostingSchema,
   restRunnerHeartbeatSchema,
@@ -23,6 +24,7 @@ import { ownRunnerModules } from "@skillcdn/console/runner";
 import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createSecrets } from "../auth/secrets.js";
 import { drizzleOf } from "../db/client.js";
 import { hostedAccounts, sayRole, takeRunnerLeft } from "../db/queries/hosting.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
@@ -150,6 +152,7 @@ async function process_(
         throw new Error("no messenger here");
       },
     },
+    elsewhere: () => Promise.reject(new Error("no other console here")),
     clock: { now: () => new Date() },
     random: Math.random,
     timing: { heartbeatMs: 200, batchMs: 30, groupWindowMs: 30, reconnectMs: 50 },
@@ -167,6 +170,7 @@ async function process_(
         ends: () => Promise.resolve(),
         out: () => Promise.resolve(),
       },
+      secrets: createSecrets("a secret for tests, long enough to be one"),
       logger,
     },
     host,
@@ -1050,5 +1054,90 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
       expect(refused.status, JSON.stringify(wrong)).toBe(400);
       expect(await errorOf(refused)).toBe("request.invalid");
     }
+  });
+});
+
+describe("an account at the console that is a member of another one (ADR-0394)", () => {
+  const OTHER = "https://other.example:8443";
+  const NAME = "console.other.example_8443";
+  const TOKEN = "b".repeat(32);
+
+  it("is there while its workspace is quiet, and asks that console with its own sign-in and nothing of this one's", async () => {
+    const itself = await commandOf(await h.signIn("carol"));
+    const put = (name: string, body: unknown, ...of: readonly string[]) =>
+      h.request(agentPath("me", "secrets", name, ...of), {
+        method: "PUT",
+        headers: { ...bearer(itself), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const secret = (body: unknown, ...of: readonly string[]) => put(NAME, body, ...of);
+    signIns.link(accountOf("mira"));
+    await set("mira", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
+    const asked: { readonly url: string; readonly headers: Headers }[] = [];
+    const one = await process_({
+      elsewhere: async (url, init) => {
+        asked.push({ url, headers: new Headers(init?.headers) });
+        return new Response(JSON.stringify({ error: { code: "auth.required", message: "No." } }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      timing: {
+        heartbeatMs: 200,
+        batchMs: 30,
+        groupWindowMs: 30,
+        reconnectMs: 50,
+        consolesMs: 40,
+      },
+    });
+    // Once it was told what waited for it, nothing keeps it there.
+    await expect
+      .poll(async () => {
+        await one.accounts.look(QUIET);
+        return one.accounts.running();
+      }, within)
+      .toBe(0);
+    expect(await one.accounts.look(QUIET)).toEqual({ accounts: 1, listens: false });
+    // One a supervisor put there is no word of the account's.
+    await sendAs(
+      restAgentSecretSchema,
+      alice,
+      "PUT",
+      agentPath("mira", "secrets", "console.third.example"),
+      { value: TOKEN },
+    );
+    expect((await one.accounts.look(QUIET)).listens).toBe(false);
+    expect((await secret({ value: TOKEN })).status).toBe(200);
+    expect((await secret({ host: "other.example:8443" }, "host")).status).toBe(200);
+    expect(await one.accounts.look(QUIET)).toEqual({ accounts: 1, listens: true });
+    await expect.poll(() => asked.length, within).toBeGreaterThan(0);
+    for (const { url, headers } of asked) {
+      expect(url.startsWith(`${OTHER}/api/v1/`)).toBe(true);
+      expect(headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(headers.get("cookie")).toBeNull();
+    }
+    // What it cannot ask is said on its page and to its agent, by the console's name.
+    await expect
+      .poll(async () => JSON.stringify((await agentOf("mira")).runner?.sources), within)
+      .toContain("other.example:8443");
+
+    // Of many it was talked into, ten are asked, one at each host, those it signed in at first.
+    const more = ["other.example:9443", ...Array.from({ length: 12 }, (_, at) => `c${at}.example`)];
+    for (const host of more) {
+      const name = `console.${host.replace(":", "_")}`;
+      expect((await put(name, { value: TOKEN })).status).toBe(200);
+      expect((await put(name, { host }, "host")).status).toBe(200);
+    }
+    const hosts = () => new Set(asked.map(({ url }) => new URL(url).host));
+    await expect.poll(() => hosts().size, within).toBe(10);
+    asked.length = 0;
+    await expect.poll(() => hosts().size, within).toBe(10);
+    expect(hosts()).toEqual(new Set(["other.example:8443", ...more.slice(1, 10)]));
+    await expect
+      .poll(async () => JSON.stringify((await agentOf("mira")).runner?.sources), within)
+      .toContain(
+        "not asked (ten are, one at a host): other.example:9443, c9.example, c10.example, +1",
+      );
+    signIns.unlink(accountOf("mira"));
   });
 });

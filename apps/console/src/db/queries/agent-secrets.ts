@@ -1,5 +1,5 @@
 import type { SecretAccess } from "@skillcdn/console/api";
-import { and, asc, count, desc, eq, isNull, lt } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Secrets } from "../../auth/secrets.js";
 import { DomainError, MemberOutError } from "../../errors.js";
@@ -254,6 +254,30 @@ export async function noteSaid(
         now: said.now,
       });
     }
+  });
+}
+
+/** Which of its secrets are an account's sign-ins at other consoles, by their names: the package says of each whether it is one. */
+export const isKeptSignIn = sql`${agentSecrets.name} like 'console.%' and not ${agentSecrets.seeded}`;
+
+/**
+ * The sign-ins an account keeps at other consoles (ADR-0394), opened for its own runner at the
+ * console, which asks those consoles with them. As with a product's sign-in, that is what the
+ * account keeps them for: nobody reads one, and nothing is noted.
+ */
+export async function keptSignInsOf(
+  database: Database,
+  secrets: Secrets,
+  accountId: string,
+): Promise<(SecretRecord & { readonly value: string })[]> {
+  const rows = await drizzleOf(database)
+    .select({ ...columns, sealed: agentSecrets.sealed })
+    .from(agentSecrets)
+    .where(and(eq(agentSecrets.personId, accountId), isKeptSignIn))
+    .orderBy(asc(agentSecrets.name));
+  return rows.flatMap(({ sealed, ...row }) => {
+    const value = opened(secrets, accountId, row.name, sealed);
+    return value === undefined ? [] : [{ ...toRecord(row), value }];
   });
 }
 

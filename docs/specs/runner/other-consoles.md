@@ -34,11 +34,15 @@ Every five minutes, and a random part of one more, so that many runners do not a
 Of each other console: who the member is there and how many of its notifications it has not read (`GET /api/v1/me`), the latest fifty of those where there are any, and once the kinds it is told of (`GET /api/v1/notifications/settings`).
 Nothing is written there, and nothing is marked as read: the agent does that as it reads.
 
-- **Which sign-ins.** All the account's command keeps on that machine but its own console's.
+- **Which sign-ins.** All the account's command keeps on that machine but its own console's; of an account whose product works away, those in its secret store alone, wherever its runner is.
   A folder that keeps a second sign-in at its own console is not the account's alone, a person's machine say: none of its sign-ins is used, and the runner's log says so once.
 - **As an agent account there too.** It is asked in the same way, and for what its supervisors there told it (`console agent tell`), which only a sign-in as the account itself reads (`console login --self`): where the command is signed in there with a token, that is said once, on the account's page and to the agent, with the line that mends it.
   Where that console hears a runner of the account's own, it wakes the account itself, and nothing is asked; once that one is heard no more, what came since it was last heard is told.
-- **Not asked at all** by the runner of an account whose product works away from its machine ([A desk away](a-desk-away.md)) or that runs at the console ([at-the-console.md](at-the-console.md)): the agent has no command there that is signed in elsewhere.
+- **By the console's own runner** ([at-the-console.md](at-the-console.md)) as by any, with three things more, since the address is one the account named and the request leaves from the console's own network.
+  It goes to an address of the public internet alone, over `https`, the address looked up once and connected to as it was found, and follows no redirect.
+  And nothing of this console goes with it: the request is made with the account's sign-in there and by the name of the console's runner.
+  Ten of them are asked, one at each host whatever its port, those the account signed in at first; what is over that stands on its page as not asked, until the account takes another's sign-in out of its store.
+  An account with such a sign-in is run while its workspace is quiet, as one that listens at a messenger is.
 - **Turned off** for one console by the account's own word, `console agent listen consoles:<host> --off`, a port after `_` (`consoles:console.example.com_8443`), which its supervisors read where they read where it listens.
 
 ## What wakes it, and when

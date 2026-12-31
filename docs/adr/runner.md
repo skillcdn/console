@@ -100,10 +100,11 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 ## ADR-0394: A runner asks the other consoles its account is signed in at what they have for it
 
 An agent account is a member of other consoles as anybody is, most often as a person there, and its runner stays the one its own console has.
-That runner asks each of them, with the sign-in the account's own command keeps there, what waits for this member, and wakes the agent with words of its own; and it asks them who wrote at a messenger where the account's own console knows nobody for whoever did, each for the workspaces it is told of itself.
-There is nothing else between two consoles: no link, no credential, no scope, no kind of member and no request of one server to another.
+That runner asks each of them, with the sign-in the account's own command keeps, what waits for this member, and wakes the agent with words of its own; and it asks them who wrote at a messenger where the account's own console knows nobody for whoever did, each for the workspaces it is told of itself.
+There is nothing else between two consoles: no link, no credential, no scope, no kind of member.
 What such a console answers is untrusted.
 It costs turns within the bounds whoever is outside has (ADR-0354), and names no supervisor.
+Where its product works away they stand in its secret store, by its own word alone, and the console's own runner asks with them, at public `https` addresses alone.
 Each console says who is a member of its own, and that one knows a writer not says nothing against another that does; the less wins only where one word would have to stand for two.
 Whom the account's own console knows has no bound, as before.
 `POST /agents/me/writers` therefore answers any member, of whom they may see and of no supervision.

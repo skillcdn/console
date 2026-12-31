@@ -615,7 +615,7 @@ export interface RunnerOptions {
   readonly wakes?:
     | {
         readonly sources: readonly WakeSource[];
-        /** The other consoles the account is signed in at on this machine (ADR-0394); left out, none is asked. */
+        /** The other consoles the account is signed in at where its agent runs the command (ADR-0394); left out, none is asked. */
         readonly consoles?: OtherConsoles | undefined;
         readonly fetch: WakeHost["fetch"];
         readonly socket: WakeHost["socket"];
@@ -5886,9 +5886,9 @@ export function createRunner(options: RunnerOptions): Runner {
     [...outsideRaised].some((one) =>
       one.number === undefined ? one.key === signal.key : one.number === signal.number,
     );
-  /** Who wrote, of the account's other consoles (ADR-0394): none is asked where the product works away. */
+  /** Who wrote, of the account's other consoles (ADR-0394). */
   const elsewhere = askingElsewhere(
-    async () => (away ? [] : ((await options.wakes?.consoles?.()) ?? [])),
+    async () => (await options.wakes?.consoles?.()) ?? [],
     options.now,
     (place) => listensOf(consolesOf).some((word) => word.off && word.conversation === place),
   );
@@ -6517,9 +6517,8 @@ export function createRunner(options: RunnerOptions): Runner {
       for (const source of options.wakes?.sources ?? []) {
         keep(source);
       }
-      // What the account's other consoles have for it (ADR-0394): asked where the agent runs the
-      // command that reads it, on this machine, and shown once there is a console to ask.
-      if (options.wakes?.consoles !== undefined && !away) {
+      // What the account's other consoles have for it (ADR-0394): shown once there is one to ask.
+      if (options.wakes?.consoles !== undefined) {
         const { consoles } = options.wakes;
         keep(
           consolesSource(consoles, {

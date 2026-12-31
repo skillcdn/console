@@ -268,6 +268,7 @@ export async function startWorkspacesRunner(
             origin: own.auth.publicUrl,
             fetch: fetchOf(row.id),
             signIns,
+            secrets: signIns.secrets,
             logger: logger.child({ slug: row.slug }),
           },
           host,

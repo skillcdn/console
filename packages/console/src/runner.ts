@@ -22,6 +22,9 @@ export {
   runnerConfigOf,
   runnerConfigSchema,
 } from "./runner/config.js";
+// The other consoles an account is a member of (ADR-0394), for a host that keeps its sign-ins there itself.
+export { answeredWithin, type OtherConsole, type OtherConsoles } from "./runner/consoles.js";
+export { type KeptConsole, keptConsoleName, keptConsoles } from "./runner/consoles-kept.js";
 export {
   awayDeskFiles,
   DESK_FOLDER,

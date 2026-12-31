@@ -261,4 +261,14 @@ describe("the sign-ins an account's store has of other consoles, on the machine 
     // every reading is a line of the account's record.
     expect(reads.filter((url) => url === B)).toHaveLength(2);
   });
+
+  it("are asked of those the store has alone, where the product works away and finds no other there", async () => {
+    const { asked } = await runs({
+      settings: { driver: "codex-cloud", cloud: { environment: "env_1" } },
+      logins: [login(A, "a".repeat(32), when(-60)), login(B, "b".repeat(32), when(-60))],
+      store: { [B]: { token: "b".repeat(32), setAt: when(-60) } },
+      minutes: 15,
+    });
+    expect(new Set(asked.map(({ origin }) => origin))).toEqual(new Set([B]));
+  });
 });

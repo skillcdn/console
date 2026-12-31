@@ -128,6 +128,7 @@ export async function startRunner(
     origin: auth.publicUrl,
     fetch: inProcessFetch(async (request) => unit.fetch(request)),
     signIns,
+    secrets: signIns.secrets,
     logger,
   };
   const accounts = createHostedAccounts({ place, host, signedIn: signIns.linked });

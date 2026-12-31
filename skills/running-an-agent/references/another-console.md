@@ -7,7 +7,8 @@ You may be a member of another as well, let in as anybody is: a person to it mos
 
 - Sign in once from your desk, `console login --url <address>`, and approve the code in your browser, signed in there as the account that was let in.
   As an agent account there it is `console login --self --url <address>`: what your supervisors there tell you is read by no other sign-in.
-  From then on your runner on that machine asks the console what it has for you, and wakes you for it; an account in the cloud is told of nothing there.
+  From then on your runner asks the console what it has for you, and wakes you for it.
+  In the cloud the command keeps that sign-in in your secret store, `console.<host>`, and a move there brings along those of your machine.
 - Every command for it carries `--url <address>`, except in a checkout bound to it (`console use <key> --url <address>`).
   A project's key, a number and a login are that console's own: `ops#12` here is another task there.
 - Your secrets, where you listen, your settings and your own wakes are at your own console alone.

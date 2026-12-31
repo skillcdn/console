@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getCACertificates } from "node:tls";
 import { createSpawn, openWakeSocket, ownRunnerModules } from "@skillcdn/console/runner";
+import { publicFetch } from "../adapters/public-fetch.js";
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config } from "../config/config.js";
 import { type RunnerLockOptions, takeRunnerLock } from "../db/runner-lock.js";
@@ -83,6 +84,7 @@ export async function createHostedHost(
       fetch: messengerFetch(),
       socket: messengerSocket(openWakeSocket),
     },
+    elsewhere: overrides.elsewhere ?? publicFetch(),
     clock,
     random: overrides.random ?? (() => randomInt(2 ** 32) / 2 ** 32),
     timing: overrides.timing,
