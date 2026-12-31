@@ -157,6 +157,7 @@ export const REFUSALS = {
   "agent.settings_changed": 409,
   "agent.settings_too_large": 413,
   "agent.no_hosting": 409,
+  "agent.no_move": 404,
   "agent.sign_in_not_begun": 409,
   "agent.sign_in_not_linked": 404,
   "agent.sign_in_unread": 400,

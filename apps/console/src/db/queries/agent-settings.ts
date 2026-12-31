@@ -12,6 +12,7 @@ import { eq, inArray } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSettings } from "../schema.js";
+import { noteMoved } from "./agent-moves.js";
 import { type Actor, recordEvent } from "./events.js";
 import { notErased, type PersonRecord } from "./people.js";
 import { whereAnswerersMove } from "./who-answers.js";
@@ -130,6 +131,11 @@ export async function beginSettings(
     .onConflictDoNothing();
 }
 
+/** An account's settings as they are, and as they stay until the transaction ends: whatever changes them waits for it. */
+export async function settingsHeld(tx: Transaction, personId: string): Promise<SettingsRecord> {
+  return toRecord(await locked(tx, personId));
+}
+
 /** The account's row, made when there was none, and held for the change that follows. */
 async function locked(tx: Transaction, personId: string): Promise<Row> {
   await notErased(tx, personId);
@@ -150,6 +156,7 @@ async function write(
   input: {
     readonly account: PersonRecord;
     readonly actor: Actor;
+    readonly asAsked?: boolean | undefined;
     readonly before: Row;
     readonly next: { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] };
     readonly moved: boolean;
@@ -172,6 +179,11 @@ async function write(
     })
     .where(eq(agentSettings.personId, account.id))
     .returning();
+  const runsAt = (settings: AgentSettings) => (settings.runs === "hosted" ? "cloud" : "machine");
+  if (runsAt(next.settings) !== runsAt(before.settings)) {
+    const by = input.asAsked === true ? undefined : input.actor;
+    await noteMoved(tx, account, by, runsAt(next.settings), now);
+  }
   if (next.keys.length > 0) {
     await recordEvent(tx, {
       workspaceId: account.workspaceId,
@@ -194,13 +206,15 @@ async function write(
  * its default, the rest as they are, also what this release does not read. Whoever read them
  * first says the revision they read, and is refused where they were changed since; and what of
  * them they did not read themselves, which stays too. A change that changes nothing counts as
- * none.
+ * none. `asAsked` is said of a move the console makes for `actor`, who asked for it before: it is
+ * made where that is so still once nobody else changes the settings.
  */
 export async function changeSettings(
   database: Database,
   input: {
     readonly account: PersonRecord;
     readonly actor: Actor;
+    readonly asAsked?: ((tx: Transaction) => Promise<boolean>) | undefined;
     readonly change: RestAgentSettingsInput["settings"];
     readonly revision?: number | undefined;
     readonly notRead?: readonly string[] | undefined;
@@ -209,12 +223,16 @@ export async function changeSettings(
 ): Promise<SettingsRecord> {
   const work = async (tx: Transaction): Promise<SettingsRecord> => {
     const before = await locked(tx, input.account.id);
-    if (input.revision !== undefined && input.revision !== before.revision) {
+    if (
+      (input.revision !== undefined && input.revision !== before.revision) ||
+      (input.asAsked !== undefined && !(await input.asAsked(tx)))
+    ) {
       throw new SettingsChangedError();
     }
     return write(tx, {
       account: input.account,
       actor: input.actor,
+      asAsked: input.asAsked !== undefined,
       before,
       next: changedSettings(documentOf(before), input.change, input.notRead),
       moved: false,

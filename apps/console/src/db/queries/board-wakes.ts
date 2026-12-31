@@ -28,6 +28,7 @@ import {
   taskWorkers,
   workspaces,
 } from "../schema.js";
+import { moveAskerOf } from "./agent-moves.js";
 import { calledInWords } from "./agent-runners.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
@@ -1131,6 +1132,46 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
 }
 
 /**
+ * Whoever asked an account to move is told where it needs a hand, where it is ready and its place
+ * is not, and that it moved (ADR-0392): they pressed once and went on with something else.
+ */
+async function moveTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const { login, personId, detail, name } = event.data;
+  if (login === undefined || personId === undefined) {
+    return [];
+  }
+  const about = calledInWords({ id: personId, login, handle: event.data.handle });
+  const there = name === "machine" ? "a machine" : "its product's cloud";
+  const how = `console agent move ${about.as}`;
+  const said = new Map([
+    ["help", `needs a hand before it moves to ${there}. What with: ${how}`],
+    [
+      "place",
+      `is ready to move to ${there}, and something it needs there is missing. What: ${how}`,
+    ],
+    ["moved", `works ${name === "machine" ? "on" : "in"} ${there} now.`],
+  ]).get(detail ?? "");
+  const asker = said === undefined ? undefined : await moveAskerOf(database, personId);
+  if (said === undefined || asker === undefined) {
+    return [];
+  }
+  const concerned = new Concerned();
+  concerned.add([asker], "agent");
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids()),
+    concerned,
+    new Map(),
+    {
+      key: `move:${about.as}`,
+      words: () => `The agent account @${about.as} ${said}`,
+      waits: (kind) => notificationWaits(kind, { asksNothing: detail === "moved" }),
+      about,
+    },
+  );
+}
+
+/**
  * What the bounds of a workspace are called where the console tells of one in its own words, and
  * what makes room again where one is full.
  */
@@ -1381,6 +1422,8 @@ export async function boardTellingsOf(
       return agentTellings(database, event);
     case "agent.sign_in_ending":
       return signInTellings(database, event);
+    case "agent.move_changed":
+      return moveTellings(database, event);
     case "workspace.directory_changed":
       return directoryTellings(database, event);
     case "workspace.bound_near":

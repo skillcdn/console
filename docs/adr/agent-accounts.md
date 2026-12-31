@@ -136,3 +136,21 @@ Neither the template nor the skill says what the agent answers when asked what i
 Why: an agent account works as a member like any other, a label of what the member is makes every exchange about that, and where its agents are named as such is the organization's to say; the template is read at the start of every session, so a sentence there earns its place by changing what a session does.
 Rejected: a sentence that the agent never says it is a person kept as a safeguard, which repeats the product's default, costs context in every session and guards nothing the rules cannot.
 Spec: [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [your-first-task.md](../../skills/running-an-agent/references/your-first-task.md), "The agent: setting yourself up".
+
+## ADR-0412: An account asked to move gets ready by itself, and the console moves it once it is
+
+A supervisor presses once, on the page or by the command.
+The console wakes the account, whose agent brings along what is on its machine alone: it pushes, puts secrets into its store and writes down what should last, by a command that looks and says what is left.
+What it cannot do it asks for in one list, on the page and as a notification to whoever asked.
+Once it said that it is ready and what it needs where it goes is there, the console changes the settings (ADR-0392), and tells it there first what it brought and what stays.
+Where it worked on after it was ready, in the rest of that turn too, since its place there may be days in coming, it is asked to look once more before it goes.
+What was not looked at stays by name, as what was left does: no work is lost unsaid.
+What it said that it brought, and what stays, belongs to the move until its first word where it works then was read: a later word of its own takes the place only of what it names again, and no asking, no hand lent and no calling off takes it away.
+That word is owed until its runner there begins, whatever is asked meanwhile; asked back by then, it goes as it stands.
+A supervisor may move it at once, or call it off; one that asked and supervises the account no more has not asked.
+The last move is kept, a row an account, with the account's own lines; nothing in them is a value of its store.
+Why: what a move loses is on the machine, where the account's agent is and its supervisor is not.
+A list of what stays behind left a person to carry it, or to have it lost, one thing after another.
+Rejected: a guide for whoever moves it, which is the agent's work in a person's hands; the console copying files of the desk, which are the repository's to carry; a move that waits for the account whatever comes, whose machine may be the one that broke;
+a decision for each thing it needs, ten questions where one list does; its first word written as it moves, which the runner it leaves, at its last turn still, would take.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Moving between a machine and the cloud"; [rest/agent-runner.md](../specs/rest/agent-runner.md).

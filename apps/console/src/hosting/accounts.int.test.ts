@@ -8,6 +8,7 @@ import {
   type HostedDriver,
   REST_ROUTES,
   restAgentHostingSchema,
+  restAgentMoveReadSchema,
   restAgentSchema,
   restAgentSettingsSchema,
   restHostingSchema,
@@ -1007,6 +1008,28 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
     expect(times("Answered before it was left.")).toBe(0);
     await set("remy", { runs: "machine", driver: "codex" });
     await expect.poll(async () => (await left()).held, within).toBe(false);
+  });
+
+  it("begins with the word that it moved, ahead of what waited for it as it was moved at once (ADR-0412)", async () => {
+    await back();
+    await beat(await latest());
+    const asked = { to: "cloud", driver: "codex-cloud" };
+    await sendAs(restAgentMoveReadSchema, alice, "PUT", agentPath("remy", "move"), asked);
+    await silent();
+    await tell("remy", "Finish the fix you began this morning.");
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(() => times("Finish the fix you began this morning."), within).toBe(1);
+    const turn = threadsOf("remy")
+      .flat()
+      .find((said) => said.includes("Finish the fix you began"));
+    expect(turn).toMatch(
+      /You work in your product's cloud now\.\nYou were moved before you said that you are ready: what was not pushed is on your machine\.\n\n[^\n]+\nFinish the fix you began this morning\.$/,
+    );
+    expect(turn).not.toContain("--prepare");
+    await expect.poll(delivered, within).toBe(await latest());
+    expect(times("You work in your product's cloud now.")).toBe(1);
   });
 
   it("is left and taken by the account's own command alone, by what reads as one", async () => {

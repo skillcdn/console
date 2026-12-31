@@ -737,6 +737,7 @@ export const EVENT_KINDS = [
   "person.updated",
   "agent.state_changed",
   "agent.sign_in_ending",
+  "agent.move_changed",
   "team.created",
   "team.renamed",
   "team.removed",

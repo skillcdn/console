@@ -27,6 +27,7 @@ import {
   agentHosted,
   agentInvitations,
   agentListens,
+  agentMoves,
   agentProductLinks,
   agentProductSignIns,
   agentReports,
@@ -263,6 +264,8 @@ const GOES = [
   "public.agent_listens.person_id",
   "public.agent_writers.person_id",
   "public.agent_settings.person_id",
+  "public.agent_moves.person_id",
+  "public.agent_moves.asked_by_id",
   "public.agent_hosted.person_id",
   "public.agent_product_sign_ins.person_id",
   "public.agent_product_sign_ins.linked_by_id",
@@ -546,6 +549,14 @@ describe("a person erased", () => {
       await db()
         .insert(agentProductLinks)
         .values(linking(nellId, zephId, now));
+      // A move of the account they asked for.
+      await db().insert(agentMoves).values({
+        personId: nellId,
+        to: "cloud",
+        driver: "claude-cloud",
+        askedById: zephId,
+        askedAt: now,
+      });
       // And the account signed in by them at an environment of its product.
       await db()
         .insert(sessions)
@@ -941,6 +952,17 @@ describe("an agent account erased", () => {
         .onConflictDoUpdate({
           target: agentSettings.personId,
           set: { settings: { driver: "codex" } },
+        });
+      await db()
+        .insert(agentMoves)
+        .values({
+          personId: quillId,
+          to: "cloud",
+          driver: "codex-cloud",
+          askedById: aliceId,
+          askedAt: now,
+          brought: [`The notes of ${QUILL.secret}`],
+          saidAt: now,
         });
       await db()
         .insert(agentHosted)

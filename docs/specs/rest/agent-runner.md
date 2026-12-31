@@ -215,7 +215,22 @@ A change is `person.updated` in the workspace's feed, by whoever made it and thr
 `runs: "hosted"` said of an account that did not run there is refused with `agent.no_hosting` (`409`) where the deployment runs no account itself.
 
 `GET /api/v1/agents/<handle>/hosting` answers the same askers how the account stands at the console ([runner/at-the-console.md](../runner/at-the-console.md)):
-`{ "up", "hosted", "waits", "restingAt" }`, whether the deployment runs accounts itself now, whether this one is to run there, why it does not (`driver`, `machine`, `sign_in`, `place`, `volume`, `network`, `platform`, `changed`, `room`, `start`, or `null`), and since when it rests.
+`{ "up", "hosted", "waits", "restingAt", "queuedAt" }`, whether the deployment runs accounts itself now, whether this one is to run there, why it does not (`driver`, `machine`, `sign_in`, `place`, `volume`, `network`, `platform`,
+`changed`, `room`, `start`, or `null`), since when it rests, and since when a message of it waits for its turn, once that is longer than three seconds and until its call begins ([ADR-0380](../../adr/runner-service.md)).
+
+`GET /api/v1/agents/<handle>/move` answers the same askers the last move between a machine and the cloud that was asked of the account ([runner/at-the-console.md](../runner/at-the-console.md#moving-between-a-machine-and-the-cloud), [ADR-0412](../../adr/agent-accounts.md)), and so does every change of it:
+`{ "move" }`, `null` where none is, else `{ "to", "driver", "askedBy", "askedAt", "stands", "saidAt", "brought", "stays", "needs", "waits", "movedAt" }`.
+`stands` is `preparing`, `help`, `ready` or `moved`, and `preparing` with a `saidAt` is of one that was ready then, worked on, and looks again before it goes; `brought`, `stays` and `needs` are lines in the account's own words; and `waits` is what is not there yet of what it needs where it goes, of `hosting`, `sign_in`, `place`, `login` and `machine`.
+
+- `PUT` of it with `{ "to": "cloud" | "machine", "driver"? }`, by whoever supervises the account (`auth.forbidden` otherwise, the account itself among them), with a session or a token: the account is woken to get ready.
+  One that is ready to go there stays so and is woken by nothing, and one that is to look again is woken to it once more; another `driver` named for the same place is taken, and nothing else changes.
+  The move is in the name of whoever asked last, and `brought` and `stays` stand.
+  A product that works on a machine alone, and the place the account runs at already, are `request.invalid`; the cloud where the deployment runs no account itself is `agent.no_hosting` (`409`).
+- `DELETE` of it, by the same, calls off one that is not made, and the account is told so with what it had brought; where none is it changes nothing.
+- `PUT /api/v1/agents/me/move/prepared` with `{ "brought", "stays", "needs" }`, on the command signed in as the account (`agent.own_command` otherwise): how it stands, whole, 500 characters a line and twenty lines of each at the most; of `brought` and `stays` four more, for what the command adds by itself.
+  With nothing needed it is ready.
+  Where nobody asks it to move now, or it did not begin yet where it works now, it is `agent.no_move` (`404`).
+
 `GET /api/v1/agents/<handle>/product-sign-ins` answers the same askers which sign-ins of its products are linked for the account, and never one ([runner/at-the-console.md](../runner/at-the-console.md#the-sign-in-of-its-product)): `{ "changes", "items", "linking" }`, of each `{ "driver", "form", "standing", "linkedBy", "linkedAt", "endsAt" }` with `standing` one of `good`, `out` and `left`.
 `changes` is whether the reader may change them as below, on this very request.
 `linking` is the one that was begun, or `null`: `{ "driver", "state", "startedBy", "yours", "endsAt", "link", "code", "takesCode", "problem" }`, where `yours` is `false`, and `link` and `code` are `null`, for whoever did not begin it and for a token or a command of whoever did, and `problem` is one of [the reasons](../runner/at-the-console.md#linking-one) it came to nothing.

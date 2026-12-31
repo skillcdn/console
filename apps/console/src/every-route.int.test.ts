@@ -66,6 +66,7 @@ const BY_A_RUNNER = [
   `POST ${REST_ROUTES.agents}/me/writers: 400 request.invalid`,
   `POST ${REST_ROUTES.agents}/me/settings/moved: 403 agent.own_command`,
   `PUT ${REST_ROUTES.agents}/me/runner/left: 403 agent.own_command`,
+  `PUT ${REST_ROUTES.agents}/me/move/prepared: 403 agent.own_command`,
   `POST ${REST_ROUTES.agents}/me/sessions: 403 agent.own_command`,
   `POST ${REST_ROUTES.agents}/me/sessions/:id/events: 403 agent.own_command`,
   `POST ${REST_ROUTES.agents}/me/sessions/:id/files: 403 agent.own_command`,

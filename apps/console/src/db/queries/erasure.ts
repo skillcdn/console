@@ -33,6 +33,7 @@ import {
   agentHosted,
   agentInvitations,
   agentListens,
+  agentMoves,
   agentProductLinks,
   agentProductSignIns,
   agentReports,
@@ -261,6 +262,16 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
     })
     .where(sql`${costs} ? ${personId}::text`);
   await tx.delete(agentHosted).where(eq(agentHosted.personId, personId));
+  // A move goes with whoever asked for it, as with the account it is of; but one that is made,
+  // until the account was told where it works now what it brought and where that lies.
+  await tx
+    .delete(agentMoves)
+    .where(
+      or(
+        eq(agentMoves.personId, personId),
+        and(eq(agentMoves.askedById, personId), isNull(agentMoves.owes)),
+      ),
+    );
   // The sign-ins its product works with, and of a person those they linked for an account: a
   // sign-in of theirs is used for nobody once they are gone.
   await tx

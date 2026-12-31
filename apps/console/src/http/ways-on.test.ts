@@ -10,8 +10,8 @@ import { REFUSALS } from "../refusals.js";
 const PLAIN = `
 internal not_found
 agent.environment_not_found agent.exists agent.handle_taken agent.has_login
-agent.invalid_manager agent.login_taken agent.no_hosting agent.own_command agent.setting_own
-agent.setting_supervised agent.settings_too_large agent.sign_in_not_begun
+agent.invalid_manager agent.login_taken agent.no_hosting agent.no_move agent.own_command
+agent.setting_own agent.setting_supervised agent.settings_too_large agent.sign_in_not_begun
 agent.sign_in_not_linked agent.sign_in_unread agent.stopped agent.too_many_accounts
 agent.too_many_environments agent.too_many_reports agent.unknown_host
 auth.another_person auth.forbidden_origin auth.session_required

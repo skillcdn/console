@@ -157,6 +157,16 @@ function sentenceOf(event: RestEvent, words: Messages): string {
         ? feed.event.agentSignInEnded(agent)
         : feed.event.agentSignInEnding(agent, data.until?.slice(0, 10));
     }
+    case "agent.move_changed": {
+      // The account says itself how it stands with it; whoever asked names it (ADR-0392).
+      const own = event.actor !== null && event.actor.login === data.login;
+      const agent = own ? undefined : data.handle === undefined ? login : `@${data.handle}`;
+      return feed.event.agentMove(
+        data.detail,
+        agent,
+        data.name === "machine" ? "machine" : "cloud",
+      );
+    }
     case "team.created":
       return feed.event.teamCreated(data.team ?? feed.aTeam);
     case "team.renamed":

@@ -144,6 +144,7 @@ export const HELD: Readonly<
   "db/queries/agent-invitations.ts: makeInvitation agentInvitations": { asked: "invitation" },
   "db/queries/agent-listens.ts: sayListens agentListens": { asked: "listens" },
   "db/queries/agent-listens.ts: sayListens agentWriters": { asked: "listens" },
+  "db/queries/agent-moves.ts: askMove agentMoves": { asked: "move asked" },
   "db/queries/agent-reports.ts: keepReport agentReports": { asked: "report" },
   "db/queries/agent-runners.ts: lockedRunner agentRunners": { asked: "message" },
   "db/queries/agent-runners.ts: writeSignal agentSignals": { asked: "message" },

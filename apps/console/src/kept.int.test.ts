@@ -173,6 +173,7 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_listens": { rows: [ELSEWHERE] },
   "public.agent_writers": { rows: [ELSEWHERE, OUTSIDE_IDS] },
   "public.agent_settings": { rows: [SETUP] },
+  "public.agent_moves": { rows: [SETUP] },
   // Of one that runs at the console: what its runner keeps between two runs, a messenger's ids
   // among it, and the machine it ran on before.
   "public.agent_hosted": { rows: [HOSTED, MACHINE, OUTSIDE_IDS] },
@@ -535,12 +536,28 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [SETUP]: ["settings"],
     [BARE]: ["person_id", "revision", "moved_at", "updated_at"],
   },
+  "public.agent_moves": {
+    [SETUP]: [
+      "to",
+      "driver",
+      "asked_by_id",
+      "asked_at",
+      "brought",
+      "stays",
+      "needs",
+      "said_at",
+      "again_at",
+      "moved_at",
+      "owes",
+    ],
+    [BARE]: ["person_id", "told"],
+  },
   "public.agent_hosted": {
     // By the messenger's id, who wrote lately, among what a wake source keeps.
     [HOSTED]: ["state", "kept", "waits"],
     // The machine it ran on, with what its runner there had kept until this console took it.
     [MACHINE]: ["behind"],
-    [BARE]: ["person_id", "held_by", "resting_at", "left_at", "updated_at"],
+    [BARE]: ["person_id", "held_by", "resting_at", "queued_at", "left_at", "updated_at"],
   },
   "public.agent_product_sign_ins": {
     [ITS_SIGN_INS]: ["driver", "sealed", "form", "linked_by_id", "linked_at", "ends_at", "out_at"],

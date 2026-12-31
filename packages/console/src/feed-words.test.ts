@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { describeEvent } from "./feed-words.js";
 import { KOREAN } from "./i18n/index.js";
 import type { RestEvent } from "./schemas.js";
-import { agentAccount, anEvent } from "./testing/fixtures.js";
+import { ALICE, agentAccount, anEvent } from "./testing/fixtures.js";
 import { AGENT_STATE_REASONS, EVENT_KINDS, type EventKind } from "./vocabulary.js";
 
 type Data = RestEvent["data"];
@@ -74,6 +74,11 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     "agent.sign_in_ending",
     { login: "acme-mira", handle: "mira", detail: "product" },
     "says the sign-in of @mira to its product ends soon",
+  ],
+  [
+    "agent.move_changed",
+    { login: "acme-mira", handle: "mira", detail: "asked", name: "cloud" },
+    "asked @mira to move to its product's cloud",
   ],
   ["team.created", { team: "Design" }, "made the team Design"],
   ["team.renamed", { name: "Design", team: "Brand" }, "renamed the team Design to Brand"],
@@ -518,5 +523,23 @@ describe("what an event says of an agent account (ADR-0084, ADR-0085)", () => {
     expect(says(ending(null))).toBe("says the sign-in of @mira to its product ends on 2026-12-27");
     expect(says(ending(mira, {}))).toBe("says its sign-in to its product ends soon");
     expect(saysInKorean(ending(mira))).toBe("제품 로그인이 2026-12-27에 끝난다고 알렸습니다");
+  });
+
+  it("says what became of a move somebody asked an account for (ADR-0392)", () => {
+    const its = { ...account, personId: mira.id };
+    const move = (actor: RestEvent["actor"], detail: string, name = "cloud") =>
+      ({ kind: "agent.move_changed", actor, data: { ...its, detail, name } }) as const;
+    expect(says(move(mira, "help"))).toBe("needs a hand before it moves to its product's cloud");
+    expect(says(move(mira, "place", "machine"))).toBe(
+      "is ready to move to a machine, and something it needs there is missing",
+    );
+    expect(says(move(null, "moved"))).toBe("moved @mira to its product's cloud");
+    expect(says(move(ALICE, "called_off"))).toBe(
+      "called off the move of @mira to its product's cloud",
+    );
+    expect(saysInKorean(move(null, "moved"))).toBe("@mira 계정을 클라우드로 옮겼습니다");
+    expect(saysInKorean(move(ALICE, "asked", "machine"))).toBe(
+      "@mira 계정을 머신으로 옮기도록 요청했습니다",
+    );
   });
 });

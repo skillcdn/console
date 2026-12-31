@@ -160,7 +160,7 @@ A machine not heard of for ninety seconds is not waited for: the console's own b
 Until a machine's runner asked for what the console's own left, nothing it says is taken but a wake, by its key: one that slept through a move would stop the other and leave an older state over its own, and a messenger may have handed the message to it alone.
 Another `cloud.session` than the settings named before is gone to once: a reset does not go back to it.
 Where the settings name no place at the product, the account waits until somebody names one.
-`console agent move --check` says what is needed and what stays behind; what is on a machine the account's own command looks at, at its desk.
+What is on the machine alone the account brings along before, by itself (ADR-0412).
 Why: two runners that each went by their own file would hand over twice what one had done, or never what one had put by; and what is lost in a move is lost because nobody was told of it.
-Rejected: the last signal's number alone; a runner that carries its conversation along, which no product takes; a move that waits for a word of the machine it leaves, which may be the one that broke; files of the desk copied to the console, which are the repository's to carry.
+Rejected: the last signal's number alone; a runner that carries its conversation along, which no product takes; a change that waits for a word of the machine it leaves, which may be the one that broke; files of the desk copied to the console, which are the repository's to carry.
 Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Moving between a machine and the cloud"; [cli/agent-accounts.md](../specs/cli/agent-accounts.md).

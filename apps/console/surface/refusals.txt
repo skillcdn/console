@@ -13,6 +13,7 @@ agent.login_is_member 409
 agent.login_taken 409
 agent.no_hosting 409
 agent.no_login 409
+agent.no_move 404
 agent.not_found 404
 agent.own_command 403
 agent.setting_own 403

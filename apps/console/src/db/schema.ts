@@ -1,5 +1,7 @@
 import {
+  AGENT_MOVES,
   AGENT_STATES,
+  type AgentMoveTo,
   type AgentSettings,
   ARTIFACT_KINDS,
   CATEGORY_COLORS,
@@ -1144,6 +1146,8 @@ export const agentHosted = pgTable("agent_hosted", {
     .default({}),
   waits: text(),
   restingAt: instant(),
+  /** Since when a call of its product waits for its turn among everybody's (ADR-0380), once that takes more than a moment; null while none does. */
+  queuedAt: instant(),
   /** When the runner of a machine left what stands here to the console's own (ADR-0392), and let the account go. */
   leftAt: instant(),
   /**
@@ -1157,6 +1161,61 @@ export const agentHosted = pgTable("agent_hosted", {
   }>(),
   updatedAt: updatedAt(),
 });
+
+/**
+ * What an account that moved was not told yet: that it works at `to` now, and what it left where
+ * its runner last began (`from`): when it had said there that it is ready, and what it had asked
+ * a hand for. The two are one place where it was moved back before it began elsewhere.
+ */
+export interface OwedOfMove {
+  readonly to: AgentMoveTo;
+  readonly from: AgentMoveTo;
+  readonly saidAt: string | null;
+  readonly needs: readonly string[];
+}
+
+/**
+ * A move a supervisor asked an account to prepare and to make (ADR-0392): the last one, a row an
+ * account. The account says how it stands with it in lines of its own (`brought`, `stays`,
+ * `needs`), at `said_at`; where it worked on after it was ready it is asked to look once more
+ * before it goes, at `again_at`, until it says so; the settings say when it is made, at
+ * `moved_at`, by whichever way they were changed.
+ *
+ * From then until its runner there begins, `owes` is what its first word there says beside those
+ * lines, whatever is asked meanwhile; from when that is written, `told` is the number of its
+ * signal, and until that was read, what it said it brought and what stays stands. So one called
+ * off before it was made stays where it has such lines, as one that goes nowhere (`to`), with
+ * the word that names them as `told`. The row goes with whoever asked for it, nobody else having
+ * pressed, but where it owes a first word.
+ */
+export const agentMoves = pgTable(
+  "agent_moves",
+  {
+    personId: uuid()
+      .primaryKey()
+      .references(() => people.id, { onDelete: "cascade" }),
+    to: text({ enum: AGENT_MOVES }),
+    driver: text().notNull(),
+    askedById: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    askedAt: instant().notNull(),
+    brought: jsonb().$type<readonly string[]>().notNull().default([]),
+    stays: jsonb().$type<readonly string[]>().notNull().default([]),
+    needs: jsonb().$type<readonly string[]>().notNull().default([]),
+    saidAt: instant(),
+    againAt: instant(),
+    movedAt: instant(),
+    told: integer(),
+    owes: jsonb().$type<OwedOfMove>(),
+  },
+  (table) => [
+    index("agent_moves_asker_idx").on(table.askedById),
+    check("agent_moves_to_check", sql`${table.to} in (${sql.raw(literals(AGENT_MOVES))})`),
+    // A first word is to be written, or was: never both.
+    check("agent_moves_word_check", sql`${table.told} is null or ${table.owes} is null`),
+  ],
+);
 
 /**
  * The role that runs accounts at the console, as it last said it is there (ADR-0380): a row a

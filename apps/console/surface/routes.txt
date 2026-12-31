@@ -11,6 +11,7 @@ ANY /api/v1/plugins/:key/x/:name
 ANY /api/v1/plugins/:key/x/:name/*
 DELETE /api/v1/agents/:handle/environments/:id
 DELETE /api/v1/agents/:handle/invitation
+DELETE /api/v1/agents/:handle/move
 DELETE /api/v1/agents/:handle/product-sign-ins/:driver
 DELETE /api/v1/agents/:handle/product-sign-ins/linking
 DELETE /api/v1/agents/:handle/secret-approvals/:id
@@ -45,6 +46,7 @@ GET /api/v1/agents/:handle/environments
 GET /api/v1/agents/:handle/hosting
 GET /api/v1/agents/:handle/invitation
 GET /api/v1/agents/:handle/listens
+GET /api/v1/agents/:handle/move
 GET /api/v1/agents/:handle/product-sign-ins
 GET /api/v1/agents/:handle/secret-accesses
 GET /api/v1/agents/:handle/secret-accesses ?before
@@ -239,6 +241,7 @@ GET /api/v1/plugins
 GET /api/v1/plugins/:key
 GET /api/v1/plugins/:key/events
 GET /api/v1/plugins/:key/events ?kind
+GET /api/v1/plugins/:key/events ?kind = "agent.move_changed"
 GET /api/v1/plugins/:key/events ?kind = "agent.sign_in_ending"
 GET /api/v1/plugins/:key/events ?kind = "agent.state_changed"
 GET /api/v1/plugins/:key/events ?kind = "category.created"
@@ -818,7 +821,9 @@ POST /api/v1/tokens
 POST /api/v1/workspace/directory/read
 POST /api/v1/workspace/pack-token/connect
 POST /api/v1/workspace/pack-token/connect/claim
+PUT /api/v1/agents/:handle/move
 PUT /api/v1/agents/:handle/secrets/:name
+PUT /api/v1/agents/me/move/prepared
 PUT /api/v1/agents/me/runner
 PUT /api/v1/agents/me/runner/left
 PUT /api/v1/agents/me/secrets/:name

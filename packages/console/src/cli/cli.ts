@@ -9936,6 +9936,10 @@ const moveNeedLine = (
         ? "no session is named: make one at the product's page, as the desk's README.md says, and say its address with --session"
         : "no environment is named: make one at the product's page, as the desk's README.md says, and say its id with --environment",
     ],
+    machine: [
+      "a runner of it stands by on a machine",
+      `no runner of it stands by on a machine: ${lineToRun(`console agent invite ${of.handle}`)} leads one to it`,
+    ],
     login: [
       "the account has a login of its own to sign in with there",
       `the account has no login, and a machine's command signs in with one: an administrator gives it one with ${lineToRun(`console agent ${of.handle} --login <login>`)}`,

@@ -5,6 +5,12 @@ import {
   restAgentEnvironmentMadeSchema,
   restAgentEnvironmentsSchema,
 } from "./agent-environment.js";
+import {
+  type RestAgentMoveInput,
+  type RestAgentMovePreparedInput,
+  type RestAgentMoveRead,
+  restAgentMoveReadSchema,
+} from "./agent-move.js";
 import type { PreviewEdge } from "./limits.js";
 import { isPathStep } from "./plugin/bridge.js";
 import {
@@ -1213,6 +1219,14 @@ export interface ConsoleClient {
    * Answers whether it was taken.
    */
   leaveRunner(input: RestRunnerLeftInput, signal?: AbortSignal): Promise<RestRunnerLeave>;
+  /** The last move asked for of an account, how far it is and what it waits for (ADR-0392); for its supervisors, and as `me` for the account. */
+  agentMove(handle: string, signal?: AbortSignal): Promise<RestAgentMoveRead>;
+  /** Asks an account to get ready and to move, which it then does by itself; for a supervisor. Asked again, it looks anew. */
+  askAgentMove(handle: string, input: RestAgentMoveInput): Promise<RestAgentMoveRead>;
+  /** Calls off a move that is not made yet; for a supervisor. */
+  callOffAgentMove(handle: string): Promise<RestAgentMoveRead>;
+  /** The account says how it stands with its move: what it brought, what stays, and what it needs a person for. */
+  prepareAgentMove(input: RestAgentMovePreparedInput): Promise<RestAgentMoveRead>;
   /** Whether the console runs accounts itself, when that was last heard of, and how many of them wait for something; for an administrator. */
   hosting(signal?: AbortSignal): Promise<RestHosting>;
   /**
@@ -2610,6 +2624,25 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         undefined,
         restAgentHostingSchema,
         signal,
+      ),
+    agentMove: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "move")}`,
+        undefined,
+        restAgentMoveReadSchema,
+        signal,
+      ),
+    askAgentMove: (handle, input) =>
+      request("PUT", `${base}${agentPath(handle, "move")}`, input, restAgentMoveReadSchema),
+    callOffAgentMove: (handle) =>
+      request("DELETE", `${base}${agentPath(handle, "move")}`, undefined, restAgentMoveReadSchema),
+    prepareAgentMove: (input) =>
+      request(
+        "PUT",
+        `${base}${agentPath("me", "move", "prepared")}`,
+        input,
+        restAgentMoveReadSchema,
       ),
     hosting: (signal) =>
       request(

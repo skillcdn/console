@@ -1,10 +1,19 @@
-import { MAX_OWN_WAKES_PER_HOUR } from "@skillcdn/console/api";
+import { MAX_OWN_WAKES_PER_HOUR, moveChange } from "@skillcdn/console/api";
 import { packNoteReadableBy } from "../auth/policy.js";
 import { againLine, passedLine, stoodLine, zoneOf } from "../comes-again.js";
 import type { Database } from "../db/client.js";
 import { drizzleOf } from "../db/client.js";
+import {
+  askAgain,
+  callOffMove,
+  moveLacks,
+  movesPending,
+  noteThere,
+  standsStill,
+} from "../db/queries/agent-moves.js";
 import { RunnerError, type SignalInput, sendSignal } from "../db/queries/agent-runners.js";
 import { lapseSecretOffers } from "../db/queries/agent-secret-offers.js";
+import { changeSettings, SettingsChangedError, settingsOf } from "../db/queries/agent-settings.js";
 import {
   dueOwnWakes,
   OwnWakeGone,
@@ -40,6 +49,7 @@ import {
 import type { PersonRecord } from "../db/queries/people.js";
 import { forgetTelling, holdTold, noticeToldOf } from "../db/queries/plugin-notices.js";
 import { doerOf } from "../db/queries/standing.js";
+import { workedOnSince } from "../db/queries/transcript-turns.js";
 import { lastOf } from "../db/queries/wake-ends.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import { MemberOutError } from "../errors.js";
@@ -307,6 +317,7 @@ export class BoardWakes {
           // from here on, whoever reads the account's listing or does not. Nobody is woken.
           await lapseSecretOffers(this.#database, workspaceId, now);
           woke += await this.#own(workspaceId, settings.timeZone, now);
+          await this.#move(now);
         }
         return { woke, more, failed };
       });
@@ -485,6 +496,57 @@ export class BoardWakes {
       }
     }
     return sent;
+  }
+
+  /**
+   * The moves that were asked for (ADR-0392): each account that said it is ready is moved once
+   * what it needs where it goes is there, in the name of whoever asked for it and only while they
+   * supervise it. Where it works then its runner is given the first word (`tellMoved`).
+   */
+  async #move(now: Date): Promise<void> {
+    const database = this.#database;
+    for (const move of await movesPending(database)) {
+      const { account, askedBy } = move;
+      try {
+        if (!move.stands) {
+          await callOffMove(database, { account, now });
+          continue;
+        }
+        if (!move.ready) {
+          continue;
+        }
+        const { settings, revision } = await settingsOf(database, account.id);
+        if ((settings.runs === "hosted") === (move.to === "cloud")) {
+          await noteThere(database, move, now);
+          continue;
+        }
+        if ((await moveLacks(database, { account, move, settings, now })).length > 0) {
+          continue;
+        }
+        if (move.saidAt !== null && (await workedOnSince(database, account.id, move.saidAt))) {
+          await askAgain(database, move, now);
+          continue;
+        }
+        const change = moveChange(settings, move.to, { driver: move.driver });
+        if (change === undefined) {
+          continue;
+        }
+        await changeSettings(database, {
+          account,
+          actor: { id: askedBy.id },
+          asAsked: (tx) => standsStill(tx, move),
+          change,
+          revision,
+          now,
+        });
+      } catch (error) {
+        // Said anew since they were read: the next pass goes by what they say then. Whatever else
+        // keeps one account where it is holds up neither the others nor the board's wakes.
+        if (!(error instanceof SettingsChangedError)) {
+          this.#logger.error({ err: error, agent: account.id }, "an account could not be moved");
+        }
+      }
+    }
   }
 
   /** A wake from the console a month before a secret's day (ADR-0087), once for a value. */

@@ -4,11 +4,25 @@ import {
   type RunnerWake,
   TOOL_CALLS_SAID,
   type ToolCallsSaid,
+  TURN_OVER_LINES,
   TURN_UNHEARD_LINES,
   type TurnEnd,
   worksInCloud,
 } from "@skillcdn/console/api";
-import { and, asc, type Column, eq, gt, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  type Column,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lt,
+  lte,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import {
   beginsTurn,
@@ -207,6 +221,100 @@ const costOf = (row: {
 
 /** The line of a cut of the session's own (ADR-0321), and not that the agent is brought back to it. */
 const cut = sql`${kind} = 'status' and ${data}->>'parent' is null and coalesce(jsonb_typeof(${data}->'cut') = 'string' and ${data}->>'cut' <> 'back', false)`;
+
+/** A line of the session's own by which a turn is over with no word that it completed. */
+const over = sql`coalesce(${kind} in ('status', 'error') and ${data}->>'parent' is null and ${inArray(sql`${data}->>'line'`, [...TURN_OVER_LINES])}, false)`;
+/** The end of a turn of the session's own, however it ended. */
+const ends = sql`(${completed} or ${over} or ${cut})`;
+/** Something handed to the account, and taken. */
+const handedOver = sql`(${data}->>'parent' is null and ${handed} and not ${unread})`;
+/** A call of the session's own. */
+const calls = sql`(${data}->>'parent' is null and ${kind} = 'tool_call')`;
+/** What a turn is told by where none is under way: something handed, or the product at work. */
+const working = sql`(${handedOver} or (${data}->>'parent' is null and ${kind} in ('assistant', 'thinking', 'tool_call', 'tool_result')))`;
+
+/** A call of the session's own by which an account said that it is ready to move, as every driver tells of a command it runs. */
+const saysReady = sql<boolean>`coalesce(${kind} = 'tool_call' and ${data}->>'parent' is null and ${transcriptEvents.text} like '%agent move%--ready%', false)`;
+
+/**
+ * Whether an account worked on after it said, at a moment, that it is ready to move: what was
+ * handed to it, or what it called, beyond that call in the turn it said so in, or a turn that
+ * began since that one was over, whether or not that is over by now. What it says itself as that
+ * turn ends is none. Where no call that said so is found, what the rest of that turn called is
+ * not known to come after it, and what was handed to it alone counts. What was put away
+ * meanwhile says nothing, and counts as work.
+ */
+export async function workedOnSince(
+  database: Database,
+  personId: string,
+  since: Date,
+): Promise<boolean> {
+  const db = drizzleOf(database);
+  const sessions = await db
+    .select({
+      id: transcriptSessions.id,
+      month: transcriptSessions.month,
+      startedAt: transcriptSessions.startedAt,
+    })
+    .from(transcriptSessions)
+    .where(
+      and(eq(transcriptSessions.personId, personId), gt(transcriptSessions.lastEventAt, since)),
+    )
+    .orderBy(asc(transcriptSessions.startedAt));
+  if (sessions.length === 0) {
+    return false;
+  }
+  const attached = await attachedMonths(database);
+  if (sessions.some(({ month }) => !attached.has(month))) {
+    return true;
+  }
+  let ended = false;
+  for (const { id, month, startedAt } of sessions) {
+    // A session that began since is none that turn was in: it was over with its own.
+    ended ||= startedAt > since;
+    const its = and(eq(transcriptEvents.month, month), eq(transcriptEvents.sessionId, id));
+    const holds = async (...what: readonly (SQL | undefined)[]): Promise<boolean> => {
+      const [more] = await db
+        .select({ n: transcriptEvents.n })
+        .from(transcriptEvents)
+        .where(and(its, ...what))
+        .limit(1);
+      return more !== undefined;
+    };
+    const received = gt(transcriptEvents.receivedAt, since);
+    if (ended) {
+      if (await holds(received, working)) {
+        return true;
+      }
+      continue;
+    }
+    ended = true;
+    const [end] = await db
+      .select({ n: transcriptEvents.n })
+      .from(transcriptEvents)
+      .where(and(its, received, ends))
+      .orderBy(asc(transcriptEvents.n))
+      .limit(1);
+    const within = end === undefined ? undefined : lt(transcriptEvents.n, end.n);
+    const [last] = await db
+      .select({ n: transcriptEvents.n, saysReady })
+      .from(transcriptEvents)
+      .where(and(its, within, sql`(${saysReady} or ${ends})`))
+      .orderBy(desc(transcriptEvents.n))
+      .limit(1);
+    const rest =
+      last?.saysReady === true
+        ? [gt(transcriptEvents.n, last.n), sql`(${handedOver} or ${calls})`]
+        : [received, handedOver];
+    if (
+      (await holds(within, ...rest)) ||
+      (end !== undefined && (await holds(gt(transcriptEvents.n, end.n), working)))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** The driver of a session, by which its product works where its runner is, or away from it (ADR-0391). */
 const DRIVER = sql<string | null>`${transcriptSessions.product}->>'driver'`;

@@ -6,6 +6,8 @@
 entry ./api
 ./api ADDED_RULES_HEADING
 ./api AGENT_CONVERSATIONS
+./api AGENT_MOVES
+./api AGENT_MOVE_STANDS
 ./api AGENT_RUNNER_PLACES
 ./api AGENT_RUNS
 ./api AGENT_SETTING_KEYS
@@ -119,6 +121,8 @@ entry ./api
 ./api MAX_LINK_LABEL_LENGTH
 ./api MAX_LOGIN_LENGTH
 ./api MAX_MESSENGERS
+./api MAX_MOVE_LINES
+./api MAX_MOVE_LINE_LENGTH
 ./api MAX_NOTE_LENGTH
 ./api MAX_NOTIFICATIONS_PAGE
 ./api MAX_NOTIFICATIONS_READ
@@ -229,7 +233,9 @@ entry ./api
 ./api MEMBERSHIP_SOURCES
 ./api MIN_HANDLE_LENGTH
 ./api MIN_OPTIONS
+./api MOVED_KEY
 ./api MOVED_SETTING_KEYS
+./api MOVE_KEY
 ./api NOTIFICATIONS_KEPT_DAYS
 ./api NOTIFICATIONS_PAGE
 ./api NOTIFICATION_DEFAULTS
@@ -360,6 +366,7 @@ entry ./api
 ./api checkRecords
 ./api clientRange
 ./api clientVersionOf
+./api cloudDriverOf
 ./api cloudSessionAddress
 ./api commonRange
 ./api compareVersions
@@ -416,11 +423,15 @@ entry ./api
 ./api languageNameOf
 ./api languagesFirst
 ./api loginPath
+./api machineDriverOf
+./api machineNeeds
 ./api maySetSetting
 ./api mentionsKept
 ./api messengersOf
 ./api messengersProblem
 ./api momentOn
+./api moveChange
+./api moveNeeds
 ./api nameOf
 ./api namedServicesOf
 ./api namedTo
@@ -473,6 +484,10 @@ entry ./api
 ./api restAgentInvitationMadeSchema
 ./api restAgentInvitationSchema
 ./api restAgentInvitationStateSchema
+./api restAgentMoveInputSchema
+./api restAgentMovePreparedInputSchema
+./api restAgentMoveReadSchema
+./api restAgentMoveSchema
 ./api restAgentPatchSchema
 ./api restAgentPlaceSchema
 ./api restAgentProposalSchema
@@ -771,6 +786,8 @@ entry ./api
 ./api textOfFile
 ./api textProblem
 ./api textProblemWords
+./api type AgentMoveStands
+./api type AgentMoveTo
 ./api type AgentReport
 ./api type AgentRuns
 ./api type AgentSettingKey
@@ -826,6 +843,7 @@ entry ./api
 ./api type LinkSource
 ./api type LinkState
 ./api type MembershipSource
+./api type MoveNeed
 ./api type NameableMember
 ./api type NamedService
 ./api type NotificationKind
@@ -874,6 +892,10 @@ entry ./api
 ./api type RestAgentInvitation
 ./api type RestAgentInvitationMade
 ./api type RestAgentInvitationState
+./api type RestAgentMove
+./api type RestAgentMoveInput
+./api type RestAgentMovePreparedInput
+./api type RestAgentMoveRead
 ./api type RestAgentPatch
 ./api type RestAgentPlace
 ./api type RestAgentProposal

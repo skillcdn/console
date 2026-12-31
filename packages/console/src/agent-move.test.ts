@@ -3,10 +3,12 @@ import {
   type AgentMoveTo,
   cloudDriverOf,
   LEFT_BEHIND,
+  MAX_MOVE_LINES,
   machineDriverOf,
   machineNeeds,
   moveChange,
   moveNeeds,
+  restAgentMovePreparedInputSchema,
   staysBehind,
 } from "./agent-move.js";
 import { type AgentSettings, restAgentSettingsInputSchema } from "./agent-settings.js";
@@ -56,6 +58,10 @@ describe("the change that moves an account", () => {
         cloud: { session: "session_02" },
       })?.cloud,
     ).toEqual({ ...others, session: "session_02" });
+    // Named on a machine for the product it is to move to, while its settings say another still.
+    expect(
+      moveChange({ driver: "codex", cloud }, "cloud", { driver: "claude-cloud" })?.cloud,
+    ).toEqual(cloud);
     // Nothing is left of it, and it is taken out: a key that is not said would stay as it is.
     const gone = moveChange({ driver: "claude-cloud", cloud: { session } }, "cloud", {
       driver: "codex-cloud",
@@ -123,5 +129,22 @@ describe("the change that moves an account", () => {
     // There already: another place, and another product, whose conversation is another one.
     expect(of(hosted, "cloud", { cloud: { environment: "env_2" } })).toEqual([]);
     expect(of(hosted, "cloud", { driver: "claude-cloud" })).toEqual(["conversation"]);
+  });
+});
+
+describe("what an account says of its move", () => {
+  it("is as many lines as an account says, and beside what it brought and what stays the four its command adds", () => {
+    const lines = (many: number) => Array.from({ length: many }, (_, at) => `Thing ${at}`);
+    const takes = (needs: number, brought: number, stays: number) =>
+      restAgentMovePreparedInputSchema.safeParse({
+        needs: lines(needs),
+        brought: lines(brought),
+        stays: lines(stays),
+      }).success;
+    const most = MAX_MOVE_LINES;
+    expect(takes(most, most + 4, most + 4)).toBe(true);
+    expect(takes(most + 1, 0, 0)).toBe(false);
+    expect(takes(0, most + 5, 0)).toBe(false);
+    expect(takes(0, 0, most + 5)).toBe(false);
   });
 });

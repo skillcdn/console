@@ -1,11 +1,14 @@
+import * as z from "zod/mini";
 import { HOSTED_DRIVERS, type HostedDriver, namesPlace, worksInCloud } from "./agent-hosting.js";
-import type { AgentSettings } from "./agent-settings.js";
+import { type AgentSettings, cloudSessionAddress } from "./agent-settings.js";
 import type { RestProductSignIn } from "./product-sign-in.js";
-import { hasLogin } from "./schemas.js";
+import { hasLogin, restPersonSchema } from "./schemas.js";
+import { takenTrimmed } from "./text.js";
 
 // An agent account moved between a machine and its product's cloud (ADR-0392,
 // docs/specs/runner/at-the-console.md): which settings say it, all of them in one change, what is
-// needed first, and what stays behind. The page and the command go by the same lists.
+// needed first, and how it stands with one that was asked for. The page, the command and the
+// console's worker go by the same.
 
 /** Where an account is moved to: its product's cloud, run by the console, or a machine. */
 export const AGENT_MOVES = ["cloud", "machine"] as const;
@@ -14,9 +17,10 @@ export type AgentMoveTo = (typeof AGENT_MOVES)[number];
 /**
  * What has to be there before an account moves. To the cloud: the role that runs it, a sign-in of
  * its product, a place for that to work in. To a machine: a login of its own, which the command
- * there signs in with and an account made for the cloud may have none of (ADR-0393).
+ * there signs in with and an account made for the cloud may have none of (ADR-0393), and one
+ * whose runner stands by, which only the console can say (`GET .../move`).
  */
-export const MOVE_NEEDS = ["hosting", "sign_in", "place", "login"] as const;
+export const MOVE_NEEDS = ["hosting", "sign_in", "place", "login", "machine"] as const;
 export type MoveNeed = (typeof MOVE_NEEDS)[number];
 
 /**
@@ -103,7 +107,11 @@ export function moveChange(
     return undefined;
   }
   const { session, ...named } = settings.cloud ?? {};
-  const same = settings.driver === undefined || cloudDriverOf(settings.driver) === driver;
+  // A session named for the product it moves to, before it goes there, is that product's by how it reads.
+  const same =
+    settings.driver === undefined ||
+    cloudDriverOf(settings.driver) === driver ||
+    (cloudSessionAddress(session) !== undefined && driver === "claude-cloud");
   const cloud = {
     ...named,
     ...(session === undefined || !same ? {} : { session }),
@@ -146,3 +154,88 @@ export function moveNeeds(
     { need: "place", ready: namesPlace(to.driver, to.cloud) },
   ];
 }
+
+// ---- A move that was asked for (ADR-0392): the account prepares it by itself, and the console
+// makes the change once it said that it is ready and what it needs there is there.
+
+/**
+ * The keys of what the console tells an account of its move: what is asked of it, and called
+ * off; and its first word where it works then, which no asking after it takes the place of. The
+ * source of both is the console.
+ */
+export const MOVE_KEY = "move";
+export const MOVED_KEY = "moved";
+/** How many things an account says of its move, and how long each may be. */
+export const MAX_MOVE_LINES = 20;
+export const MAX_MOVE_LINE_LENGTH = 500;
+/** How many more its command adds of what it brought and of what stays, by what it found itself. */
+const MOVE_LINES_ADDED = 4;
+
+/**
+ * How a move that was asked for stands: the account prepares it (`preparing`), it needs a hand
+ * with something (`help`), it is ready and goes as soon as its place is there (`ready`), or it
+ * works there by now (`moved`).
+ */
+export const AGENT_MOVE_STANDS = ["preparing", "help", "ready", "moved"] as const;
+export type AgentMoveStands = (typeof AGENT_MOVE_STANDS)[number];
+
+const instant = z.iso.datetime();
+const line = z
+  .string()
+  .check(
+    z.superRefine(takenTrimmed("line", MAX_MOVE_LINE_LENGTH)),
+    z.trim(),
+    z.minLength(1),
+    z.maxLength(MAX_MOVE_LINE_LENGTH),
+  );
+const needed = z.array(line).check(z.maxLength(MAX_MOVE_LINES));
+const carried = z.array(line).check(z.maxLength(MAX_MOVE_LINES + MOVE_LINES_ADDED));
+const driverName = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
+
+/** `PUT /api/v1/agents/<handle>/move`: a supervisor asks the account to get ready and to move; asked again it looks anew. */
+export const restAgentMoveInputSchema = z.object({
+  to: z.enum(AGENT_MOVES),
+  /** The product's driver there; the same product's where left out. */
+  driver: z.optional(driverName),
+});
+export type RestAgentMoveInput = z.infer<typeof restAgentMoveInputSchema>;
+
+/**
+ * `PUT /api/v1/agents/me/move/prepared`: what the account says of it, whole: what it brought and
+ * where that lies, what stays behind, and what it needs a person for. With nothing needed it is
+ * ready.
+ */
+export const restAgentMovePreparedInputSchema = z.object({
+  brought: carried,
+  stays: carried,
+  needs: needed,
+});
+export type RestAgentMovePreparedInput = z.infer<typeof restAgentMovePreparedInputSchema>;
+
+const wordsOfIt = z.array(z.string());
+export const restAgentMoveSchema = z.object({
+  /** One of `AGENT_MOVES`. */
+  to: z.enum(AGENT_MOVES),
+  driver: z.string(),
+  askedBy: restPersonSchema,
+  askedAt: instant,
+  /** One of `AGENT_MOVE_STANDS`; read as open words. */
+  stands: z.string(),
+  /**
+   * When the account last said how it stands with it; `null` where it has not yet. With
+   * `preparing` it had said that it is ready, worked on, and looks once more before it goes.
+   */
+  saidAt: z.nullable(instant),
+  /** In the account's own words, a line each. */
+  brought: wordsOfIt,
+  stays: wordsOfIt,
+  needs: wordsOfIt,
+  /** What is not there yet of what it needs where it goes, of `MOVE_NEEDS`; nothing once it moved. */
+  waits: z.array(z.string()),
+  movedAt: z.nullable(instant),
+});
+export type RestAgentMove = z.infer<typeof restAgentMoveSchema>;
+
+/** `GET /api/v1/agents/<handle>/move`, and what every change of it answers: the last move asked for, `null` where none is. */
+export const restAgentMoveReadSchema = z.object({ move: z.nullable(restAgentMoveSchema) });
+export type RestAgentMoveRead = z.infer<typeof restAgentMoveReadSchema>;

@@ -24,6 +24,9 @@ a row of the directory with `kind: "agent"`, under the rules a person is under, 
   Its actor is the account; its data: `login`, `handle`, `until` (when the sign-in ends) and `detail` (by whose word: `product`, the product's own, or `secret`, the day of the secret it signs in with).
   Recorded once for an end, one less than a day from it being the same, and once a day at the most for an account.
   The account's manager is notified under the kind `agent`, and is not told that it asks nothing: the account renews the sign-in itself, and a step of that may be a person's.
+- **`agent.move_changed`**, an event of the workspace's feed ([ADR-0412](../../adr/agent-accounts.md)): what became of a move of an agent account between a machine and its product's cloud.
+  Its data: `login`, `handle`, `name` (`cloud` or `machine`, where to) and `detail`: `asked` and `called_off`, by whoever did, `called_off` by nobody where whoever asked supervises the account no more; `help` and `place`, by the account, which needs a hand or is ready with something missing there; and `moved`, by whoever moved it at once, and by nobody where the console did.
+  Whoever asked is notified of the last three under the kind `agent`, but of what they did themselves.
 - **A connection** ([Connecting an agent](tokens-and-sessions.md#connecting-an-agent)) may ask to be the account itself:
   `as: "self"` beside `agent` on `POST /api/v1/connect`, `as` answered by `GET /api/v1/connect/<code>`, and a claim that answers `{ "status": "signed_in", "session", "secret" }`, the command's session in place of a token; `GET /api/v1/me` says `session`, and a session its `kind` and `name`.
 

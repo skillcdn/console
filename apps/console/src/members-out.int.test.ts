@@ -194,6 +194,8 @@ describe("whoever writes to an account that is let go", () => {
     "DELETE /product-sign-ins/linking": undefined,
     "DELETE /product-sign-ins/:driver": undefined,
     "POST /sessions/:id/events/:n/seal": { reason: "Asked." },
+    "PUT /move": { to: "cloud" },
+    "DELETE /move": undefined,
   };
 
   it(
@@ -233,6 +235,7 @@ describe("whoever writes to an account that is let go", () => {
       expect(answers).toMatchObject({
         "POST /signals": "201",
         "PUT /secrets/:name": "200",
+        "PUT /move": "200",
         "POST /secret-offers": "201",
         "POST /environments": "201",
         "POST /product-sign-ins": "200",

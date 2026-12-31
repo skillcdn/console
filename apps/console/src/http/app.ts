@@ -18,6 +18,7 @@ import type { Skills } from "../skills.js";
 import { registerAgentEnvironmentsRest } from "./agent-environments-rest.js";
 import { registerAgentHostingRest } from "./agent-hosting-rest.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
+import { registerAgentMoveRest } from "./agent-move-rest.js";
 import { registerAgentRunnerRest } from "./agent-runner-rest.js";
 import { registerAgentSecretsRest } from "./agent-secrets-rest.js";
 import { registerAgentSettingsRest } from "./agent-settings-rest.js";
@@ -256,6 +257,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
 
   registerAgentSettingsRest(app, { database, access, clock });
   registerAgentHostingRest(app, { database, access, clock });
+  registerAgentMoveRest(app, { database, access, clock });
   registerProductSignInsRest(app, { database, access, clock, secrets: auth?.secrets });
   registerAgentEnvironmentsRest(app, {
     database,

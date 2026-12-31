@@ -70,7 +70,7 @@ Hold the release until the migration is checked.
 - Signals are grouped, never capped: the runner holds what arrives within 1.5 seconds and delivers one message, the signals in order under a header each, the same `source` and `key` merged with a count and said as the latest of them, or as the latest that wakes where one does, but for a wake from the messenger, which is an entry of its own;
   beyond 20 signals or 16,000 characters a message, the rest is said as "N more" with the command that reads them (`console agent signals`).
   What is carried of the wakes from the messenger is the newest that fit, so that what was said last is read; everything else is carried ahead of them, the first that fit.
-  What is carried stands in the order it came.
+  What is carried stands in the order it came, but for the first word of an account that moved (`console:moved`), which goes ahead ([ADR-0412](../../adr/agent-accounts.md)).
   There are no quiet hours, and no rule stops two agent accounts from waking each other: what wakes is handed over at whatever hour it comes, and an agent that finds itself going round tells its manager, as its desk says.
   What the conversation holds already, taken by the product as a usage limit was reached and never answered, is no entry: one line ahead of the others names it by its numbers ([a session's life](a-sessions-life.md)).
 - **A signal that waits** ([ADR-0214](../../adr/decisions-and-notifications.md)) is held by the runner as the [signals](signals.md) say, and this is what the holding comes to on the machine.

@@ -1,3 +1,4 @@
+import { MOVED_KEY } from "../agent-move.js";
 import { lineToRun } from "../cli/to-run.js";
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
@@ -292,8 +293,9 @@ export interface Composed {
  * command that reads them: of the wakes from the messenger the oldest, so that what was said
  * last there is read, and of everything else, which goes before them, the latest. What wakes
  * has its room before what waits (ADR-0214), by the same two rules each: news that asked
- * nothing never takes the place of the word that began the turn. What the conversation holds
- * already (`above`) is no entry: one line ahead of the others names it.
+ * nothing never takes the place of the word that began the turn. That the account moved, its first
+ * word where it works now, is ahead of them all (ADR-0412). What the conversation holds already
+ * (`above`) is no entry: one line ahead of the others names it.
  */
 export function composeSignals(signals: readonly RestSignal[], options: MessageOptions): Composed {
   const entries: { signal: RestSignal; times: number; readonly numbers: number[] }[] = [];
@@ -326,6 +328,11 @@ export function composeSignals(signals: readonly RestSignal[], options: MessageO
       wakes.set(same, entry);
     }
   }
+  // That it moved is read ahead of the rest: where it works now is what it reads the rest by.
+  const moved = entries.findIndex(
+    ({ signal }) => signal.source === "console" && signal.key === MOVED_KEY,
+  );
+  entries.unshift(...(moved > 0 ? entries.splice(moved, 1) : []));
   const carried = new Map<RestSignal, string>();
   let length = 0;
   const carry = (those: typeof entries): void => {

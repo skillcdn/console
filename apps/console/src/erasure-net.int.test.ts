@@ -562,6 +562,14 @@ async function governs(who: Member): Promise<void> {
   }
 }
 
+/** The console's own role that runs accounts is up, as it says of itself. */
+async function runsAccounts(): Promise<void> {
+  const now = clock.now();
+  const until = new Date(now.getTime() + DAY);
+  const role = { workspaceId: h.workspace.id, instance: randomUUID(), version: "0.9.0" };
+  await sayRole(h.database, { ...role, now, until });
+}
+
 /** What a supervisor does with an agent account: every route that names one by its handle. */
 async function supervises(
   act: (method: string, path: string, body?: unknown) => Promise<Answered>,
@@ -583,6 +591,11 @@ async function supervises(
   const approval = await act("POST", at("secret-approvals"), page);
   await act("DELETE", at("secret-approvals", approval.id));
   await act("DELETE", at("secrets", "api.key"));
+  // Asked once more after it was called off: that stands as whoever asked, or the account, is erased.
+  await runsAccounts();
+  await act("PUT", at("move"), { to: "cloud" });
+  await act("DELETE", at("move"));
+  await act("PUT", at("move"), { to: "cloud" });
   const session = await begin(secret, `${handle}-box`, `${handle}-user`);
   const said = { n: 1, kind: "assistant", at: clock.now().toISOString(), text: "Words." };
   await pass(bearer(secret), "POST", agentPath("me", "sessions", session, "events"), {
@@ -601,10 +614,7 @@ async function supervises(
  */
 async function linksSignIns(cookie: string, handle: string): Promise<void> {
   const at = (...parts: string[]) => agentPath(handle, "product-sign-ins", ...parts);
-  const now = clock.now();
-  const until = new Date(now.getTime() + DAY);
-  const role = { workspaceId: h.workspace.id, instance: randomUUID(), version: "0.9.0" };
-  await sayRole(h.database, { ...role, now, until });
+  await runsAccounts();
   await pass(cookie, "POST", at("linking"), { driver: "claude-cloud" });
   // As the role writes it, once the product's command showed its page.
   await db().update(agentProductLinks).set({ state: "shown", takesCode: true });
@@ -758,6 +768,11 @@ async function runsItself(who: Member): Promise<void> {
   // What the runner of its machine keeps, as the account moves to the console's own.
   const machine = { name: ACCOUNT.machine, os: "macOS 15.1", user: ACCOUNT.user };
   await act("PUT", mine("runner", "left"), { machine, state: null, kept: {} });
+  // Asked to move, it says what goes along.
+  await runsAccounts();
+  await pass(alice, "PUT", agentPath(ACCOUNT.handle, "move"), { to: "cloud" });
+  const brought = [`The notes of ${ACCOUNT.handle}: notes.md in the desk`];
+  await act("PUT", mine("move", "prepared"), { brought, stays: [], needs: [] });
   // How it runs, by its desk's file first and by its own word after.
   const cloud = { repository: `${ACCOUNT.login}/desk` };
   await act("POST", mine("settings", "moved"), { settings: { cloud } });

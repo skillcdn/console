@@ -43,6 +43,30 @@ export {
   runnerLeftStateOf,
   worksInCloud,
 } from "./agent-hosting.js";
+export {
+  AGENT_MOVE_STANDS,
+  AGENT_MOVES,
+  type AgentMoveStands,
+  type AgentMoveTo,
+  cloudDriverOf,
+  MAX_MOVE_LINE_LENGTH,
+  MAX_MOVE_LINES,
+  MOVE_KEY,
+  MOVED_KEY,
+  type MoveNeed,
+  machineDriverOf,
+  machineNeeds,
+  moveChange,
+  moveNeeds,
+  type RestAgentMove,
+  type RestAgentMoveInput,
+  type RestAgentMovePreparedInput,
+  type RestAgentMoveRead,
+  restAgentMoveInputSchema,
+  restAgentMovePreparedInputSchema,
+  restAgentMoveReadSchema,
+  restAgentMoveSchema,
+} from "./agent-move.js";
 export { agentLabel, shownAgent, shownAgentName } from "./agent-name.js";
 export {
   AGENT_CONVERSATIONS,

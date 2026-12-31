@@ -16,6 +16,7 @@ import { drizzleOf } from "./db/client.js";
 import { makeEnvironment } from "./db/queries/agent-environments.js";
 import { makeInvitation } from "./db/queries/agent-invitations.js";
 import { sayListens } from "./db/queries/agent-listens.js";
+import { askMove, sayPrepared } from "./db/queries/agent-moves.js";
 import { keepReport } from "./db/queries/agent-reports.js";
 import { calledInWords, sendSignal } from "./db/queries/agent-runners.js";
 import { offerSecret } from "./db/queries/agent-secret-offers.js";
@@ -902,6 +903,34 @@ describe("a request under way while its member is erased", () => {
           beginLinking(h.database, { account: other, driver: "claude-cloud", by: late, now }),
         "linking answered": () =>
           answerLinking(h.database, secrets, { account: late, by: other, code: "late", now }),
+        "move asked": () =>
+          askMove(h.database, {
+            account: late,
+            by: other,
+            agent: undefined,
+            to: "cloud",
+            driver: "claude-cloud",
+            hosts: true,
+            now,
+          }),
+        // It goes with whoever asked for it: their own standing refuses it as well.
+        "move asked by them": () =>
+          askMove(h.database, {
+            account: other,
+            by: late,
+            agent: undefined,
+            to: "cloud",
+            driver: "claude-cloud",
+            hosts: true,
+            now,
+          }),
+        "move prepared": () =>
+          sayPrepared(h.database, {
+            account: late,
+            said: { brought: ["late"], stays: [], needs: [] },
+            lacks: false,
+            now,
+          }),
         "secret given": () =>
           setSecret(h.database, secrets, {
             accountId: id,

@@ -279,6 +279,7 @@ export const ko: Messages = {
     "agent.settings_too_large": "계정 설정에 담을 수 있는 양을 넘었습니다.",
     "agent.no_hosting":
       "이 콘솔은 에이전트 계정을 직접 실행하지 않습니다. 운영자가 이 기능을 켜기 전까지 계정은 머신에서 실행됩니다.",
+    "agent.no_move": "옮기도록 요청된 것이 없거나 이미 옮겼습니다.",
     "agent.sign_in_not_begun":
       "직접 시작한 로그인 가운데 코드를 기다리는 것이 없습니다. 계정 페이지에서 다시 시작하세요.",
     "agent.sign_in_not_linked": "이 계정에 연결된 그 제품의 로그인이 없습니다.",
@@ -1198,7 +1199,7 @@ export const ko: Messages = {
       },
       setup: {
         name: "설정",
-        says: "실행하는 제품과 그 제품에서 고를 수 있는 것, 계정에 정해 둔 모델, 추론 강도, 근무 시간을 보관합니다. 세션에 전달하는 시크릿의 이름과 다른 곳에서 일하는 제품의 위치를 포함한 실행 설정, 러너가 스스로 돌리는 작업과 각 작업의 명령줄도 보관합니다. 계정을 감독하는 사람이 읽습니다.",
+        says: "실행하는 제품과 그 제품에서 고를 수 있는 것, 계정에 정해 둔 모델, 추론 강도, 근무 시간을 보관합니다. 세션에 전달하는 시크릿의 이름과 다른 곳에서 일하는 제품의 위치를 포함한 실행 설정, 러너가 스스로 돌리는 작업과 각 작업의 명령줄도 보관합니다. 머신과 이 콘솔 사이로 옮겨 달라고 마지막으로 요청한 사람과 시각, 그때 계정이 가져온다고 한 것, 남겨 둔다고 한 것, 도움이 필요하다고 한 것도 보관합니다. 계정을 감독하는 사람이 읽습니다.",
       },
       machine: {
         name: "머신",
@@ -2070,6 +2071,19 @@ export const ko: Messages = {
         agent === undefined
           ? "제품 로그인이 끝났다고 알렸습니다"
           : `${agent}의 제품 로그인이 끝났다고 알렸습니다`,
+      agentMove: (change, agent, to) => {
+        const there = to === "cloud" ? "클라우드로" : "머신으로";
+        const its = agent === undefined ? "" : `${agent} 계정을 `;
+        return change === "help"
+          ? `${there} 옮기려면 도움이 필요합니다`
+          : change === "place"
+            ? `${there} 옮길 준비를 마쳤고, 옮겨 갈 곳에 아직 없는 것이 있습니다`
+            : change === "moved"
+              ? `${its}${there} 옮겼습니다`
+              : change === "called_off"
+                ? `${its}${there} 옮기려던 것을 그만두었습니다`
+                : `${its}${there} 옮기도록 요청했습니다`;
+      },
       teamCreated: (team) => `팀 ${asObject(team)} 만들었습니다`,
       teamRenamed: (from, team) => `팀 ${from}의 이름을 ${asWay(team)} 바꿨습니다`,
       teamRemoved: (team) => `팀 ${asObject(team)} 삭제했습니다`,

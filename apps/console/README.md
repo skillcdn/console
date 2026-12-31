@@ -559,6 +559,7 @@ Every row that belongs to a board carries `workspace_id` and `project_id`, and e
 | `agent_reports` | What a session of an agent account's product reported of a turn ([ADR-0383](../../docs/adr/agent-sessions.md)), until the account's runner read it. | primary key `(person_id, key)`; `(person_id, created_at)` |
 | `agent_listens` | Where an agent account listens at a messenger by its own word ([ADR-0190](../../docs/adr/messenger.md)). | primary key (`person_id`, `source`, `place`) |
 | `agent_settings` | How an agent account runs, as the console keeps it ([ADR-0385](../../docs/adr/agent-settings.md)). | primary key `person_id` |
+| `agent_moves` | The last move between a machine and its product's cloud that was asked of an agent account ([ADR-0412](../../docs/adr/agent-accounts.md)). | primary key `person_id`; index on `asked_by_id` |
 | `agent_hosted` | An agent account the console runs itself, or that waits to be run ([ADR-0380](../../docs/adr/runner-service.md)). | primary key `person_id` |
 | `agent_product_sign_ins` | The sign-in of its product an account at the console works with, sealed ([ADR-0386](../../docs/adr/runner-service.md)). | primary key `(person_id, driver)`; index on `linked_by_id` |
 | `agent_product_links` | A sign-in at a product's page that a person began for an account and that is not linked yet ([ADR-0387](../../docs/adr/runner-service.md)). | primary key `person_id`; unique `id`; index on `started_by_id` |
@@ -707,6 +708,11 @@ Some tables need more than their row:
   Once the runner was sent one its `text` is emptied and its name stays; writing one notifies the `console_agents` channel as a signal does.
 - `agent_settings`: the account (`person_id`; the row goes with it), its `settings` as one JSON document, read by the package's schema whenever it is read and 32 KB at the most, a key left out being its default, so that an account nobody said a setting of has no row;
   `revision`, how many times they were said anew, which the heartbeat answers so that the runner asks for them only when they changed; `moved_at`, when a desk's `runner.json` was taken into them, after which no desk's file is; and `updated_at`.
+- `agent_moves`: the account (`person_id`) and whoever asked for the move, and when (`asked_by_id`, `asked_at`; the row goes with the account, and with whoever asked but where it `owes` a first word), where to and with which driver (`to`, checked; `driver`);
+  `brought`, `stays` and `needs`, lists of lines in the account's own words, none with a secret in it ([ADR-0398](../../docs/adr/agent-secrets.md)), and `said_at`, when it said them, null until it did;
+  `moved_at`, when its settings said the other place, written in the transaction that changed them.
+  From then until its runner there begins to take its signals, `owes` holds what its first word there says beside the first two lists; written then, `told` is the number of its signal: one of the two at the most, checked.
+  Asked anew the row is written over, but for these two, and for what it brought and what stays until that word is read; called off, it goes, or, where it has any of that, stays with `to` null until the next asking.
 - `agent_hosted`: the account (`person_id`; the row goes with it), the process of the `runner` role that has it (`held_by`, a number the process gives itself, without which nothing of the account is written or opened by it);
   `state`, what its runner keeps between two runs, and `kept`, by the wake source's name, the ids and moments that source keeps, never a word of a message;
   `waits`, why it does not run, in one word, `resting_at`, since when it was let go of with nothing to do, and `updated_at`;

@@ -348,6 +348,7 @@ export const en = {
     "agent.settings_too_large": "An account's settings name a few things: these are too many.",
     "agent.no_hosting":
       "This console runs no agent account itself. Whoever operates it can start the role that does; until then the account runs on a machine.",
+    "agent.no_move": "Nobody asks the account to move now, or it moved already.",
     "agent.sign_in_not_begun":
       "No sign-in that you began waits for a code. Begin one again on the account's page.",
     "agent.sign_in_not_linked": "No sign-in of that product is linked for this account.",
@@ -1331,7 +1332,7 @@ export const en = {
       },
       setup: {
         name: "How it is set up",
-        says: "The product it runs and what that offers to choose from; the model, the effort and the hours chosen for it; how it is set to run, with the names of the secrets a session is handed and the place of a product that works elsewhere; and the jobs its runner runs by itself, each with its command line. Whoever supervises the account reads this.",
+        says: "The product it runs and what that offers to choose from; the model, the effort and the hours chosen for it; how it is set to run, with the names of the secrets a session is handed and the place of a product that works elsewhere; and the jobs its runner runs by itself, each with its command line. The last move between a machine and this console that was asked of it: by whom and when, and what the account said it brings, leaves behind and needs. Whoever supervises the account reads this.",
       },
       machine: {
         name: "Its machine",
@@ -2226,6 +2227,24 @@ export const en = {
         agent === undefined
           ? "says its sign-in to its product has ended"
           : `says the sign-in of ${agent} to its product has ended`,
+      /** A move of an agent account that somebody asked for (ADR-0392): what became of it, said by the account itself or of `agent` by another. */
+      agentMove: (
+        change: string | undefined,
+        agent: string | undefined,
+        to: "cloud" | "machine",
+      ) => {
+        const there = to === "cloud" ? "its product's cloud" : "a machine";
+        const its = agent ?? "itself";
+        return change === "help"
+          ? `needs a hand before it moves to ${there}`
+          : change === "place"
+            ? `is ready to move to ${there}, and something it needs there is missing`
+            : change === "moved"
+              ? `moved ${its} to ${there}`
+              : change === "called_off"
+                ? `called off the move of ${its} to ${there}`
+                : `asked ${its} to move to ${there}`;
+      },
       /** How who is in is read (ADR-0242, ADR-0243), of the organization at GitHub or the Google Workspace directory. */
       directoryConnected: () => "connected the Google Workspace directory",
       directoryDisconnected: () => "disconnected the Google Workspace directory",

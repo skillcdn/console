@@ -54,6 +54,7 @@ import {
   sayListens,
   WriterWordError,
 } from "../db/queries/agent-listens.js";
+import { tellMoved } from "../db/queries/agent-moves.js";
 import {
   keepReport,
   type ReportKept,
@@ -478,6 +479,12 @@ export function registerAgentRunnerRest(
             if (!(await stillRuns()) || (await outOfTurn(caller))) {
               break;
             }
+            // One that moved here is given its first word with whatever waits for it (ADR-0412).
+            await tellMoved(database, {
+              account: caller.person,
+              session: caller.by.id,
+              now: clock.now(),
+            });
             const signals = await listSignalsAfter(database, accountId, cursor, STREAM_PAGE);
             for (const signal of signals) {
               cursor = signal.number;

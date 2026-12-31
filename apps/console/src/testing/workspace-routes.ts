@@ -454,6 +454,21 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "PATCH /api/v1/agents/:handle/settings": {
     body: (r) => ({ settings: { conversation: "daily", costs: [r.person] } }),
   },
+  // No role that runs accounts is up by now, and none is asked to move: neither is said of another's.
+  "PUT /api/v1/agents/:handle/move": {
+    body: () => ({ to: "cloud", driver: "claude-cloud" }),
+    own: "409 agent.no_hosting",
+  },
+  "GET /api/v1/agents/:handle/move": { anyones: "that no move of the account is asked for" },
+  "DELETE /api/v1/agents/:handle/move": {
+    ...NO_BODY,
+    anyones: "that no move of the account is asked for",
+  },
+  "PUT /api/v1/agents/me/move/prepared": {
+    as: "runner",
+    body: () => ({ brought: [], stays: [], needs: [] }),
+    own: "404 agent.no_move",
+  },
   "PATCH /api/v1/agents/:handle": { body: () => ({ title: "Writer" }) },
   "POST /api/v1/agents/:handle/invitation": NO_BODY,
   "DELETE /api/v1/agents/:handle/invitation": { ...NO_BODY, turn: 5 },

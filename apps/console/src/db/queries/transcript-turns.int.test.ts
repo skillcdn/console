@@ -6,7 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../testing.js";
 import { ensureMonths, eventsReceivedBefore, firstReceivedFrom } from "./transcript.js";
-import { type AccountTurns, readAccountTurns, TURNS_EVENTS_A_PAGE } from "./transcript-turns.js";
+import {
+  type AccountTurns,
+  readAccountTurns,
+  TURNS_EVENTS_A_PAGE,
+  workedOnSince,
+} from "./transcript-turns.js";
 import { ensureWorkspace } from "./workspaces.js";
 
 // What a page of an agent account's turns costs the database (ADR-0233): what the page holds, and
@@ -56,6 +61,7 @@ async function session(
     readonly resumed?: boolean;
     readonly kind?: SQL;
     readonly data?: SQL;
+    readonly text?: SQL;
     readonly received?: SQL;
     readonly driver?: string;
   } = {},
@@ -76,7 +82,7 @@ async function session(
     await run(sql`
       insert into transcript.events (month, session_id, n, person_id, kind, at, received_at, text, data, files)
       select ${month}, ${id}, n, ${personId}, ${kind}, ${startedAt}::timestamptz + n * interval '1 second',
-        ${startedAt}::timestamptz + n * interval '1 second' + (${received}) * interval '1 second', repeat('a', 200), (${data})::jsonb, '[]'
+        ${startedAt}::timestamptz + n * interval '1 second' + (${received}) * interval '1 second', ${options.text ?? sql`repeat('a', 200)`}, (${data})::jsonb, '[]'
       from generate_series(1, ${sql.raw(String(events))}) as n`);
   }
   const endedAt = new Date(startedAt.getTime() + (events + 1) * SECOND);
@@ -500,5 +506,120 @@ describe("where a moment lies in a session", () => {
     );
     expect(answer).toEqual([9_999, 29_999]);
     expect(cost).toBeLessThan(400);
+  });
+});
+
+describe("whether an account worked on after it said that it is ready", () => {
+  type Said = readonly [kind: string, data?: Readonly<Record<string, unknown>>, text?: string];
+  const START = daysAgo(3);
+  const at = (seconds: number) => new Date(START.getTime() + seconds * SECOND);
+  /** A session of these events, a second apart. */
+  const said = (
+    id: string,
+    events: readonly Said[],
+    from = START,
+    options: { readonly month?: string; readonly received?: SQL } = {},
+  ) =>
+    session(id, from, events.length, {
+      ...options,
+      kind: sql`(${sql.param(events.map(([kind]) => kind))}::text[])[n]`,
+      data: sql`(${sql.param(events.map(([, data]) => JSON.stringify(data ?? {})))}::text[])[n]`,
+      text: sql`(${sql.param(events.map(([, , text]) => text ?? "a"))}::text[])[n]`,
+    });
+  const DONE: Said = ["status", { turn: "completed" }];
+  const READY: Said = ["tool_call", {}, 'console agent move me --ready --brought "The notes"'];
+  /** Its word comes in the third second of a turn, by a call that is answered then, and goes on for one more event. */
+  const TURN: readonly Said[] = [["wake"], READY, ["tool_result"], ["assistant"]];
+  const WORD = at(2.5);
+  const beyond = async (turn: readonly Said[], ...events: readonly Said[]) => {
+    const id = await account();
+    await said(id, [...turn, ...events]);
+    return await workedOnSince(one, id, WORD);
+  };
+  const after = (...events: readonly Said[]) => beyond(TURN, ...events);
+
+  it("is not, by the end of that turn, however it ended, nor by what is said once it is over", async () => {
+    expect(await after()).toBe(false);
+    expect(await after(DONE)).toBe(false);
+    expect(await after(["status", { line: "turn_stopped" }])).toBe(false);
+    expect(await after(["status", { cut: "restart" }])).toBe(false);
+    expect(await after(DONE, ["status", { line: "limit_reached" }])).toBe(false);
+    // Handed over and not taken: no turn began with it.
+    expect(await after(DONE, ["wake", { unread: true }])).toBe(false);
+    // A sub-agent it left at work goes on for that turn.
+    expect(await after(DONE, ["tool_call", { parent: "c1" }])).toBe(false);
+  });
+
+  it("is, by what was handed to it in the rest of that turn, or called beyond the word, over or not", async () => {
+    for (const over of [[], [DONE]]) {
+      expect(await after(["person"], ...over)).toBe(true);
+      expect(await after(["wake"], ["assistant"], ...over)).toBe(true);
+      expect(await after(["tool_call"], ["tool_result"], ...over)).toBe(true);
+      // What was put by, and what a sub-agent does, is none of it.
+      expect(await after(["wake", { unread: true }], ...over)).toBe(false);
+      expect(await after(["tool_call", { parent: "c1" }], ...over)).toBe(false);
+    }
+  });
+
+  it("goes by the call that said so, not by when the console was sent it", async () => {
+    // A product in the cloud tells of a turn once it is over: all of it comes after the word.
+    const late = async (...events: readonly Said[]) => {
+      const id = await account();
+      await said(id, events, START, { received: sql`60` });
+      return await workedOnSince(one, id, WORD);
+    };
+    expect(await late(["wake"], ["tool_call"], ["tool_result"], READY, ["tool_result"], DONE)).toBe(
+      false,
+    );
+    expect(await late(["wake"], READY, ["tool_result"], ["tool_call"], DONE)).toBe(true);
+    // Its word is its own call of that command alone: not a sub-agent's, nor another's `--ready`.
+    const subAgents: Said = ["tool_call", { parent: "c1" }, READY[2]];
+    expect(await after(["tool_call"], subAgents)).toBe(true);
+    expect(await after(["tool_call"], ["tool_call", {}, "deploy --ready"])).toBe(true);
+    // Said by a script of its own: what was called is not known to come after it.
+    const some: readonly Said[] = [["wake"], ["tool_call"], ["tool_result"], ["tool_call"]];
+    expect(await beyond(some, DONE)).toBe(false);
+    expect(await beyond(some, ["person"], DONE)).toBe(true);
+    // Said in a turn before, by a word it took back since: that one says nothing of this turn.
+    const id = await account();
+    await said(id, [["wake"], READY, DONE, ["wake"], ["tool_call"], ["tool_result"], DONE]);
+    expect(await workedOnSince(one, id, at(5.5))).toBe(false);
+  });
+
+  it("is, by a turn that began since, over or not, and whatever began it", async () => {
+    expect(await after(DONE, ["wake"])).toBe(true);
+    expect(await after(DONE, ["person"], ["assistant"], DONE)).toBe(true);
+    expect(await after(DONE, ["tool_call"])).toBe(true);
+    expect(await after(["status", { line: "turn_stopped_for_message" }], ["assistant"])).toBe(true);
+    expect(
+      await after(["status", { cut: "restart" }], ["status", { cut: "back" }], ["thinking"]),
+    ).toBe(true);
+  });
+
+  it("goes by every session of the account's since", async () => {
+    const id = await account();
+    await said(id, [...TURN, DONE]);
+    expect(await workedOnSince(one, id, at(60))).toBe(false);
+    await said(id, [["wake"], DONE], at(100));
+    expect(await workedOnSince(one, id, WORD)).toBe(true);
+    // Another that went on beside the one it said so in, from before that.
+    const beside = await account();
+    await said(beside, [...TURN, DONE]);
+    await said(beside, [["tool_call"], ["tool_result"], ["tool_call"], ["tool_result"]], at(1));
+    expect(await workedOnSince(one, beside, WORD)).toBe(true);
+    // One that ended with its session, with no line that says so, was over with that.
+    const cut = await account();
+    await said(cut, TURN);
+    await said(cut, [["wake"], DONE], at(100));
+    expect(await workedOnSince(one, cut, WORD)).toBe(true);
+    // Begun anew since, and at it still: with nothing handed to it, where it goes on with its turn.
+    const anew = await account();
+    await said(anew, TURN);
+    await said(anew, [["tool_call"], ["tool_result"]], at(100));
+    expect(await workedOnSince(one, anew, at(60))).toBe(true);
+    // Its months are put away: that nothing was done is not known.
+    const away = await account();
+    await said(away, [...TURN, DONE], START, { month: "2031-01" });
+    expect(await workedOnSince(one, away, WORD)).toBe(true);
   });
 });

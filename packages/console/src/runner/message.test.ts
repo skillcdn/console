@@ -350,6 +350,28 @@ describe("one message for what arrived together", () => {
     ]);
   });
 
+  it("begins with that the account moved, wherever among the signals that came, whatever it is asked after it (ADR-0412)", () => {
+    const tells = Array.from({ length: 25 }, (_, at) => signal(at + 1, { text: `Word ${at}.` }));
+    const moved = (key: string, source: RestSignal["source"] = "console") =>
+      signal(26, { kind: "wake", by: null, source, key, text: "You work on a machine now." });
+    const says = (last: RestSignal) => composeSignals([...tells, last], options).text ?? "";
+    expect(says(moved("moved")).split("\n").slice(0, 4)).toEqual([
+      "[console k3f9a2 #26 · wake · console: moved · 14:02]",
+      "You work on a machine now.",
+      "",
+      "[console k3f9a2 #1 · tell · Jane · 14:02]",
+    ]);
+    // Nothing else is put ahead: another word of the console's, one that asks it to move among
+    // them, or another source's of that name.
+    for (const other of [moved("move"), moved("moved", "board")]) {
+      expect(says(other)).toMatch(/^\[console k3f9a2 #1 · tell/);
+    }
+    // Asked to move on before it read that it moved, it reads both.
+    const asked = signal(27, { ...moved("move"), number: 27, text: "Alice asks you to move." });
+    const both = composeSignals([moved("moved"), asked], options).text ?? "";
+    expect(both).toMatch(/You work on a machine now\.\n\n.*console: move ·.*\nAlice asks you/);
+  });
+
   it("leaves each wake from the messenger an entry of its own: it carries a message no other carries again", () => {
     const wake = (number: number, text: string) =>
       signal(number, {
