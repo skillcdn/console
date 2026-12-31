@@ -427,6 +427,8 @@ export class ApiError extends Error {
   readonly ended: RestPluginEnd | undefined;
   /** The decision as it asks now, where it refused an answer to what it asked before. */
   readonly decision: RestDecision | undefined;
+  /** Who is named an administrator and never signed in, where the last one who did stays. */
+  readonly waiting: readonly string[];
 
   constructor(
     status: number,
@@ -436,6 +438,7 @@ export class ApiError extends Error {
     retryAfter?: number | undefined,
     ended?: RestPluginEnd | undefined,
     decision?: RestDecision | undefined,
+    waiting: readonly string[] = [],
   ) {
     super(message);
     this.name = "ApiError";
@@ -445,6 +448,7 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter;
     this.ended = ended;
     this.decision = decision;
+    this.waiting = waiting;
   }
 }
 
@@ -1554,8 +1558,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     if (!parsed.success) {
       return new ApiError(status, "invalid_response", INVALID, undefined, after);
     }
-    const { code, message, character, ended, decision } = parsed.data.error;
-    return new ApiError(status, code, message, character, after, ended, decision);
+    const { code, message, character, ended, decision, waiting } = parsed.data.error;
+    return new ApiError(status, code, message, character, after, ended, decision, waiting);
   };
   /** What a response holds as JSON; nothing where that is not what it holds. */
   const bodyOf = (response: Response): Promise<unknown> => response.json().catch(() => undefined);

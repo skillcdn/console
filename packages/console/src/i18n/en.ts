@@ -143,6 +143,9 @@ export const en = {
     },
     pluginEnded: (why: string) =>
       `The plugin was ended: ${why}. If this goes on, tell whoever makes the plugin.`,
+    /** Of the last administrator, who stays: who is named one too and never signed in, by handle or login. */
+    administratorsWaiting: (names: readonly string[]) =>
+      `The workspace needs an administrator who has signed in. ${names.join(", ")} never did.`,
     /** What a page calls a field people write, by its path in what is sent, within the sentence above. */
     fields: {
       title: "the title",

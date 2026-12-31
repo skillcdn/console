@@ -438,7 +438,7 @@ A Workspace with several domains is read for the one domain the deployment names
 Where an attempt fails, the Settings page says why and what to do: the API turned off (with a link to turn it on), the permission unticked, an account that may not read users or is of another Workspace.
 
 A reading of the organization or of the directory that cannot be read, or that lists nobody, changes nothing: nobody is taken out and nobody let back in, and the next reading does the work.
-A reading takes out whoever left, the last administrator among them, which the console refuses to an administrator and never to a reading ([The first administrator](#the-first-administrator) says how one is made again).
+A reading takes out whoever left, the last administrator among them, which the console refuses to an administrator and never to a reading ([The first administrator](#the-first-administrator) says how one is made again); the log then warns that nobody administers the workspace any more.
 When the organization or the directory cannot be read for three hours in a row, the administrators are told once, and the Settings page shows when each was last read ([ADR-0243](../docs/adr/workspace.md)); a grant taken back at Google is told at once.
 **Disconnect** on the same page takes the grant back at Google.
 
@@ -468,7 +468,7 @@ pnpm --filter @skillcdn/console-app start admin grant <login>      # a checkout,
 `<login>` is a login at the git host, or an address at Google, as the person signs in with it.
 One who has signed in is made an administrator at once; one nobody has signed in with is let in, and made an administrator at the first sign-in with that login, at the provider the login is of (an address is Google's, anything else the git host's).
 A login at a provider this console signs nobody in through is refused, since whoever has it could never sign in.
-`admin revoke <login>` makes an administrator a member again, or takes back a grant nobody used, and refuses to take away the last administrator, a person or an agent account; `admin list` says who administers and whose grant waits.
+`admin revoke <login>` makes an administrator a member again, or takes back a grant nobody used, and refuses to take away the last administrator who has signed in, a person or an agent account, naming whoever is one and never did; `admin list` says who administers and whose grant waits.
 Both refuse a login two members carry, as when one renamed at the host has not signed in since another took the name up: the People page changes that role.
 Every change is told to the board, as nobody's.
 It is also how an installation whose administrators all left, or lost the accounts they signed in with, gets one back.

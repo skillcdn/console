@@ -17,6 +17,7 @@ import {
   type DirectoryGrant,
   type WorkspaceDirectory,
 } from "../ports/workspace-directory.js";
+import { sayWhereNobodyIsLeft } from "./administrators.js";
 import { readCookie, writeCookie } from "./cookies.js";
 import type { LoginStep } from "./login.js";
 import { configuresWorkspace } from "./policy.js";
@@ -255,6 +256,7 @@ export class DirectoryConnect {
       },
       "the Workspace's directory was connected",
     );
+    await sayWhereNobodyIsLeft(database, workspaceId, changed, logger);
     return { kind: "connected" };
   }
 

@@ -31,6 +31,9 @@ export function wordsForFailure(error: unknown, pack: Messages): string | undefi
   if (why !== undefined) {
     return pack.common.pluginEnded(why);
   }
+  if (error.waiting.length > 0) {
+    return pack.common.administratorsWaiting(error.waiting);
+  }
   if (!Object.hasOwn(pack.errors, error.code)) {
     return undefined;
   }

@@ -963,10 +963,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (error instanceof ProjectArchivedError) {
       return projectArchived(c);
     }
+    if (error instanceof PersonError) {
+      return c.json(errorBody(error.code, error.message, error.waiting), statusOf(error.code));
+    }
     if (
       error instanceof TaskError ||
       error instanceof DecisionError ||
-      error instanceof PersonError ||
       error instanceof ListingError ||
       error instanceof TeamError ||
       error instanceof ProjectError ||

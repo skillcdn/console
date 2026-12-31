@@ -68,7 +68,8 @@ For an administrator, signed in or through their agent's token ([ADR-0021](../..
 `title` says what the member does, in a line up to `MAX_PERSON_TITLE_LENGTH`, or `null` for none ([ADR-0084](../../adr/agent-accounts.md)): every member's, a person's as an agent account's;
 a patch that names a title alone is taken from a supervisor of an agent account too, an administrator or whoever is above it in the reporting line, who is answered the person without an `email`.
 It writes `person.updated` with `login`, `fields: ["title"]`, and the `handle` of an agent account.
-The board keeps at least one administrator in, a person or an agent account alike (`person.last_admin`, [ADR-0180](../../adr/agent-accounts.md)): the role of the last one is not taken away, and they are not taken out.
+The board keeps at least one administrator in who has signed in, a person or an agent account alike (`person.last_admin`, [ADR-0180](../../adr/agent-accounts.md)): the role of the last one is not taken away, and they are not taken out.
+One who is named and never signed in is no other, and the refusal names them as `waiting`, by handle or login, five at most; an account that signs in nowhere itself counts once a session was made for it.
 Taking someone back in where the workspace holds as many of their kind as its deployment lets it is `workspace.too_many_people` or `workspace.too_many_agents` (`409`, [ADR-0365](../../adr/workspaces.md)); nothing else of the patch is refused by a bound.
 A change of role writes `person.role_changed` with `login` and `role`.
 `managerId` names whom the person reports to: another active person of the workspace who does not report to them, directly or through others, so that the line never loops, or `null` for nobody (`person.invalid_manager` otherwise);

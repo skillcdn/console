@@ -4,6 +4,7 @@ import { unofferedSaid } from "../auth/offered.js";
 import type { Config } from "../config/config.js";
 import { createDatabase, type DatabaseOptions } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
+import { administratorsWaiting } from "../db/queries/administering.js";
 import {
   grantAdministrator,
   listAdministrators,
@@ -104,7 +105,7 @@ export async function runAdmin(
                 (one) =>
                   `  ${one.login} (${one.host}, ${one.kind === "agent" ? "agent account" : "person"}${
                     one.status === "active" ? "" : `, ${one.status}`
-                  })`,
+                  }${one.came ? "" : ", never signed in"})`,
               ),
             ]),
         ...(waiting.length === 0
@@ -157,11 +158,17 @@ export async function runAdmin(
         };
       case "none":
         return { said: `${asked.login} administers nothing here`, refused: true };
-      case "last":
+      case "last": {
+        const waiting = await administratorsWaiting(database, workspace.id);
         return {
-          said: `${asked.login} is the last who administers the workspace: grant another first`,
+          said: `${asked.login} is the last who administers the workspace: grant another first${
+            waiting.length === 0
+              ? ""
+              : `, who then signs in (${waiting.join(", ")} never did, and does not count)`
+          }`,
           refused: true,
         };
+      }
       case "ambiguous":
         return {
           said: `two administrators carry ${asked.login}, one renamed at the host since their last sign-in: take the role back on the People page`,

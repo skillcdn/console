@@ -51,7 +51,7 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
-import { anybodyAdministers } from "../db/queries/admins.js";
+import { anybodyAdministers } from "../db/queries/administering.js";
 import { boardName, listEverybody, pluginsEnabled, stillNamed } from "../db/queries/adoption.js";
 import { type FilesCounted, filesElsewhere } from "../db/queries/kept-files.js";
 import { resealAll } from "../db/queries/reseal.js";

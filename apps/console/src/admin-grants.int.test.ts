@@ -2,8 +2,8 @@ import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { anybodyAdministers } from "./db/queries/administering.js";
 import {
-  anybodyAdministers,
   grantAdministrator,
   listAdministratorAlone,
   listAdministrators,
@@ -113,7 +113,7 @@ describe("granting from the image (ADR-0244)", () => {
     expect(await revoke("alice")).toBe("last");
     expect(await revoke("bob")).toBe("none");
     expect((await listAdministrators(testDatabase.database, workspaceId)).people).toEqual([
-      { host: "gh", login: "Alice", kind: "person", status: "active" },
+      { host: "gh", login: "Alice", kind: "person", status: "active", came: true },
     ]);
   });
 
@@ -249,11 +249,31 @@ describe("a grant an agent account took over (ADR-0244)", () => {
   it("is kept as the last administrator, as a person is (ADR-0180)", async () => {
     const administrators = async () =>
       (await listAdministrators(testDatabase.database, workspaceId)).people.map((one) => one.login);
-    const others = (await administrators()).filter((login) => login !== "acme-juno");
-    expect(others).toContain("Alice");
+    const others = (await administrators()).filter(
+      (login) => login !== "acme-juno" && login !== "Alice",
+    );
     for (const login of others) {
       expect(await revoke(login), login).toBe("revoked");
     }
+    // The account was never signed in as: it is no other administrator than Alice, and taking
+    // its role back leaves the workspace with what it had.
+    expect(await revoke("alice")).toBe("last");
+    expect(await revoke("acme-juno")).toBe("revoked");
+    expect(await grant("acme-juno")).toBe("granted");
+    // From its first sign-in on it is one as a person is.
+    await savePerson(testDatabase.database, {
+      workspaceId,
+      host: "gh",
+      account: {
+        hostAccountId: "9100",
+        login: "acme-juno",
+        name: undefined,
+        avatarUrl: undefined,
+      },
+      source: "listed",
+      now: now(),
+    });
+    expect(await revoke("alice")).toBe("revoked");
     expect(await revoke("acme-juno")).toBe("last");
     expect(await administrators()).toEqual(["acme-juno"]);
     // Nobody is missing: neither a start nor an adoption asks for another.

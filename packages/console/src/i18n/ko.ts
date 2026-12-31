@@ -95,6 +95,8 @@ export const ko: Messages = {
     },
     pluginEnded: (why) =>
       `플러그인이 종료되었습니다. ${why}. 계속되면 플러그인을 만든 쪽에 알려 주세요.`,
+    administratorsWaiting: (names) =>
+      `로그인한 적이 있는 관리자가 한 명은 있어야 합니다. ${asTopic(names.join(", "))} 아직 로그인한 적이 없습니다.`,
     fields: {
       title: "제목",
       jobTitle: "직함",

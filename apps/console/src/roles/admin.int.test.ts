@@ -59,6 +59,12 @@ describe("the admin role", () => {
     expect(await admin("grant", "gina@acme.test")).toEqual(
       said("gina@acme.test is let in, and made an administrator at the first sign-in"),
     );
+    // Who is only listed is no other administrator, and the refusal names them.
+    expect(await admin("revoke", "alice")).toEqual(
+      refused(
+        "alice is the last who administers the workspace: grant another first, who then signs in (gina@acme.test never did, and does not count)",
+      ),
+    );
     expect(await admin("revoke", "gina@acme.test")).toEqual(
       said("the grant to gina@acme.test, who never signed in, is taken back"),
     );

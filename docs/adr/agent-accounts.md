@@ -22,7 +22,8 @@ A role given to an agent account is given to whoever supervises it, since it doe
 Nobody supervises themselves: an account that administers supervises every other agent account, lifts no stop set on itself, names no manager of its own, and its own word is never a supervisor's.
 It configures the console on a supervisor's own word or an administrator's, as it changes its own setup (ADR-0158), never on what it read; a task counts as the word of whoever gave it (ADR-0374).
 Where nobody supervises it and nobody else administers, it goes by its own judgment within its duties, and makes a member an administrator, who names its manager, as soon as there is one to name.
-The workspace keeps an administrator, a person or an agent account alike: nobody takes the role from the last one or takes them out, but the organization that let them in; a conversion leaves the role, and so takes none away.
+The workspace keeps an administrator who has signed in, a person or an agent account alike: nobody takes the role from the last one or takes them out, but the organization that let them in.
+One who never came is no other.
 Why: whether an account is trusted with the console is the organization's to say, as of a person, and so is whether an account alone administers it, in one workspace of several say; where the last one's sign-in is lost, the operator grants another (ADR-0244).
 Rejected: an administrator who has to be a person, the rule before 0.9.0, which kept somebody in a workspace only for the rule's sake; a narrower administration for an account, a second role to keep equal to the first in every rule;
 an account that administers as its own supervisor, whose word would count as its manager's; a sentence for the account that administers in every session's first words, which every session of every account would read (ADR-0174).

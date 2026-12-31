@@ -1,10 +1,10 @@
 import { hostOfLogin, type ProviderKey, type RestEventData } from "@skillcdn/console/api";
-import { and, asc, eq, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
+import { cameAmong, lastAdministrator, waitingListing } from "./administering.js";
 import { recordEvent } from "./events.js";
 import {
-  lastAdministrator,
   listingColumns,
   type PersonRecord,
   personColumns,
@@ -19,14 +19,6 @@ import {
 // granted by a listing that carries the role, which lets it in and makes its person an
 // administrator at that first sign-in, once. Every change is told to the board as the operator's,
 // who acts from outside the console: no member did it, nor the console of its own accord.
-
-/**
- * A listing whose role waits for a first sign-in: bound to nobody, or to an agent account an
- * administrator made for the login since, which has not signed in yet. Read with `people` joined
- * on the listing's person.
- */
-const waitingListing = (): SQL | undefined =>
-  or(isNull(listings.personId), and(eq(people.id, listings.personId), isNull(people.lastLoginAt)));
 
 /** Whom an event about a listing is of: its login, and the person it is bound to, whose page hears of it by that. */
 const ofListing = (listing: { readonly login: string; readonly personId: string | null }) => ({
@@ -43,6 +35,8 @@ export interface AdministratorRow {
   readonly login: string;
   readonly kind: PersonRecord["kind"];
   readonly status: PersonRecord["status"];
+  /** Whether they have been here as themselves: one who has not is no administrator the workspace is left with. */
+  readonly came: boolean;
 }
 
 /** What the command lists: who administers, and the logins granted that nobody signed in with yet. */
@@ -57,10 +51,20 @@ export async function listAdministrators(
 ): Promise<Administrators> {
   const handle = drizzleOf(database);
   const admins = await handle
-    .select({ host: people.host, login: people.login, kind: people.kind, status: people.status })
+    .select({
+      id: people.id,
+      host: people.host,
+      login: people.login,
+      kind: people.kind,
+      status: people.status,
+    })
     .from(people)
     .where(and(eq(people.workspaceId, workspaceId), eq(people.role, "admin")))
     .orderBy(asc(people.login));
+  const came = await cameAmong(
+    database,
+    admins.map(({ id }) => id),
+  );
   const waiting = await handle
     .select({ host: listings.host, login: listings.login })
     .from(listings)
@@ -73,28 +77,10 @@ export async function listAdministrators(
       login: row.login,
       kind: row.kind as PersonRecord["kind"],
       status: row.status as PersonRecord["status"],
+      came: came.has(row.id),
     })),
     waiting: waiting.map((row) => ({ host: row.host as ProviderKey, login: row.login })),
   };
-}
-
-/** Whether anybody who is in, a person or an agent account, administers the workspace. */
-export async function anybodyAdministers(
-  database: Database,
-  workspaceId: string,
-): Promise<boolean> {
-  const [row] = await drizzleOf(database)
-    .select({ id: people.id })
-    .from(people)
-    .where(
-      and(
-        eq(people.workspaceId, workspaceId),
-        eq(people.role, "admin"),
-        eq(people.status, "active"),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
 }
 
 /**

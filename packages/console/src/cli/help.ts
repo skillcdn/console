@@ -366,7 +366,7 @@ const PERSON_IN: PageHelp = {
     "For an administrator. add lets a login in: whoever signs in with that account at that host is a person from then on; the host is read off the login (an address is Google's, anything else GitHub's) unless --host says. remove takes a login away that nobody has signed in with yet. deactivate takes a person out: refused on every request at once, their agents with them, kept with everything they did, and listed nowhere; reactivate takes them back in. A person the organization let in comes and goes with it, and is neither.",
   refusals: [
     "auth.forbidden: only an administrator says who is in",
-    "person.last_admin: the board keeps an administrator in; make another member one first",
+    "person.last_admin: the board keeps an administrator who has signed in; make another member one first",
     "person.of_organization: the organization says whether that person is in",
     "listing.exists: the login is let in already, or is a person's who is in",
     "listing.unknown_host: nobody signs in through that provider here",
@@ -1070,7 +1070,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     limits: [`title: one line, up to ${MAX_PERSON_TITLE_LENGTH} characters`],
     refusals: [
       "auth.forbidden: only an administrator says what a person is; a title, an administrator or, for an agent account, a supervisor",
-      "person.last_admin: the board keeps an administrator in; make another member one first",
+      "person.last_admin: the board keeps an administrator who has signed in; make another member one first",
       "person.invalid_manager: the manager is not another active person of the workspace, or reports to this person already",
       "person.email_taken: the address is another person's in this workspace",
       "person.manager_required: an agent account always has a manager; name another",

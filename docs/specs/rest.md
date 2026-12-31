@@ -111,6 +111,7 @@ Read the conventions below, then the page of the resource at hand.
   the line and the character of it counted from one, each character once as a reader counts it and one that is taken and not shown not at all, in what was sent and with the space before it, though that is trimmed;
   and the field by its path (`options.1.label`), `file.name` for the name of a file.
   A call into a plugin that was ended with it says why as `ended` ([The host](plugins/host-and-lifecycle.md)).
-  The pages never show the message: they say the `character` and the `ended` in their reader's language, and the field where the pack has a word for it, and read any other failure's code in the language pack, `errors`, and a test holds every code the server can answer to having words in every pack, so that a person meets a failure in their own language ([ADR-0012](../adr/pages.md)).
+  The pages never show the message: they say the `character`, the `ended` and who is `waiting` in their reader's language, and the field where the pack has a word for it, and read any other failure's code in the language pack, `errors`.
+  A test holds every code the server can answer to having words in every pack, so that a person meets a failure in their own language ([ADR-0012](../adr/pages.md)).
 - The plugins' routes, under `/api/v1/plugins`, are in [plugins.md](plugins.md) with their refusals; every event carries `plugin`, the key of the plugin that caused it, or `null` for the console's own doing.
 - What belongs to a project is under `/api/v1/projects/<key>`, for whoever may see the project; what changes it needs a member (with a session from the console's own pages, or a token), what configures it an owner, the same way.

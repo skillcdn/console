@@ -10,6 +10,9 @@ import {
   restPersonSchema,
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
+import { grantAdministrator, revokeAdministrator } from "./db/queries/admins.js";
+import { createSession } from "./db/queries/sessions.js";
+import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { apiOf, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -277,6 +280,54 @@ describe("the last administrator (ADR-0180)", () => {
       alice = await h.signIn("alice");
       mira = await h.signIn("carol");
     }
+  });
+
+  it("is whoever has signed in: one who is only named an administrator is no other, and the refusal says who", async () => {
+    const operator = {
+      workspaceId: (await ensureWorkspace(h.database, { name: "Acme", now: new Date() })).id,
+      host: "gh",
+      login: "acme-ivy",
+      now: new Date(),
+    } as const;
+    // Otis is an agent account nobody has signed in as; the operator listed another login.
+    expect((await patch(alice, otisId, { role: "admin" })).status).toBe(200);
+    expect(await grantAdministrator(h.testDatabase.database, operator)).toBe("listed");
+    expect((await patch(alice, miraId, { role: "member" })).status).toBe(200);
+    for (const change of TAKES) {
+      const refused = await patch(alice, aliceId, change);
+      expect(refused.status, JSON.stringify(change)).toBe(409);
+      expect(restErrorSchema.parse(await refused.json()).error).toEqual({
+        code: "person.last_admin",
+        message:
+          "the board would be left without an administrator who has signed in: acme-ivy, otis never did",
+        waiting: ["acme-ivy", "otis"],
+      });
+    }
+    // It is no loss itself: its role is taken back, and so is the operator's grant.
+    expect((await patch(alice, otisId, { role: "member" })).status).toBe(200);
+    expect((await patch(alice, otisId, { role: "admin" })).status).toBe(200);
+    expect(await revokeAdministrator(h.testDatabase.database, operator)).toBe("unlisted");
+
+    // An account the console runs signs in nowhere itself: it came once a session was made for it.
+    await createSession(h.testDatabase.database, {
+      personId: otisId,
+      tokenHash: "of-its-runner",
+      expiresAt: new Date(Date.now() + 60_000),
+      now: new Date(),
+      userAgent: null,
+      from: { address: null, country: null, region: null, city: null },
+      kind: "command",
+      name: "its runner",
+      madeFor: "runner",
+    });
+    expect((await patch(alice, miraId, { role: "admin" })).status).toBe(200);
+    expect((await patch(mira, aliceId, { role: "member" })).status).toBe(200);
+    expect((await patch(mira, miraId, { role: "member" })).status).toBe(200);
+    expect(await grantAdministrator(h.testDatabase.database, { ...operator, login: "Alice" })).toBe(
+      "granted",
+    );
+    expect((await patch(alice, otisId, { role: "member" })).status).toBe(200);
+    expect((await patch(alice, miraId, { role: "admin" })).status).toBe(200);
   });
 
   it("is supervised by its manager, a member, and has another named by an administrator it makes", async () => {

@@ -12931,7 +12931,7 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "category.in_use":
       return `Tasks are sorted into the category. Move them out first: ${lineToRun("console task edit <number> --category <other|none>")}\n`;
     case "person.last_admin":
-      return "The board keeps at least one administrator in, a person or an agent account. Make another member one first.\n";
+      return "The board keeps at least one administrator who has signed in, a person or an agent account. Make another member one first.\n";
     case "person.still_in":
       return `The member is in, and only one taken out is erased: ${lineToRun("console person deactivate <member>")}, then erase.\n`;
     case "outsider.is_place":

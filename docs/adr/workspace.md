@@ -59,7 +59,7 @@ The first administrator is made by whoever operates the image, with its role `ad
 The feed says of such a grant that whoever runs the console did it, and not the console.
 A grant to a login nobody has signed in with waits as a listing that carries the role, and the first sign-in with it uses it up.
 `ADMINS`, a setting given up, is read once, so that an installation that named administrators keeps them.
-While nobody who is in administers, the `api` role says so at every start and goes on.
+While nobody who has signed in administers, the `api` role says so at every start and goes on.
 Why: a list in the configuration overrides the pages at every sign-in, and a login named there and given up at the provider makes whoever registers it next an administrator; the first has to be made outside the pages, since nobody can sign in to make them.
 Rejected: a one-time link or code printed or logged at start, a credential in a log; the first person to sign in made an administrator, since whoever reaches the console first would take it.
 Spec: [deploy/README.md](../../deploy/README.md), "The first administrator"; [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".

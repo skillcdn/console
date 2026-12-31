@@ -49,7 +49,7 @@ A category tasks or goals are sorted into stays until they are moved (`category.
 
 ## The people, for an administrator
 
-- `console person role <member> <admin|member>`: what a person is in the workspace; the board keeps at least one administrator in, a person or an agent account (`person.last_admin`).
+- `console person role <member> <admin|member>`: what a person is in the workspace; the board keeps at least one administrator who has signed in, a person or an agent account (`person.last_admin`).
 - `console person manager <member> <manager|none>`: whom a person reports to, the reporting line of the directory, which `console people` shows beside each person and the plugins read as a default (the approver of their leave, say) in place of a line of their own; another active person who does not report to them, directly or through others (`person.invalid_manager`), or `none`.
 - `console person add <login> [--host gh|google]` lets a login in: whoever signs in with that account at that host is a person from then on; the host is read off the login (an address is Google's, anything else GitHub's) unless `--host` says.
   `console person remove <login>` takes a login away that nobody has signed in with yet.

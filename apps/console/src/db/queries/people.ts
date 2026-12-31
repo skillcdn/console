@@ -12,7 +12,6 @@ import {
 import {
   and,
   asc,
-  count,
   eq,
   inArray,
   isNotNull,
@@ -28,6 +27,7 @@ import * as z from "zod";
 import { DomainError, MemberOutError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
+import { administratorsWaiting, lastAdministrator } from "./administering.js";
 import { tellPeople } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 import { BoundError, roomForMember } from "./usage.js";
@@ -88,6 +88,9 @@ export const isInvited = (person: PersonRecord): boolean =>
 
 /** What is wrong with a change to a person. `code` is what the API answers with. */
 export class PersonError extends DomainError {
+  /** With `person.last_admin`: who is named an administrator too and never came, by handle or login. */
+  readonly waiting: readonly string[];
+
   constructor(
     code:
       | "person.not_found"
@@ -97,8 +100,15 @@ export class PersonError extends DomainError {
       | "person.email_taken"
       | "person.manager_required"
       | "person.still_in",
+    waiting: readonly string[] = [],
   ) {
-    super(code, PERSON_ERROR_WORDS[code]);
+    super(
+      code,
+      waiting.length === 0
+        ? PERSON_ERROR_WORDS[code]
+        : `${PERSON_ERROR_WORDS[code]} who has signed in: ${waiting.join(", ")} never did`,
+    );
+    this.waiting = waiting;
   }
 }
 
@@ -915,30 +925,15 @@ export async function refuseOut(database: Database, personId: string): Promise<v
   }
 }
 
-/**
- * Whether taking this administrator away, or out, would leave the board without one in: a
- * person or an agent account alike (ADR-0180), so that whatever is set in the workspace is
- * somebody's in it to set. Under the lock on the workspace's row.
- */
-export async function lastAdministrator(
+/** Refuses to take the last administrator away, or out, and says who is named one and never came. */
+async function keepAdministrator(
   tx: Transaction,
   workspaceId: string,
   person: PersonRecord,
-): Promise<boolean> {
-  if (person.role !== "admin" || person.status !== "active") {
-    return false;
+): Promise<void> {
+  if (await lastAdministrator(tx, workspaceId, person)) {
+    throw new PersonError("person.last_admin", await administratorsWaiting(tx, workspaceId));
   }
-  const [admins] = await tx
-    .select({ inside: count() })
-    .from(people)
-    .where(
-      and(
-        eq(people.workspaceId, workspaceId),
-        eq(people.role, "admin"),
-        eq(people.status, "active"),
-      ),
-    );
-  return (admins?.inside ?? 0) <= 1;
 }
 
 /**
@@ -964,9 +959,7 @@ export async function updatePersonRole(
     }
     // An agent account is made an administrator, and kept as the last one, as a person is
     // (ADR-0180).
-    if (await lastAdministrator(tx, workspaceId, person)) {
-      throw new PersonError("person.last_admin");
-    }
+    await keepAdministrator(tx, workspaceId, person);
     const [row] = await tx
       .update(people)
       .set({ role, updatedAt: now })
@@ -1285,9 +1278,7 @@ export async function updatePersonStatus(
       );
     }
     if (status === "deactivated") {
-      if (await lastAdministrator(tx, workspaceId, person)) {
-        throw new PersonError("person.last_admin");
-      }
+      await keepAdministrator(tx, workspaceId, person);
       await tx.delete(listings).where(eq(listings.personId, personId));
     }
     const [row] = await tx

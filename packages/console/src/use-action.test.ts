@@ -60,6 +60,29 @@ describe("what a failure says to a person", () => {
     }
   });
 
+  it("names who is an administrator and never signed in, where the last one who did would go", () => {
+    const refused = (waiting: readonly string[]) =>
+      new ApiError(
+        409,
+        "person.last_admin",
+        SERVER_WORDS,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        waiting,
+      );
+    expect(errorWords(refused(["mira", "jun"]))).toBe(
+      "The workspace needs an administrator who has signed in. mira, jun never did.",
+    );
+    expect(errorWords(refused(["mira"]), "fallback", ko)).toBe(
+      "로그인한 적이 있는 관리자가 한 명은 있어야 합니다. mira는 아직 로그인한 적이 없습니다.",
+    );
+    for (const pack of [en, ko]) {
+      expect(errorWords(refused([]), "fallback", pack)).toBe(pack.errors["person.last_admin"]);
+    }
+  });
+
   it("names the field such a character is in by the word the pages call it, and never by its path", () => {
     const refused = (field: string | undefined) =>
       new ApiError(400, "request.invalid", `${field}: holds a character that does not show`, {

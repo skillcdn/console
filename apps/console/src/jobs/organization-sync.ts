@@ -1,4 +1,5 @@
 import type { DirectoryFailure } from "@skillcdn/console/api";
+import { sayWhereNobodyIsLeft } from "../auth/administrators.js";
 import type { Database } from "../db/client.js";
 import { noteDirectoryFailed, noteDirectoryRead } from "../db/queries/member-directories.js";
 import { syncOrganization } from "../db/queries/people.js";
@@ -96,6 +97,7 @@ export class OrganizationSync {
           },
           "the organization was read",
         );
+        await sayWhereNobodyIsLeft(this.#database, workspaceId, changed, this.#logger);
       } catch (error) {
         this.#logger.warn(
           {

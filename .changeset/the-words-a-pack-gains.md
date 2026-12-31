@@ -28,7 +28,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `agents.page.turns`: `callsNotKnown`, `endsNotKnown`, `notKnownSeries`, `sizeNotKnown`
 - `agents.page.turns.ends`: `unheard`
 - `board`: `connect` (whole, 3)
-- `common`: `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `fields` (whole, 15), `notShown` (whole, 4)
+- `common`: `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `administratorsWaiting`, `fields` (whole, 15), `notShown` (whole, 4)
 - `errors`: `connect.agent_account_only`, `decision.changed_meanwhile`, `person.still_in`, `outsider.is_member`, `outsider.is_place`, `agent.too_many_writers`, `agent.setting_own`, `agent.setting_supervised`, `agent.settings_changed`, `agent.settings_too_large`, `agent.no_hosting`, `agent.sign_in_not_begun`, `agent.sign_in_not_linked`, `agent.sign_in_unread`,
   `agent.environment_not_found`, `agent.too_many_environments`, `agent.too_many_reports`, `wake.comes_again`, `agent.login_taken`, `agent.has_login`, `agent.no_login`, `request.limited`, `request.too_slow`, `invitation.label_invalid`, `invitation.label_taken`, `invitation.name_invalid`, `invitation.no_address`, `invitation.no_room`, `invitation.not_now`, `invitation.not_open`,
   `invitation.too_many`, `invitation.unknown`, `visitor.required`, `operator.required`, `sign_in.expired`, `workspace.administrator_refused`, `workspace.another_under_way`, `workspace.bound_invalid`, `workspace.changed_meanwhile`, `workspace.end_of_nothing`, `workspace.end_past`, `workspace.host_front`, `workspace.host_invalid`, `workspace.host_needed`, `workspace.host_taken`,

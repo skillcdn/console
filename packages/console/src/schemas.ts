@@ -5026,6 +5026,8 @@ export const restErrorSchema = z.object({
     ended: z.optional(restPluginEndSchema),
     /** With `decision.changed_meanwhile`: the decision as it asks now. */
     decision: z.optional(restDecisionSchema),
+    /** With `person.last_admin`: who is named an administrator and never signed in, by handle or login, a few at most. */
+    waiting: z.optional(z.array(z.string())),
   }),
 });
 export type RestError = z.infer<typeof restErrorSchema>;

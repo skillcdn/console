@@ -1,5 +1,6 @@
 import type { Database } from "../db/client.js";
-import { anybodyAdministers, listFormerAdmins } from "../db/queries/admins.js";
+import { anybodyAdministers } from "../db/queries/administering.js";
+import { listFormerAdmins } from "../db/queries/admins.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 
@@ -8,6 +9,23 @@ import type { Clock } from "../ports/clock.js";
 // administrator on the People page. `ADMINS` is given up: the logins it still names that nobody
 // signed in with are listed once, as `admin grant` lists them, and the setting is then said to
 // be taken out at every start. Nothing here stops the process: it says what to do, and goes on.
+
+/**
+ * Says where a reading of who is in took the last administrator out, which no reading is refused
+ * (ADR-0022, ADR-0242): the workspace is served, and whoever runs the console names another.
+ */
+export async function sayWhereNobodyIsLeft(
+  database: Database,
+  workspaceId: string,
+  changed: { readonly deactivated: readonly string[] },
+  logger: Logger,
+): Promise<void> {
+  if (changed.deactivated.length > 0 && !(await anybodyAdministers(database, workspaceId))) {
+    logger.warn(
+      "nobody administers the workspace any more: who is in was read, and the last who did was not among them; make another with admin grant <login>, run from the image",
+    );
+  }
+}
 
 export async function sayHowAdministratorsStand(options: {
   readonly database: Database;

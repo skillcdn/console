@@ -1,3 +1,4 @@
+import { sayWhereNobodyIsLeft } from "../auth/administrators.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
 import {
@@ -137,6 +138,7 @@ export class WorkspaceDirectorySync {
         },
         "the Workspace's directory was read",
       );
+      await sayWhereNobodyIsLeft(database, workspaceId, changed, this.#logger);
     } catch (error) {
       if (!(error instanceof DirectoryError)) {
         throw error;
