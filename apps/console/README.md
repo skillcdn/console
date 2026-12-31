@@ -263,7 +263,8 @@ src/
                  again when told and on a timer), keys.ts (what a workspace's row keeps sealed,
                  drawn and opened), provision.ts (the making of a workspace, every right read
                  back), removal.ts (the taking away of one, every step run again until nothing is
-                 found, ADR-0370), standing.ts (one kept unchanged, and served again) and
+                 found, ADR-0370), standing.ts (one kept unchanged, and served again),
+                 opening.ts (the time it stood still taken out of its dates before that, ADR-0407),
                  export.ts (what of one is copied where, and its secret written to a file),
                  adopt.ts (a console of its own taken in where its database is),
                  check.ts and admin.ts (the operator's words after `admin workspace`),
@@ -403,13 +404,15 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/removal.int.test.ts` takes workspaces away at a real server and a real bucket ([ADR-0370](../../docs/adr/workspaces.md)): what a deletion leaves is looked for over the whole server, the whole control database and the bucket;
   one killed between any two of its steps is finished by the same words, and says meanwhile what is left; what could not be taken away is said; and a file that arrives late is found; one is suspended, closed and served again whole; and one is deleted only once it is closed, thirty days after unless the words say at once.
   `src/tenancy/standing.int.test.ts` says those words over a workspace that a process serves, asked over a socket: read and not changed while it is suspended, opened by nobody while it is closed, whole again after either, and nobody's name once it is deleted, with nothing kept of a file that was still coming in.
+  `src/tenancy/still.int.test.ts` opens workspaces that were closed forty days ago ([ADR-0407](../../docs/adr/workspace.md)): sign-ins, tokens, runs, runners and whoever waits to be erased go on from where they were, and nothing that had ended comes back;
+  the time is taken out once, whether the word is said twice, by two at once or after it was cut off, and where the workspace's database cannot be asked nothing is opened.
   `src/tenancy/export.int.test.ts` copies a workspace out with a person's work, an agent account's and a file in it, and starts a console of its own on the copy by the steps of [deploy/moving.md](../../deploy/moving.md), its objects copied by the list the export wrote: the same rows and files, the session, the tokens and the sealed secret read there; and what an export refuses.
   `src/tenancy/adopt.int.test.ts` takes consoles of their own in: the same work read of the workspace, nothing in it anybody else's, and nothing left in it run by anybody who may do more than its own role, however it lies there;
   one killed after each of its steps goes on by the same words; one nothing was taken from yet is given up and runs on; and every refusal, with no row written, a bucket that lacks a file of each kind in turn among them.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open, that one kept for as long after every turn;
   one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
-  `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, and in the suspended one an erasure goes on, who is in it is told, and nothing else runs, as in a closed one until no erasure is left;
+  `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, and in the suspended one an erasure goes on, who is in it is told, and nothing else runs, as in a closed one until no erasure is left, and one whose day has come is begun in neither;
   a quiet one's pass waits for its erasures, and no longer once it wakes or the worker stops, and a suspended one's likewise;
   a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one whose database is behind the build's schema gets no job, whatever its row says, and neither does one that is not held apart from the others;
   the front door is told of each who is in that one, and lists it to nobody else; and no session is left once it is closed.
@@ -729,7 +732,8 @@ Some tables need more than their row:
   Dated by the event; let go after ninety days by the janitor.
   What a member chose to be told of is `people.notifications`: the kinds they turned on or off, the projects turned off and whether their own agents count, and null while they chose nothing; what a plugin that carries notifications elsewhere sends of them is that plugin's to keep, in its own records or tables.
 - `transcript.sessions`: the account (`person_id`) and its `workspace_id`; the `month` it began in (`2026-11`; checked), under which everything of it is kept; `started_at`, `ended_at` and how it `ended` (checked; null each while open); what it ran (`product`, `model`, `effort`, `resumed`, `machine`);
-  the number of its last event (`events`) and when that came (`last_event_at`); what its agent is at (`work`: the turn under way, the sub-agents at work and when the last of either ended, folded as its events arrive, [ADR-0332](../../docs/adr/transcript-and-usage.md); null for a session of before);
+  the number of its last event (`events`) and when that came (`last_event_at`, moved on in a session that is open as a workspace that stood still is served again, [ADR-0407](../../docs/adr/workspace.md));
+  what its agent is at (`work`: the turn under way, the sub-agents at work and when the last of either ended, folded as its events arrive, [ADR-0332](../../docs/adr/transcript-and-usage.md); null for a session of before);
   and `chain`, the head of the chain its events' digests fold to ([ADR-0090](../../docs/adr/transcript-and-usage.md)), null for a session begun before the chain was kept;
   and `sealed`, the numbers of its events that were sealed, in the order they were ([ADR-0103](../../docs/adr/transcript-and-usage.md)), which a month that was put away is held to.
   The row stays whatever becomes of its month.

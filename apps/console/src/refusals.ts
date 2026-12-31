@@ -203,6 +203,7 @@ export const FRONT_DOOR_REFUSALS = {
   "operator.required": 401,
   "workspace.administrator_refused": 409,
   "workspace.another_under_way": 409,
+  "workspace.being_opened": 409,
   "workspace.bound_invalid": 400,
   "workspace.changed_meanwhile": 409,
   "workspace.end_of_nothing": 400,

@@ -129,11 +129,11 @@ describe("an erasure that was asked for", () => {
         data: { login: "carol", personId: id, until },
       },
     ]);
-    // Until its day the job passes it, and says that there is something left to do.
+    // Until its day the job passes it, and has begun nothing.
     ahead += 5 * DAY - 1;
     await eraser().sweep();
     expect((await rowOf(id))?.login).toBe("carol");
-    expect(await anyErasureLeft(h.database)).toBe(true);
+    expect(await anyErasureLeft(h.database)).toBe(false);
     // On it, the job erases them, as the one who asked.
     ahead += 1;
     await eraser().sweep();

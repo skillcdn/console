@@ -402,12 +402,12 @@ async function endPlugins(
 
 /**
  * One pass of what goes on in a workspace that is suspended or closed, and of nothing else
- * (ADR-0369): the erasures that are under way (ADR-0352) and those whose day has come
- * (ADR-0406), since a member who is erased is erased, however the workspace stands, and which
- * accounts are in it, where the front door is told (ADR-0368), since one it was told of may be a
- * member erased just before. Over a pool that is closed after it.
- * `ending` ends the wait for an erasure, with the step in hand. Answers whether something of one
- * is left to do, one that still waits for its day among it.
+ * (ADR-0369): the erasures that are under way (ADR-0352), since a member who is erased is erased,
+ * however the workspace stands, and which accounts are in it, where the front door is told
+ * (ADR-0368), since one it was told of may be a member erased just before. None is begun: whoever
+ * waits to be erased waits until the workspace is served (ADR-0407). Over a pool that is closed
+ * after it. `ending` ends the wait for an erasure, with the step in hand. Answers whether
+ * something of one that began is left to do.
  */
 export async function passErasures(
   config: Config,
@@ -427,6 +427,7 @@ export async function passErasures(
     clock: systemClock,
     logger,
     blobs: () => blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`),
+    begins: false,
   });
   const end = (): void => void eraser.close();
   try {

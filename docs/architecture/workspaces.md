@@ -62,7 +62,7 @@ The host is read from `Host` and from nothing else of the request, and every add
 - **What a workspace may take of the process**, in points, in flight and in time, is counted where its set of bounds says so ([ADR-0366](../adr/workspaces.md)).
 - **A suspended workspace is read** ([ADR-0370](../adr/workspaces.md)): a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so are the stream a runner reads its signals from and an agent account's reading of a secret of its own.
   No read writes there either, and whoever has signed in before still does, the session being all that sign-in writes.
-  A closed one is not read either: whatever is asked at its host is answered `403 workspace.closed` before a unit is built, and nothing in its database is touched.
+  A closed one is not read either: whatever is asked at its host is answered `403 workspace.closed` before a unit is built, and nothing in its database is touched but by an erasure that was begun, and by its opening.
 
 `/healthz` and `/readyz` are the process's own at every name and wake no workspace: it is ready when it has read the registry, which needs the control database at the build's schema, and stays ready while the control database is away.
 
@@ -72,7 +72,8 @@ The `worker` builds the worker's unit for each workspace in use and keeps it whi
 A workspace is awake for ten minutes after it was last used, which its row says and a channel of the control database (`workspace_awake`) tells at once.
 A quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection; its plugins' hooks and jobs have a pass after that one and apart from it.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once and evicts none that is in use: one that wakes past that is passed over with the quiet ones until there is room.
-In a suspended workspace the pass is of two things alone, the erasures that are under way and the report of who is in it; a closed one gets that pass until no erasure is left, and none after.
+In a suspended workspace the pass is of two things alone, the erasures that are under way and the report of who is in it; a closed one gets that pass until no such erasure is left, and none after.
+No erasure is begun in either: the time of a workspace that is not served stands still, and is taken out of its dates as it is served again ([ADR-0407](../adr/workspace.md), `src/tenancy/opening.ts`).
 Before every start and every pass it reads over the workspace's own session what the `api` reads before it serves one (`src/tenancy/unserved.ts`), and runs no job where that does not hold.
 An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes by, with units of the worker's own beside those that serve.
 

@@ -225,7 +225,7 @@ export async function exportWorkspace(
   return {
     said: [
       row.state === "suspended" || row.state === "closed"
-        ? `${slug} is ${row.state}: once that is two minutes old, nobody writes anything after its copy. To copy it:`
+        ? `${slug} is ${row.state}: once that is two minutes old, nothing in it is changed after its copy but by the erasure of a member that was begun, which goes on in the copy too. To copy it:`
         : `${slug} is served, and what is written after its copy is not in it: admin workspace suspend ${slug} first, where it is to leave. To copy it:`,
       `  its rows: the database ${row.databaseName}${
         row.databaseUrlSealed === null ? "" : ", at the server its row names"

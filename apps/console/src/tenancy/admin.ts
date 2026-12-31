@@ -27,6 +27,7 @@ import {
   untilTyped,
 } from "./limits.js";
 import { nameSchema, slugSchema } from "./names.js";
+import { stillnessTaker } from "./opening.js";
 import { type OperatorAsked, runOperators } from "./operators.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
 import { removeWorkspace } from "./removal.js";
@@ -533,7 +534,12 @@ export async function runWorkspaceAdmin(
       return { said: lines.join("\n"), refused: !checked.holds };
     }
     if (asked.step === "suspend" || asked.step === "close" || asked.step === "resume") {
-      return await changeStanding({ control, now }, asked.step, asked.slug);
+      const takeStillnessOut = stillnessTaker({
+        config,
+        logger,
+        applicationName: `${APP_NAME}-admin`,
+      });
+      return await changeStanding({ control, now, takeStillnessOut }, asked.step, asked.slug);
     }
     if (asked.step === "export") {
       return await exportWorkspace({ config, control, logger, now }, asked.slug, asked.to);

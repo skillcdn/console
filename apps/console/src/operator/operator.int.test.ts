@@ -27,7 +27,7 @@ import { readOperatorActs } from "../db/control/audit.js";
 import { controlDrizzleOf } from "../db/control/client.js";
 import { holdMakingLock } from "../db/control/making.js";
 import { findOperatorSession, signOperatorIn } from "../db/control/operators.js";
-import { operatorSessions, operators } from "../db/control/schema.js";
+import { controlWorkspaces, operatorSessions, operators } from "../db/control/schema.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
@@ -1000,6 +1000,26 @@ describe("what an operator changes", () => {
     ]) {
       expect((await ask).status).toBe(404);
     }
+    // Its time is taken out of its own database before it is served (ADR-0407): not while that is away.
+    const { databaseName } = (await findWorkspaceRow(deployment.control, { slug: "birch" })) ?? {};
+    await deployment.admin.query(`alter role "${databaseName}" nologin`);
+    try {
+      const kept = await alice.put(path, { workspace, from: "closed", state: "active" });
+      expect([kept.status, codeOf(kept)]).toEqual([503, "workspace.unavailable"]);
+    } finally {
+      await deployment.admin.query(`alter role "${databaseName}" login`);
+    }
+    expect(await shownAt("birch")).toMatchObject({ state: "closed", closed });
+    // Nor by a second word while the first is at it, which holds the row until it is through.
+    await controlDrizzleOf(deployment.control).transaction(async (tx) => {
+      await tx
+        .select({ id: controlWorkspaces.id })
+        .from(controlWorkspaces)
+        .where(eq(controlWorkspaces.id, workspace))
+        .for("update");
+      const second = await alice.put(path, { workspace, from: "closed", state: "active" });
+      expect([second.status, codeOf(second)]).toEqual([409, "workspace.being_opened"]);
+    });
     expect(await standing("closed", "active")).toMatchObject({
       state: "active",
       closed: null,
@@ -1010,9 +1030,11 @@ describe("what an operator changes", () => {
       expect((await serving.ask(at, REST_ROUTES.me)).status).toBe(200);
     }, WAIT);
 
-    const acts = await readOperatorActs(deployment.control, { limit: 6 });
+    const acts = await readOperatorActs(deployment.control, { limit: 8 });
     expect(acts.map(({ act, operator, outcome }) => [act, operator, outcome])).toEqual([
       ["workspace resume", "Alice", "done"],
+      ["workspace resume", "Alice", "refused"],
+      ["workspace resume", "Alice", "refused"],
       ["workspace close", "Alice", "done"],
       ["workspace close", "Alice", "done"],
       ["workspace resume", "Alice", "done"],

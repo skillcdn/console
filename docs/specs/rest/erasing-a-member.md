@@ -20,7 +20,8 @@ It reads `{ "now"? }`.
   It writes `person.erasure_asked` with `login`, `personId` and `until`, which the feed answers to whoever administers alone, as it does `person.erasure_called_off`.
 - `{ "now": true }` begins at once, whether or not they waited.
 
-On its day the worker begins it by itself, within minutes, as whoever asked for it, though they may have left by then, and in a workspace that was suspended or closed meanwhile too.
+On its day the worker begins it by itself, within minutes, as whoever asked for it, though they may have left by then.
+None is begun in a workspace that is suspended or closed: its time stands still, and served again it has the days that were left ([ADR-0407](../../adr/workspace.md)).
 One it finds more than an hour late waits a day more: the console was off meanwhile, or its database is a backup's, and somebody may have called it off since.
 That is done once: found late again, as on a console that is not always on, it begins.
 Every plugin that hears the console is told of an erasure as it happens (`console:person.erased`), when there is something for it to remove; that one was asked for or called off, a plugin that reads the directory (`people:read:all`) hears and no other.
@@ -48,7 +49,7 @@ The first erases the member: their row, and what was theirs alone.
 From then on no list, no page and no name finds them, and nothing they send is taken.
 The steps after it take their login, their handle and the names of their agents out of the feed, the console's own messages and the rows that kept them, and remove an agent account's sessions with the bytes of their long texts and pictures, and the bytes of the files that were sent to it.
 The request goes on with them for about three seconds and answers how it stands; the worker does the rest by itself, a minute at a time at each of its passes, so that nobody has to ask again.
-A workspace that is suspended meanwhile is erased from all the same: it takes no such request, and one it took before goes on.
+In a workspace that is suspended or closed meanwhile one that was begun goes on all the same.
 Until the feed is read through, a line of it from before may still show the login they had.
 
 - `stands` is `waiting` until the erasure begins, `going` from then on, and `gone` once nothing of the member is left that the console removes.

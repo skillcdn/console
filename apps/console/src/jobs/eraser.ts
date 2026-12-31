@@ -29,6 +29,7 @@ export class Eraser {
   readonly #logger: Logger;
   readonly #blobs: () => Promise<BlobStore>;
   readonly #passMs: number;
+  readonly #begins: boolean;
   readonly #closing = new AbortController();
   #timer: ReturnType<typeof setInterval> | undefined;
   #pass: Promise<void> | undefined;
@@ -40,12 +41,19 @@ export class Eraser {
     /** Where the bytes of files are, asked for when an erasure has records to remove. */
     readonly blobs: () => Promise<BlobStore>;
     readonly passMs?: number | undefined;
+    /**
+     * Whether an erasure whose day has come is begun, as it is where left out; not where the
+     * workspace is served to nobody, whose time stands still (ADR-0407), and nobody could call
+     * it off.
+     */
+    readonly begins?: boolean | undefined;
   }) {
     this.#database = options.database;
     this.#clock = options.clock;
     this.#logger = options.logger;
     this.#blobs = options.blobs;
     this.#passMs = options.passMs ?? PASS_MS;
+    this.#begins = options.begins ?? true;
   }
 
   /** Begins what is due, each once a pass: one that fails keeps no other waiting, and is the next pass's again. */
@@ -85,7 +93,9 @@ export class Eraser {
 
   async #goOn(): Promise<void> {
     const signal = AbortSignal.any([this.#closing.signal, AbortSignal.timeout(this.#passMs)]);
-    await this.#begin(signal);
+    if (this.#begins) {
+      await this.#begin(signal);
+    }
     /** Those this pass went on with, each once: one that a store holds back is not asked again at once. */
     const passed: string[] = [];
     try {

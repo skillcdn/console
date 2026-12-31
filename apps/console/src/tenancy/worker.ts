@@ -42,7 +42,7 @@ import { neighboursOf, unservedAt } from "./unserved.js";
 // of no more than a process keeps at once (`WORKSPACES_AWAKE_AT_MOST`): one that wakes past that
 // gets the quiet ones' pass until another falls quiet. A workspace that is half made or being
 // taken away gets no job, and one that is suspended a pass of two things alone: the erasure of a
-// member goes on in it, and who belongs to it is told (`passErasures`). One that is closed gets
+// member that began goes on in it, and who belongs to it is told (`passErasures`). One that is closed gets
 // that pass until nothing of it is left, and is then not looked at again until it is opened: it
 // costs what it takes on a disk (ADR-0370). Each workspace is settled
 // in a lane of its own: one whose database is away or whose jobs fail keeps no other waiting.

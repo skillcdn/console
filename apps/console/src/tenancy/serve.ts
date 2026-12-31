@@ -194,6 +194,7 @@ async function serveUntil(
     secure: config.auth.publicUrl.startsWith("https://"),
   });
   const ports = operatorPorts({
+    logger,
     config,
     control,
     clock: systemClock,

@@ -78,6 +78,13 @@ export interface InvitationUsed {
 /** Thrown to undo the writing of a row whose invitation makes no workspace any more. */
 class InvitationSpent extends Error {}
 
+/** Thrown where a workspace is to be moved while somebody opens it, who holds its row for as long as its own database is asked (ADR-0407). */
+export class BeingOpened extends Error {
+  constructor(options?: ErrorOptions) {
+    super("the workspace is being opened by somebody else just now", options);
+  }
+}
+
 /** The code and the constraint of what the database refused, wherever the ORM wrapped it. */
 function refusalOf(error: unknown): { code: string; constraint: string | undefined } | undefined {
   for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
@@ -586,7 +593,13 @@ export async function setWorkspaceLimits(
  * Moves a workspace from how the caller read it to another state, and writes what the operator's
  * record says of it with the row or not at all. Answers whether it moved: one that stands
  * otherwise by now, one that was opened and closed again since among them, is left as it is, and
- * nothing is written. One that is closed says since when, for as long as it is.
+ * nothing is written. One that is closed says since when, for as long as it is, and one that is
+ * suspended or closed since when it is not served, whichever of the two came first (ADR-0407).
+ *
+ * `first` is what is done elsewhere before the row says the new state, while nobody else moves
+ * it, told since when the workspace was not served: where it answers `false`, the row stays as it
+ * is. Whoever comes meanwhile waits for it as long as the pool waits for a lock, and is thrown
+ * `BeingOpened` where it takes longer.
  */
 export async function moveWorkspaceState(
   control: ControlDatabase,
@@ -594,12 +607,13 @@ export async function moveWorkspaceState(
   to: WorkspaceState,
   now: Date,
   act?: OperatorAct,
+  first?: (stillSince: Date | null) => Promise<boolean>,
 ): Promise<boolean> {
   const { id } = row;
   return controlDrizzleOf(control).transaction(async (tx) => {
-    const changed = await tx
-      .update(controlWorkspaces)
-      .set({ state: to, closedAt: to === "closed" ? now : null })
+    const [held] = await tx
+      .select({ stillSince: controlWorkspaces.stillSince })
+      .from(controlWorkspaces)
       .where(
         and(
           eq(controlWorkspaces.id, id),
@@ -609,10 +623,24 @@ export async function moveWorkspaceState(
             : eq(controlWorkspaces.closedAt, row.closedAt),
         ),
       )
-      .returning({ id: controlWorkspaces.id });
-    if (changed.length === 0) {
+      .for("update")
+      .catch((error: unknown) => {
+        throw refusalOf(error)?.code === "55P03" ? new BeingOpened({ cause: error }) : error;
+      });
+    if (held === undefined || (first !== undefined && !(await first(held.stillSince)))) {
       return false;
     }
+    // An image of before the column may have left it on a row it served again: read of one that
+    // is served, it says nothing.
+    const stood = row.state === "active" ? null : held.stillSince;
+    await tx
+      .update(controlWorkspaces)
+      .set({
+        state: to,
+        closedAt: to === "closed" ? now : null,
+        stillSince: to === "suspended" || to === "closed" ? (stood ?? now) : null,
+      })
+      .where(eq(controlWorkspaces.id, id));
     if (act !== undefined) {
       await writeOperatorAct(control, tx, act);
     }

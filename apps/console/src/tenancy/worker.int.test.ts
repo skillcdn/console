@@ -20,7 +20,7 @@ import {
 import { latestMigration } from "../db/migrate.js";
 import { openPluginCatalogue } from "../plugins/catalogue.js";
 import { buildApiUnit } from "../roles/api.js";
-import { buildWorkerUnit } from "../roles/worker.js";
+import { buildWorkerUnit, passErasures } from "../roles/worker.js";
 import { writePluginsDir } from "../testing/plugins.js";
 import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
 import { accountOf, erasingIn, signedInTo } from "../testing/workspace-people.js";
@@ -297,7 +297,20 @@ describe("the worker, over the workspaces of a deployment", () => {
       );
     expect(await erasure()).toEqual([{ step: "feed", login: "gus" }]);
 
-    const { worker, lines, built } = await working({ quietPassEveryMs: 200 });
+    let begun = 0;
+    let ended = 0;
+    const { worker, lines, built } = await working({
+      quietPassEveryMs: 200,
+      passSuspended: async (...given) => {
+        begun += 1;
+        const mine = begun;
+        try {
+          return await passErasures(...given);
+        } finally {
+          ended = mine;
+        }
+      },
+    });
     // Every step but the one that waits its hour: nothing says any more what they were called.
     await vi.waitFor(async () => {
       expect(await erasure()).toEqual([{ step: "settling", login: null }]);
@@ -312,39 +325,38 @@ describe("the worker, over the workspaces of a deployment", () => {
       session.query("update erasures set settles_at = now() - interval '1 second'"),
     );
     await vi.waitFor(async () => expect(await erasure()).toEqual([]), within);
-    // One who waits for their day is erased on it, by whoever asked, in a workspace that was
-    // closed meanwhile too, which is passed for as long as somebody waits (ADR-0406).
+    // One who waits to be erased is not begun, though their day has come, in a workspace that is
+    // suspended or closed: its time stands still, and nobody in it could call it off (ADR-0407).
     await at(held, (session) =>
       session.query(
         `insert into people (id, workspace_id, host, host_account_id, login, status, last_login_at, deactivated_at, erase_at, erase_by_id)
-         select gen_random_uuid(), workspace_id, 'gh', 'account-of-hal', 'hal', 'deactivated', now(), now(), now() + interval '1 day', id
+         select gen_random_uuid(), workspace_id, 'gh', 'account-of-hal', 'hal', 'deactivated', now(), now(), now() - interval '1 minute', id
          from people where login = 'ada'`,
       ),
     );
-    await setWorkspaceState(deployment.control, held.id, "closed");
     const hal = () =>
       at(
         held,
         async (session) =>
           (
             await session.query(
-              "select login from people where erase_at is not null or login = 'hal'",
+              "select login, erase_at is not null as waits from people where login = 'hal'",
             )
           ).rows,
       );
-    expect(await hal()).toEqual([{ login: "hal" }]);
-    await at(held, (session) =>
-      session.query("update people set erase_at = now() - interval '1 second' where login = 'hal'"),
-    );
-    await vi.waitFor(async () => expect(await hal()).toEqual([]), within);
+    for (const state of ["suspended", "closed"] as const) {
+      const before = begun;
+      await setWorkspaceState(deployment.control, held.id, state);
+      await vi.waitFor(() => expect(ended).toBeGreaterThan(before), within);
+      expect(await hal(), state).toEqual([{ login: "hal", waits: true }]);
+    }
+    expect(await erasure()).toEqual([]);
     // No other job ran, no unit was built, and the workspace is called what it was.
     expect(await planted(held)).toBe(others);
     expect(built).not.toContain(held.databaseName);
     expect(worker.awake()).toEqual([]);
     expect(await nameAt()).toEqual(name);
-    expect(lines.filter((line) => line.slug === "held").map((line) => line.msg)).toEqual([
-      "a member was erased, as was asked for seven days before",
-    ]);
+    expect(lines.filter((line) => line.slug === "held").map((line) => line.msg)).toEqual([]);
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
   });

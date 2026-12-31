@@ -305,7 +305,7 @@ export const frontEn = {
       },
       closed: {
         title: "It is closed",
-        body: "Nobody can open it, and nothing in it runs. Everything in it is kept.",
+        body: "Nobody can open it, and its agents stand still. Everything in it is kept.",
         submit: "Open it again",
         ask: (name: string) =>
           `Open ${name} again?\n\nIts people come in as they did before, and its agents go on.`,

@@ -198,7 +198,7 @@ describe("keeping a workspace unchanged", () => {
       said: expect.stringContaining("paused (paused), paused.console.example.com, suspended"),
     });
     expect(await say("resume", "paused")).toEqual({
-      said: "paused is served again, once every process has read the registry again, within a minute",
+      said: "paused is served again, once every process has read the registry again, within a minute: its sign-ins, its open runs and whoever waits to be erased have the time they had left",
       refused: false,
     });
     expect((await rowOf("paused")).state).toBe("active");

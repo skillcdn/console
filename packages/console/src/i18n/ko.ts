@@ -416,6 +416,7 @@ export const ko: Messages = {
       "여기서는 지정하지 못했습니다. 그 워크스페이스의 관리자가 사람들 페이지에서 지정할 수 있습니다.",
     "workspace.another_under_way":
       "다른 워크스페이스를 만들거나 삭제하고 있습니다. 1~2분 뒤에 다시 하세요.",
+    "workspace.being_opened": "이미 여는 중입니다. 잠시 뒤 다시 확인하세요.",
     "workspace.bound_invalid": "한도는 0 이상의 정수여야 합니다.",
     "workspace.changed_meanwhile": "그사이 바뀌었습니다. 확인한 뒤 다시 하세요.",
     "workspace.closed": "닫힌 워크스페이스입니다. 다시 열어야 하면 콘솔 운영자에게 요청하세요.",

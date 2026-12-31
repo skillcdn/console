@@ -45,10 +45,10 @@ Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md); [cli/worksp
 ## ADR-0407: A workspace that is not served stands still, and its dates move on as it is served again
 
 While a workspace is suspended or closed (ADR-0370) its time stands still: what counts by time goes on from its opening as if none had passed.
-The opening does it in one step, in the workspace's database before the registry says that it is served: sign-ins and tokens that were good keep the time they had left, a run its silence, a member who waits to be erased their days, and a runner has its five minutes from there.
+The opening does it in one step in its database, before the registry says that it is served: good sign-ins and tokens keep the time they had left, runs and agents' sessions their silence, whoever waits to be erased their days, and a runner has its five minutes from there.
 What had ended stays so. No erasure begins meanwhile; one that had begun goes on.
-With the dates is written until when that time was taken out, so that an opening which was cut off, or runs twice, takes out only what is left; where the database does not answer, nothing is opened.
-What is of the calendar or kept elsewhere does not move: due days, an agent's own wakes, a product's sign-in, a browser's cookie.
+Until when it was taken out is written with the dates, so that an opening cut off, or run twice, takes out what is left; where the database does not answer, nothing is opened.
+What is of the calendar or kept elsewhere does not move: due days, an agent's own wakes, a plugin's `retention`, a product's sign-in, a browser's cookie.
 Why: counted through, a week closed ended every run, missed every runner, signed people out and erased who waited.
 Rejected: a condition in every reader, which the next forgets; leaving it to whoever serves it first, where two may.
 Spec: [deploy/workspaces.md](../../deploy/workspaces.md), "The words of `admin workspace`".

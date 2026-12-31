@@ -636,12 +636,26 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (row.id !== body.data.workspace) {
       return changedMeanwhile(c);
     }
-    const { refused } = await changeStanding(
-      { control: theirs(c), now: clock.now() },
+    const { refused, notOpened, beingOpened } = await changeStanding(
+      { control: theirs(c), now: clock.now(), takeStillnessOut: ports.takeStillnessOut },
       STANDING_WORDS[body.data.state],
       row.slug,
       { id: row.id, state: body.data.from },
     );
+    if (notOpened !== undefined) {
+      return refuse(
+        c,
+        "workspace.unavailable",
+        "The workspace's database could not be asked, which is done before it is served: it stands as it did.",
+      );
+    }
+    if (beingOpened) {
+      return refuse(
+        c,
+        "workspace.being_opened",
+        "The workspace is being opened already, and its database is asked for that: look at it again in a moment.",
+      );
+    }
     return refused ? changedMeanwhile(c) : answerOne(c, row.slug);
   });
 

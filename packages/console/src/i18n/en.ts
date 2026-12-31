@@ -485,6 +485,7 @@ export const en = {
       "They could not be named from here. An administrator of the workspace can do it on its People page.",
     "workspace.another_under_way":
       "Another workspace is being made or deleted. Try again in a minute or two.",
+    "workspace.being_opened": "It is being opened already. Look at it again in a moment.",
     "workspace.bound_invalid": "A limit is a whole number, nought or more.",
     "workspace.changed_meanwhile": "It was changed meanwhile. Look at it again first.",
     "workspace.closed":

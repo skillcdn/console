@@ -135,8 +135,8 @@ A quiet one holds no connection: every five minutes each quiet workspace gets on
 The hooks and jobs of its plugins get a pass after that one, four workspaces at a time too, so that a plugin at work for minutes keeps no other job waiting.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once: one that wakes past that takes no other's place, and gets the quiet ones' pass until there is room, which is said with every such pass as a warning (`passedOver` says how many).
 A workspace that is half made or being taken away gets no job.
-One that is suspended gets a pass of two things alone, as often as a quiet one: the erasure of a member goes on, and the front door is told who belongs to it.
-One that is closed gets the same until no erasure is left in it, and none from then on: it costs what it takes at the database server and in the bucket, and no process keeps anything of it.
+One that is suspended gets a pass of two things alone, as often as a quiet one: the erasure of a member that was begun goes on, and the front door is told who belongs to it.
+One that is closed gets the same until no such erasure is left in it, and none from then on: it costs what it takes at the database server and in the bucket, and no process keeps anything of it.
 Before every start and every pass it asks the workspace's own database what the `api` asks before it serves one, whatever the registry says of it:
 one that does not answer, one behind this build's schema, and one that is not held apart from the others get no job until that is mended, and neither does one whose sealed values do not open.
 Each is said once, `no job runs for a workspace` with `why`: the first two as a warning, the others as an error.
@@ -233,12 +233,38 @@ Each change is written to the operator's record with what the workspace was held
 **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
 One thing goes on in it: a member whose erasure was begun is erased ([ADR-0352](../docs/adr/workspace.md)), and is taken off the front door's list of who belongs to it.
 **`admin workspace close <slug>`** is for one nobody uses any more: it is opened by nobody, and whoever asks for its address, its people, their agents and a runner alike, is answered that it is closed (`403 workspace.closed`).
-Everything stays where it is, its database, its files, its short name and its host, and nothing in it is written: a session and a token are as they were, so that opening it again signs nobody out.
+Everything stays where it is, its database, its files, its short name and its host, and nothing in it is written but by an erasure that was begun.
 A rollout brings it along, as it does a suspended one, so that it opens whole whenever that is.
 **`admin workspace resume <slug>`** serves it again, from either, as it was.
 A closed one is suspended with the first word, where its people are to come and fetch what is theirs before it goes.
 Said of one that stands so already, each changes nothing and ends with `0`.
 `admin workspace list` and `check` say since when one is closed, and from which day on it may be deleted.
+
+**Its time stands still** from the first of the two words until it is served again ([ADR-0407](../docs/adr/workspace.md)), however long that is.
+`resume` takes that time out of its dates in one step, in the workspace's own database, before anything of it is served, by the word and by the page alike:
+
+- A sign-in and a token that were good have the time they had left, a person's and an agent account's.
+  What had run out before it was suspended or closed stays so, and so does what was signed out or revoked, before or meanwhile.
+  One whose day comes while it is suspended is refused from then on, until the workspace is served again: a token that is to be good no more is revoked, and not left to run out.
+- A run that was open is ended for its silence once what was left of `RUN_ENDED_AFTER_HOURS` is over, and every runner has its five minutes from the opening to say that it is there: nobody is told of silent agents because it was closed.
+  An agent account's session that was open is recorded on, in the month of the transcript it began in: that month is not put away for the time nothing could be heard of it.
+- A member who waits to be erased has the days that were left of the seven. Nobody's erasure is begun meanwhile, since nobody could call it off; one that was begun goes on.
+
+So the workspace's database has to answer, at this build's schema, for one to be served again.
+Where it does not, or where what its row keeps sealed does not open, the word says which, ends with `1` and leaves everything as it stood; the page says that the workspace cannot be reached.
+Cut off half way, it is said again, and takes out what is left of the time and no more.
+Said while somebody else's word for the same workspace still waits for that database, it answers that the workspace is being opened already, changes nothing and ends with `1`, and the page says the same.
+
+What does not move is what goes by the calendar, or is kept elsewhere:
+
+- what a plugin keeps for a time: its records past the `retention` of their collection, and its events past ninety days, are deleted at the first pass after the opening, as those are of a workspace that was served all along;
+- how far back what an agent account did and was sent is read through the console, seven days and an administrator thirty, and the day a month of ended sessions is put away: after a longer closing the last days before it are read in the database alone;
+- due days, a schedule, the wakes an agent set itself, the day a secret is said to end, and the days after which a done task, a notification or a past sign-in is put away;
+- an invitation, a code, a secret on offer and a connection half made, which are good for minutes or days: they are made again;
+- a product's own sign-in, and what is left of its limits;
+- the cookie of a browser, which the browser itself lets go `SESSION_TTL_DAYS` after the console was last used with it while it was served: people sign in again where that day has passed meanwhile, and agent accounts and the command do not.
+
+One that an image from before 0.9 suspended, as in the middle of a rollout, has no moment written from which to count: it is served again with its dates as they are, and the word says so.
 
 ### Copying one out
 

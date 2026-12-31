@@ -1173,13 +1173,14 @@ export async function anyErasureGoing(database: Database): Promise<boolean> {
 }
 
 /**
- * Whether an erasure has anything left to do in this workspace, now or later: one that waits for
- * its day (ADR-0406) or for the requests that were under way, among those that go on.
+ * Whether an erasure that began has anything left to do in this workspace, now or later: one that
+ * waits for the requests that were under way among them. One that waits for its day (ADR-0406) has
+ * not begun.
  */
 export async function anyErasureLeft(database: Database): Promise<boolean> {
-  const { rows } = await drizzleOf(database).execute<{ left: boolean }>(sql`
-    select exists (select 1 from ${erasures})
-      or exists (select 1 from ${people} where ${people.eraseAt} is not null) as left`);
+  const { rows } = await drizzleOf(database).execute<{ left: boolean }>(
+    sql`select exists (select 1 from ${erasures}) as left`,
+  );
   return rows[0]?.left === true;
 }
 

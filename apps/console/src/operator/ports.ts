@@ -45,12 +45,26 @@ export type MakingBegun =
   | { readonly begun: WorkspaceRow }
   | { readonly refused: string; readonly step: string; readonly why?: NotBegun | undefined };
 
+/**
+ * What keeps a workspace that is not served from being opened again: its database does not
+ * answer, or is not at this build's schema yet, or what its row keeps sealed of it does not open.
+ */
+export type NotOpened = "unreachable" | "schema" | "keys";
+
 /** What the operator's pages do that is done outside the control database, each in an operator's name. */
 export interface OperatorPorts {
   /** Reads a workspace's numbers; answers what stops it where it is not served, and never rejects for that. */
   readonly figures: (workspace: WorkspaceRow) => Promise<WorkspaceFigures>;
   /** Begins to make a workspace, or goes on with one half made. */
   readonly make: (operatorId: string, asked: MakingAsked) => Promise<MakingBegun>;
+  /**
+   * Takes the time a workspace was not served out of its dates (ADR-0407), before it is served
+   * again. Answers what kept it from that, or nothing once it is so.
+   */
+  readonly takeStillnessOut: (
+    workspace: WorkspaceRow,
+    still: { readonly since: Date; readonly now: Date },
+  ) => Promise<NotOpened | undefined>;
   /**
    * Makes a login an administrator of a workspace: at once where it is in already, else at its
    * first sign-in. Answers whether it is so, and never whether the login was known there.
