@@ -95,7 +95,7 @@ describe("what a supervisor reads of it", () => {
   it("says that nothing is saved and who wrote it is not known, what would change, and has one press", () => {
     const seen = draw({ asked: costs("+bob,-dana") });
     expect(textOf(seen).trim()).toBe(
-      "Change Mira&#x27;s settings? Not saved yet. The console cannot tell who wrote this link: save it only if you want this change. Added to who can answer what costs money B bob They can answer what cannot be undone too. Taken off who can answer what costs money D Dana dana Save",
+      "Change Mira&#x27;s settings? Not saved yet. The console cannot tell who wrote this link: save it only if you want this change. Added to who can answer what costs money B bob bob They can answer what cannot be undone too. Taken off who can answer what costs money D Dana dana Save",
     );
     expect(count(seen, "<button")).toBe(1);
     // It says nothing of whose wish it is.
@@ -105,7 +105,7 @@ describe("what a supervisor reads of it", () => {
     for (const words of [
       "미라의 설정을 변경할까요?",
       "아직 저장하지 않았습니다. 이 링크를 누가 만들었는지 콘솔은 알 수 없습니다. 원하는 변경일 때만 저장하세요.",
-      "비용이 드는 일에 답할 수 있는 사람 추가 B bob 되돌릴 수 없는 일에도 답할 수 있습니다.",
+      "비용이 드는 일에 답할 수 있는 사람 추가 B bob bob 되돌릴 수 없는 일에도 답할 수 있습니다.",
       "비용이 드는 일에 답할 수 있는 사람에서 제외 D Dana dana",
       "저장",
     ]) {
@@ -149,6 +149,11 @@ describe("what a supervisor reads of it", () => {
     expect(textOf(draw({ people: [...people, kai], asked: costs("+@kai") }))).toContain(
       "Kai AI @kai",
     );
+    // One without a name is called by the login, which a chip may cut: it stands beside it whole.
+    const long = { ...BOB, id: idOf(52), login: "minsu.kim.marketing@example.com", name: null };
+    expect(
+      textOf(draw({ people: [...people, long], asked: costs(`+${long.id}`) })).split(long.login),
+    ).toHaveLength(3);
   });
 
   it("shows whatever its press sends, and sends nothing it does not show", () => {
@@ -175,7 +180,10 @@ describe("what a supervisor reads of it", () => {
   it("has no button for what cannot be saved, says why, and repeats no word of the link", () => {
     for (const [asked, words] of [
       ["unread", "This link is not right. Ask Mira for a new one."],
-      [costs("+call-this-number"), "This link names someone you do not see here, or who left"],
+      [
+        costs("+call-this-number"),
+        "This link names someone who cannot be added: you do not see them here, they left",
+      ],
       [[{ path: "gather.every", value: "call-this-number" }], "This change does not fit"],
       [costs("+dana"), "The settings say this already."],
     ] as const) {

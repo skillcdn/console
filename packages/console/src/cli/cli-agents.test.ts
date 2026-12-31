@@ -2509,6 +2509,17 @@ describe("an agent account's settings (ADR-0385)", () => {
     const wrong = asked();
     await wrong.refuses("agent settings --set gather.every=5", "is 15 minutes at the least");
     expect(wrong.calls.map(({ key }) => key)).toEqual(["GET /api/v1/agents/me/settings"]);
+    // Of a word of a later release under one nothing is known to be so: the refusal stands.
+    for (const said of ["--set runs=machine", "--default runs"]) {
+      const later = await fakeConsole({
+        "GET /api/v1/agents/me/settings": {
+          body: { ...KEPT, settings: { ...KEPT.settings, runs: "elsewhere" } },
+        },
+        "PATCH /api/v1/agents/me/settings": supervised,
+      }).cli(`agent settings ${said}`, { exit: EXIT.failed });
+      expect(later.err()).toContain("agent.setting_supervised");
+      expect(later.out()).toBe("");
+    }
     // Whoever has no page of settings is told the refusal as it stands.
     const other = await asked({ ...ME, person: PERSON }).cli("agent settings --set runs=hosted", {
       exit: EXIT.failed,

@@ -14,15 +14,7 @@ import {
 import type { RestPerson } from "../api.js";
 import { type Messages, useWords } from "../i18n/index.js";
 import { AskedPanel, mayAnswerCosts } from "./agent-page.js";
-import {
-  Button,
-  Callout,
-  Chip,
-  PersonChip,
-  type PersonShown,
-  personAddress,
-  personName,
-} from "./ui.js";
+import { Button, Callout, Chip, PersonChip, type PersonShown, personAddress } from "./ui.js";
 
 // What the link of an agent account asks its supervisor to change of its settings (ADR-0418):
 // the change its own command was refused, laid on the settings as they stand. The console keeps
@@ -99,9 +91,7 @@ function changeRows(
         return (
           <div key={id}>
             <Chip>{member === undefined ? id : <PersonChip person={member} />}</Chip>{" "}
-            {member !== undefined && personAddress(member) !== personName(member) && (
-              <span className="sc-muted">{personAddress(member)}</span>
-            )}
+            {member !== undefined && <span className="sc-muted">{personAddress(member)}</span>}
           </div>
         );
       })}

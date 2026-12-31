@@ -10039,6 +10039,10 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
       break;
     } catch (error) {
       if (error instanceof ApiError && error.code === "agent.setting_supervised") {
+        // Of a setting not read here nothing is known to be so: the console's own refusal stands.
+        if (said.some((one) => isSupervised(one) && unreadUnder(kept, keyOf(one)).length > 0)) {
+          throw error;
+        }
         const changes = supervisedChanges(kept.settings, laid.settings);
         if (changes.length === 0 && said.every(isSupervised)) {
           answered = kept;

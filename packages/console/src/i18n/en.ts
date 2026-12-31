@@ -4757,7 +4757,7 @@ export const en = {
               "Not saved yet. The console cannot tell who wrote this link: save it only if you want this change.",
             unread: (name: string) => `This link is not right. Ask ${name} for a new one.`,
             nobody:
-              "This link names someone you do not see here, or who left or reports to this account. If they should answer, add them below, or ask an administrator.",
+              "This link names someone who cannot be added: you do not see them here, they left, or they are this account or report to it. Change who decides below, or ask an administrator.",
             unfit: "This change does not fit the settings as they are now. Change them below.",
             already: "The settings say this already.",
             saved: "Saved.",

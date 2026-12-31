@@ -1196,9 +1196,13 @@ describe("a sign-in an agent account's link asks its supervisor to approve (ADR-
 describe("a change of its settings an agent account's link asks its supervisor for (ADR-0418)", () => {
   const SETTINGS = "/api/v1/agents/mira/settings";
   const linkTo = (query: string) => `${console_.origin}/agents/mira/settings?${query}`;
-  const costsOf = async (page: Page) =>
-    ((await sent(page, "GET", SETTINGS)) as { readonly settings: { readonly costs?: unknown } })
-      .settings.costs;
+  const settingsOf = async (page: Page) =>
+    (
+      (await sent(page, "GET", SETTINGS)) as {
+        readonly settings: { readonly costs?: unknown; readonly gather?: unknown };
+      }
+    ).settings;
+  const costsOf = async (page: Page) => (await settingsOf(page)).costs;
   const bobOf = async (page: Page): Promise<string> =>
     (
       (await sent(page, "GET", `${REST_ROUTES.people}?login=bob`)) as {
@@ -1211,7 +1215,7 @@ describe("a change of its settings an agent account's link asks its supervisor f
     const admin = await signedIn(BROWSER_ADMIN);
     await mira(admin);
     const bob = await bobOf(admin);
-    const link = linkTo(`set=costs=%2B${bob}&set=gather.every=90`);
+    const link = linkTo(`set=costs=%2B${bob}&set=gather.every=60&set=gather.outsiders.hour=5`);
 
     // Signed out, the way to sign in leads back to the whole of the link.
     const out = await newPage();
@@ -1222,7 +1226,7 @@ describe("a change of its settings an agent account's link asks its supervisor f
     const led = new URL(back.searchParams.get("return_to") ?? "", console_.origin);
     expect([led.pathname, led.searchParams.getAll("set")]).toEqual([
       "/agents/mira/settings",
-      [`costs=+${bob}`, "gather.every=90"],
+      [`costs=+${bob}`, "gather.every=60", "gather.outsiders.hour=5"],
     ]);
     await out.context().close();
 
@@ -1241,6 +1245,8 @@ describe("a change of its settings an agent account's link asks its supervisor f
     await asked.locator("text=Saved.").waitFor();
     expect(await asked.locator("button").count()).toBe(0);
     expect(await costsOf(admin)).toEqual([bob]);
+    // The default the link says beside it was not shown, and is not kept as somebody's word.
+    expect((await settingsOf(admin)).gather).toEqual({ outsiders: { hour: 5 } });
     // The list has Bob at once, with the way to take Bob alone off.
     await taken.waitFor();
     expect(await taken.count()).toBe(1);
@@ -1260,8 +1266,8 @@ describe("a change of its settings an agent account's link asks its supervisor f
     const asked = admin.locator('section[aria-label="Change of settings"]');
     for (const [query, words] of [
       ["set=driver=codex", "This link is not right."],
-      ["set=costs=%2B<b>bob</b>", "This link names someone you do not see here"],
-      ["set=costs=%2B%40mira", "This link names someone you do not see here"],
+      ["set=costs=%2B<b>bob</b>", "This link names someone who cannot be added"],
+      ["set=costs=%2B%40mira", "This link names someone who cannot be added"],
       ["set=gather.every=5", "This change does not fit the settings as they are now."],
     ] as const) {
       await admin.goto(linkTo(query));
