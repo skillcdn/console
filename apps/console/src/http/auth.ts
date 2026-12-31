@@ -228,6 +228,7 @@ export function createAccess(auth: AppAuth | undefined): Access {
         return undefined;
       }
       c.set("askedBy", person.id);
+      c.set("renewedCookie", session.renewed);
       return { person, token: undefined, by: { kind: "session", id: session.id } };
     },
     async standing(held) {

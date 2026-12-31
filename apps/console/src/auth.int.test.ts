@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import {
   AUTH_ROUTES,
+  PERSON_HEADER,
   REST_ROUTES,
   restAgentSchema,
   restErrorSchema,
@@ -10,15 +12,17 @@ import {
   restSessionsSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { MAX_USER_AGENT_LENGTH } from "@skillcdn/core";
+import { browserSaidOf, MAX_USER_AGENT_LENGTH } from "@skillcdn/core";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Sessions } from "./auth/sessions.js";
 import { latestEventId, listEventsAfter } from "./db/queries/events.js";
 import { listPastSessionsOf, listSessionsOf } from "./db/queries/sessions.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { Janitor } from "./jobs/janitor.js";
+import type { PictureSource } from "./ports/picture-source.js";
 import { apiOf } from "./testing/api.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider, type FixtureProvider } from "./testing/fixture-provider.js";
@@ -29,6 +33,10 @@ import {
   type HarnessOptions,
   SIGN_IN_URL,
 } from "./testing/harness.js";
+import { tinyPng } from "./testing/picture-bytes.js";
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
 
 let testDatabase: TestDatabase;
 
@@ -536,8 +544,6 @@ describe("a session", () => {
   });
 
   it("is kept as a past sign-in when it ends, with how it ended and what it signed in through, for its person alone (ADR-0256)", async () => {
-    const MINUTE = 60_000;
-    const DAY = 86_400_000;
     const clock = movableClock();
     // A person nobody else in this file signs in as, on a deployment that keeps two days.
     const h = harness({
@@ -879,6 +885,115 @@ describe("a session", () => {
     expect((await me(h, cookie)).person?.login).toBe("Alice");
     clock.advance(2 * 60_000);
     expect((await me(h, cookie)).person).toBeNull();
+  });
+
+  it("has its cookie written again as its end is moved on, so that a browser in use stays signed in", async () => {
+    const clock = movableClock();
+    const picture: PictureSource = {
+      fetch: async () => ({
+        kind: "picture",
+        bytes: tinyPng(),
+        contentType: "image/png",
+        etag: undefined,
+        lastModified: undefined,
+      }),
+    };
+    const h = harness({ clock, pictures: picture });
+    const cookie = await h.signIn("alice");
+    const HOUR = 60 * MINUTE;
+    const DAYS = 30;
+    const id = (await me(h, cookie)).person?.id ?? "";
+    const written = async (path: string, headers: Record<string, string> = {}, sent = cookie) =>
+      (await h.request(path, { headers: { cookie: sent, ...headers } })).headers.getSetCookie();
+    const mine = async () =>
+      (await listSessionsOf(testDatabase.database, id, clock.now()))[0]?.expiresAt.getTime() ?? 0;
+    const same = [`${cookie}; Path=/; Max-Age=${DAYS * 86_400}; HttpOnly; SameSite=Lax; Secure`];
+    // Not at each request: an hour on, as the row is moved, and not again until the next.
+    expect(await written(REST_ROUTES.me)).toEqual([]);
+    const day = clock.now().getTime();
+    clock.advance(20 * DAY);
+    expect(await written(REST_ROUTES.people)).toEqual(same);
+    await expect.poll(mine).toBeGreaterThanOrEqual(day + (20 + DAYS) * DAY);
+    expect(await written(REST_ROUTES.me)).toEqual([]);
+    // Past the days of the sign-in, by what was written since.
+    clock.advance(20 * DAY);
+    expect(await written(REST_ROUTES.me)).toEqual(same);
+    await expect.poll(mine).toBeGreaterThanOrEqual(day + (40 + DAYS) * DAY);
+    // An answer that is kept by whoever it goes to or through carries none.
+    clock.advance(2 * HOUR);
+    const kept = await h.request(
+      `${REST_ROUTES.pictures}?src=${encodeURIComponent("https://img.example/x.png")}`,
+      { headers: { cookie } },
+    );
+    expect(kept.headers.get("cache-control")).toBe("private, max-age=86400");
+    expect(kept.headers.getSetCookie()).toEqual([]);
+    // Nor one that is refused, since the page asking is shown to somebody else.
+    clock.advance(2 * HOUR);
+    const refused = await h.request(REST_ROUTES.people, {
+      headers: { cookie, [PERSON_HEADER]: randomUUID() },
+    });
+    expect(refused.status).toBe(401);
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    // Signed out as its hour is over: the cookie goes, and nothing brings it back.
+    clock.advance(2 * HOUR);
+    const out = await h.request(AUTH_ROUTES.logout, {
+      method: "POST",
+      headers: { cookie, origin: SIGN_IN_URL },
+    });
+    expect(out.headers.getSetCookie()).toEqual([
+      "__Host-console_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+    ]);
+    clock.advance(2 * HOUR);
+    expect(await written(REST_ROUTES.me)).toEqual([]);
+    expect(await written(REST_ROUTES.people)).toEqual([]);
+    // Nor where it is ended by its row, on the request that would have moved it on.
+    const again = await h.signIn("alice");
+    const { items } = restSessionsSchema.parse(
+      await (await h.request(REST_ROUTES.sessions, { headers: { cookie: again } })).json(),
+    );
+    clock.advance(2 * HOUR);
+    const ended = await h.request(
+      `${REST_ROUTES.sessions}/${items.find(({ current }) => current)?.id}`,
+      { method: "DELETE", headers: { cookie: again, origin: SIGN_IN_URL } },
+    );
+    expect(ended.status).toBe(204);
+    expect(ended.headers.getSetCookie()).toEqual([
+      "__Host-console_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+    ]);
+  });
+
+  it("is not moved on, and no cookie written, for a member who is out, a command, or where the workspace is suspended", async () => {
+    const clock = movableClock();
+    const h = harness({ clock, admins: ["alice"], listed: ["alice", "carol"] });
+    const admin = await h.signIn("alice");
+    const cookie = await h.signIn("carol");
+    const carol = (await me(h, cookie)).person;
+    const sessions = (suspended: boolean) =>
+      new Sessions({
+        database: testDatabase.database,
+        clock,
+        logger: pino({ level: "silent" }),
+        ttlMs: 30 * DAY,
+        historyMs: 0,
+        secure: true,
+        suspended,
+      });
+    const client = { said: browserSaidOf(new Headers()), address: undefined };
+    clock.advance(2 * 60 * MINUTE);
+    expect((await sessions(true).resolve(cookie, client))?.renewed).toBeUndefined();
+    expect((await sessions(false).resolve(cookie, client, () => false))?.renewed).toBeUndefined();
+    expect((await sessions(false).resolve(cookie, client))?.renewed).toMatch(/Max-Age=2592000; /);
+    const out = await h.request(`${REST_ROUTES.people}/${carol?.id}`, {
+      method: "PATCH",
+      headers: { cookie: admin, origin: SIGN_IN_URL, "content-type": "application/json" },
+      body: JSON.stringify({ status: "deactivated" }),
+    });
+    expect(out.status).toBe(200);
+    clock.advance(2 * 60 * MINUTE);
+    const answer = await h.request(REST_ROUTES.me, { headers: { cookie } });
+    expect(answer.headers.getSetCookie()).toEqual([
+      "__Host-console_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+    ]);
   });
 
   it("keeps the person's own arrangement of the front page's widgets (ADR-0059)", async () => {

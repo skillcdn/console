@@ -207,7 +207,7 @@ export class Sessions {
     client: SessionClient,
     signedInWith?: ProviderKey,
   ): Promise<string> {
-    const { database, clock, ttlMs, secure } = this.#options;
+    const { database, clock, ttlMs } = this.#options;
     const token = newToken(SESSION_TOKEN_PREFIX);
     const now = clock.now();
     await createSession(database, {
@@ -219,6 +219,12 @@ export class Sessions {
       from: placeOf(client),
       signedInWith,
     });
+    return this.#carrying(token);
+  }
+
+  /** The cookie that carries a browser's session, for as long as the session lasts unused from here. */
+  #carrying(token: string): string {
+    const { ttlMs, secure } = this.#options;
     return writeCookie(this.#cookie, token, {
       path: "/",
       maxAgeSeconds: Math.floor(ttlMs / 1000),
@@ -273,17 +279,36 @@ export class Sessions {
       : { person: session.person, command: { id: session.id, name: session.name ?? "" } };
   }
 
-  /** Who the request's cookie says is signed in, with the session's id, or nobody; `stillIn` as for a command's session. */
+  /**
+   * Who the request's cookie says is signed in, with the session's id, or nobody; `stillIn` as for
+   * a command's session. Where the session's end is moved on for this use of it, `renewed` is its
+   * cookie written anew: the browser lets go of the one it has by the day that one says, however
+   * much the session is used.
+   */
   async resolve(
     cookieHeader: string | null | undefined,
     client: SessionClient,
     stillIn?: (person: PersonRecord) => boolean,
-  ): Promise<{ readonly id: string; readonly person: PersonRecord } | undefined> {
+  ): Promise<
+    | {
+        readonly id: string;
+        readonly person: PersonRecord;
+        readonly renewed?: string | undefined;
+      }
+    | undefined
+  > {
     const token = readCookie(cookieHeader, this.#cookie);
     if (token === undefined) {
       return undefined;
     }
-    return this.#find(hashToken(token), "browser", client, stillIn);
+    const session = await this.#find(hashToken(token), "browser", client, stillIn);
+    return session === undefined
+      ? undefined
+      : {
+          id: session.id,
+          person: session.person,
+          ...(session.movedOn ? { renewed: this.#carrying(token) } : {}),
+        };
   }
 
   /** Of some sessions, by their ids, those that still stand, with whose each is: what a stream that outlives its request is held to (ADR-0316). */
@@ -295,9 +320,10 @@ export class Sessions {
 
   /**
    * The live session of one kind a token's hash names, noted as used when it has not been for a
-   * while. A request that is refused is no use of it: a session lives as long as its member is
-   * answered, so that a runner which goes on asking while its account is out does not carry the
-   * session past the day it would have ended, to be the account again the moment it is back.
+   * while, and whether its end is moved on for that. A request that is refused is no use of it: a
+   * session lives as long as its member is answered, so that a runner which goes on asking while
+   * its account is out does not carry the session past the day it would have ended, to be the
+   * account again the moment it is back.
    */
   async #find(
     tokenHash: string,
@@ -312,17 +338,17 @@ export class Sessions {
       return undefined;
     }
     if (stillIn !== undefined && !stillIn(session.person)) {
-      return session;
+      return { ...session, movedOn: false };
     }
     // One made for the console's own runner ends when it was made to, unless whoever runs it
     // says a later moment (ADR-0390): what is asked with it moves nothing.
     if (session.madeFor === "runner") {
-      return session;
+      return { ...session, movedOn: false };
     }
-    if (
+    const movedOn =
       this.#options.suspended !== true &&
-      now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS
-    ) {
+      now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS;
+    if (movedOn) {
       // A session lives as long as it is used, and is noted as used from where; one made for an
       // environment ends on the day it was made with, however much it is used, and by it its
       // account came (`noteCame`). The answer does not wait for the note.
@@ -338,7 +364,7 @@ export class Sessions {
         logger.warn({ err: error }, "a session could not be noted as used");
       });
     }
-    return session;
+    return { ...session, movedOn };
   }
 
   /** The command's session ends: what `console logout` does of one. True when it was there. */

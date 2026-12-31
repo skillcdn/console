@@ -23,6 +23,8 @@ export interface AppEnv {
     refusal: AccessRefusal | undefined;
     /** Who asks, once a route asked, and `null` where that is nobody: whose words are looked through (ADR-0398). */
     asker: AccessCaller | null | undefined;
+    /** The cookie of the session it is asked on, written anew as the session's end was moved on; nothing where it was not. */
+    renewedCookie: string | undefined;
     /** What the route declares it reads of the query (`query.ts`); nothing where it reads none. */
     takes: ZodObject | undefined;
     /** The parts the route declares it reads of a form (`form.ts`); nothing where it takes none. */

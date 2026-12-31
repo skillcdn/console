@@ -155,6 +155,17 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     if (!c.res.headers.has("cache-control")) {
       c.header("cache-control", "no-store");
     }
+    // A browser in use keeps its cookie as long as its session (ADR-0241). Not by an answer that
+    // is kept, which would say it again to whoever reads it later, nor by one that writes a
+    // cookie of its own, as where the session ends.
+    const renewed = c.get("renewedCookie");
+    if (
+      renewed !== undefined &&
+      !c.res.headers.has("set-cookie") &&
+      /\bno-store\b/.test(c.res.headers.get("cache-control") ?? "")
+    ) {
+      c.header("set-cookie", renewed);
+    }
   });
 
   // Where the workspace's set names `protect`, every request but a probe is counted before its
