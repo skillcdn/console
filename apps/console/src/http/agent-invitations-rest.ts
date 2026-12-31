@@ -181,7 +181,7 @@ export function registerAgentInvitationsRest(
         avatarParts: account.avatarParts ?? null,
       },
       workspace: {
-        name: found.name,
+        name: settings.name,
         handle: settings.handle,
         domain: settings.domain,
         services: { ...settings.services },

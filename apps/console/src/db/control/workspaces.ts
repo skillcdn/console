@@ -314,6 +314,22 @@ export async function changeWorkspaceName(
 }
 
 /**
+ * What a workspace's own administrators change its name with, here where the deployment keeps it
+ * (ADR-0367): for that workspace alone, and false where an operator gave it another by then. The
+ * record says that an administrator did it, and not which: who that is stays in the workspace.
+ */
+export const workspaceNameOf =
+  (control: ControlDatabase, row: Pick<WorkspaceRow, "id" | "slug">, now: () => Date) =>
+  (name: { readonly from: string; readonly to: string }): Promise<boolean> =>
+    changeWorkspaceName(control, row.id, name, {
+      act: "workspace name",
+      workspaceId: row.id,
+      outcome: "done",
+      detail: { slug: row.slug, before: name.from, after: name.to, administrator: true },
+      now: now(),
+    });
+
+/**
  * Has a workspace answer at another host (ADR-0367), where it still answers at the one the
  * caller read: `moved` where it does not any more, or is being made or taken away, and
  * `host_taken` where the host is another's. Written with what the record says of it.

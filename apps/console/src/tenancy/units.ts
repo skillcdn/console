@@ -129,6 +129,11 @@ export interface UnitsOptions {
    * Left out, nobody signs in to a unit through a browser, and it is reached with a token alone.
    */
   readonly signIn?: ((workspace: string) => FrontDoorSignIn) | undefined;
+  /**
+   * What the unit of one workspace changes that workspace's name with, in the control database:
+   * no other's, since the workspace is no argument of it.
+   */
+  readonly nameElsewhere?: ((row: WorkspaceRow) => ApiUnitShared["nameElsewhere"]) | undefined;
   /** Builds a unit; `buildApiUnit` where left out. */
   readonly build?: typeof buildApiUnit | undefined;
   /**
@@ -363,6 +368,7 @@ export function createUnits(options: UnitsOptions): Units {
         // A unit is built for its workspace's state, and again when that changes: a suspended
         // one signs in whoever it has written down, and writes nothing else.
         suspended: row.state === "suspended",
+        nameElsewhere: options.nameElsewhere?.(row),
         pictureCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         previewCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         plugins: options.plugins?.(row),

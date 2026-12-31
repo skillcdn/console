@@ -4,6 +4,7 @@ import {
   formatVersion,
   isProviderKey,
   MAX_WORKSPACE_LINE_LENGTH,
+  MAX_WORKSPACE_NAME_LENGTH,
   messengersProblem,
   PERSON_HEADER,
   type ProviderKey,
@@ -47,6 +48,8 @@ import type { TokenRecord } from "../db/queries/tokens.js";
 import {
   readWorkspaceSettings,
   updateWorkspaceSettings,
+  type WorkspaceNamed,
+  WorkspaceNamedMeanwhile,
   type WorkspaceRecord,
   type WorkspaceSettings,
 } from "../db/queries/workspaces.js";
@@ -318,6 +321,8 @@ export interface AuthDependencies {
   readonly auth: AppAuth | undefined;
   readonly access: Access;
   readonly workspace: () => Promise<WorkspaceRecord>;
+  /** Changes the workspace's name in the control database too, where a deployment of several keeps it there. */
+  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
   /** The organization's skills: the deployment they are read through, and its default address. */
   readonly skills: { readonly source: string; readonly address: string | undefined };
   /** The console's version and the range of command versions it takes (ADR-0025). */
@@ -344,8 +349,8 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
    * name, so that a console of a person's own knows it holds one), their language, the ways in,
    * and the console's version, for a console built on the package to compare itself with.
    */
-  const workspaceOf = (found: WorkspaceRecord, settings: WorkspaceSettings): RestWorkspace =>
-    restWorkspace(found, settings, skills, auth?.tokens.daysAtMost);
+  const workspaceOf = (settings: WorkspaceSettings): RestWorkspace =>
+    restWorkspace(settings, skills, auth?.tokens.daysAtMost);
   /** Whether the runtime knows the name as a time zone: the schema has its shape, the console the list. */
   const isTimeZone = (name: string): boolean => {
     try {
@@ -360,7 +365,7 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
     const person = caller?.person;
     const pages = person === undefined ? undefined : await ownPagesOf(database, person.id);
     const settings = await readWorkspaceSettings(database, found.id);
-    const whole = workspaceOf(found, settings);
+    const whole = workspaceOf(settings);
     // Whoever keeps the skills is named, by id too, to whoever may see them (ADR-0178).
     const keeperUnseen =
       person !== undefined &&
@@ -500,8 +505,11 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         }
       }
     }
-    // What the workspace says to whoever is not in (ADR-0346, ADR-0347): which of them does not read.
     const sent = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
+    if (!restWorkspacePatchSchema.shape.name.safeParse(sent.name).success) {
+      return `name: { from, to }: the name the workspace has, and the one it gets: one line of at most ${MAX_WORKSPACE_NAME_LENGTH} characters, with something in it a reader sees and no character that hides (an emoji joined from several holds one).`;
+    }
+    // What the workspace says to whoever is not in (ADR-0346, ADR-0347): which of them does not read.
     for (const field of ["signInNote", "contact"] as const) {
       if (!restWorkspacePatchSchema.shape[field].safeParse(sent[field]).success) {
         return `${field}: one line of at most ${MAX_WORKSPACE_LINE_LENGTH} characters, with something in it a reader sees and no character that hides (an emoji joined from several holds one), or null for none.`;
@@ -574,14 +582,17 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         );
       }
     }
-    const settings = await updateWorkspaceSettings(database, {
+    const { name, ...patch } = parsed.data;
+    const changing = updateWorkspaceSettings(database, {
       workspaceId: found.id,
       actor:
         caller.token === undefined
           ? { id: caller.person.id }
           : { id: caller.person.id, agent: caller.token.name },
+      name,
+      nameElsewhere: dependencies.nameElsewhere,
       patch: {
-        ...parsed.data,
+        ...patch,
         ...(parsed.data.services === undefined
           ? {}
           : {
@@ -602,7 +613,20 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
       },
       now: clock.now(),
     });
-    return c.json(workspaceOf(found, settings));
+    try {
+      return c.json(workspaceOf(await changing));
+    } catch (error) {
+      if (error instanceof WorkspaceNamedMeanwhile) {
+        return c.json(
+          errorBody(
+            "workspace.changed_meanwhile",
+            "The workspace has another name by now: read it again. Nothing was changed.",
+          ),
+          409,
+        );
+      }
+      throw error;
+    }
   });
 
   if (auth === undefined) {

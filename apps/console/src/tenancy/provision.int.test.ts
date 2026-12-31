@@ -26,7 +26,7 @@ import {
 import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import { listAdministrators } from "../db/queries/admins.js";
 import { savePerson } from "../db/queries/people.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { ensureWorkspace, readWorkspaceSettings } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
@@ -260,7 +260,7 @@ describe("a workspace made by a role that is no superuser", () => {
     try {
       expect(await getSchemaStatus(board)).toMatchObject({ current: true });
       const workspace = await ensureWorkspace(board, { name: "unused", now, rename: false });
-      expect(workspace.name).toBe("Acme Robotics");
+      expect((await readWorkspaceSettings(board, workspace.id)).name).toBe("Acme Robotics");
       expect(await listAdministrators(board, workspace.id)).toEqual({
         people: [],
         waiting: [{ host: "gh", login: "ada" }],

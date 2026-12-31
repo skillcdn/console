@@ -76,7 +76,7 @@ import {
   TokenError,
   touchToken,
 } from "./queries/tokens.js";
-import { ensureWorkspace } from "./queries/workspaces.js";
+import { ensureWorkspace, readWorkspaceSettings } from "./queries/workspaces.js";
 import { decisions, people, runs, sessions } from "./schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
@@ -167,7 +167,7 @@ describe("the workspace", () => {
   it("is one row, renamed by configuration and never duplicated", async () => {
     const again = await ensureWorkspace(database, { name: "Acme Labs", now: minutes(1) });
     expect(again.id).toBe(workspaceId);
-    expect(again.name).toBe("Acme Labs");
+    expect((await readWorkspaceSettings(database, workspaceId)).name).toBe("Acme Labs");
   });
 });
 

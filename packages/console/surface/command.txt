@@ -540,6 +540,7 @@ console workspace edit
 console workspace edit --domain
 console workspace edit --handle
 console workspace edit --language
+console workspace edit --name
 console workspace edit --people-visibility
 console workspace edit --service
 console workspace edit --time-zone

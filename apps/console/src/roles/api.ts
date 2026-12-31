@@ -23,7 +23,11 @@ import { type AuthConfig, type Config, ConfigError } from "../config/config.js";
 import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { startEventListener } from "../db/listener.js";
 import { issueSignInTicket } from "../db/queries/sign-in-tickets.js";
-import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
+import {
+  ensureWorkspace,
+  type WorkspaceNamed,
+  type WorkspaceRecord,
+} from "../db/queries/workspaces.js";
 import { createApp } from "../http/app.js";
 import { type AppAuth, createAccess } from "../http/auth.js";
 import { createClientAddressResolver } from "../http/client-address.js";
@@ -163,6 +167,12 @@ export interface ApiPorts {
    * the session of somebody written down and nothing else. Left out, it is not.
    */
   readonly suspended?: boolean | undefined;
+  /**
+   * Changes the workspace's name where a deployment of several keeps it, in the control
+   * database, as an administrator changes it here: for this workspace alone, and false where it
+   * is another there by now. Left out, the name is this database's own.
+   */
+  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
   /** How many bytes of pictures from elsewhere are kept in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
 }
@@ -418,6 +428,7 @@ export function createApi(
   const app = createApp({
     database,
     workspace,
+    nameElsewhere: ports.nameElsewhere,
     auth,
     readings,
     feed,
@@ -575,6 +586,12 @@ export interface ApiUnitShared {
    * somebody written down and nothing else. Left out, it is not.
    */
   readonly suspended?: boolean | undefined;
+  /**
+   * Changes the workspace's name where a deployment of several keeps it, in the control
+   * database, as an administrator changes it here: for this workspace alone, and false where it
+   * is another there by now. Left out, the name is this database's own.
+   */
+  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
   /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
   /**
@@ -715,6 +732,7 @@ async function wireApiUnit(
     previews,
     signInElsewhere,
     suspended: shared.suspended,
+    nameElsewhere: shared.nameElsewhere,
     pictureCacheBytes: shared.pictureCacheBytes,
   });
   // What any process changes reaches this one's subscribers through the database's own channel.

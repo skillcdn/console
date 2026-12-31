@@ -358,7 +358,7 @@ export class PluginBoard {
         // console speaks, and `languageSet` says which: what a plugin writes to whoever has none.
         const language = settings.language ?? CONSOLE_LANGUAGES[0];
         return {
-          name: workspace.name,
+          name: settings.name,
           language,
           languageSet: settings.language !== null,
           languages: languagesFirst(language),

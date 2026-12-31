@@ -99,8 +99,9 @@ An operator of a deployment of several workspaces works at `/operator` of its ow
 Their session is the control database's: twelve hours, ended at once with the grant, in a cookie no workspace's host is sent; no token opens the operator's routes, and a write asks for the front door's own origin.
 A grant is bound to the account that first signs in with its login, so that a login given up and taken by another operates nothing.
 A workspace is made, renamed, moved to another host, held to other limits, given an administrator, suspended and deleted there, the last by its short name typed again; each is a line of the record with who, what it was before and after.
+Its administrators name it too (ADR-0035): a line that says so, and not who.
 Each names the workspace the page showed by its id, and what is changed of it, compared again under the lock: a short name is another's the moment its workspace is gone, and what a colleague changed since is refused.
-What a page shows of a workspace has its limit in the code, which is handed `WorkspaceFigures` and imports no query of a board: the registry's row and numbers.
+A page shows the registry's row and numbers: its code is handed `WorkspaceFigures` and imports no query of a board.
 Looking wakes nothing, and is not a use of it.
 Why: an operator can read a database with their own hands, and that is theirs to answer for; a page that could show a title would be a door into every workspace behind one browser.
 Rejected: an operator as an administrator of every workspace, a member nobody in it invited; entering a workspace in somebody's place; granting operators from a page, where one stolen session makes another.

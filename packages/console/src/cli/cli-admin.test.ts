@@ -602,6 +602,39 @@ describe("configuring, as the person", () => {
     await refuses("workspace usage acme", "What the workspace holds takes no name");
   });
 
+  it("calls the workspace something else for an administrator, and says what it was called", async () => {
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/me": { body: ME },
+      "PATCH /api/v1/workspace": { body: { ...ME.workspace, name: "Acme Harbor" } },
+    });
+    const named = await cli(["workspace", "edit", "--name", "Acme Harbor"]);
+    // With the name it had, so that a name somebody else gave it meanwhile is not lost.
+    expect(calls.find((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
+      name: { from: "Acme", to: "Acme Harbor" },
+    });
+    expect(named.out()).toContain("workspace Acme Harbor\n");
+    expect(named.err()).toBe("It was called Acme.\n");
+    await refuses("workspace edit", "Say what to change: --name <name>, --people-visibility");
+  });
+
+  it("says that somebody else named the workspace at the same moment", async () => {
+    const { refuses } = fakeConsole({
+      "GET /api/v1/me": { body: ME },
+      "PATCH /api/v1/workspace": {
+        status: 409,
+        body: {
+          error: {
+            code: "workspace.changed_meanwhile",
+            message: "The workspace has another name by now: read it again. Nothing was changed.",
+          },
+        },
+      },
+    });
+    await refuses("workspace edit --name Harbor", "The workspace has another name by now", {
+      exit: EXIT.failed,
+    });
+  });
+
   it("shows the workspace's settings, and changes who sees whom for an administrator", async () => {
     const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": {
@@ -641,7 +674,7 @@ describe("configuring, as the person", () => {
     ]);
     await refuses("workspace edit --people-visibility friends", "Not who sees whom: friends");
     await refuses("workspace edit --week-start tuesday", "Not a day the week begins on: tuesday");
-    await refuses("workspace edit", "Say what to change: --people-visibility");
+    await refuses("workspace edit", "Say what to change: --name <name>, --people-visibility");
     // The workspace's language (ADR-0081): one the console speaks, or none.
     const before = calls.length;
     await cli("workspace edit --language ko");

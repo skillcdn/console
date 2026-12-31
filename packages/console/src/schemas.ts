@@ -96,6 +96,7 @@ import {
   MAX_WAKE_EVERY_HOURS,
   MAX_WORKERS,
   MAX_WORKSPACE_LINE_LENGTH,
+  MAX_WORKSPACE_NAME_LENGTH,
   MIN_HANDLE_LENGTH,
   MIN_OPTIONS,
   MIN_RUNNER_JOB_EVERY,
@@ -210,12 +211,14 @@ const url = link(/^https$/);
  * name. Asked of the function the form and the command ask before they send
  * (`publicWordsProblem`), so that the three cannot differ.
  */
-const publicLine = line(MAX_WORKSPACE_LINE_LENGTH).check(
-  z.refine((value) => publicWordsProblem(value) === undefined, {
-    error: "must hold something a reader sees and no character that hides",
-    when: notRefused,
-  }),
-);
+const publicLineOf = (maxLength: number) =>
+  line(maxLength).check(
+    z.refine((value) => publicWordsProblem(value) === undefined, {
+      error: "must hold something a reader sees and no character that hides",
+      when: notRefused,
+    }),
+  );
+const publicLine = publicLineOf(MAX_WORKSPACE_LINE_LENGTH);
 
 /**
  * The address beside it: one the pages show, asked of the function they show it with
@@ -993,6 +996,12 @@ export type RestWorkspace = z.infer<typeof restWorkspaceSchema>;
 /** What `PATCH /api/v1/workspace` is sent, by an administrator: the settings to change, at least one. */
 export const restWorkspacePatchSchema = z
   .object({
+    /**
+     * What the workspace is called from now on, with the name whoever asks read: called
+     * something else by then, it is refused with `workspace.changed_meanwhile`, and nothing of
+     * the patch is kept.
+     */
+    name: z.optional(z.object({ from: z.string(), to: publicLineOf(MAX_WORKSPACE_NAME_LENGTH) })),
     peopleVisibility: z.optional(z.enum(PEOPLE_VISIBILITIES)),
     weekStart: z.optional(z.enum(WEEK_STARTS)),
     /** A zone's name, or `null` for none. */

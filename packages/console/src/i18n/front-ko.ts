@@ -55,7 +55,7 @@ export const frontKo: FrontWords = {
         `기간이 끝났거나, 이미 썼거나, ${login} 말고 다른 계정에 보낸 초대입니다. 초대한 사람에게 새 링크를 요청하세요.`,
     },
     name: "이름",
-    nameHint: "구성원이 모든 페이지에서 보는 이름입니다. 나중에는 콘솔 운영자가 바꿀 수 있습니다.",
+    nameHint: "구성원이 모든 페이지에서 보는 이름입니다. 나중에 바꿀 수 있습니다.",
     label: "주소",
     labelHint: "영문 소문자, 숫자, 하이픈으로 적습니다. 나중에 바꿀 수 없습니다.",
     labelMakes: (host) => `워크스페이스 주소는 ${host}입니다. 나중에 바꿀 수 없습니다.`,
@@ -367,11 +367,12 @@ export const frontKo: FrontWords = {
 
   record: {
     title: "기록",
-    lead: "운영자가 이 페이지와 서버에서 한 일과 초대로 만들어진 워크스페이스입니다. 기록은 지워지거나 바뀌지 않습니다.",
+    lead: "운영자가 이 페이지와 서버에서 한 일, 초대로 만들어진 워크스페이스, 관리자가 바꾼 워크스페이스 이름입니다. 기록은 지워지거나 바뀌지 않습니다.",
     of: (name) => `${name}의 기록만 보여 줍니다.`,
     none: "아직 기록이 없습니다.",
     onServer: "서버에서",
     byInvitation: "초대로",
+    byAdministrator: "워크스페이스 관리자",
     more: "이전 기록 더 보기",
     outcome: { refused: "거절됨", failed: "실패함" },
     details: {

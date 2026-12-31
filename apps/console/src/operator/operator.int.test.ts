@@ -742,6 +742,64 @@ describe("what an operator changes", () => {
     });
   }, 180_000);
 
+  it("is called something else by its own administrator too, which the record says of nobody by name", async () => {
+    const row = await findWorkspaceRow(deployment.control, { slug: "globex" });
+    if (row === undefined) {
+      throw new Error("globex was not made");
+    }
+    const theirs = await tokenIn(deployment, row, "bob");
+    const call = (from: string, to: string) =>
+      serving.ask(row.host, REST_ROUTES.workspace, {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${theirs}`, "content-type": "application/json" },
+        body: JSON.stringify({ name: { from, to } }),
+      });
+    const built = () =>
+      serving.lines.filter(
+        (line) => line.workspace === row.id && line.msg === "a workspace's unit is built",
+      ).length;
+    await serving.ask(row.host, REST_ROUTES.me);
+    const before = built();
+    expect((await call("Globex Works", "Globex Harbor")).status).toBe(200);
+    // The deployment's own list follows, and the workspace is served under it from then on.
+    expect((await shownAt("globex")).name).toBe("Globex Harbor");
+    await vi.waitFor(async () => {
+      const there = await serving.ask(row.host, REST_ROUTES.me);
+      expect(restMeSchema.parse(there.json()).workspace.name).toBe("Globex Harbor");
+      expect(built()).toBeGreaterThan(before);
+    }, WAIT);
+    const [act] = await readOperatorActs(deployment.control, { limit: 1 });
+    expect(act).toMatchObject({
+      operator: null,
+      act: "workspace name",
+      workspace: "globex",
+      detail: {
+        slug: "globex",
+        before: "Globex Works",
+        after: "Globex Harbor",
+        administrator: true,
+      },
+    });
+    expect(JSON.stringify(act)).not.toContain("bob");
+
+    // An operator and an administrator who change it at once are told as two operators are: a
+    // name the operator gave a moment ago is not overwritten by one who read the name before.
+    const { id: workspace } = await shownAt("globex");
+    const operators = operatorWorkspacePath("globex", "name");
+    expect(
+      codeOf(await alice.put(operators, { workspace, from: "Globex Works", name: "Globex One" })),
+    ).toBe("workspace.changed_meanwhile");
+    expect(
+      (await alice.put(operators, { workspace, from: "Globex Harbor", name: "Globex One" })).status,
+    ).toBe(200);
+    expect(codeOf(await call("Globex Harbor", "Globex Two"))).toBe("workspace.changed_meanwhile");
+    expect((await shownAt("globex")).name).toBe("Globex One");
+    await vi.waitFor(async () => {
+      const there = await serving.ask(row.host, REST_ROUTES.me);
+      expect(restMeSchema.parse(there.json()).workspace.name).toBe("Globex One");
+    }, WAIT);
+  }, 180_000);
+
   it("is the workspace the page showed, and never the next one of its short name", async () => {
     await deployment.make("fig", { name: "The first Fig" });
     const first = await shownAt("fig");

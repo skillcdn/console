@@ -3,7 +3,7 @@ import type { WebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
 import { type Database, tookTooLong } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
-import type { WorkspaceRecord } from "../db/queries/workspaces.js";
+import type { WorkspaceNamed, WorkspaceRecord } from "../db/queries/workspaces.js";
 import { MemberOutError, ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Plugins } from "../plugins/registry.js";
@@ -48,6 +48,8 @@ export interface AppDependencies {
    * fails on its own instead of taking the process down.
    */
   readonly workspace: () => Promise<WorkspaceRecord>;
+  /** Changes the workspace's name in the control database too, where a deployment of several keeps it there; false where it is another there by now. */
+  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
   /** Signing in and what stands on it. Left out, nobody signs in and every request is nobody's. */
   readonly auth: AppAuth | undefined;
   /** How who is in is read, where a directory is named for it (ADR-0242). Left out, none is offered. */
@@ -181,6 +183,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     auth,
     access,
     workspace,
+    nameElsewhere: dependencies.nameElsewhere,
     skills,
     database,
     clock,

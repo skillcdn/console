@@ -30,6 +30,8 @@ export const MAX_URL_LENGTH = 2048;
  * who cannot sign in, and whom to ask about what the console keeps. Read by anyone, so short.
  */
 export const MAX_WORKSPACE_LINE_LENGTH = 200;
+/** What the workspace is called, on its pages and at its sign-in. */
+export const MAX_WORKSPACE_NAME_LENGTH = 100;
 /**
  * How far back an agent account's transcript is read through the console (ADR-0230), in days:
  * by whoever supervises the account and administers nothing, the account itself among them,

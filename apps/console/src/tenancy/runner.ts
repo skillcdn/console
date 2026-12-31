@@ -11,6 +11,7 @@ import {
   noteWorkspaceActive,
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
+  workspaceNameOf,
 } from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
 import { endRole, sayRole } from "../db/queries/hosting.js";
@@ -169,6 +170,7 @@ export async function startWorkspacesRunner(
     },
     logger,
     shared: { over },
+    nameElsewhere: (row) => workspaceNameOf(control, row, () => clock.now()),
     ...overrides.units,
   });
 

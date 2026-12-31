@@ -122,10 +122,11 @@ Spec: [rest/projects.md](../specs/rest/projects.md), "`POST /api/v1/projects/<ke
 One module of the server holds every rule about who may see whom and what, membership in a project among them.
 A query takes its condition from the policy and applies it in SQL, so that a listing, a lookup and a reference agree; a route names its guard and asks nothing of its own; a new rule is a function there with its row in the table test.
 The settings a rule depends on, and others everyone shares, such as the day a week begins on, are the workspace's, kept by an administrator and read on every request: the organization's choices, not the operator's.
+What the workspace is called is one of them: it stands until whoever runs the console configures another name than they last did, and where the control database keeps it, it is changed there in the same step (ADR-0367); its address stays the operator's.
 One of them is who sees whom: a member sees everyone, or those they share a project with, the administrators, their own manager and whoever is below them in the reporting line (ADR-0084).
 An owner of a project finds any active member by their exact login or handle, to list them, and is told of one they do not see only what listing them takes: name, picture and kind.
 Why: rules spread over queries and routes are forgotten in one route and bypassed through another, and a console shared with outside participants shows a member the people they work with and no one else.
-Rejected: the setting in the environment, since the organization's choice would need a redeployment; a lookup by partial login, which reads the whole list a letter at a time; hiding the administrators as well, since someone must be there to turn to.
+Rejected: the setting in the environment, since the organization's choice would need a redeployment; a name the next start takes back; a lookup by partial login, which reads the whole list a letter at a time; hiding the administrators as well, since someone must be there to turn to.
 Spec: [permissions.md](../architecture/permissions.md), "Sign-in and permissions"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/v1/people?login=`"; [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`".
 
 ## ADR-0069: The directory keeps a work email, read by an administrator, the member and a plugin allowed to

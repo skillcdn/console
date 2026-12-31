@@ -6,7 +6,7 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
 import { migrateDatabase } from "../db/migrate.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { ensureWorkspace, readWorkspaceSettings } from "../db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { createLogger, errorForLog } from "../logger.js";
 import { SQL_PLUGIN_DIR } from "../testing/plugins.js";
@@ -156,7 +156,7 @@ describe("where the console's database user owns its database", () => {
       });
       // The console's own work: its rows written and read, and a table made as a migration makes one.
       const workspace = await ensureWorkspace(database, { name: "Acme", now: new Date() });
-      expect(workspace.name).toBe("Acme");
+      expect((await readWorkspaceSettings(database, workspace.id)).name).toBe("Acme");
       await db.execute(sql`create table public.later (id int)`);
       await db.execute(sql`drop table public.later`);
       // The reader lost what it had through PUBLIC, and has it again granted by name.

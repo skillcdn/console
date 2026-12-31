@@ -11526,7 +11526,7 @@ const team: Command = async (args, io) => {
 // The workspace's settings (ADR-0035): read by everyone, changed by an administrator, themselves
 // on the Settings page or through their agent here (ADR-0021).
 const WORKSPACE_FLAGS =
-  "--people-visibility <everyone|shared-projects>, --week-start <auto|monday|sunday>, --time-zone <zone|none>, --language <en|ko|none>, --handle <name|none>, --domain <domain|none>, --service <role>=<kind|none>[,<parameter>=<value>]...";
+  "--name <name>, --people-visibility <everyone|shared-projects>, --week-start <auto|monday|sunday>, --time-zone <zone|none>, --language <en|ko|none>, --handle <name|none>, --domain <domain|none>, --service <role>=<kind|none>[,<parameter>=<value>]...";
 
 /**
  * A service as `--service` names one (ADR-0089): `git=github,organization=acme`, or `git=none`
@@ -11687,6 +11687,7 @@ const workspace: Command = async (args, io) => {
     const { values } = parse(
       rest,
       {
+        name: { type: "string" },
         "people-visibility": { type: "string" },
         "week-start": { type: "string" },
         "time-zone": { type: "string" },
@@ -11697,6 +11698,7 @@ const workspace: Command = async (args, io) => {
       },
       false,
     );
+    const name = text(values, "name");
     const visibility = text(values, "people-visibility");
     const weekStart = text(values, "week-start");
     const zone = text(values, "time-zone");
@@ -11706,6 +11708,7 @@ const workspace: Command = async (args, io) => {
     const named = values.service;
     const services = (Array.isArray(named) ? named : []).map((word) => serviceOf(String(word)));
     if (
+      name === undefined &&
       visibility === undefined &&
       weekStart === undefined &&
       zone === undefined &&
@@ -11719,11 +11722,15 @@ const workspace: Command = async (args, io) => {
     const session = await open(io, values);
     // Every --service messenger of the line together is the workspace's list anew (ADR-0324),
     // so a line that names one takes the others away: the workspace is read first, where the
-    // line names a messenger, and each kind named before and not after is said.
-    const before = services.some((one) => one.role === "messenger")
-      ? messengersOf((await session.client.me()).workspace.services).map((one) => one.kind)
-      : [];
+    // line names a messenger, and each kind named before and not after is said. A name is sent
+    // with the one it had, which is said too.
+    const names = services.some((one) => one.role === "messenger");
+    const stood = names || name !== undefined ? (await session.client.me()).workspace : undefined;
+    const before = names ? messengersOf(stood?.services).map((one) => one.kind) : [];
     const changed = await session.client.updateWorkspace({
+      ...(name === undefined || stood === undefined
+        ? {}
+        : { name: { from: stood.name, to: name } }),
       ...(visibility === undefined ? {} : { peopleVisibility: peopleVisibilityOf(visibility) }),
       ...(weekStart === undefined
         ? {}
@@ -11745,6 +11752,9 @@ const workspace: Command = async (args, io) => {
     const gone = before.filter((kind, index) => !after.has(kind) && before.indexOf(kind) === index);
     if (gone.length > 0) {
       io.stderr(`No longer named as a messenger: ${gone.join(", ")}.\n`);
+    }
+    if (stood !== undefined && stood.name !== changed.name) {
+      io.stderr(`It was called ${stood.name}.\n`);
     }
     await rememberZone(io, session, changed.timeZone ?? undefined);
     answer(io, session, changed, () => formatWorkspace(changed));

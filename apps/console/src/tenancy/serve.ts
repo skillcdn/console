@@ -8,7 +8,7 @@ import { SERVING_CONNECT_MS } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { noteIdentity } from "../db/control/identities.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
-import { noteWorkspaceActive } from "../db/control/workspaces.js";
+import { noteWorkspaceActive, workspaceNameOf } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
 import { startServer } from "../http/server.js";
 import type { Logger } from "../logger.js";
@@ -262,6 +262,7 @@ async function serveUntil(
     logger,
     shared: { web, previewThread, over: stop.over },
     plugins: plugins?.of,
+    nameElsewhere: (row) => workspaceNameOf(control, row, systemClock.now),
     signIn: (workspace) => ({
       ...door.signInFor(workspace),
       // Written beside the sign-in, which waits for nothing of it: what is missed is written by

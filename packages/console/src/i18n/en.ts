@@ -2004,7 +2004,9 @@ export const en = {
       title: "Workspace",
       aria: "Workspace settings",
       name: "Name",
-      nameBy: "Whoever runs the console can change it.",
+      nameHint: "Shown on every page and at sign-in.",
+      /** At the field, where somebody else named it while the form was open. */
+      nameNow: (name: string) => `It is called ${name} by now.`,
       consoleVersion: "Console version",
       consoleTakes: (range: string) => `Takes the console command ${range}`,
       language: "Default language",

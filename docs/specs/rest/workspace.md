@@ -10,6 +10,11 @@ answers the `workspace` as `GET /api/v1/me` describes it, and writes `workspace.
 `auth.forbidden` for a member.
 The setting holds from the next request on, for everyone: nothing of it is kept in memory.
 
+The same route calls the workspace something else: `name`, `{ "from", "to" }`, the name whoever asks read and the one it gets, a line of up to `MAX_WORKSPACE_NAME_LENGTH` characters by the rule of the lines below.
+Where it is called something else than `from` by then, it is `workspace.changed_meanwhile` (`409`) and nothing of the patch is kept, so that of two who name it at once the second is told; called `to` already, it is no change.
+The name stands until whoever runs the console configures another than they last did (`WORKSPACE_NAME`).
+In a deployment of several workspaces it is changed in the control database with it, where an operator changes it too, and the operators' record says that an administrator did, and not who ([ADR-0367](../../adr/workspaces.md)); the workspace's address is the operator's alone to change.
+
 The same route keeps what the workspace's agents work with ([ADR-0089, ADR-0324](../../adr/agent-accounts.md)): `handle`, the organization's short name, spelled as an agent account's handle is (`acme`);
 `domain`, its mail and web domain in small letters (`acme.example`); `null` takes either away; and `services`: `identity` and `git`, each `{ "kind", ...parameters }` or `null` to take it away, and `messengers`, the workspace's messengers as a list of the same, written anew whole, up to `MAX_MESSENGERS` of them and a kind once; what is left out stays as it is.
 `messenger`, one service or `null`, is the list of that one or of none, as a page left open sends it, or whatever else writes one messenger through the REST API; where both are sent the list is what is kept.

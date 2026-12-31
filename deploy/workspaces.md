@@ -314,7 +314,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   However many are asked for at once, a process waits for its turn on one connection to the control database.
   A console that is being taken in (`admin workspace adopt`) is shown with the words that go on with it at the server, which no page does.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_SECONDS`, and one cut off is half made, as an interrupted word leaves it: its sessions at the database server end with the process.
-- **Changing** a workspace: what it is called; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
+- **Changing** a workspace: what it is called, which its administrators change too; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
   A change is made to what the page showed, and refused where a colleague changed that meanwhile; the page then reads it again.
   Of its own limits the page changes those of projects, people, agent accounts, files and plugins, and names the others it has, which `admin workspace limits` changes.
 - **Suspending** a workspace, serving it again and **deleting** it do what `admin workspace suspend`, `resume` and `delete` do.

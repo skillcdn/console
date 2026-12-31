@@ -4644,7 +4644,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (address.host === LOCAL_HOST_KEY) {
       return connectRefused(c, "A pack on the console's machine is read with no token.");
     }
-    const name = (await workspace()).name;
+    const { name } = await readWorkspaceSettings(database, (await workspace()).id);
     let started: RestConnectStarted;
     try {
       started = await packConnector.connect(address, consoleAgentName(name));
@@ -4800,8 +4800,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     return configuresWorkspace(caller.person) ? caller : administratorRequired(c);
   };
-  const workspaceBody = (found: WorkspaceRecord, settings: WorkspaceSettings): RestWorkspace =>
-    restWorkspace(found, settings, skills, tokens?.daysAtMost);
+  const workspaceBody = (settings: WorkspaceSettings): RestWorkspace =>
+    restWorkspace(settings, skills, tokens?.daysAtMost);
   const workspaceConnectRefused = (c: Context<AppEnv>, message: string): Response =>
     c.json(errorBody("workspace.pack_connect_refused", message), 400);
   const WORKSPACE_PACK_CONNECT = `${REST_ROUTES.workspacePackToken}/connect`;
@@ -4844,7 +4844,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       sealed: secrets.seal("pack-token", input.token),
       now: clock.now(),
     });
-    return c.json(workspaceBody(found, settings));
+    return c.json(workspaceBody(settings));
   });
   app.delete(REST_ROUTES.workspacePackToken, async (c) => {
     const caller = await configuring(c);
@@ -4858,7 +4858,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       sealed: undefined,
       now: clock.now(),
     });
-    return c.json(workspaceBody(found, settings));
+    return c.json(workspaceBody(settings));
   });
 
   app.post(WORKSPACE_PACK_CONNECT, async (c) => {
@@ -4880,9 +4880,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return workspaceConnectRefused(c, "A pack on the console's machine is read with no token.");
     }
     const found = await workspace();
+    const { name } = await readWorkspaceSettings(database, found.id);
     let started: RestConnectStarted;
     try {
-      started = await packConnector.connect(address, consoleAgentName(found.name));
+      started = await packConnector.connect(address, consoleAgentName(name));
     } catch (error) {
       if (error instanceof PackError) {
         return isAway(error) ? deploymentAway(c) : workspaceConnectRefused(c, error.message);
@@ -4986,7 +4987,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     );
     const body: RestWorkspacePackConnect = {
       status: "connected",
-      workspace: workspaceBody(found, settings),
+      workspace: workspaceBody(settings),
     };
     return c.json(body);
   });

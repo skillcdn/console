@@ -22,6 +22,7 @@ import {
   WorkspaceUsageView,
   workspaceLinesPatch,
   workspaceLineWords,
+  workspaceNamePatch,
   workspaceServicesHeld,
   workspaceServicesPatch,
   workspaceServicesProblems,
@@ -995,13 +996,33 @@ describe("the workspace's settings", () => {
     }
   });
 
-  it("says what the workspace is called and who changes it, where it is read and where the rest is changed", () => {
-    const { name, nameBy } = ENGLISH.messages.settings.workspace;
-    const read = drawn(<WorkspaceSettingsView workspace={{ ...workspace, name: "<b>Harbor" }} />);
-    expect(read).toContain(`<dt>${name}</dt><dd>&lt;b&gt;Harbor<`);
-    expect(read).toContain(nameBy);
-    const form = drawn(<WorkspaceSettingsForm workspace={workspace} onSubmit={nothing} />);
-    expect(form).toContain(nameBy);
+  it("says what the workspace is called, and lets an administrator call it something else", () => {
+    const { name } = ENGLISH.messages.settings.workspace;
+    const harbor = { ...workspace, name: "<b>Harbor" };
+    expect(drawn(<WorkspaceSettingsView workspace={harbor} />)).toContain(
+      `<dt>${name}</dt><dd>&lt;b&gt;Harbor</dd>`,
+    );
+    const form = drawn(<WorkspaceSettingsForm workspace={harbor} onSubmit={nothing} />);
+    expect(form).toMatch(/<input[^>]*type="text"[^>]*maxLength="100"[^>]*value="&lt;b&gt;Harbor"/);
+    // As it opens nothing is wrong and nothing is changed, a name with a joined emoji in it too,
+    // which the configuration may give.
+    const joined = { ...workspace, name: "Acme \u{1F469}\u200d\u{1F4BB}" };
+    expect(drawn(<WorkspaceSettingsForm workspace={joined} onSubmit={nothing} />)).not.toContain(
+      "sc-form-error",
+    );
+  });
+
+  it("sends a name with the one it stands under, which another may have given it since", () => {
+    expect(workspaceNamePatch("Acme", "Acme", "Acme")).toEqual({});
+    expect(workspaceNamePatch("Acme", " Acme ", "Harbor")).toEqual({});
+    expect(workspaceNamePatch("Acme", " Harbor ", "Acme")).toEqual({
+      name: { from: "Acme", to: "Harbor" },
+    });
+    // Somebody named it while the form was open, which the field says: the person overwrites
+    // what they were shown, and nothing else.
+    expect(workspaceNamePatch("Acme", "Harbor", "Globex")).toEqual({
+      name: { from: "Globex", to: "Harbor" },
+    });
   });
 
   it("shows the settings as rows, the zone with its offset and the device's beside it", () => {

@@ -747,6 +747,8 @@ function useDetails(): (act: OperatorAct) => readonly string[] {
 
 /** What an act is written with where whoever was invited did it, and no operator (ADR-0368). */
 const BY_INVITATION = "invited";
+/** And where an administrator of the workspace did it: they give it another name (ADR-0035). */
+const BY_ADMINISTRATOR = "administrator";
 
 /** What was done to the workspaces, the newest first: who, what, and what it was before and after. */
 export function OperatorRecordRows(props: {
@@ -756,6 +758,8 @@ export function OperatorRecordRows(props: {
 }) {
   const words = useFrontWords().record;
   const detailsOf = useDetails();
+  const says = (act: OperatorAct, name: string): boolean =>
+    act.detail.some((one) => one.name === name && one.value === "true");
   if (props.acts.length === 0) {
     return <EmptyState title={words.none} />;
   }
@@ -790,7 +794,9 @@ export function OperatorRecordRows(props: {
                 {act.operator ??
                   (act.detail.some(({ name }) => name === BY_INVITATION)
                     ? words.byInvitation
-                    : words.onServer)}
+                    : says(act, BY_ADMINISTRATOR)
+                      ? words.byAdministrator
+                      : words.onServer)}
               </span>
               <Time iso={act.at} precision="week" />
             </span>

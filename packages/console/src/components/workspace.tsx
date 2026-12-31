@@ -5,6 +5,7 @@ import {
   MAX_MESSENGERS,
   MAX_URL_LENGTH,
   MAX_WORKSPACE_LINE_LENGTH,
+  MAX_WORKSPACE_NAME_LENGTH,
   PEOPLE_VISIBILITIES,
   type PeopleVisibility,
   type RestMe,
@@ -37,6 +38,7 @@ import { NotSent } from "../use-action.js";
 import { CONSOLE_LANGUAGES } from "../vocabulary.js";
 import {
   outsideHref,
+  publicWordsProblem,
   WORKSPACE_ADDRESSES,
   WORKSPACE_LINES,
   type WorkspaceLine,
@@ -101,6 +103,20 @@ export function workspaceLinesPatch(
       now[line].trim() === "" ? null : now[line].trim(),
     ]),
   );
+}
+
+/**
+ * Another name for the workspace, as the patch says it: `opened` is what it was called as the
+ * form opened, `typed` what the field holds, and `stands` what it is called now, which the
+ * field says where somebody else named it meanwhile.
+ */
+export function workspaceNamePatch(
+  opened: string,
+  typed: string,
+  stands: string,
+): Pick<RestWorkspacePatch, "name"> {
+  const to = typed.trim();
+  return to === opened ? {} : { name: { from: stands, to } };
 }
 
 /** A line of the workspace as it stands; empty where there is none, or where nobody says. */
@@ -226,10 +242,7 @@ export function WorkspaceSettingsView(props: WorkspaceSettingsViewProps) {
     <dl className="sc-settings-list">
       <div className="sc-settings-item">
         <dt>{settings.name}</dt>
-        <dd>
-          {props.workspace.name}
-          <span className="sc-settings-note">{settings.nameBy}</span>
-        </dd>
+        <dd>{props.workspace.name}</dd>
       </div>
       {props.console !== undefined && (
         <div className="sc-settings-item">
@@ -364,12 +377,13 @@ export function workspaceLineWords(
 export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   const words = useWords();
   const settings = words.settings.workspace;
-  const ids = { people: useId(), week: useId(), zone: useId(), language: useId() };
+  const ids = { name: useId(), people: useId(), week: useId(), zone: useId(), language: useId() };
   const lineId = useId();
   // What the person changed is what differs from the workspace the form opened on: the page
   // reads the workspace again while the form is open, and what somebody else changed meanwhile
   // is no change of this form's to undo.
   const [current] = useState(() => ({
+    name: props.workspace.name,
     peopleVisibility: peopleVisibilityOf(props.workspace),
     weekStart: weekStartOf(props.workspace),
     timeZone: timeZoneOf(props.workspace) ?? "",
@@ -379,6 +393,10 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
       string
     >,
   }));
+  const [name, setName] = useState(current.name);
+  const renamed = workspaceNamePatch(current.name, name, props.workspace.name);
+  const unnamed = renamed.name === undefined ? undefined : publicWordsProblem(renamed.name.to);
+  const nameProblem = unnamed === undefined ? undefined : workspaceLineWords(settings, unnamed);
   const [lines, setLines] = useState(current.lines);
   // A line the console will not take is said at its field, and the form is not sent: an address
   // its pages would not show, or words with nothing in them a reader sees (`workspaceLineProblem`).
@@ -399,6 +417,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
     [current.timeZone, device],
   );
   const patch: RestWorkspacePatch = {
+    ...renamed,
     ...(peopleVisibility === current.peopleVisibility ? {} : { peopleVisibility }),
     ...(weekStart === current.weekStart ? {} : { weekStart }),
     ...(timeZone === current.timeZone ? {} : { timeZone: timeZone === "" ? null : timeZone }),
@@ -413,7 +432,11 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // The browser holds a form with a field it was told is wrong; so does the form itself.
-    if (changed && !LINES.some((line) => problemOf(line) !== undefined)) {
+    if (
+      changed &&
+      nameProblem === undefined &&
+      !LINES.some((line) => problemOf(line) !== undefined)
+    ) {
       props.onSubmit(patch);
     }
   };
@@ -421,10 +444,41 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
     <form className="sc-form sc-settings-form" aria-label={settings.aria} onSubmit={submit}>
       <div className="sc-settings-row">
         <div>
-          <p className="sc-settings-label">{settings.name}</p>
-          <p className="sc-settings-hint">{settings.nameBy}</p>
+          <label className="sc-settings-label" htmlFor={ids.name}>
+            {settings.name}
+          </label>
+          <p className="sc-settings-hint" id={`${ids.name}-hint`}>
+            {settings.nameHint}
+          </p>
         </div>
-        <p className="sc-settings-control">{props.workspace.name}</p>
+        <div className="sc-settings-control">
+          <input
+            id={ids.name}
+            ref={unlessTold(nameProblem)}
+            className="sc-input"
+            type="text"
+            value={name}
+            maxLength={MAX_WORKSPACE_NAME_LENGTH}
+            autoComplete="off"
+            aria-invalid={nameProblem !== undefined}
+            aria-describedby={
+              nameProblem === undefined
+                ? `${ids.name}-hint`
+                : `${ids.name}-problem ${ids.name}-hint`
+            }
+            onChange={(event) => setName(event.target.value)}
+          />
+          {nameProblem !== undefined && (
+            <span id={`${ids.name}-problem`} className="sc-form-error" role="alert">
+              {nameProblem}
+            </span>
+          )}
+          {props.workspace.name !== current.name && (
+            <span className="sc-settings-note" role="status">
+              {settings.nameNow(props.workspace.name)}
+            </span>
+          )}
+        </div>
       </div>
       <div className="sc-settings-row">
         <div>

@@ -68,7 +68,7 @@ export const frontEn = {
         `It is over, was used, or is for another account than ${login}. Ask whoever sent it for a new one.`,
     },
     name: "Name",
-    nameHint: "What its people see, on every page. Whoever runs the console can change it later.",
+    nameHint: "What its people see, on every page. You can change it later.",
     label: "Address",
     labelHint: "Lowercase letters, digits and hyphens. You cannot change it later.",
     labelMakes: (host: string) => `Your workspace is at ${host}. You cannot change it later.`,
@@ -391,12 +391,14 @@ export const frontEn = {
 
   record: {
     title: "Record",
-    lead: "What operators did, from these pages and on the server, and what was made by invitation. It is only ever added to.",
+    lead: "What operators did, from these pages and on the server, what was made by invitation, and the names administrators gave their workspaces. It is only ever added to.",
     of: (name: string) => `Of ${name} alone.`,
     none: "Nothing is recorded yet.",
     onServer: "On the server",
     /** Who did it, of a workspace made by whoever was invited to. */
     byInvitation: "By an invitation",
+    /** Of a name an administrator of the workspace gave it. */
+    byAdministrator: "An administrator of it",
     more: "Show earlier ones",
     outcome: { refused: "Refused", failed: "Failed" },
     /** What a line of the record says beside the act, by the name it is kept under, in the order they are read in. */

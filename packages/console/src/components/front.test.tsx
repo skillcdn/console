@@ -264,6 +264,35 @@ describe("an operator's invitations", () => {
     expect(html).not.toContain("true");
   });
 
+  it("are in the record as named by an administrator of theirs, with what they were called before", () => {
+    const html = drawn(
+      <OperatorRecordRows
+        acts={[
+          {
+            id: "1",
+            at: NOW,
+            act: "workspace name",
+            operator: null,
+            workspace: "north",
+            stands: true,
+            outcome: "done",
+            detail: [
+              { name: "after", value: "North Harbor" },
+              { name: "administrator", value: "true" },
+              { name: "before", value: "North" },
+            ],
+          },
+        ]}
+        hrefOf={(slug) => `/operator/w/${slug}`}
+      />,
+    );
+    expect(html).toContain(frontEn.record.byAdministrator);
+    expect(html).not.toContain(frontEn.record.onServer);
+    expect(html).toContain("before: North");
+    expect(html).toContain("after: North Harbor");
+    expect(html).not.toContain("true");
+  });
+
   it("are led to from the record while the workspace is there, and one taken away is named alone", () => {
     const act: OperatorAct = {
       id: "1",
