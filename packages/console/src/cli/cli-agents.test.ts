@@ -1195,6 +1195,14 @@ describe("configuring, as the person", () => {
         at,
       );
       await refuses('agent wake me --key "Not A Name"', "Not a name for a wake", at);
+      // A name is of a wake that is kept: with no time said it was dropped, and the words raised.
+      for (const words of [[], ["Write the weekly."]]) {
+        await refuses(
+          ["agent", "wake", "me", ...words, "--key", "weekly"],
+          "--key names a wake that is kept for later. Say when, with --in <minutes>, --at <HH:MM> or --every <rhythm>, or leave --key out to be woken now.\n",
+          at,
+        );
+      }
       await refuses(
         "agent wake me words more",
         "Say when, or nothing for now: console agent wake me",
@@ -2392,7 +2400,10 @@ describe("an agent account's settings (ADR-0385)", () => {
     await refuses("agent settings mira juno", "Say whose, and what to change");
     expect(calls).toEqual([]);
     // What the schema does not take is said with the key, once the settings were read.
-    await refuses("agent settings --set gather.every=5", "gather.every does not take 5");
+    await refuses(
+      "agent settings --set gather.every=5",
+      "gather.every does not take 5: is 15 minutes at the least.",
+    );
     await refuses("agent settings --set conversation=hourly", "conversation does not take hourly");
     await refuses("agent settings --set runs=cloud", "runs does not take cloud");
     await refuses(

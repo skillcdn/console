@@ -1471,6 +1471,10 @@ export function helpFor(words: readonly string[], skillsDir?: string): HelpAnswe
     };
   }
   const page = held(help.forms, form);
+  // A form that is said on the command's page alone, as `person title`: that page is its own.
+  if (page === undefined && formsEndingIn(form).includes(`${name} ${form}`)) {
+    return helpFor([name], skillsDir);
+  }
   if (page === undefined) {
     return { notForm: form, command: name, forms: Object.keys(help.forms) };
   }

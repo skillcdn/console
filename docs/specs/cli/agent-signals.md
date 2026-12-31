@@ -38,6 +38,7 @@ Some commands need more than their row:
   `--in` is so many minutes from now, `--at` the next time the workspace's clock says that hour and minute, and with `--on <day>` that hour of the day named, as a task's `--due` names one (a date, `today`, `tomorrow`, `+N`), today being what the workspace's clock says ([ADR-0218](../../adr/cli.md)):
   the command counts the moment and the console is asked for it, as before.
   A day and an hour that have passed, one further than the days a kept wake may lie ahead, and `--on` without `--at` are each answered with a sentence before the console is asked; `--key` names it, `wake` where none is said, and a second under a name takes the first one's place.
+  A name with no time is asked for one before the console is: nothing is kept of a wake raised now, so the name would be dropped.
   The answer says that it is raised once, and what keeps one that comes again.
   `--list`, alone, prints the wakes kept for later as `agent me` prints them, or that none is.
 - `agent wake me ["<words>"] --every <rhythm> [--on <n>] [--at <HH:MM>] --key <name>`: `--every` is `day`, `weekday` for Monday to Friday, or days by their names (`monday,thursday`, also `mon,thu`), each at `--at`; `month`, on the day of the month `--on` says, 31 being the last of a shorter one, at `--at`; or `<n>h`, so many hours apart, the first that long from now or when `--at` and `--on` say.

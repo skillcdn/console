@@ -806,6 +806,26 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       { exit: EXIT.failed, readBytes: async () => new Uint8Array([1]) },
     );
     expect(calls.map((call) => call.key)).toEqual([`GET ${AT}`, BOARD_RUNS]);
+    // Who may use the plugin and is not in its board project named another, or none: the
+    // answer says which is meant, and no other refusal of that reading is put in its place.
+    for (const [code, said] of [
+      [
+        "project.not_found",
+        "run.none: the commands of the plugin hello are on runs of its board project alone, hello-board, which is not yours to see. Without --task a command is on no run.\n",
+      ],
+      ["rate.limited", "rate.limited: "],
+    ] as const) {
+      const outside = fakeConsole({
+        [`GET ${AT}`]: {
+          body: { ...DETAIL, board: { key: "hello-board", name: "Hello board" } },
+        },
+        [BOARD_RUNS]: refusalOf(404, code, "The project was not found."),
+      });
+      await outside.refuses("plugin hello greet --task 7 --project ops", said, {
+        exit: EXIT.failed,
+      });
+      expect(outside.calls.map((call) => call.key)).toEqual([`GET ${AT}`, BOARD_RUNS]);
+    }
     // A plugin with no board project has no run for its commands to be on.
     await fakeConsole({ [`GET ${AT}`]: { body: DETAIL } }).refuses(
       "plugin hello greet --task 7",

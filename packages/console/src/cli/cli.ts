@@ -3686,7 +3686,17 @@ async function runAtThePlugin(
       `run.none: the plugin ${key} has no board project, so a command of its is on no run. Say it without --task.`,
     );
   }
-  const { items } = await session.client.project(board.key).runBriefs({ open: true, mine: true });
+  const { items } = await session.client
+    .project(board.key)
+    .runBriefs({ open: true, mine: true })
+    .catch((error: unknown) => {
+      // Nobody named that project here: said of the one they named, the refusal misleads.
+      throw error instanceof ApiError && error.code === "project.not_found"
+        ? failed(
+            `run.none: the commands of the plugin ${key} are on runs of its board project alone, ${board.key}, which is not yours to see. Without --task a command is on no run.`,
+          )
+        : error;
+    });
   const [only, ...more] = runsOn(items, ref);
   if (more.length > 0) {
     throw severalRuns(runsOn(items, ref));
@@ -8540,6 +8550,19 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
       "A wake that comes again has a name of its own, by which it is changed and taken away: --key <name>, as --key morning-report",
     );
   }
+  // Of one raised now nothing is kept, so that a name says a time was forgotten: words meant for
+  // a wake that is kept were raised at once, and the one of that name stayed as it was.
+  if (
+    key !== undefined &&
+    rhythm === undefined &&
+    Object.values(when).every((one) => one === undefined) &&
+    !on(values, "list") &&
+    !on(values, "cancel")
+  ) {
+    throw misuse(
+      "--key names a wake that is kept for later. Say when, with --in <minutes>, --at <HH:MM> or --every <rhythm>, or leave --key out to be woken now.",
+    );
+  }
   const session = await openOwn(io, values);
   if (on(values, "list")) {
     if (
@@ -9847,7 +9870,8 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   const change: Record<string, unknown> = {};
   for (const one of said) {
     let taken: ReturnType<typeof settingWith>;
-    let problem = "it does not read";
+    // Read as what it looks like first, and then as text: what the first reading lacked is why.
+    let problem: string | undefined;
     for (const value of one.value === undefined
       ? [undefined]
       : settingValues(one.path, one.value)) {
@@ -9862,11 +9886,11 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
         taken = put;
         break;
       }
-      problem = parsed.error.issues[0]?.message ?? problem;
+      problem ??= parsed.error.issues[0]?.message;
     }
     if (taken === undefined) {
       throw misuse(
-        `${one.path} does not take ${one.value ?? "that"}: ${problem}. console help agent settings says what each key takes.`,
+        `${one.path} does not take ${one.value ?? "that"}: ${problem ?? "it does not read"}. console help agent settings says what each key takes.`,
       );
     }
     change[taken.key] = taken.whole;

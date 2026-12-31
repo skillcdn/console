@@ -355,6 +355,16 @@ describe("the help of the command (ADR-0167)", () => {
       command: "task",
       forms: ["new", "edit", "pass", "back", "archive", "restore", "follow", "mute"],
     });
+    // A form that is said on its command's page alone is answered with that page.
+    for (const [name, form] of [
+      ["person", "title"],
+      ["goal", "new"],
+      ["member", "role"],
+    ] as const) {
+      expect(formsEndingIn(form), form).toContain(`${name} ${form}`);
+      expect(COMMAND_HELP[name]?.forms?.[form], form).toBeUndefined();
+      expect(helpFor([name, form]), form).toEqual(helpFor([name]));
+    }
     // A command with one page leaves a second word unread: its page is what was asked for.
     expect(helpFor(["take", "7"])).toEqual(helpFor(["take"]));
   });
