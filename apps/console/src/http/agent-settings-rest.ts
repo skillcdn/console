@@ -26,6 +26,8 @@ import {
 } from "../db/queries/agent-settings.js";
 import type { Actor } from "../db/queries/events.js";
 import { roleOf } from "../db/queries/hosting.js";
+import { findPerson } from "../db/queries/people.js";
+import { thoseBelow } from "../db/queries/who-answers.js";
 import type { Clock } from "../ports/clock.js";
 import { createAgentGuards, noHosting } from "./agent-guards.js";
 import { errorBody } from "./app.js";
@@ -145,6 +147,27 @@ export function registerAgentSettingsRest(
             ),
             403,
           );
+    }
+    // Members who are in, and never the account itself nor whoever reports to it, whom it tells
+    // what to do: it decides nothing of its own that way. One named before of whom that is not so
+    // any more is no reason to refuse who is named beside them, and counts for nothing.
+    const { costs } = parsed.data.settings;
+    if (Array.isArray(costs)) {
+      const before = (await settingsOf(database, found.agent.id)).settings.costs;
+      const added = costs.filter((id) => before?.includes(id) !== true);
+      const [members, below] = await Promise.all([
+        Promise.all(added.map((id) => findPerson(database, found.agent.workspaceId, id))),
+        thoseBelow(database, found.agent.id, added),
+      ]);
+      if (
+        below.length > 0 ||
+        members.some((one) => one?.status !== "active" || one.id === found.agent.id)
+      ) {
+        return invalid(
+          c,
+          "costs: names members of the workspace who are in, other than the account and whoever reports to it",
+        );
+      }
     }
     // Offered nowhere where the deployment runs no account itself, and refused here: an account
     // sent there would run nowhere. One that is there stays, whatever else is said of it.

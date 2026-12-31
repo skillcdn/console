@@ -233,6 +233,17 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
   await tx.delete(agentWriters).where(eq(agentWriters.personId, personId));
   // And what it was set to run with: the names of its secrets and of what its provider keeps for it.
   await tx.delete(agentSettings).where(eq(agentSettings.personId, personId));
+  // Of another account, whose supervisors named them for its costs (ADR-0374): their id, and the
+  // whole word where it named nobody else. Counted as a change, so that a page that read the
+  // word before does not write the id back.
+  const costs = sql`${agentSettings.settings}->'costs'`;
+  await tx
+    .update(agentSettings)
+    .set({
+      settings: sql`case when jsonb_array_length(${costs}) = 1 then ${agentSettings.settings} - 'costs' else jsonb_set(${agentSettings.settings}, '{costs}', (${costs}) - ${personId}::text) end`,
+      revision: sql`${agentSettings.revision} + 1`,
+    })
+    .where(sql`${costs} ? ${personId}::text`);
   await tx.delete(agentHosted).where(eq(agentHosted.personId, personId));
   // The sign-ins its product works with, and of a person those they linked for an account: a
   // sign-in of theirs is used for nobody once they are gone.

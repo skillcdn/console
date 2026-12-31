@@ -207,6 +207,9 @@ export const ko: Messages = {
     "decision.invalid_decider": "결정할 사람으로 지정한 사람이 이 프로젝트에서 일할 수 없습니다.",
     "decision.invalid_run": "요청한 사람의 실행이 아니거나 이미 끝난 실행입니다.",
     "decision.invalid_task": "이 프로젝트의 작업이 아닙니다.",
+    "decision.for_supervisors":
+      "질문한 에이전트 계정의 감독자나 감독자가 지정한 사람만 답할 수 있습니다.",
+    "decision.not_yours_to_relay": "누구의 답인지는 질문한 에이전트 계정만 적을 수 있습니다.",
     "decision.no_such_option": "이 결정에 없는 선택지입니다.",
     "decision.not_found": "결정을 찾을 수 없습니다.",
     "decision.too_many": "프로젝트에 올릴 수 있는 결정 수를 다 채웠습니다.",
@@ -1093,7 +1096,7 @@ export const ko: Messages = {
           "내가 소유하거나 맡거나 검토하는 작업에서 일어난 일입니다. 댓글에서 @로 나를 부르면 어느 작업에서든 알립니다.",
         decisions: "나에게 온 결정과 내가 올린 결정입니다.",
         agents:
-          "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다.",
+          "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다. 에이전트 계정이 내 답이라고 적은 답변도 알립니다.",
         plugins:
           "플러그인이 나에게 전할 것이 있을 때입니다. 쓰기 전에 연결할 계정이 있거나, 내가 살펴볼 일이 생겼을 때이며, 일마다 한 번만 알립니다.",
         membership: "프로젝트에 멤버나 소유자로 추가되었을 때입니다.",
@@ -2076,6 +2079,8 @@ export const ko: Messages = {
       taskRestored: (task) => `${asObject(task)} 되살렸습니다`,
       decisionRaised: (question) => `질문했습니다: ${question}`,
       decisionAnswered: (question, option) => `"${question}"에 답했습니다: ${option}`,
+      decisionRelayed: (question, option, member) =>
+        `"${question}"에 대한 ${member}의 답을 적었습니다: ${option}`,
       decisionAddressed: (question, deciders) =>
         `결정 ${asObject(`"${question}"`)} ${deciders}에게 넘겼습니다`,
       decisionUpdated: (fields, question) => `결정 "${question}"의 ${asObject(fields)} 썼습니다`,

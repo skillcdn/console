@@ -36,7 +36,7 @@ import { actors, type PersonRecord, personColumns, toPerson } from "./people.js"
 import { forgetTelling, noticeToldOf, toldBy } from "./plugin-notices.js";
 import { linkerOf } from "./product-sign-ins.js";
 import { excerptOf } from "./runs.js";
-import { type Doer, doerOf, doerTo, givenOf, namesOf, supervisionOf } from "./standing.js";
+import { type Doer, doerOf, doerTo, givenOf, known, namesOf, supervisionOf } from "./standing.js";
 import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
 
 // Whom the board tells of what happens on it (ADR-0157):
@@ -867,7 +867,7 @@ async function reachedBy(
   return reached;
 }
 
-/** What a decision's event tells: whom it is addressed to when raised, whoever is named anew when it is addressed anew (ADR-0096), and whoever raised it when answered. */
+/** What a decision's event tells: whom it is addressed to when raised, whoever is named anew when it is addressed anew (ADR-0096), whoever raised it when answered, and whose answer it was where the account that asked wrote it down (ADR-0374). */
 async function decisionTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
   if (event.decisionId === undefined) {
     return [];
@@ -879,6 +879,7 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
       raisedById: decisions.raisedById,
       deciderIds: decisions.deciderIds,
       projectId: decisions.projectId,
+      cost: decisions.cost,
     })
     .from(decisions)
     .where(and(eq(decisions.id, event.decisionId), eq(decisions.workspaceId, event.workspaceId)))
@@ -888,8 +889,13 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
   }
   const concerned = new Concerned();
   let nobodyElse = false;
+  // Whose answer it was by the word of the agent account that asked, which the console cannot
+  // check: they are told, wherever the decision is and whatever project they turned off, since
+  // it stands in their name.
+  const said = event.kind === "decision.answered" ? event.data.personId : undefined;
   if (event.kind === "decision.answered") {
     concerned.add([decision.raisedById], "answered");
+    concerned.add(said === undefined ? [] : [said], "agent");
   } else {
     // Raised: whom it is for. Addressed anew: those the change named and nobody it was for
     // already, and only where they are still among those it is for.
@@ -940,7 +946,10 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
     doers: [doer],
     words: (kind, _followed, member) => {
       if (kind === "answered") {
-        const who = doer === undefined ? undefined : doerTo(doer, member.person.id, supervises);
+        const who =
+          doer === undefined
+            ? undefined
+            : doerTo(doer, member.person.id, supervises, decision.cost !== null);
         return (event.data.option ?? "").trim() !== ""
           ? carrying(
               [
@@ -953,9 +962,13 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
             )
           : `The decision you raised is answered${who === undefined ? "" : ` by ${who}`}. Read it: ${read}`;
       }
+      if (said !== undefined && doer?.person !== undefined) {
+        return `${known(doer.person)} wrote down an answer of yours to what it asked for a cost. If you gave none, tell ${known(doer.person)} and whoever is above you. Read it: ${read}`;
+      }
       return `A decision waits for you. Read it and answer: ${read}`;
     },
-    projectId: decision.projectId,
+    waits: (kind) => notificationWaits(kind, { asksNothing: said !== undefined }),
+    projectId: said === undefined ? decision.projectId : undefined,
     decisionId: decision.id,
   });
 }

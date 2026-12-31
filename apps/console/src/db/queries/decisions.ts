@@ -1,4 +1,5 @@
 import {
+  ERASED_AGENT,
   MAX_DECIDERS,
   MAX_DECISIONS_PER_PROJECT,
   MAX_FILES_PER_DECISION,
@@ -11,6 +12,7 @@ import {
   decisionOnPlateOf,
   decisionRaisedBy,
   decisionReachableBy,
+  decisionTheirs,
   decisionWaitsFor,
   memberOfProject,
 } from "../../auth/policy.js";
@@ -33,6 +35,7 @@ import {
 } from "./people.js";
 import { mayWorkIn, type ProjectRecord, projectIconOf, visibleTo } from "./projects.js";
 import type { FileRecord } from "./runs.js";
+import { askedIn, costAnswerersOf } from "./who-answers.js";
 
 // The questions that need a person. A decision is raised once and answered once; both are
 // one transaction with the event that records them. Every read is scoped to the project, but
@@ -58,6 +61,8 @@ export interface DecisionRecord {
   readonly options: readonly RestDecisionOption[];
   /** How often what it asks was changed while it waited. */
   readonly revision: number;
+  /** What the agent account that asks may not do on its own word (ADR-0374), in its words: what it costs, or what cannot be undone. Nothing on every other decision. */
+  readonly cost: string | undefined;
   readonly raisedBy: PersonRecord;
   /** The first of those to answer (ADR-0042): the raiser, unless others of the project were named. */
   readonly decider: PersonRecord;
@@ -74,7 +79,7 @@ export interface DecisionRecord {
         readonly note: string | undefined;
         readonly by: PersonRecord;
         readonly at: Date;
-        /** The agent the answer came through (ADR-0056); none when the person answered themselves. */
+        /** The agent the answer came through (ADR-0056), the account that asked where it wrote the answer down (ADR-0374); none when the person answered themselves. */
         readonly agent: string | undefined;
       }
     | undefined;
@@ -92,7 +97,7 @@ export interface DecisionRecord {
 
 /** What is wrong with a decision a person asked for. `code` is what the API answers with. */
 export class DecisionError extends DomainError {
-  /** With `decision.changed_meanwhile`: the decision as it asks now. */
+  /** With `decision.changed_meanwhile` and `decision.for_supervisors`: the decision as it stands. */
   readonly decision: DecisionRecord | undefined;
 
   constructor(
@@ -101,6 +106,8 @@ export class DecisionError extends DomainError {
       | "decision.invalid_task"
       | "decision.answered"
       | "decision.changed_meanwhile"
+      | "decision.for_supervisors"
+      | "decision.not_yours_to_relay"
       | "decision.no_such_option"
       | "decision.invalid_run"
       | "decision.invalid_decider"
@@ -122,6 +129,10 @@ const DECISION_ERROR_WORDS = {
     "the decision has been answered and stays as it was asked: ask a new one for what else is to be decided",
   "decision.changed_meanwhile":
     "the decision asks something else than when it was read: read it again, then answer",
+  "decision.for_supervisors":
+    "what costs money or cannot be undone is for a supervisor of the agent account that asked to answer, or for whom they named",
+  "decision.not_yours_to_relay":
+    "whose answer it was is said by the agent account that asked, of what costs money or cannot be undone",
   "decision.no_such_option": "the option is not one of the decision's",
   "decision.invalid_run": "the run is not the asker's, or is over",
   "decision.invalid_decider": "the person named to decide may not work in the project",
@@ -141,6 +152,7 @@ const decisionColumns = {
   body: decisions.body,
   options: decisions.options,
   revision: decisions.revision,
+  cost: decisions.cost,
   answer: decisions.answer,
   answerNote: decisions.answerNote,
   answeredAt: decisions.answeredAt,
@@ -154,6 +166,7 @@ const decisionColumns = {
   deciders: sql<unknown>`(select coalesce(json_agg(${personJson(people)} order by named.ordinality), '[]'::json) from unnest(${decisions.deciderIds}) with ordinality as named(id, ordinality) join ${people} on ${people.id} = named.id)`,
   answeredBy: personColumns(answerers),
   answeredAgent: decisions.answeredAgent,
+  answerRelayed: decisions.answerRelayed,
   outcomeBy: personColumns(outcomeWriters),
   outcomeAgent: decisions.outcomeAgent,
   outcomeAt: decisions.outcomeAt,
@@ -191,6 +204,13 @@ function selectDecisions(handle: Handle) {
 }
 
 function toDecision(row: DecisionRow): DecisionRecord {
+  // The account's name is read as it is now and kept nowhere, so that an erasure leaves none.
+  const raiser = toPerson(row.raisedBy);
+  const relayedBy = !row.answerRelayed
+    ? undefined
+    : raiser.erased === true
+      ? ERASED_AGENT
+      : (raiser.name ?? raiser.handle ?? raiser.login);
   const answered =
     row.answer !== null && row.answeredAt !== null && row.answeredBy !== null
       ? {
@@ -198,7 +218,7 @@ function toDecision(row: DecisionRow): DecisionRecord {
           note: row.answerNote ?? undefined,
           by: toPerson(row.answeredBy),
           at: row.answeredAt,
-          agent: row.answeredAgent ?? undefined,
+          agent: relayedBy ?? row.answeredAgent ?? undefined,
         }
       : undefined;
   return {
@@ -211,7 +231,8 @@ function toDecision(row: DecisionRow): DecisionRecord {
     body: row.body,
     options: row.options,
     revision: row.revision,
-    raisedBy: toPerson(row.raisedBy),
+    cost: row.cost ?? undefined,
+    raisedBy: raiser,
     decider: toPerson(row.decider),
     deciders: peopleFromJson(row.deciders),
     run:
@@ -249,11 +270,43 @@ async function readDecision(
   return row === undefined ? undefined : toDecision(row);
 }
 
+/** Holds that a member answers what an agent account may not do on its own word (ADR-0374), as they stand now. */
+async function heldToAnswerers(
+  tx: Transaction,
+  account: string,
+  members: readonly string[],
+  decision: () => Promise<DecisionRecord | undefined>,
+): Promise<void> {
+  const answer = (await costAnswerersOf(tx, [account]))(account);
+  if (!members.every((id) => answer.some((one) => one.id === id))) {
+    throw new DecisionError("decision.for_supervisors", await decision());
+  }
+}
+
+/**
+ * Whom what an agent account may not do on its own word is addressed to where it names nobody
+ * (`askedIn`): refused where nobody who answers it may work in the project.
+ */
+async function costAddressees(
+  tx: Transaction,
+  projectId: string,
+  account: string,
+): Promise<string[]> {
+  const answer = (await costAnswerersOf(tx, [account]))(account);
+  const asked = await askedIn(tx, projectId, answer);
+  if (asked.length === 0) {
+    throw new DecisionError("decision.for_supervisors");
+  }
+  return asked.map((one) => one.id);
+}
+
 /**
  * Raises a decision, with its options numbered from one and the files put on it, whose bytes
  * the blob store keeps already (ADR-0055), and tells the board. The task, when there is one,
  * must be the project's. Raised from a run, which must be the actor's and not over, the
- * decision is about the run's task and the run waits for the answer.
+ * decision is about the run's task and the run waits for the answer. One for what the actor, an
+ * agent account, may not do on its own word (`cost`) is for whoever answers that, and for nobody
+ * else it may name (ADR-0374).
  */
 export async function raiseDecision(
   database: Database,
@@ -276,6 +329,8 @@ export async function raiseDecision(
       readonly deciderIds?: readonly string[] | undefined;
       /** The files put on it (ADR-0055), their bytes kept already; none when left out. */
       readonly files?: readonly FileRecord[] | undefined;
+      /** What the actor, an agent account, may not do on its own word (ADR-0374); nothing on every other decision. */
+      readonly cost?: string | undefined;
     };
     /** How many decisions the project may hold, this one included; the package's bound when left out. */
     readonly limit?: number | undefined;
@@ -303,13 +358,23 @@ export async function raiseDecision(
     }
     // Whom it is for (ADR-0042, ADR-0057): the people named, each once in the order named, else
     // the one person named, else the actor; everyone but the actor must be able to work here.
-    const named =
+    const said =
       decision.deciderIds !== undefined && decision.deciderIds.length > 0
         ? decision.deciderIds
-        : [decision.deciderId ?? actor.id];
+        : decision.deciderId === undefined
+          ? undefined
+          : [decision.deciderId];
+    const named =
+      said ??
+      (decision.cost === undefined
+        ? [actor.id]
+        : await costAddressees(tx, scope.projectId, actor.id));
     const deciderIds = [...new Set(named)];
     if (deciderIds.length > MAX_DECIDERS) {
       throw new DecisionError("decision.too_many_deciders");
+    }
+    if (decision.cost !== undefined && said !== undefined) {
+      await heldToAnswerers(tx, actor.id, deciderIds, async () => undefined);
     }
     const others = deciderIds.filter((id) => id !== actor.id);
     if (others.length > 0) {
@@ -394,6 +459,7 @@ export async function raiseDecision(
         question: decision.question,
         body: decision.body ?? "",
         options,
+        cost: decision.cost ?? null,
         raisedById: actor.id,
         deciderId,
         deciderIds,
@@ -453,8 +519,11 @@ const whoseOwn = (decision: {
  * Answers a decision that waits, with one of its options or with the person's own words, and
  * tells the board. The person's own answer becomes one more option, numbered after the ones
  * given and marked `own`, and is the one chosen, so that every reader of the answer finds a
- * label as before. Rejects with a {@link DecisionError} for a decision that is not there, one
- * answered already, or an option that is not one of its.
+ * label as before. What an agent account may not do on its own word (ADR-0374) is answered by
+ * whoever answers that, asked here so that no way to answer is round it, and by the account
+ * itself only as the answer one of them gave it elsewhere. Rejects with a {@link DecisionError}
+ * for a decision that is not there, one answered already, one that is not theirs to answer, or
+ * an option that is not one of its.
  */
 export async function answerDecision(
   database: Database,
@@ -467,12 +536,15 @@ export async function answerDecision(
     /** The person's own answer, when none of the options is it. */
     readonly own: string | undefined;
     readonly note: string | undefined;
+    /** Whose answer the actor writes down, where it was given to it elsewhere (ADR-0374); the actor's own where left out. */
+    readonly by?: string | undefined;
     /** The `revision` whoever answers read, to be refused where it asks something else by now; nothing where they name none. */
     readonly revision?: number | undefined;
     readonly now: Date;
   },
 ): Promise<DecisionRecord> {
   const { scope, actor, decisionId, option, own, note, revision, now } = input;
+  const by = input.by ?? actor.id;
   return drizzleOf(database).transaction(async (tx) => {
     const [current] = await tx
       .select({
@@ -480,6 +552,7 @@ export async function answerDecision(
         body: decisions.body,
         options: decisions.options,
         revision: decisions.revision,
+        cost: decisions.cost,
         answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
@@ -496,6 +569,14 @@ export async function answerDecision(
     }
     if (current.answeredAt !== null) {
       throw new DecisionError("decision.answered");
+    }
+    if (by !== actor.id && (current.cost === null || current.raisedById !== actor.id)) {
+      throw new DecisionError("decision.not_yours_to_relay");
+    }
+    if (current.cost !== null) {
+      await heldToAnswerers(tx, current.raisedById, [by], () =>
+        readDecision(tx, scope, decisionId),
+      );
     }
     if (revision !== undefined && revision !== current.revision) {
       throw new DecisionError(
@@ -518,8 +599,9 @@ export async function answerDecision(
         options,
         answer: chosen.id,
         answerNote: note ?? null,
-        answeredById: actor.id,
-        answeredAgent: actor.agent ?? null,
+        answeredById: by,
+        answeredAgent: by === actor.id ? (actor.agent ?? null) : null,
+        answerRelayed: by !== actor.id,
         answeredAt: now,
         updatedAt: now,
       })
@@ -531,6 +613,11 @@ export async function answerDecision(
       [current.body, note ?? "", current.outcome ?? ""],
       now,
     );
+    // Whose answer it was where the account that asked wrote it down: the doing is the account's.
+    const [whose] =
+      by === actor.id
+        ? []
+        : await tx.select({ login: deciders.login }).from(deciders).where(eq(deciders.id, by));
     await recordEvent(tx, {
       ...scope,
       kind: "decision.answered",
@@ -542,6 +629,7 @@ export async function answerDecision(
         question: current.question,
         option: chosen.label,
         ...(chosen.key === undefined ? {} : { optionKey: chosen.key }),
+        ...(whose === undefined ? {} : { login: whose.login, personId: by }),
       },
       now,
     });
@@ -572,9 +660,10 @@ export async function answerDecision(
  * was for, each once in the order named, each able to work in the project as at its raising,
  * and the board is told whom it is for now and who was named anew. Nothing else of it changes:
  * who raised it, what it asks, the run that waits. One addressed to the same people in the same
- * order writes nothing. Rejects with a {@link DecisionError} for a decision that is not there,
- * one answered already, one a plugin raised, which says itself whom it is for, and a person
- * named who may not work in the project.
+ * order writes nothing. What an agent account may not do on its own word (ADR-0374) is addressed
+ * anew by the account or by whoever answers it, and to those alone. Rejects with a
+ * {@link DecisionError} for a decision that is not there, one answered already, one a plugin
+ * raised, which says itself whom it is for, and a person named who may not work in the project.
  */
 export async function addressDecision(
   database: Database,
@@ -600,6 +689,7 @@ export async function addressDecision(
     const [current] = await tx
       .select({
         question: decisions.question,
+        cost: decisions.cost,
         answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
@@ -631,6 +721,14 @@ export async function addressDecision(
       .limit(1);
     if (raisedByPlugin !== undefined) {
       throw new DecisionError("decision.plugin_addressed");
+    }
+    if (current.cost !== null) {
+      await heldToAnswerers(
+        tx,
+        current.raisedById,
+        actor.id === current.raisedById ? deciderIds : [actor.id, ...deciderIds],
+        () => readDecision(tx, scope, decisionId),
+      );
     }
     // A decision of before the list (ADR-0057) names its one decider alone.
     const before = current.deciderIds.length > 0 ? current.deciderIds : [current.deciderId];
@@ -687,8 +785,10 @@ export interface DecisionPatch {
 /**
  * Grows the record of a decision (ADR-0009): its context while it waits, or what followed, and
  * tells the board which. Once it is answered nobody changes what was asked (ADR-0055): the answer
- * is to what whoever gave it read. The links its texts make are kept both ways. A patch that
- * changes nothing writes nothing.
+ * is to what whoever gave it read. What an agent account may not do on its own word (ADR-0374) is
+ * worded by the account and by whoever answers it, since the account takes the text for what was
+ * approved. The links its texts make are kept both ways. A patch that changes nothing writes
+ * nothing.
  */
 export async function updateDecision(
   database: Database,
@@ -709,6 +809,7 @@ export async function updateDecision(
         answerNote: decisions.answerNote,
         outcome: decisions.outcome,
         revision: decisions.revision,
+        cost: decisions.cost,
         answeredAt: decisions.answeredAt,
         taskId: decisions.taskId,
         runId: decisions.runId,
@@ -736,6 +837,11 @@ export async function updateDecision(
     );
     if (changed.includes("body") && current.answeredAt !== null) {
       throw new DecisionError("decision.answered");
+    }
+    if (changed.includes("body") && current.cost !== null && actor.id !== current.raisedById) {
+      await heldToAnswerers(tx, current.raisedById, [actor.id], () =>
+        readDecision(tx, scope, decisionId),
+      );
     }
     if (changed.length > 0) {
       // Who wrote what followed, through which agent, and when (ADR-0056): the record of the
@@ -783,6 +889,26 @@ export async function updateDecision(
     }
     return written;
   });
+}
+
+/**
+ * Whether a member answers each of some decisions that wait and are for what an agent account
+ * may not do on its own word (ADR-0374); nothing of any other, which whoever may work in its
+ * project answers. The accounts are looked up only where there is such a one.
+ */
+export async function answersOfCosts(
+  database: Database,
+  member: string,
+  records: readonly DecisionRecord[],
+): Promise<(record: DecisionRecord) => boolean | undefined> {
+  const waits = (record: DecisionRecord): boolean =>
+    record.cost !== undefined && record.answer === undefined;
+  const answerersOf = await costAnswerersOf(
+    drizzleOf(database),
+    records.filter(waits).map((record) => record.raisedBy.id),
+  );
+  return (record) =>
+    waits(record) ? answerersOf(record.raisedBy.id).some((one) => one.id === member) : undefined;
 }
 
 export function getDecision(
@@ -914,7 +1040,9 @@ const DECISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * A decision as `person` reaches it (ADR-0068), with its project and whether they may answer
  * it: one of a project they may see, as before; or, wherever it is, one addressed to them, one
  * they raised, or a plugin's addressed to someone they manage, a person's own only while they
- * are a member of its project (ADR-0077). Nothing for a decision out of
+ * are a member of its project (ADR-0077), or one an agent account wrote their answer down to
+ * (ADR-0374), without what followed where nothing else lets them read it: whoever writes that
+ * writes it for the project. Nothing for a decision out of
  * their reach, which is not told apart from one that is not there, nor from text that is no id:
  * a plugin may name anything as the decision its command waits for.
  */
@@ -967,6 +1095,7 @@ export async function findDecisionReachable(
       archivedAt: projects.archivedAt,
       member: sql<boolean>`${person.role === "admin" ? sql`true` : memberOfProject(person.id)}`,
       answerable: sql<boolean>`${decisionAnswerableBy(person)}`,
+      theirs: sql<boolean>`(${visibleTo(person)} or ${decisionTheirs(person)})`,
     })
     .from(decisions)
     .innerJoin(projects, eq(projects.id, decisions.projectId))
@@ -975,8 +1104,17 @@ export async function findDecisionReachable(
   if (reach === undefined) {
     return undefined;
   }
+  const decision = toDecision(row);
   return {
-    decision: toDecision(row),
+    decision: reach.theirs
+      ? decision
+      : {
+          ...decision,
+          outcome: undefined,
+          outcomeBy: undefined,
+          outcomeAgent: undefined,
+          outcomeAt: undefined,
+        },
     project: {
       id: reach.id,
       key: reach.key,

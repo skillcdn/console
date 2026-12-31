@@ -40,6 +40,7 @@ export const KINDS = [
   "openRun",
   "decision",
   "openDecision",
+  "costDecision",
   "doc",
   "docId",
   "docFile",
@@ -92,6 +93,7 @@ export const NOBODYS: Refs = {
   openRun: randomUUID(),
   decision: randomUUID(),
   openDecision: randomUUID(),
+  costDecision: randomUUID(),
   doc: "nowhere",
   docId: randomUUID(),
   docFile: randomUUID(),
@@ -391,6 +393,15 @@ export async function seedWorkspace(
       await send({ authorization: `Bearer ${mira.command}` }, "POST", inWeb("decisions"), asked)
     ).json(),
   ).id;
+  // One for a cost, whose answer the account that asked may write down as somebody's.
+  const costDecision = withId.parse(
+    (
+      await send({ authorization: `Bearer ${mira.command}` }, "POST", inWeb("decisions"), {
+        ...asked,
+        cost: `What ${mark} pays.`,
+      })
+    ).json(),
+  ).id;
 
   // The agent account: a runner with a session and its transcript, signals, what it keeps.
   const runner = { authorization: `Bearer ${mira.command}` };
@@ -541,6 +552,7 @@ export async function seedWorkspace(
     openRun,
     decision,
     openDecision,
+    costDecision,
     doc: COMMON.doc,
     docId: docIds.get(COMMON.doc) ?? "",
     docFile,

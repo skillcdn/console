@@ -8,6 +8,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { PersonRecord } from "../db/queries/people.js";
 import {
+  agentSettings,
   decisions,
   events,
   packNotes,
@@ -214,6 +215,37 @@ export function answersFor(giver: {
 }
 
 /**
+ * On a `people` row: whether `member` reports to it, directly or below: whom an agent account
+ * supervises in its line, and so may tell what to do.
+ */
+export function reportsTo(member: PersonRef): SQL {
+  return sql`exists (with recursive chain(id) as (select p.manager_id from people p where p.id = ${member}::uuid union select p.manager_id from people p join chain on p.id = chain.id where p.manager_id is not null) select 1 from chain where chain.id = ${people.id})`;
+}
+
+/**
+ * On a `people` row, an agent account's: whether its supervisors named `member` for what it may
+ * not do on its own word (`costs` of its settings), and they count: not while they report to it,
+ * since it would tell them what to answer.
+ */
+export function namedForCosts(member: PersonRef): SQL {
+  return sql`(exists (select 1 from ${agentSettings} where ${agentSettings.personId} = ${people.id} and ${agentSettings.settings}->'costs' ? ${member}::text) and not ${reportsTo(member)})`;
+}
+
+/**
+ * On a `people` row joined with another of an alias of the table: whether that other answers
+ * what the agent account may not do on its own word, which costs money or cannot be undone
+ * (ADR-0374): a supervisor of it, or a member its supervisors named for that, who is in and
+ * another than the account.
+ */
+export function answersCostsOf(member: {
+  readonly id: AnyPgColumn;
+  readonly status: AnyPgColumn;
+  readonly role: AnyPgColumn;
+}): SQL {
+  return sql`(${people.kind} = 'agent' and ${member.id} <> ${people.id} and ${member.status} = 'active' and (${supervisedBy(member)} or ${namedForCosts(member.id)}))`;
+}
+
+/**
  * Whether `asker` says whom the member `memberId` reports to (ADR-0021, ADR-0180): an
  * administrator, and never an agent account of itself. An account's manager answers for it and
  * supervises it, so an account that named its own would choose who supervises it, and take by
@@ -395,14 +427,35 @@ const stillReaches = (person: PersonRef): SQL =>
  * On a `decisions` row: whether `person` may read the decision wherever it is, in a project they
  * may see or not (ADR-0068): they raised it, it is addressed to them, or it is a plugin's and
  * addressed to someone they manage; a person's own decision only while they are a member of its
- * project (ADR-0077). An administrator reads every one.
+ * project (ADR-0077). And one that an agent account wrote their answer down to (`answerSaidOf`).
+ * An administrator reads every one.
  */
 export function decisionReachableBy(person: PersonRecord): SQL {
   if (administers(person)) {
     return sql`true`;
   }
+  return sql`(${decisionTheirs(person)} or ${answerSaidOf(person)})`;
+}
+
+/**
+ * On a `decisions` row: whether it reaches `person` as one of those it is between, whom it is
+ * addressed to and who raised it, as `decisionReachableBy` has it. What followed is read by
+ * these, and not by whom their answer alone lets in.
+ */
+export function decisionTheirs(person: PersonRecord): SQL {
+  if (administers(person)) {
+    return sql`true`;
+  }
   return sql`((${decisions.raisedById} = ${person.id}::uuid or ${decisionAddressedTo(person.id)} or (${raisedByAPlugin()} and ${aboveADecider(person.id)})) and ${stillReaches(person.id)})`;
 }
+
+/**
+ * On a `decisions` row: whether an agent account wrote the answer down as `person`'s (ADR-0374),
+ * who still answers for it: it stands in their name, so they read what it is to, wherever it is
+ * and for as long as that lasts. One they answered themselves is not this.
+ */
+const answerSaidOf = (person: PersonRecord): SQL =>
+  sql`(${decisions.answerRelayed} and ${decisions.answeredById} = ${person.id}::uuid and exists (select 1 from ${people} where ${people.id} = ${decisions.raisedById} and (${supervises(person)} or ${namedForCosts(person.id)})))`;
 
 /**
  * On a `decisions` row: whether what an agent account under `person` asked of nobody may be told

@@ -227,17 +227,16 @@ describe("the desk's template", () => {
     expect(instructions.match(/someone said elsewhere/g)).toHaveLength(1);
     // Safety (ADR-0158, ADR-0374): what a session's first words leave out, and nothing of
     // them again, so that no rule is read twice in a conversation and kept equal by hand. What
-    // costs waits for a decision as what cannot be undone does, one a supervisor answered,
-    // since anyone in a project may answer one, or for a supervisor's own word; what of its
-    // setup is the account's own to change; what it does where a word is passed on and where
-    // two supervisors disagree; and a danger it comes upon.
+    // cannot be undone waits for an answer the console takes of a supervisor and of nobody else;
+    // what of its setup is the account's own to change; what it does where a word is passed on
+    // and where two supervisors disagree; and a danger it comes upon.
     expect(instructions).toContain(
-      "An act that destroys something or cannot be undone waits for a decision a supervisor answered, and so does one that costs money or much of my allowance beyond what a task asks:",
+      'An act that destroys something or cannot be undone waits for a supervisor\'s answer: `console ask --cost "<what it does>"` asks it of whoever may give it.',
     );
-    // No supervisor is set apart from the manager (ADR-0160): any of them decides what costs
-    // by their own word. What cannot be undone waits for a decision as it did.
+    // What counts as a cost, and not whose word it waits for: that is the first words' to say,
+    // which the account's supervisors change by a setting and no desk would follow.
     expect(instructions).toContain(
-      "a long heavy job. For what costs, a supervisor's own word is that decision.\n",
+      "What costs, where the console speaks of it, is a paid service, a payment, a seat or a plan, a costlier model, a long heavy job.\n",
     );
     // The browser `runner.json` names is the account's own to switch, to a window where a
     // sign-in is stopped with none and back (ADR-0183): read as a change of how it is set up,

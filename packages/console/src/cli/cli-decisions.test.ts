@@ -563,6 +563,62 @@ describe("the console command", () => {
     expect((await cli(`decision ${DECISION.id}`)).out()).not.toContain("hanged");
   });
 
+  it("asks what costs money with --cost, of whoever the console says answers it (ADR-0374)", async () => {
+    const raised = {
+      ...DECISION,
+      decider: BOB,
+      deciders: [BOB],
+      cost: { for: "40 dollars a month", mayAnswer: false },
+    };
+    const { calls, cli, refuses } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
+      [`POST ${IN}/decisions`]: { status: 201, body: raised },
+      [`GET ${IN}/decisions/${DECISION.id}`]: { body: raised },
+    });
+    const asking = ["ask", "A seat?", "--option", "a", "--option", "b", "--wait", "0"];
+    const h = await cli([...asking, "--cost", "40 dollars a month"], { exit: EXIT.waiting });
+    // Nobody is named: who answers is the console's to say, and the command prints whom it asked.
+    expect(calls.at(-1)?.body).toEqual({
+      question: "A seat?",
+      options: [{ label: "a" }, { label: "b" }],
+      runId: RUN.id,
+      cost: "40 dollars a month",
+    });
+    expect(h.out()).toContain("waits for bob.");
+    expect(h.err()).toBe("");
+    const read = await cli(`decision ${DECISION.id}`);
+    expect(read.out()).toContain("\ncost: 40 dollars a month\n");
+    expect(read.out()).toContain("waits for bob. Not yours to answer.");
+    await refuses([...asking, "--cost", "a".repeat(MAX_OPTION_LABEL_LENGTH + 1)], "--cost is ");
+  });
+
+  it("writes down whose answer an account was given elsewhere, and says who may where another tries (ADR-0374)", async () => {
+    const waiting = { ...DECISION, decider: BOB, deciders: [BOB], cost: { for: "40 dollars" } };
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
+      [`POST ${IN}/decisions/${DECISION.id}/answer`]: [
+        { body: ANSWERED },
+        {
+          status: 403,
+          body: {
+            error: {
+              code: "decision.for_supervisors",
+              message: "It is for a cost.",
+              decision: waiting,
+            },
+          },
+        },
+      ],
+    });
+    await cli(`answer ${DECISION.id} --option 1 --by bob`);
+    expect(calls.at(-1)?.body).toEqual({ option: "1", by: BOB.id, revision: 0 });
+    const refused = await cli(`answer ${DECISION.id} --option 1`, { exit: EXIT.failed });
+    expect(refused.err()).toContain("decision.for_supervisors");
+    expect(refused.err()).toContain("It waits for bob.");
+    expect(refused.err()).toContain("--by <member>");
+    await refuses(`answer ${DECISION.id} --option 1 --by none`, "Say whose answer it is");
+  });
+
   it("waits for a decision for as long as it is told, a request at a time", async () => {
     let clock = 0;
     const { calls, cli } = fakeConsole({

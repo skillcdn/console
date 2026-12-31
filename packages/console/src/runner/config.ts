@@ -243,7 +243,10 @@ export const runnerConfigSchema = z.object({
   ),
 });
 
-export type RunnerConfig = z.infer<typeof runnerConfigSchema>;
+export type RunnerConfig = z.infer<typeof runnerConfigSchema> & {
+  /** Who decides what costs money (ADR-0374): the settings' word alone, and no key of the file. */
+  readonly costs?: AgentSettings["costs"];
+};
 /** Where a product works that works elsewhere, as `runner.json` names it (ADR-0381). */
 export type RunnerCloud = NonNullable<RunnerConfig["cloud"]>;
 
@@ -375,5 +378,6 @@ export function runnerConfigOf(file: RunnerConfig, settings: AgentSettings): Run
     ...(settings.status === undefined ? {} : { status: settings.status }),
     ...(settings.gather === undefined ? {} : { gather: settings.gather }),
     ...(settings.cloud === undefined ? {} : { cloud: settings.cloud }),
+    ...(settings.costs === undefined ? {} : { costs: settings.costs }),
   };
 }

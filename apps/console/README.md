@@ -364,7 +364,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - The agent accounts, each file by what its first line names: `src/agents.int.test.ts` (the account, its manager and its supervisors, ADR-0084), `src/command-session.int.test.ts` (the command signed in as the account itself), `src/agent-invitations.int.test.ts` and `src/agent-onboarding.int.test.ts` (the invitation and the setup, ADR-0088;
   the onboarding, the console's first message to an account, ADR-0181), `src/agent-runner.int.test.ts`, `src/runner.int.test.ts` and `src/runner-bounds.int.test.ts` (the runner's routes, a runner and the console together,
   and what a runner writes within an hour, ADR-0085 and ADR-0132), `src/agent-writers.int.test.ts` (who wrote at a messenger, ADR-0164), `src/agent-transcript.int.test.ts` (the sessions and their transcript, ADR-0086),
-  `src/agent-work.int.test.ts` (what an account is at, ADR-0332),
+  `src/agent-work.int.test.ts` (what an account is at, ADR-0332), `src/costs.int.test.ts` (who answers for what an account may not do on its own word, member by member, ADR-0374),
   `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087), `src/agent-secret-approvals.int.test.ts` (the sign-ins approved, ADR-0331),
   `src/board-wakes.int.test.ts` and `src/briefings.int.test.ts` (whom the board wakes, and the briefings), and `src/workspace-services.int.test.ts` (the services a workspace's agents work with, ADR-0089).
 - The plugins: `src/plugins/*.int.test.ts` cover the host, the record store, the dispatcher, the scheduler and a plugin's schema of its own, as the console's own user and as one that is no superuser;
@@ -820,6 +820,7 @@ How it behaves:
 - **Raising a decision** numbers its options from `1`.
   Raised from a run (`console ask`), the decision is about the run's task and the run waits.
   **Answering** one takes the row for update, refuses a decision already answered (`decision.answered`) or an option not its own (`decision.no_such_option`), tells the board which label was chosen, and lets a run that waited go on, unless another decision of its still waits.
+  Who answers one with a `cost` is `answersCostsOf` of the policy alone ([ADR-0374](../../docs/adr/agent-conduct.md)): `costAnswerersOf` (`src/db/queries/who-answers.ts`) reads them, in the transaction that addresses or answers it, and for what a reader is told.
 - **A document** is written at its path (`writeDocument`): the first write makes the page at version 1, under the lock on the project's row so that two first writes at one path cannot both succeed;
   the next takes the page's row for update, refuses an archived page (`document.archived`), a write from a version the page has moved on from (`document.conflict`) and one too many (`document.too_many_versions`), and writes nothing for a page that would not change.
   Every version is a row of its own; the links the body makes are recorded in place of the last ones (`recordLinks`, which the tasks and the decisions call for their texts too); the event names the path, the title and the version.

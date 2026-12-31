@@ -522,6 +522,7 @@ describe("what the console keeps of a desk's file (ADR-0385)", () => {
         gather: { outsiders: { day: 5 } },
         cloud: { environment: "env_1" },
         runs: "hosted",
+        costs: "itself",
       }),
     ).toEqual({
       driver: "acp",
@@ -531,6 +532,7 @@ describe("what the console keeps of a desk's file (ADR-0385)", () => {
       status: false,
       gather: { outsiders: { day: 5 } },
       cloud: { environment: "env_1" },
+      costs: "itself",
       browser: "window",
       autosave: false,
       jobs: [],

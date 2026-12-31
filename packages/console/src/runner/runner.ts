@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { COSTS_ITSELF } from "../agent-settings.js";
 import { usageDrawnOn, usageNear } from "../agent-usage.js";
 import { lineToRun } from "../cli/to-run.js";
 import { ApiError, type ConsoleClient } from "../client.js";
@@ -3423,7 +3424,9 @@ export function createRunner(options: RunnerOptions): Runner {
         above: isAbove,
       });
     const composed = signalsAs((number) => attached.get(number) ?? []);
-    const intro = target.first ? introOf(target.mark, resetBy) : undefined;
+    const intro = target.first
+      ? introOf(target.mark, resetBy, config.costs === COSTS_ITSELF)
+      : undefined;
     // What the runner says of its own goes ahead of the signals, under its own header: that
     // the agent is back from a usage limit, and a stretch the runner did not run in, which is
     // said in the turn that follows anyway and in none of its own. The stretch is looked for

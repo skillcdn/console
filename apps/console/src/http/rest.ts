@@ -178,6 +178,7 @@ import { ConnectError, type ConnectRequestRecord } from "../db/queries/connect.j
 import {
   addressDecision,
   answerDecision,
+  answersOfCosts,
   DecisionError,
   type DecisionRecord,
   findDecisionFile,
@@ -1295,7 +1296,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     person: PersonRecord,
     record: DecisionRecord,
   ): Promise<RestDecision> => {
-    const decision = restDecision(record);
+    const mayAnswer = await answersOfCosts(database, person.id, [record]);
+    const decision = restDecision(record, mayAnswer(record));
     if (person.kind !== "agent") {
       return decision;
     }
@@ -1314,7 +1316,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     };
   };
 
-  /** Why an answer was refused; where the decision asks something else by now, with what it asks. */
+  /** Why an answer was refused, or a new wording, or whom it is for said anew; where the decision asks something else by now, or is not theirs to answer, with the decision. */
   const notAnswered = async (
     c: Context<AppEnv>,
     person: PersonRecord,
@@ -2211,11 +2213,16 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         offset: query.data.offset,
       }),
     ]);
-    const projectOf = await projectsOfDecisions(person, projects, page.items);
+    const [projectOf, mayAnswer] = await Promise.all([
+      projectsOfDecisions(person, projects, page.items),
+      answersOfCosts(database, person.id, page.items),
+    ]);
     const body: RestMyDecisions = {
       items: page.items.flatMap((decision) => {
         const project = projectOf(decision.projectId);
-        return project === undefined ? [] : [{ project, decision: restDecision(decision) }];
+        return project === undefined
+          ? []
+          : [{ project, decision: restDecision(decision, mayAnswer(decision)) }];
       }),
       more: page.more,
       total: page.total,
@@ -2429,10 +2436,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       }
       shown = still;
     }
+    const decision = await decisionTo(person, shown.decision);
     const body: RestReachedDecision = {
       project: projectRefOf(shown.project),
-      decision: await decisionTo(person, shown.decision),
-      mayAnswer: shown.mayAnswer,
+      decision,
+      mayAnswer: shown.mayAnswer && decision.cost?.mayAnswer !== false,
     };
     return c.json(body);
   });
@@ -2504,6 +2512,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         option: input.option,
         own: input.own,
         note: input.note,
+        by: input.by,
         revision: input.revision,
         now: clock.now(),
       });
@@ -2535,7 +2544,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       brief ? listReviewingFor(database, person.workspaceId, person, person, LIST_LIMIT) : [],
       listWaitingDecisionsFor(database, person.workspaceId, person, LIST_LIMIT),
     ]);
-    const projectOf = await projectsOfDecisions(person, projects, decisions);
+    const [projectOf, mayAnswer] = await Promise.all([
+      projectsOfDecisions(person, projects, decisions),
+      answersOfCosts(database, person.id, decisions),
+    ]);
     const taskOf: typeof restTaskBrief = brief ? restTaskBrief : restTask;
     const decisionOf: typeof restDecisionBrief = brief ? restDecisionBrief : restDecision;
     const withProject = (task: TaskRecord) => {
@@ -2548,7 +2560,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       reviews: reviews.flatMap(withProject),
       decisions: decisions.flatMap((decision) => {
         const project = projectOf(decision.projectId);
-        return project === undefined ? [] : [{ project, decision: decisionOf(decision) }];
+        return project === undefined
+          ? []
+          : [{ project, decision: decisionOf(decision, mayAnswer(decision)) }];
       }),
     };
     return c.json(brief ? { ...body, reviewing: reviewing.flatMap(withProject) } : body);
@@ -3748,8 +3762,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       limit: query.data.limit,
       offset: query.data.offset,
     });
+    const mayAnswer = await answersOfCosts(database, found.person.id, page.items);
     const body: RestDecisions = {
-      items: page.items.map(restDecision),
+      items: page.items.map((decision) => restDecision(decision, mayAnswer(decision))),
       more: page.more,
       total: page.total,
       ...current,
@@ -3781,6 +3796,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       input = parsed;
       sent = [];
     }
+    if (input.cost !== undefined && found.person.kind !== "agent") {
+      return invalid(
+        c,
+        "cost: is what an agent account may not do on its own word. What a person's own agent costs is theirs: ask it without.",
+      );
+    }
     const fromRun = input.runId !== undefined && input.runId !== null;
     try {
       const decision = await keepFiles(found.scope, sent, (files) =>
@@ -3797,6 +3818,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
             runId: fromRun ? (input.runId ?? undefined) : undefined,
             deciderId: input.deciderId,
             deciderIds: input.deciderIds,
+            cost: input.cost,
             files,
           },
           now: clock.now(),
@@ -3850,7 +3872,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   });
 
   // The record of a decision grows, by anyone who works in the project: its context until it is
-  // answered, and what followed.
+  // answered, but for one with a cost, and what followed.
   app.patch(`${PROJECT}/decisions/:id`, tooLarge, async (c) => {
     const found = await changing(c);
     if (found instanceof Response) {
@@ -3874,7 +3896,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       });
       return c.json(await decisionTo(found.person, decision));
     } catch (error) {
-      return failure(c, error);
+      return notAnswered(c, found.person, error);
     }
   });
 
@@ -3907,7 +3929,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       );
       return c.json(await decisionTo(found.person, decision));
     } catch (error) {
-      return failure(c, error);
+      return notAnswered(c, found.person, error);
     }
   });
 
@@ -3932,6 +3954,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         option: input.option,
         own: input.own,
         note: input.note,
+        by: input.by,
         revision: input.revision,
         now: clock.now(),
       });

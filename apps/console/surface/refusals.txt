@@ -51,11 +51,13 @@ connect.not_found 404
 connect.too_many 429
 decision.answered 409
 decision.changed_meanwhile 409
+decision.for_supervisors 403
 decision.invalid_decider 400
 decision.invalid_run 400
 decision.invalid_task 400
 decision.no_such_option 400
 decision.not_found 404
+decision.not_yours_to_relay 403
 decision.plugin_addressed 409
 decision.too_many 409
 decision.too_many_deciders 400

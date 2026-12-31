@@ -189,6 +189,13 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
   ["task.restored", ship, "brought #7 Ship back"],
   ["decision.raised", which, "asked: Which one?"],
   ["decision.answered", { ...which, option: "The second" }, 'answered "Which one?": The second'],
+  // One an agent account was given elsewhere and wrote down says whose it was (ADR-0374).
+  [
+    "decision.answered",
+    { ...which, option: "The second", personId: "p", login: "bob" },
+    'wrote down bob\'s answer to "Which one?": The second',
+    '"Which one?"에 대한 bob의 답을 적었습니다: The second',
+  ],
   // A decision passed on (ADR-0096) names the question and everyone it is for now.
   [
     "decision.addressed",

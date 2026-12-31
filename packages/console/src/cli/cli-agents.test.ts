@@ -2177,7 +2177,7 @@ describe("an agent account's settings (ADR-0385)", () => {
         "gather.every: 30",
         "gather.outsiders.day: 40",
         "secrets.env.GH_TOKEN: github.token",
-        "at the default: runs, cloud, conversation, status",
+        "at the default: runs, cloud, conversation, costs, status",
         "",
       ].join("\n"),
     );
@@ -2186,7 +2186,7 @@ describe("an agent account's settings (ADR-0385)", () => {
     const named = await cli("agent settings @mira");
     // No runner took its desk's file into them yet: what stands here is not all it runs by.
     expect(named.out()).toBe(
-      "at the default: runs, driver, cloud, wake, conversation, gather, status, secrets\nnot handed over yet: until the account's runner starts on 0.9, the runner.json on its desk counts. What is said here by then stands, and the rest is taken over from the file\n",
+      "at the default: runs, driver, cloud, wake, conversation, costs, gather, status, secrets\nnot handed over yet: until the account's runner starts on 0.9, the runner.json on its desk counts. What is said here by then stands, and the rest is taken over from the file\n",
     );
     expect(calls.slice(1).map((call) => call.key)).toEqual([
       "GET /api/v1/agents",
@@ -2251,6 +2251,38 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(calls.at(-1)?.body).toEqual({ settings: { secrets: {} }, revision: 3 });
     await cli("agent settings --default secrets");
     expect(calls.at(-1)?.body).toEqual({ settings: { secrets: null }, revision: 3 });
+  });
+
+  it("says who decides what costs money by what members are called, and sends their ids (ADR-0374)", async () => {
+    const elsewhere = "0199c4d8-0000-7000-8000-000000000077";
+    const named = { ...KEPT, settings: { costs: [BOB.id, elsewhere] } };
+    const { calls, cli, refuses } = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira/settings": { body: named },
+      "PATCH /api/v1/agents/mira/settings": { body: { ...named, revision: 4 } },
+      "GET /api/v1/people": peopleOf(PERSON, BOB),
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
+      "GET /api/v1/people?login=nobody": peopleOf(),
+      "GET /api/v1/people?login=%40nobody": peopleOf(),
+    });
+    const read = await cli("agent settings mira");
+    expect(read.out()).toContain("costs: bob, a member not shown to you, beside its supervisors\n");
+    await cli("agent settings mira --set costs=bob,bob");
+    expect(calls.at(-2)?.body).toEqual({ settings: { costs: [BOB.id] }, revision: 3 });
+    const itself = { ...KEPT, settings: { costs: "itself" } };
+    const free = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira/settings": { body: KEPT },
+      "PATCH /api/v1/agents/mira/settings": { body: { ...itself, revision: 4 } },
+    });
+    const said = await free.cli("agent settings mira --set costs=itself");
+    expect(free.calls.at(-1)?.body).toEqual({ settings: { costs: "itself" }, revision: 3 });
+    expect(said.out()).toContain("costs: itself\n");
+    await cli("agent settings mira --default costs");
+    expect(calls.at(-2)?.body).toEqual({ settings: { costs: null }, revision: 3 });
+    await refuses("agent settings mira --set costs=nobody", "Nobody of the workspace is called");
+    await refuses("agent settings mira --set costs=bob,,", "costs does not take bob,,");
+    await refuses("agent settings mira --set costs=none", "costs does not take none");
   });
 
   it("names what a later version wrote, and never writes over it for one word beside it", async () => {

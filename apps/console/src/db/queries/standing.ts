@@ -78,8 +78,13 @@ export const namesOf = (doers: readonly (Doer | undefined)[]): SignalName[] =>
     doer?.person === undefined || doer.person.erased === true ? [] : [calledInWords(doer.person)],
   );
 
-/** Whoever did a thing, as a wake of an agent account's names them: by their name alone where they supervise it, else with the words that they do not. */
-export function doerTo(doer: Doer, account: string, supervises: Supervision): string {
+/** Whoever did a thing, as a wake of an agent account's names them: by their name alone where they supervise it, else with the words that they do not; with `answersCosts`, that what they answered was theirs to answer all the same (ADR-0374). */
+export function doerTo(
+  doer: Doer,
+  account: string,
+  supervises: Supervision,
+  answersCosts = false,
+): string {
   if (doer.person === undefined) {
     return namedTo(`the plugin ${doer.plugin}`, false);
   }
@@ -87,6 +92,7 @@ export function doerTo(doer: Doer, account: string, supervises: Supervision): st
   return namedTo(
     person.erased === true ? "a member who was removed" : known(person),
     supervises(person.id, account),
+    answersCosts,
   );
 }
 

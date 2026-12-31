@@ -42,13 +42,20 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 
 ## ADR-0374: A cost waits for a supervisor's answer, and a task counts as the word of whoever gave it
 
-What costs money, or an act that cannot be undone, an agent account begins on a decision that a supervisor answered, and for a cost on a supervisor's own word too: anyone in a project may answer a decision (ADR-0042), and an answer by anyone else is information.
+What costs money, or an act that cannot be undone, an agent account begins on a supervisor's answer to a decision, and for a cost on a supervisor's own word too.
+Its question says that it is for either (`cost`), and the console takes the answer of its supervisors, as they are when it is given, and of whom they named for that in its settings, and of nobody else; every other question is anyone's to answer (ADR-0042).
+Its supervisors may leave its costs to itself, which its first words then say in place of the rule; what cannot be undone is asked still.
+Nobody who reports to the account is named.
+An answer the account is given elsewhere it writes down as whose it was, and that member is told, since the console has its word alone for it.
+An account that administers, with nobody over it who is in, answers for itself.
 An account that administers configures the console on a supervisor's own word or an administrator's, and a task counts as the word of whoever gave it, as a message does (ADR-0180).
 Whether whoever gave a task or an answer supervises the account is for the console to say with it, as it is of a message, and not for the account to find out.
 What a session's first words say, the desk's `AGENTS.md` says no second time: under Safety it keeps what they leave out.
 Why: whoever sees a project may write a task there and answer a question asked there, so "a task" and "a decision" let any member have an account do what they may not ask of it in a message; and one rule in two texts is read twice in every conversation and kept equal by hand.
-Rejected: a lock on who may answer (ADR-0042), since most questions are a colleague's to answer; a browser asked for where a role is given (ADR-0021); the rule in the desk alone, which an edit takes away.
-Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "What you hold to, whoever asks".
+Rejected: a lock on every question, since most are a colleague's to answer; the rule in words alone, where the account finds out whose answer counts; a word of its own for what cannot be undone, which the same members answer;
+a list of who approves in the place of the supervisors, a second line to keep; a browser asked for where a role is given (ADR-0021).
+Spec: [rest/decisions.md](../specs/rest/decisions.md), "What costs money, or cannot be undone"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product";
+[runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "What you hold to, whoever asks".
 
 ## ADR-0247: A word at the messenger alone asks no record on the board, and talk is passed on as the work needs
 

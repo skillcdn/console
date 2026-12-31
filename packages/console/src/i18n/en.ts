@@ -269,6 +269,10 @@ export const en = {
     "decision.invalid_decider": "The person named to decide can't work in this project.",
     "decision.invalid_run": "The run is not the asker's, or it has ended.",
     "decision.invalid_task": "The task is not in this project.",
+    "decision.for_supervisors":
+      "Only a supervisor of the agent account that asked, or someone they named, can answer this.",
+    "decision.not_yours_to_relay":
+      "Only the agent account that asked can say whose answer it was given.",
     "decision.no_such_option": "That option is not one of the decision's.",
     "decision.not_found": "The decision was not found.",
     "decision.too_many": "The project has as many decisions as it can hold.",
@@ -1215,7 +1219,7 @@ export const en = {
           "What happens on the tasks you own, work on or review; and a comment that names you with @, on any task.",
         decisions: "The decisions addressed to you, and the ones you raised.",
         agents:
-          "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you.",
+          "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you. And one that wrote down an answer as yours.",
         plugins:
           "What a plugin has to say to you: an account to link before you use it, or something of it that needs you. You are told once of each.",
         membership: "You were put in a project, as its member or its owner.",
@@ -2250,6 +2254,9 @@ export const en = {
       taskRestored: (task: string) => `brought ${task} back`,
       decisionRaised: (question: string) => `asked: ${question}`,
       decisionAnswered: (question: string, option: string) => `answered "${question}": ${option}`,
+      /** An answer a member gave an agent account elsewhere, which the account wrote down. */
+      decisionRelayed: (question: string, option: string, member: string) =>
+        `wrote down ${member}'s answer to "${question}": ${option}`,
       decisionAddressed: (question: string, deciders: string) =>
         `passed the decision "${question}" to ${deciders}`,
       decisionUpdated: (fields: string, question: string) =>

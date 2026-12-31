@@ -211,6 +211,27 @@ describe("whose word a task and an answer are", () => {
     }
   });
 
+  it("says of whoever answered for a cost and supervises it not that this was theirs to answer (ADR-0374)", () => {
+    const line = (supervisor: boolean) =>
+      formatDecision(
+        decision({
+          cost: { for: "40 dollars a month" },
+          answer: {
+            option: "1",
+            note: null,
+            by: by("bob"),
+            at: "2026-11-06T09:00:00.000Z",
+            agent: null,
+            supervisor,
+          },
+        }),
+      );
+    expect(line(false)).toContain(
+      "by bob, no supervisor of yours, but this was theirs to answer at 2026-11-06T09:00:00.000Z",
+    );
+    expect(line(true)).toContain("by bob at 2026-11-06T09:00:00.000Z");
+  });
+
   it("says it of whoever wrote what followed too, in the whole decision and where it stands", () => {
     const followed = (supervisor: boolean | undefined) =>
       decision({

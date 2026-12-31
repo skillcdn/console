@@ -30,6 +30,8 @@ Below are those a project's board, its files and any route answers; those of one
 | 400 | `decision.too_many_files` | The decision carries more files than one may (`MAX_FILES_PER_DECISION`, [ADR-0055](../../adr/decisions-and-notifications.md)). |
 | 400 | `decision.too_many_deciders` | More people were named to decide than one decision takes, `MAX_DECIDERS` ([ADR-0057](../../adr/decisions-and-notifications.md)) |
 | 400 | `decision.invalid_decider` | A person named to decide may not work in the project ([ADR-0042](../../adr/decisions-and-notifications.md)). |
+| 403 | `decision.for_supervisors` | An agent account asked for a cost, and whoever answers it, changes its context or is addressed is not one of [those who answer that](decisions.md#what-costs-money-or-cannot-be-undone): `error.decision`, where there is one, says whom it waits for ([ADR-0374](../../adr/agent-conduct.md)). |
+| 403 | `decision.not_yours_to_relay` | `by` says whose answer it is where only the agent account that asked for a cost may ([ADR-0374](../../adr/agent-conduct.md)). |
 | 400 | `token.expiry_at_most` | A token that would not expire, or would outlast `TOKEN_DAYS_AT_MOST`, where the organization requires an expiry. |
 | 400 | `document.invalid_path` | The path a page is written at is not one: segments of lowercase letters, digits and hyphens, separated by slashes. |
 | 400 | `run.too_many_reports`, `run.too_many_artifacts` | The run carries as many as one may (`MAX_REPORTS_PER_RUN`, `MAX_ARTIFACTS_PER_RUN`). |

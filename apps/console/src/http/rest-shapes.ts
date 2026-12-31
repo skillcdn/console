@@ -408,12 +408,19 @@ export function restRunBrief(run: RunRecord): RestRunBrief {
 }
 
 /** A decision as the plate's page asks for it (`brief=true`): everything but its body. */
-export function restDecisionBrief(decision: DecisionRecord): RestDecisionBrief {
-  const { body: _body, ...brief } = restDecision(decision);
+export function restDecisionBrief(
+  decision: DecisionRecord,
+  mayAnswer?: boolean | undefined,
+): RestDecisionBrief {
+  const { body: _body, ...brief } = restDecision(decision, mayAnswer);
   return brief;
 }
 
-export function restDecision(decision: DecisionRecord): RestDecision {
+/** A decision; with whether whoever reads one that is for a cost and waits answers it (`mayAnswer`), where a member reads it. */
+export function restDecision(
+  decision: DecisionRecord,
+  mayAnswer?: boolean | undefined,
+): RestDecision {
   return {
     id: decision.id,
     question: decision.question,
@@ -427,6 +434,9 @@ export function restDecision(decision: DecisionRecord): RestDecision {
     ...(decision.answer === undefined && decision.revision > 0
       ? { revision: decision.revision }
       : {}),
+    ...(decision.cost === undefined
+      ? {}
+      : { cost: { for: decision.cost, ...(mayAnswer === undefined ? {} : { mayAnswer }) } }),
     taskId: decision.taskId ?? null,
     taskNumber: decision.taskNumber ?? null,
     raisedBy: restPerson(decision.raisedBy),

@@ -2203,10 +2203,10 @@ export function formatAnswer(decision: RestDecision): string {
 function answeredLine(decision: RestDecision): string {
   const { answer } = decision;
   if (answer === null) {
-    return `waits for ${deciderLogins(decision)}.`;
+    return `waits for ${deciderLogins(decision)}.${decision.cost?.mayAnswer === false ? " Not yours to answer." : ""}`;
   }
   const chosen = decision.options.find((option) => option.id === answer.option);
-  return `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${namedTo(`${calledOf(answer.by)}${through(answer.agent)}`, answer.supervisor)} at ${moment(answer.at)}`;
+  return `Answered: ${answer.option}) ${chosen?.label ?? answer.option}${chosen?.own === true ? ", their own answer" : ""}, by ${namedTo(`${calledOf(answer.by)}${through(answer.agent)}`, answer.supervisor, decision.cost !== undefined)} at ${moment(answer.at)}`;
 }
 
 /** Who wrote what followed a decision, through what, and to an agent account whether they supervise it. */
@@ -2217,6 +2217,8 @@ const followedBy = (by: RestPerson, decision: RestDecision): string =>
 const decisionHead = (decision: RestDecision, page: string | undefined): string[] => [
   `decision ${decision.id}: ${decision.question}`,
   `asked by ${asker(decision)}${addressed(decision)}${decision.taskNumber === null ? "" : `, about task #${decision.taskNumber}`}, at ${moment(decision.createdAt)}`,
+  // What an agent account may not do on its own word (ADR-0374).
+  ...(decision.cost === undefined ? [] : [`cost: ${decision.cost.for}`]),
   ...(page === undefined ? [] : [pageLine(page)]),
 ];
 

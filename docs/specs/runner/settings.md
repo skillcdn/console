@@ -66,6 +66,11 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   What the other consoles the account is a member of have for it is held to the same `every` and `day` ([other-consoles.md](other-consoles.md)).
   `every`, the whole minutes between two hand-overs of what they wrote, 15 at the least and 1440 at the most, thirty where left out; `hour`, how many wakes at once one outsider causes within an hour, 0 to 600, twenty where left out, and three at the most for an app or a bot the account did not say `--now` of; `day`, how many all of them cause within a day, 0 to 10000, a hundred where left out.
   At 0 no outsider wakes the account at once, whatever it says of one: what they write is handed over gathered.
+- `costs`: who decides what costs money ([ADR-0374](../../adr/agent-conduct.md)).
+  Left out, its supervisors; a list of members by id, nine at the most, is those beside its supervisors, whose answer counts as theirs to [what costs money or cannot be undone](../rest/decisions.md#what-costs-money-or-cannot-be-undone), the two being asked as one; `itself` leaves it to the account.
+  Those named are members who are in, and never the account nor whoever reports to it, directly or below (`request.invalid`), since it tells them what to do; one who leaves later, or comes to report to it without administering, answers nothing, and stays named until taken off or [erased](../rest/erasing-a-member.md).
+  With `itself` the account's first words say that what costs money is its own to decide, in place of the sentence that says whom it asks ([How a signal reaches the product](how-a-signal-reaches-the-product.md)).
+  What cannot be undone is asked whatever this says, and so is a cost the account asks about all the same: its supervisors answer.
 - `status`: how the agent stands to whoever waits for it, shown where a wake source has a place for it ([ADR-0170](../../adr/messenger.md), [Wake sources](wake-sources.md)).
   Left out, it is shown with the source's own emoji and words, and a turn is given thirty seconds before the agent is said to be at work.
   `false` shows nothing at all.
@@ -99,10 +104,10 @@ Who changes one is decided key by key, on every request, and no rule reads what 
 |---|---|
 | `driver`, `wake`, `conversation`, `status`, `cloud` | The account itself, and its supervisors |
 | `secrets` | The account alone: a supervisor reads the names and changes none (`agent.setting_own`) |
-| `gather`, `runs` | Its supervisors alone: the account reads them (`agent.setting_supervised`) |
+| `gather`, `runs`, `costs` | Its supervisors alone: the account reads them (`agent.setting_supervised`) |
 
 - `secrets` maps a secret of the account's store, which is the account's alone ([ADR-0087](../../adr/agent-secrets.md)), to a variable of the session's environment or to a file: whoever says the map says what the session runs with.
-- `gather` bounds what a messenger costs, and `runs` is where the account runs: both are decisions of a person ([ADR-0354](../../adr/messenger.md)).
+- `gather` bounds what a messenger costs, `runs` is where the account runs and `costs` who decides what it spends: each is a supervisor's decision ([ADR-0354](../../adr/messenger.md)).
 - A request that names a key that is not the asker's is refused whole, with nothing of it kept.
 - The account reads and changes its own on a session of its own, its command's or a browser's, and never with a token it made (`agent.own_command`); a supervisor on a session of theirs or with a token of theirs.
   A change is recorded in the feed with who made it (`person.updated`, `settings`), and no value.
@@ -132,7 +137,7 @@ Who changes one is decided key by key, on every request, and no rule reads what 
 
 ## A desk written before 0.9
 
-Before 0.9 these keys, all but `runs`, were keys of the desk's `runner.json`.
+Before 0.9 these keys, all but `runs` and `costs`, were keys of the desk's `runner.json`.
 
 - **Once an account**, the first runner of 0.9 hands the console what its file's text names of them (`POST /api/v1/agents/me/settings/moved`), each as the file read and none the file left to its default.
   The console takes each key it holds no word of, keeps its own where it holds one, and marks the account: from then on no desk's file is taken, on this machine or another.

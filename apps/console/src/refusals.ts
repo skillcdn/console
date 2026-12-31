@@ -99,6 +99,8 @@ export const REFUSALS = {
   "decision.answered": 409,
   "decision.changed_meanwhile": 409,
   "decision.plugin_addressed": 409,
+  "decision.for_supervisors": 403,
+  "decision.not_yours_to_relay": 403,
   "decision.invalid_task": 400,
   "decision.invalid_run": 400,
   "decision.invalid_decider": 400,

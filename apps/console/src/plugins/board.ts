@@ -831,7 +831,7 @@ export class PluginBoard {
             limit: READ_LIMIT,
           },
         );
-        return items.map(restDecision);
+        return items.map((decision) => restDecision(decision));
       }
       case "get": {
         needs("board:read");
@@ -1159,11 +1159,8 @@ export class PluginBoard {
     }
     if (actsAsPerson(context.caller)) {
       const person = await this.actingPerson(context, workspace);
-      if (
-        (await findDecisionReachable(this.options.database, workspace.id, id, person)) === undefined
-      ) {
-        return undefined;
-      }
+      return (await findDecisionReachable(this.options.database, workspace.id, id, person))
+        ?.decision;
     }
     return decision;
   }

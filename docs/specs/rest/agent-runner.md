@@ -205,7 +205,7 @@ A reader older than the console passes over what it does not know in the same wa
 Each key named is said whole, `null` puts one back to its default with all that is kept under it, and a key left out stays, as does what is not read, also under a key that is named.
 A key said with nothing under it (`{}`) is emptied: it is at its default from then on, and what is not read of it stays.
 A key or a word under one that is not known, or a value a key does not take, is `request.invalid` with the path and why, and nothing is kept; a body past 64 KiB is `request.too_large`, and settings that would be more than 32 KB as JSON are `agent.settings_too_large` (`413`).
-A request that names a key which is not the asker's to say is refused whole (`403`): `agent.setting_supervised` for the account naming `gather` or `runs`, `agent.setting_own` for a supervisor naming `secrets`.
+A request that names a key which is not the asker's to say is refused whole (`403`): `agent.setting_supervised` for the account naming `costs`, `gather` or `runs`, `agent.setting_own` for a supervisor naming `secrets`.
 With `revision`, the count whoever asks read, a change made meanwhile is not written over: `agent.settings_changed` (`409`).
 With `notRead`, what whoever asks was answered and did not read itself, by the same paths, each of these stays as it stands under a key that is said whole: a reader older than the console takes nothing away by not knowing it.
 It is 1000 paths at the most, each of 512 characters.

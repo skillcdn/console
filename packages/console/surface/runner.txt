@@ -14,6 +14,13 @@ setting conversation
 setting conversation = "continuous"
 setting conversation = "daily"
 setting conversation = "weekly"
+setting costs
+setting costs = "itself"
+setting costs at least 1 entries
+setting costs at most 9 entries
+setting costs is a list
+setting costs[] is a text
+setting costs[] matches ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
 setting driver
 setting driver is a text
 setting driver matches ^[a-z][a-z0-9-]{0,39}$

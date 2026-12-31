@@ -710,6 +710,28 @@ describe.concurrent("the runner", () => {
     expect((await sessionOf(none.product)).options).toMatchObject({ browser: "none" });
   });
 
+  it("tells the account whom what costs money waits for, or that it is its own to decide (ADR-0374)", async ({
+    setup,
+  }) => {
+    const first = async (over: Over): Promise<string | undefined> => {
+      const { console, product } = setup(over);
+      console.signal({ text: "Begin." });
+      const session = await sessionOf(product);
+      await until("the first message", () => session.sent.length === 1);
+      return session.sent[0]?.text;
+    };
+    const OWN = "is yours to decide, within any limit a supervisor told you";
+    const ASKED = "awaits a supervisor's word or answer (ask --cost)";
+    for (const config of [{}, { costs: ["00000000-0000-7000-8000-000000000001"] }]) {
+      const said = await first({ config });
+      expect(said).toContain(ASKED);
+      expect(said).not.toContain(OWN);
+    }
+    const itself = await first({ config: { costs: "itself" } });
+    expect(itself).toContain(OWN);
+    expect(itself).not.toContain(ASKED);
+  });
+
   it("asks for its stream again when it ends, from the last signal it received", async ({
     setup,
   }) => {

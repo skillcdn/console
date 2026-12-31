@@ -8,7 +8,7 @@ How these pages are kept is in [README.md](README.md).
 ## ADR-0042, ADR-0057, ADR-0096, ADR-0291: A decision is addressed to one person or several, and the first answer ends it
 
 A decision is addressed to whoever raised it unless they name others: one person or several, up to `MAX_DECIDERS`, each of whom may work in its project, but for a plugin's decision (ADR-0068).
-Each finds it among their own decisions and on their plate; whom it is for is whom it waits for and no lock, so whoever may work in the project answers, and the first answer ends it.
+Each finds it among their own decisions and on their plate; whom it is for is whom it waits for and no lock, so whoever may work in the project answers, but for what an agent account asks for a cost (ADR-0374), and the first answer ends it.
 While it waits, whoever may answer it may address it anew; an answered one stays as it was addressed, and a plugin's as the plugin addressed it.
 A member's decisions are read as lists of their own, what waits for them, what they asked of others and the record, each counted and read on by itself.
 Why: a decision nobody feels addressed by waits for everyone; an approval that is any of several people's must reach whoever is in; a question that reached the wrong person is otherwise raised again, and the first waits for good.
@@ -19,7 +19,7 @@ Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<
 ## ADR-0068, ADR-0077: A decision reaches whom it is for: a person's own within its project, a plugin's past it
 
 Whom a decision reaches is said in one place in the policy, for its address, its files, its answer and a member's own decisions alike.
-A person's own decision is its project's: whom it is addressed to and who raised it reach it only while they are members of the project or administer the workspace.
+A person's own decision is its project's: whom it is addressed to and who raised it reach it only while they are members of the project or administer the workspace; and one an agent account wrote a member's answer down to (ADR-0374) reaches that member for as long as they answer for the account, since it stands in their name, without what followed.
 A plugin's decision may address anyone active of the workspace and reaches them in a project they may see or not, with whoever raised it, who only reads it, and whoever manages one of them up the reporting line, who answers as they would.
 A decision has an address of its own outside any project, its files under it, and nothing else of the project opens through it.
 A plugin's role may follow the reporting line, read from the directory on every call and granted by nobody.
@@ -36,7 +36,7 @@ An answer of the pages or of the command says how often what is asked had been c
 A reading says that number only where there was a change, so that a question never changed costs an agent no word and is answered as ever.
 Why: what a person chooses between is often a picture, and a picture in a comment beside the decision is where the person answering does not look.
 Rejected: files uploaded before the decision that names them, which leaves files nothing refers to; a decision's files as a comment of its task, since whoever answers reads the decision and a decision about no task has no thread;
-files added afterwards, or a context rewritten under an answer, since the record of what was asked must stay what was asked; the context left to whoever raised it, since anybody of the project may mend a question; `updated_at` in place of the number, which moves with whom it is for; a mark made of the text, which every reading would have to print.
+files added afterwards, or a context rewritten under an answer, since the record of what was asked must stay what was asked; the context left to whoever raised it, since anybody of the project may mend a question, but one asked for a cost (ADR-0374); `updated_at` in place of the number, which moves with whom it is for; a mark made of the text, which every reading would have to print.
 Open: whether an answer carries files of its own, and whether a plugin raises a decision with files.
 Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<key>/decisions`" and "`GET /api/v1/decisions/<id>/files/<file id>`".
 

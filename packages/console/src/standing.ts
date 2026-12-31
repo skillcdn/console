@@ -7,9 +7,22 @@
 export const NO_SUPERVISOR = "no supervisor of yours";
 
 /**
- * Who did or said a thing, for the agent account that reads it: by their name alone where they
- * supervise it, and with the words that they do not where they do not. Where nothing says how
- * they stand, to a person say, whom nobody supervises, the name alone too.
+ * What is said besides of whoever answered for a cost and supervises the account not, as a
+ * member its supervisors named for that (ADR-0374): their answer counts, and no other word.
  */
-export const namedTo = (name: string, supervisor: boolean | undefined): string =>
-  supervisor === false ? `${name}, ${NO_SUPERVISOR}` : name;
+const THEIRS_TO_ANSWER = "but this was theirs to answer";
+
+/**
+ * Who did or said a thing, for the agent account that reads it: by their name alone where they
+ * supervise it, and with the words that they do not where they do not, with `answersCosts` that
+ * the answer they gave was theirs all the same. Where nothing says how they stand, to a person
+ * say, whom nobody supervises, the name alone too.
+ */
+export const namedTo = (
+  name: string,
+  supervisor: boolean | undefined,
+  answersCosts = false,
+): string =>
+  supervisor === false
+    ? `${name}, ${NO_SUPERVISOR}${answersCosts ? `, ${THEIRS_TO_ANSWER}` : ""}`
+    : name;

@@ -236,7 +236,9 @@ function sentenceOf(event: RestEvent, words: Messages): string {
     case "decision.raised":
       return feed.event.decisionRaised(question);
     case "decision.answered":
-      return feed.event.decisionAnswered(question, data.option ?? "");
+      return data.login === undefined
+        ? feed.event.decisionAnswered(question, data.option ?? "")
+        : feed.event.decisionRelayed(question, data.option ?? "", login);
     case "decision.addressed":
       return feed.event.decisionAddressed(question, (data.deciders ?? []).map(named).join(", "));
     case "decision.updated":

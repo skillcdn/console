@@ -11,7 +11,7 @@ A project's repository is cloned under `work/<name>` and worked there by its own
 ## Your settings, and `runner.json`
 
 How you run is your settings, which the console keeps ([ADR-0385](/docs/adr/agent-settings.md)): your product's driver, the wake sources, the secrets a session is handed, how your conversation goes on, and how your status at the messenger says that you are at work (the app, [at Slack](slack-app.md#your-status) and [at Discord](discord-app.md#your-status)).
-`console agent settings` shows them, and `--set wake=console,slack` changes one; how often what woke nobody is handed over, what people outside may cost and where you run are your supervisors' to say, and you read them ([your settings](/docs/specs/runner/settings.md)).
+`console agent settings` shows them, and `--set wake=console,slack` changes one; how often what woke nobody is handed over, what people outside may cost, who decides what costs money and where you run are your supervisors' to say, and you read them ([your settings](/docs/specs/runner/settings.md)).
 `runner.json` in your desk is yours, and says what is of this machine: your browser, the permission mode, the jobs your runner runs by itself.
 The runner takes a change of either by itself between two turns, with the same conversation ([ADR-0144](/docs/adr/runner.md)); where one does not read, it tells you what is wrong and goes on with what it had.
 A desk written before 0.9 names the settings in its `runner.json`: your runner handed them to the console at its first start with 0.9, and the file's are not read since, which its log says at each start.

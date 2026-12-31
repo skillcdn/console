@@ -854,14 +854,14 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: "agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...",
         synopsis: "How it runs, as the console keeps it: read or changed.",
         about: [
-          "An agent account's settings (ADR-0385) are kept by the console, for an account on a machine and for one without alike: the account reads its own, a supervisor names the handle. Its runner works by them, and takes a change by itself within half a minute, between two turns. A desk's runner.json keeps only what is of its machine: product, permissions, browser, autosave, jobs.",
+          "An agent account's settings (ADR-0385) are kept by the console: the account reads its own, a supervisor names the handle. Its runner works by them, and takes a change by itself within half a minute, between two turns. A desk's runner.json keeps only what is of its machine: product, permissions, browser, autosave, jobs.",
           "driver: the product's driver, claude unless said. wake: the wake sources beside the console's own, with commas, as console,slack. conversation: continuous, daily or weekly. status: false, or under it after (seconds), thinking, working, limited, each with emoji and text. cloud.environment, cloud.session, cloud.repository: where a product works that works on its provider's machines. These the account says, as its supervisors may.",
           "secrets.env.<VARIABLE> and secrets.files.<path under work/>: the name of a secret of the account's store that a session is handed. The account's alone to say: a supervisor reads the names.",
-          "gather.every: the minutes between two hand-overs of what woke nobody, 15 at the least. gather.outsiders.every, .hour, .day: what people outside the console may cost. runs: machine, or hosted for an account the console runs itself, where its deployment does and the product is one that works at its provider. These are a supervisor's alone to say.",
+          "gather.every: the minutes between two hand-overs of what woke nobody, 15 at the least. gather.outsiders.every, .hour, .day: what people outside the console may cost. runs: machine, or hosted for an account the console runs itself, where its deployment does and the product is one that works at its provider. costs: who decides what costs money (ADR-0374): its supervisors unless said, members beside them, as kim,@lee, who answer for what cannot be undone too, or itself. These are a supervisor's alone to say.",
           "--set takes a key or a word under one, and --default puts one back. Several may be said at once: all are taken or none.",
         ].join("\n\n"),
         refusals: [
-          "agent.setting_supervised: gather and runs are for a supervisor of the account to say",
+          "agent.setting_supervised: gather, runs and costs are for a supervisor of the account to say",
           "agent.setting_own: secrets is the account's own to say",
           "agent.no_hosting: this console runs no accounts itself: its deployment does not start the runner role",
           "agent.settings_changed: they were changed meanwhile; run it again",
@@ -1390,39 +1390,38 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   ask: {
     usage:
-      'ask "<question>" --option "<label>" --option "<label>" [...] [--body <markdown>|--file <path>] [--attach <path>]... [--to <member|me>]... [--wait <seconds>] [--run <id>|--task <number|id>]',
+      'ask "<question>" --option "<label>" --option "<label>" [...] [--body <markdown>|--file <path>] [--attach <path>]... [--to <member|me>]... [--cost "<what>"] [--wait <seconds>] [--run <id>|--task <number|id>]',
     synopsis:
       "Raises a decision a person must make, with options, and waits a while for the answer.",
     about: [
-      "Raises a decision a person must make: the question, its options, and in the body what they need to know. Its id and its page's address are printed at once; the run waits for the answer.",
-      "It is for the person you work for unless --to names another of the project, who finds it among their decisions (ADR-0042); --to given again names several, and the first answer ends it (ADR-0057). Anyone of the project may still answer.\n--attach puts a file on the decision: a picture the body names as ![words](its name) is shown there, the rest after the body (ADR-0055).",
-      "It waits 60 seconds for the answer unless --wait says otherwise, and exits with 3 if it is still to come: wait on with console decision <id> --wait 100, within what your shell gives one command. Signed in as an agent account, it waits only where --wait says to, and exits with 3 at once: nobody attends the account, the answer wakes it, and it goes on with other work meanwhile.",
-      "The person chooses one of the options, or gives an answer of their own: the answer then names one more option, marked own; act on it as given.",
+      "Raises a decision a person must make: the question, its options, and in the body what they need to know. The run waits for the answer.",
+      "It is for the person you work for unless --to names others of the project (ADR-0042); anyone of it may still answer, and the first answer ends it (ADR-0057).\n--cost is an agent account's, for what costs money or cannot be undone (ADR-0374): how much and for what, or what. Its supervisors and whom they named answer that, and nobody else: leave --to out: the console asks them.\n--attach puts a file on the decision: a picture the body names as ![words](its name) is shown there, the rest after the body (ADR-0055).",
+      "It waits 60 seconds for the answer unless --wait says otherwise, and exits with 3 if it is still to come: wait on with console decision <id> --wait 100, within what your shell gives one command. Signed in as an agent account, it exits with 3 at once unless --wait is said: the answer wakes the account, which goes on with other work.",
+      "An answer of their own is one more option, marked own; act on it as given.",
       `${ON_THE_RUN} --task <number|id> asks about a task you hold no run on, one up for your verdict say (ADR-0255): no run waits; give the verdict after the answer.`,
     ].join("\n\n"),
     limits: [
       `question: one line, up to ${MAX_QUESTION_LENGTH} characters; options: ${MIN_OPTIONS} to ${MAX_OPTIONS}, each one line up to ${MAX_OPTION_LABEL_LENGTH}; body: ${MARKDOWN}`,
       `attach: up to ${MAX_FILES_PER_DECISION} files, not empty, together up to ${MAX_FILE_BYTES} bytes, each called by its name without the path`,
-      `to: a member of the project, or me; up to ${MAX_DECIDERS} of them`,
+      `to: a member of the project, or me; up to ${MAX_DECIDERS} of them; cost: one line, up to ${MAX_OPTION_LABEL_LENGTH}`,
       `at most ${MAX_DECISIONS_PER_PROJECT} decisions in one project`,
     ],
     refusals: [
       "run.none: no run begun through this agent is open in the project: go on with the one the refusal names by --run <id>, never by taking its task again, which would end it; else take a task first, or ask with --task",
       RUN_AMBIGUOUS,
       "decision.invalid_run: the run is not yours, or is over; task.not_found: --task names no task",
-      "decision.invalid_decider: a person named may not work in the project; decision.too_many_deciders: more named than a decision takes",
-      "decision.too_many: the project holds as many decisions as one may",
+      "decision.invalid_decider: one named may not work here; decision.too_many_deciders, decision.too_many: past the limits; decision.for_supervisors: --to names one who does not answer a --cost",
       "decision.too_many_files, request.too_large: past the limits of attach",
       UNREADABLE_PICTURE,
     ],
   },
   answer: {
     usage:
-      'answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>] [--revision <n>]',
+      'answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>] [--by <member>] [--revision <n>]',
     synopsis:
       "Writes a person's answer on a decision: the option they chose, or an answer of their own.",
     about:
-      "Writes on the board the answer a person gave: one of the decision's options by its number, or an answer of their own, which becomes one more option of the decision marked as theirs; and a note about it. Both say what they chose, in neutral words, never the chat copied (ADR-0210). The answer is the person's, written in their name through you (ADR-0021), and the record says so: the decision names you beside them as the agent the answer came through, where an answer given on the pages names the person alone (ADR-0056). A choice they made in chat, in a meeting or by changing the task is written here, with where and when they made it in the note, so that the record is whole and a run that waited goes on. A decision is answered once; what followed is written with console decision <id> --outcome. --revision is said where console decision <id> prints it: what was asked was changed since it was asked, and the answer is to the text you read (ADR-0055).",
+      "Writes on the board the answer a person gave: one of the decision's options by its number, or an answer of their own, which becomes one more option of the decision marked as theirs; and a note about it. Both say what they chose, in neutral words, never the chat copied (ADR-0210). The answer is the person's, written in their name through you (ADR-0021), and the record says so: the decision names you beside them as the agent the answer came through, where an answer given on the pages names the person alone (ADR-0056). A choice they made in chat, in a meeting or by changing the task is written here, with where and when they made it in the note, so that the record is whole and a run that waited goes on. A decision is answered once; what followed is written with console decision <id> --outcome. --by is an agent account's, of what it asked with --cost (ADR-0374): whose answer it was given at the messenger, one who may answer it. --revision is said where console decision <id> prints it: what was asked was changed since it was asked, and the answer is to the text you read (ADR-0055).",
     limits: [
       `own: one line, up to ${MAX_OPTION_LABEL_LENGTH} characters`,
       `note: Markdown, up to ${MAX_NOTE_LENGTH} characters`,
@@ -1431,6 +1430,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "decision.not_found: no decision has that id",
       "decision.answered: the decision has an answer already",
       "decision.changed_meanwhile: what it asks was changed since you read it; read it again with console decision <id>",
+      "decision.for_supervisors: it is for a cost, and only the supervisors of the account that asked and whom they named answer it; decision.not_yours_to_relay: --by is for the account that asked, with --cost",
       "decision.no_such_option: the option is not one of the decision's",
     ],
   },
@@ -1440,7 +1440,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "One decision in full; --wait waits for its answer, --outcome writes what followed, --to says whom it is for now.",
     about:
-      "One decision, with who asked it and when, the address of its page (page: ..., what a person told of it is given to open: in the project, else the decision's own), its context, its options, its answer (one of the options, or the person's own answer as one more, marked own) and what followed, each with its moment. With --wait, holds on for the answer that long, and exits with 3 if it is still to come; signed in as the agent account that raised it, a wait that runs out says that the answer wakes the account, as ask does. With --outcome, writes down what followed the decision, so that it reads as a record; the record names who wrote it, you beside them, and when (ADR-0056). --outcome and --to work in a directory that names no project too, a desk: the decision's own project is found as the read finds the decision (ADR-0068). With --to, a decision that waits is addressed anew (ADR-0096): the people named, --to given once for each, take the place of those it was for, so to add someone, name those it is for again with them; each must be able to work in the project, each finds it among their decisions from then on, and the first answer ends it. Anyone who may work in the project may, as anyone may answer; a question that reached the wrong person is passed on this way and never raised twice. The run that waits for the answer waits on.",
+      "One decision, with who asked it and when, the address of its page (page: ..., what a person told of it is given to open: in the project, else the decision's own), its context, its options, its answer (one of the options, or the person's own answer as one more, marked own) and what followed, each with its moment. With --wait, holds on for the answer that long, and exits with 3 if it is still to come; signed in as the agent account that raised it, a wait that runs out says that the answer wakes the account, as ask does. With --outcome, writes down what followed the decision, so that it reads as a record; the record names who wrote it, you beside them, and when (ADR-0056). --outcome and --to work in a directory that names no project too, a desk: the decision's own project is found as the read finds the decision (ADR-0068). With --to, a decision that waits is addressed anew (ADR-0096): the people named, --to given once for each, take the place of those it was for, so to add someone, name those it is for again with them; each must be able to work in the project, each finds it among their decisions from then on, and the first answer ends it. Anyone who may work in the project may, as anyone may answer, but for one with a cost (ADR-0374); a question that reached the wrong person is passed on this way and never raised twice. The run that waits for the answer waits on.",
     limits: [
       `outcome: ${MARKDOWN}`,
       `to: a member of the project, or me; up to ${MAX_DECIDERS} of them`,
@@ -1448,6 +1448,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     refusals: [
       "decision.not_found: no decision has that id",
       "decision.answered: the decision has an answer already, and stays as it was addressed",
+      "decision.for_supervisors: it is for a cost: the account that asked and who answers it say whom it is for, among those alone",
       "decision.plugin_addressed: a plugin raised the decision, and says itself whom it is for",
       "decision.invalid_decider: a person named may not work in the project",
     ],

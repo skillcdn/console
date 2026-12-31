@@ -307,7 +307,7 @@ ${said.current} I keep this file true. When something went wrong, I fix the rule
 
 ## Safety
 
-An act that destroys something or cannot be undone waits for a decision a supervisor answered, and so does one that costs money or much of my allowance beyond what a task asks: a paid service, a payment, a seat or a plan, a costlier model, a long heavy job. For what costs, a supervisor's own word is that decision.
+An act that destroys something or cannot be undone waits for a supervisor's answer: \`console ask --cost "<what it does>"\` asks it of whoever may give it. What costs, where the console speaks of it, is a paid service, a payment, a seat or a plan, a costlier model, a long heavy job.
 
 Of how I am set up, some is mine to change unasked: ${said.own}, where I listen at a messenger (\`console agent listen\`), and a scope my work needs, added to my own app there.
 

@@ -17,6 +17,7 @@ import {
 import {
   AGENT_SETTING_KEYS,
   type AgentSettings,
+  COSTS_ITSELF,
   changedSettings,
   type RestAgentSettings,
   restAgentSettingsInputSchema,
@@ -5348,6 +5349,7 @@ const ask: Command = async (args, io) => {
     wait: { type: "string" },
     to: { type: "string", multiple: true },
     attach: { type: "string", multiple: true },
+    cost: { type: "string" },
   });
   // A decision is asked from a run, which then waits, or about a task the asker holds no run
   // on (ADR-0255), as whoever judges it does: one of the two, and the command guesses neither.
@@ -5384,6 +5386,13 @@ const ask: Command = async (args, io) => {
       `An option is ${long.length} characters, and one is at most ${MAX_OPTION_LABEL_LENGTH}: name it in a few words, and say what it means in --body or --file.`,
     );
   }
+  // What an agent account may not do on its own word (ADR-0374): the console holds who answers it.
+  const cost = text(values, "cost");
+  if (cost !== undefined && cost.length > MAX_OPTION_LABEL_LENGTH) {
+    throw misuse(
+      `--cost is ${cost.length} characters, and at most ${MAX_OPTION_LABEL_LENGTH}: say in a line how much and for what, or what cannot be undone, and the rest in --body or --file.`,
+    );
+  }
   const seconds = secondsOf(text(values, "wait"), DEFAULT_ASK_WAIT_SECONDS);
   const body = await bodyOf(io, values, text(values, "body"));
   // The files put on the decision (ADR-0055): a picture of what is to be chosen between, for one.
@@ -5417,6 +5426,7 @@ const ask: Command = async (args, io) => {
       ...(task === undefined ? { runId } : { taskId: task.id }),
       ...(body === undefined ? {} : { body }),
       ...(deciderIds.length === 0 ? {} : { deciderIds }),
+      ...(cost === undefined ? {} : { cost }),
     },
     files,
   );
@@ -5465,6 +5475,7 @@ const answering: Command = async (args, io) => {
     own: { type: "string" },
     note: { type: "string" },
     file: { type: "string" },
+    by: { type: "string" },
     revision: { type: "string" },
   });
   const id = theOne(
@@ -5483,9 +5494,15 @@ const answering: Command = async (args, io) => {
   }
   const note = await bodyOf(io, values, text(values, "note"));
   const session = await open(io, values);
+  // Whose answer an agent account was given elsewhere, of what it asked for a cost (ADR-0374).
+  const by = await personIdOf(session, text(values, "by"));
+  if (by === null) {
+    throw misuse("Say whose answer it is: --by <member>.");
+  }
   const { decision: answered, atItsAddress } = await answerReached(session, id, {
     ...(own === undefined ? { option } : { own }),
     ...(note === undefined ? {} : { note }),
+    ...(by === undefined ? {} : { by }),
     revision,
   });
   const page = await decisionPage(session, answered.id, atItsAddress);
@@ -9063,18 +9080,34 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
 };
 
 const agentSettingsUsage = (): string =>
-  `Say whose, and what to change: ${lineToRun("console agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...")}  A key is driver, wake, conversation, status, gather, cloud, runs or secrets, or a word under one, as gather.outsiders.day or secrets.env.<variable>.`;
+  `Say whose, and what to change: ${lineToRun("console agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...")}  A key is driver, wake, conversation, status, gather, cloud, runs, costs or secrets, or a word under one, as gather.outsiders.day or secrets.env.<variable>.`;
 
 /** A setting's value as a line prints it: a list with commas, a name as it is. */
 const settingWord = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).join(", ") : String(value);
 
+/** What the members `costs` names are called, by id, as the command takes them: asked only where it names any. */
+async function costMembersOf(
+  session: Session,
+  { settings: { costs } }: RestAgentSettings,
+): Promise<ReadonlyMap<string, string>> {
+  if (!Array.isArray(costs)) {
+    return new Map();
+  }
+  const { items } = await session.client.people();
+  return new Map(items.map((person) => [person.id, calledOf(person)]));
+}
+
 /**
  * The settings a line a word, each under the path that changes it, and the keys left at their
  * default in one line; then what is not read of them, and that no runner took its desk's file
  * into them yet, where either is so: what stands above is then not all the account runs by.
+ * `called` are the members its `costs` names, by id, of those its reader sees.
  */
-export function formatSettings(kept: RestAgentSettings): string {
+export function formatSettings(
+  kept: RestAgentSettings,
+  called: ReadonlyMap<string, string> = new Map(),
+): string {
   const lines: string[] = [];
   const under = (path: string, value: unknown): void => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -9089,6 +9122,9 @@ export function formatSettings(kept: RestAgentSettings): string {
   for (const key of AGENT_SETTING_KEYS) {
     if (kept.settings[key] === undefined) {
       left.push(key);
+    } else if (key === "costs" && Array.isArray(kept.settings.costs)) {
+      const names = kept.settings.costs.map((id) => called.get(id) ?? "a member not shown to you");
+      lines.push(`costs: ${names.join(", ")}, beside its supervisors`);
     } else {
       under(key, kept.settings[key]);
     }
@@ -9143,7 +9179,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   }
   const given = positionals[0] ?? "me";
   // What is put back goes before what is set: a key put back and set in one line begins anew.
-  const said = [
+  const said: { readonly path: string; value: string | undefined }[] = [
     ...texts(values, "default").map((word) => ({ path: word.trim(), value: undefined })),
     ...texts(values, "set").map((word) => {
       const at = word.indexOf("=");
@@ -9166,8 +9202,25 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   const handle = await accountOf(session, given);
   const kept = await session.client.agentSettings(handle);
   if (said.length === 0) {
-    answer(io, session, kept, () => formatSettings(kept));
+    const called = await costMembersOf(session, kept);
+    answer(io, session, kept, () => formatSettings(kept, called));
     return EXIT.ok;
+  }
+  // Members are said as everywhere, by a login or a handle, and kept by what never changes.
+  for (const one of said) {
+    if (one.path === "costs" && one.value !== undefined && one.value !== COSTS_ITSELF) {
+      const ids = new Set<string>();
+      for (const word of one.value.split(",").map((part) => part.trim())) {
+        const id = word.length === 0 ? undefined : await personIdOf(session, word);
+        if (typeof id !== "string") {
+          throw misuse(
+            `costs does not take ${one.value}: say members with commas between, as kim,@lee, or ${COSTS_ITSELF}; --default costs leaves it to the account's supervisors.`,
+          );
+        }
+        ids.add(id);
+      }
+      one.value = JSON.stringify([...ids]);
+    }
   }
   // One word under a key is sent as the whole key, made of what was read of it: where some of
   // it was not, that would be written over without a word. The key said whole is.
@@ -9218,9 +9271,10 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
     settings: change,
     revision: kept.revision,
   });
+  const called = await costMembersOf(session, answered);
   answer(io, session, answered, () =>
     [
-      formatSettings(answered),
+      formatSettings(answered, called),
       answered.revision === kept.revision
         ? "Nothing changed: they were so already."
         : `Changed. The account's runner takes them with its next heartbeat, within half a minute, and begins again with them once no turn is under way${"driver" in change ? ": under another driver with a new conversation, and only where that product answers on its machine" : ""}.`,
@@ -12913,6 +12967,10 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return `The project holds as many goals as one may. ${lineToRun("console goals")} lists them; one done or dropped is still a goal.\n`;
     case "decision.changed_meanwhile":
       return `Nothing was answered. Read it again, then answer what it asks now: ${lineToRun("console decision <id>")}\n`;
+    case "decision.for_supervisors":
+      return error.decision === undefined
+        ? "Name nobody with --to: the console asks whoever may answer. Where nobody was named, none of them works in this project: have your manager added to it.\n"
+        : `It waits for ${deciderLogins(error.decision)}. What you know of it, say in a comment on its task. An answer one of them gave elsewhere is written down by the account that asked, with --by <member>.\n`;
     case "decision.too_many":
       return "The project holds as many decisions as one may. Ask the person in the report instead.\n";
     case "document.too_many":

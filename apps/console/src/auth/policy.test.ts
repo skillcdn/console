@@ -16,6 +16,7 @@ import {
   decisionOnPlateOf,
   decisionRaisedBy,
   decisionReachableBy,
+  decisionTheirs,
   decisionWaitsFor,
   keepsPack,
   listedInPrivateProject,
@@ -441,7 +442,18 @@ describe("the policy", () => {
     // A person's own decision only while they are a member of its project (ADR-0077).
     expect(reach.sql).toContain(`"projects"."id" = "decisions"."project_id"`);
     expect(reach.sql).toContain(`"projects"."visibility" = 'workspace'`);
-    expect(reach.params).toEqual([member.id, member.id, member.id, member.id, member.id]);
+    // One an agent account wrote their answer down to, and none they answered themselves, while
+    // they supervise that account or are named for its costs and do not report to it (ADR-0374).
+    const said = reach.sql.slice(reach.sql.indexOf(`or ("decisions"."answer_relayed"`));
+    expect(said).toContain(
+      `or ("decisions"."answer_relayed" and "decisions"."answered_by_id" = $6::uuid and exists (select 1 from "people" where "people"."id" = "decisions"."raised_by_id" and (`,
+    );
+    expect(said).toContain(`"agent_settings"."settings"->'costs' ? $8::text) and not exists (`);
+    expect(reach.params).toEqual(Array(9).fill(member.id));
+    // By this alone they do not read what followed.
+    const theirs = render(decisionTheirs(member));
+    expect(theirs.sql).not.toContain("answer_relayed");
+    expect(reach.sql.startsWith(`(${theirs.sql} or `)).toBe(true);
     // Answering from outside the project is for those addressed and those above them, never for the raiser alone.
     const answer = render(decisionAnswerableBy(member));
     expect(answer.sql).not.toContain("raised_by_id");

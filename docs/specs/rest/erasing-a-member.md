@@ -57,6 +57,7 @@ What goes is everything that says who the member was.
 - A listing of the login they carried that nobody signed in with, where it was made before they were taken out.
   One an administrator made after that is that administrator's word: it stays, and so does the `person.listed` line that says it.
 - An agent account's word of how it takes a writer ([ADR-0355](../../adr/messenger.md)), where the writer is an account at a messenger said to be theirs: the word goes with the id, who they are decides again, and that account's runner reads its words anew.
+- Their id in the settings of an agent account whose supervisors named them for its costs ([`costs`](../runner/settings.md)): the others named stay, and where there is none, its supervisors decide alone.
 - Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, what its sessions reported of their turns, its settings, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
   The environments its command is signed in at go too, and where it runs at the console, the sign-ins to its product, a linking of one under way, and what the console's runner keeps for it.
 - Of a person besides: every sign-in to a product they linked for an agent account, a linking they began, and every environment they signed an account in at ([At the console](../runner/at-the-console.md), [A desk away](../runner/a-desk-away.md)).

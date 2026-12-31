@@ -8,6 +8,7 @@ An agent account works the board as the skill says, as itself: the command is si
 - **Nobody is in chat.**
   What this skill asks a person in chat, and what a skill of the pack asks before it begins, an agent account settles from the task or asks on the board.
   A decision is addressed to whoever can decide it; where the task does not say who, to its manager, whom `console manager` names, with the administrators who stand in.
+  What costs money or cannot be undone it asks with `--cost "<what>"` and no `--to`: the console asks those who may answer that, and takes nobody else's answer.
   A review's verdict on its work reaches it from the board, as the task's move with the words said of it, and is its own only where the project's rules say so: the end of its run names who is asked for it, and where nobody is, the command that names a reviewer, whom it names from the rules, or else its manager.
   A verdict the board says is its own, on another's work, it gives, after asking a person about the task where the verdict needs their word ([a-review.md](a-review.md)).
 - **It does not wait, and does not finish around a decision or a person's word.**

@@ -9,6 +9,7 @@ What a kind turned on or a task followed tells it is a wake or a signal that wai
 An account that others report to is also told when one of them stops, is refused, fails or is not heard from, and when it runs again;
 a decision one of them raises for it wakes it as a decision does, and under that kind, `agent`, where it turned `decision` off ([ADR-0158](../../adr/agent-conduct.md)).
 One that an account under it raised and named nobody for is told it under `agent` too, where it may see the project: it is addressed to that account alone, whom nobody attends.
+And so is an answer that [another account wrote down as this one's](../rest/decisions.md#what-costs-money-or-cannot-be-undone), in a signal that waits: `@rho wrote down an answer of yours to what it asked for a cost. If you gave none, tell @rho and whoever is above you. Read it: console decision 0199...`.
 The rules ([ADR-0157](../../adr/decisions-and-notifications.md)) are applied by the worker role from where it read the feed to, as the plugins' hooks are dispatched, keeping its place a batch of events at a time, and at the event before one whose wakes could not be sent;
 an `api` role that carries the worker's work applies them itself.
 It reads no further than the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/live-pages.md)), so that an event numbered before another and committed after it wakes whom it should once it is there.
@@ -76,6 +77,7 @@ A wake of a task that carries nobody's words is one line of the console's:
 **A wake says whose word it brings, and whether they supervise the account** ([ADR-0260](../../adr/decisions-and-notifications.md)): of a task that is the account's to begin or was given to it, of a comment, of a verdict, of the words a run ended with, of a change of a task and of a decision's answer.
 Whoever supervises the account, an administrator or a member above it in the reporting line, is named and no more: `by @kim`.
 Anybody else who may work in the project writes there and gives work there too, and is named with `no supervisor of yours` after it: `#412 in ops was given to you by @bob, no supervisor of yours.`
+Of a member its supervisors named for [what it asks for a cost](../rest/decisions.md#what-costs-money-or-cannot-be-undone), the wake of their answer goes on `, but this was theirs to answer`: the answer counts, and nothing else they say is a supervisor's word.
 The console asks its policy as it writes the wake, so that the account looks nothing up: a member who supervised it when they wrote and does no longer, or who is out, is no supervisor.
 
 - A task was given by the last member to put the account at work on it, whoever made it ready or moved its day; where that was the one who wrote it, by them; and a task the account took itself is given by nobody (`is ready, and you are at work on it`), whoever gave it before and took it back.

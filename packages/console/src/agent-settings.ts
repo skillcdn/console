@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { MAX_DECIDERS } from "./limits.js";
 import { isSecretName } from "./secret-name.js";
 import { takenText } from "./text.js";
 
@@ -221,6 +222,19 @@ export const AGENT_CONVERSATIONS = ["continuous", "daily", "weekly"] as const;
  */
 export const AGENT_RUNS = ["machine", "hosted"] as const;
 export type AgentRuns = (typeof AGENT_RUNS)[number];
+/** The word of `costs` that leaves what costs money to the account itself. */
+export const COSTS_ITSELF = "itself";
+/** How many members `costs` names beside the account's supervisors: with its manager, as many as one decision is for. */
+export const MAX_COST_MEMBERS = MAX_DECIDERS - 1;
+/** Taken in any case and kept in the one the database writes an id in, which these are compared with. */
+const costMember = z.uuid().check(z.toLowerCase());
+const costs = z.union(
+  [
+    z.literal(COSTS_ITSELF),
+    z.array(costMember).check(z.minLength(1), z.maxLength(MAX_COST_MEMBERS)),
+  ],
+  `is ${COSTS_ITSELF}, or the ids of one to ${MAX_COST_MEMBERS} members`,
+);
 
 /** The words `runner.json` and the settings share, each as one key reads: for the file's own schema. */
 export const SETTING_WORDS = {
@@ -252,6 +266,8 @@ export const SETTING_WORDS = {
  *   the console may cost (ADR-0354).
  * - `cloud`: where a product works that works on its provider's machines (ADR-0381).
  * - `runs`: where the account's runner is.
+ * - `costs`: who decides what costs money, beside its supervisors, or that it does itself
+ *   (ADR-0374).
  */
 export const agentSettingsSchema = z.strictObject({
   driver: z.optional(SETTING_WORDS.driver),
@@ -264,6 +280,7 @@ export const agentSettingsSchema = z.strictObject({
   gather: z.optional(SETTING_WORDS.gather),
   cloud: z.optional(SETTING_WORDS.cloud),
   runs: z.optional(z.enum(AGENT_RUNS)),
+  costs: z.optional(costs),
 });
 export type AgentSettings = z.infer<typeof agentSettingsSchema>;
 export type AgentSettingKey = keyof AgentSettings;
@@ -275,6 +292,7 @@ export const AGENT_SETTING_KEYS = [
   "cloud",
   "wake",
   "conversation",
+  "costs",
   "gather",
   "status",
   "secrets",
@@ -297,11 +315,11 @@ export const MOVED_SETTING_KEYS = [
 /**
  * Whose word a setting is (ADR-0385). Most are the account's own to say, as its supervisors
  * may. Which secrets a session is handed is the account's alone, as its store is (ADR-0087):
- * a supervisor reads the names and changes none. What bounds cost and where the account runs
- * are its supervisors' alone (ADR-0354): the account reads them.
+ * a supervisor reads the names and changes none. What bounds cost, who decides it and where the
+ * account runs are its supervisors' alone (ADR-0354, ADR-0374): the account reads them.
  */
 export const OWN_SETTING_KEYS: readonly AgentSettingKey[] = ["secrets"];
-export const SUPERVISED_SETTING_KEYS: readonly AgentSettingKey[] = ["gather", "runs"];
+export const SUPERVISED_SETTING_KEYS: readonly AgentSettingKey[] = ["costs", "gather", "runs"];
 
 /** Whether a setting is `who`'s to change: the account itself, or a supervisor of it. */
 export function maySetSetting(who: "account" | "supervisor", key: AgentSettingKey): boolean {
@@ -352,6 +370,7 @@ const answeredSettings = z.object({
   ),
   cloud: z.optional(z.object(cloudShape)),
   runs: z.optional(z.enum(AGENT_RUNS)),
+  costs: z.optional(costs),
 });
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -476,6 +495,7 @@ export const restAgentSettingsInputSchema = z.strictObject({
     gather: z.optional(z.nullable(SETTING_WORDS.gather)),
     cloud: z.optional(z.nullable(SETTING_WORDS.cloud)),
     runs: z.optional(z.nullable(z.enum(AGENT_RUNS))),
+    costs: z.optional(z.nullable(costs)),
   }),
   revision: z.optional(count),
   notRead: z.optional(

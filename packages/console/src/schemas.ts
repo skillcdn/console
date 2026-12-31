@@ -234,6 +234,8 @@ const publicAddress = url.check(
 );
 
 const uuid = z.uuid();
+/** An id a request names, taken in any case and read in the one the database writes, which it is compared with. */
+const namedId = z.uuid().check(z.toLowerCase());
 /** An ISO 8601 instant, as the server writes it. */
 const instant = z.iso.datetime();
 /** A calendar day (`2026-10-20`): a plan is made in days, wherever the people are (ADR-0019). */
@@ -3629,6 +3631,12 @@ export const restDecisionSchema = z.object({
    * never was. An answer says it back (ADR-0055).
    */
   revision: z.optional(z.int()),
+  /**
+   * On what an agent account may not do on its own word (ADR-0374), and on no other: what it
+   * costs or what cannot be undone, in a line (`for`), and, while it waits and to whoever reads
+   * it as themselves, whether they answer it: a supervisor of the account, or whom they named.
+   */
+  cost: z.optional(z.object({ for: z.string(), mayAnswer: z.optional(z.boolean()) })),
   /** The task the decision is about, or `null`. */
   taskId: z.nullable(uuid),
   /** The task's number, when there is a task, or `null`. */
@@ -3656,12 +3664,15 @@ export const restDecisionSchema = z.object({
       at: instant,
       /**
        * The agent the answer came through, when the person's agent wrote it in their name
-       * (`console answer`, ADR-0021), or `null` when they answered themselves (ADR-0056).
+       * (`console answer`, ADR-0021), or the agent account that asked, when it wrote down an
+       * answer it was given elsewhere (ADR-0374), or `null` when they answered themselves
+       * (ADR-0056).
        */
       agent: z.nullable(z.string()),
       /**
        * To an agent account that reads the decision by itself or writes on it, and to nobody
        * else: whether whoever answered, where that is another, supervises it (ADR-0084), now.
+       * Of a `cost` too, which a member its supervisors named may have answered.
        */
       supervisor: z.optional(z.boolean()),
     }),
@@ -3836,12 +3847,19 @@ export const restDecisionInputSchema = z.object({
    * asker when left out. The command and the pages send `deciderIds`; a page of 0.7 left open in
    * a browser while its console moves to 0.8 sends this for one person.
    */
-  deciderId: z.optional(uuid),
+  deciderId: z.optional(namedId),
   /**
    * Several to answer (ADR-0057), in place of `deciderId`: each a person who may work in the
    * project, up to `MAX_DECIDERS`; any of them may answer, and the first answer ends the decision.
    */
-  deciderIds: z.optional(z.array(uuid).check(z.minLength(1), z.maxLength(MAX_DECIDERS))),
+  deciderIds: z.optional(z.array(namedId).check(z.minLength(1), z.maxLength(MAX_DECIDERS))),
+  /**
+   * What the agent account that asks may not do on its own word (ADR-0374), in a line: how much
+   * and for what, or what cannot be undone. Who answers it is the console's to hold, so that
+   * `deciderIds` may be left out, and names nobody else. Of an agent account alone: what a
+   * person's own agent costs is that person's.
+   */
+  cost: z.optional(line(MAX_OPTION_LABEL_LENGTH)),
 });
 export type RestDecisionInput = z.infer<typeof restDecisionInputSchema>;
 
@@ -3859,7 +3877,7 @@ export type RestDecisionPatch = z.infer<typeof restDecisionPatchSchema>;
  * for from now on, each once in the order named, in place of those it was for.
  */
 export const restDecisionDecidersSchema = z.object({
-  deciderIds: z.array(uuid).check(z.minLength(1), z.maxLength(MAX_DECIDERS)),
+  deciderIds: z.array(namedId).check(z.minLength(1), z.maxLength(MAX_DECIDERS)),
 });
 export type RestDecisionDeciders = z.infer<typeof restDecisionDecidersSchema>;
 
@@ -3874,6 +3892,11 @@ export const restAnswerInputSchema = z
     /** The person's own answer, when none of the options is it: one line, worded as an option is. */
     own: z.optional(line(MAX_OPTION_LABEL_LENGTH)),
     note: z.optional(paragraphs(MAX_NOTE_LENGTH)),
+    /**
+     * Whose answer it is, by id, where the agent account that asked writes down what it was told
+     * elsewhere, of a `cost` alone (ADR-0374): somebody who answers it.
+     */
+    by: z.optional(namedId),
     /**
      * The decision's `revision` as whoever answers read it, 0 where it had none: refused with
      * `decision.changed_meanwhile` where it asks something else by now. Left out, the answer is
@@ -3972,7 +3995,11 @@ export const restEventDataSchema = z.object({
    */
   verdict: z.optional(z.enum(TASK_VERDICTS)),
   question: z.optional(z.string()),
-  /** For `decision.answered`: the label of the chosen option, and its key where the raiser gave one. */
+  /**
+   * For `decision.answered`: the label of the chosen option, and its key where the raiser gave
+   * one. Where the agent account that asked wrote down an answer it was given elsewhere
+   * (ADR-0374), `login` and `personId` are whose it was.
+   */
   option: z.optional(z.string()),
   optionKey: z.optional(z.string()),
   /**
@@ -5024,7 +5051,7 @@ export const restErrorSchema = z.object({
     ),
     /** With `plugin.unavailable` and `plugin.timeout`, where the call ended because the plugin was ended: why. */
     ended: z.optional(restPluginEndSchema),
-    /** With `decision.changed_meanwhile`: the decision as it asks now. */
+    /** With `decision.changed_meanwhile`, the decision as it asks now, and with `decision.for_supervisors`, whom it waits for. */
     decision: z.optional(restDecisionSchema),
     /** With `person.last_admin`: who is named an administrator and never signed in, by handle or login, a few at most. */
     waiting: z.optional(z.array(z.string())),

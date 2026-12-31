@@ -434,7 +434,9 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: (r, of) => ({ deciderIds: [of.ada.id, r.person] }),
   },
   "POST /api/v1/projects/:key/decisions/:id/answer": {
-    body: () => ({ own: "Tomorrow." }),
+    as: "runner",
+    params: { id: "costDecision" },
+    body: (r) => ({ option: "1", by: r.admin }),
     turn: 4,
   },
   "POST /api/v1/decisions/:id/answer": { body: () => ({ own: "Tomorrow." }), turn: 4 },
@@ -452,7 +454,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     }),
   },
   "PATCH /api/v1/agents/:handle/settings": {
-    body: () => ({ settings: { conversation: "daily" } }),
+    body: (r) => ({ settings: { conversation: "daily", costs: [r.person] } }),
   },
   "PATCH /api/v1/agents/:handle": { body: () => ({ title: "Writer" }) },
   "POST /api/v1/agents/:handle/invitation": NO_BODY,

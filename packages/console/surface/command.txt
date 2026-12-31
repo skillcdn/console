@@ -166,6 +166,7 @@ console agent wake me --key
 console agent wake me --on
 console agents
 console answer <id>
+console answer <id> --by
 console answer <id> --file
 console answer <id> --note
 console answer <id> --option
@@ -174,6 +175,7 @@ console answer <id> --revision
 console ask "<question>"
 console ask "<question>" --attach
 console ask "<question>" --body
+console ask "<question>" --cost
 console ask "<question>" --file
 console ask "<question>" --option
 console ask "<question>" --run

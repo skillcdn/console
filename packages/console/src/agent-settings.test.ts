@@ -74,10 +74,25 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(cloudSessionOf("s-1")).toBe("s-1");
     expect(cloudSessionOf(undefined)).toBeUndefined();
     expect([...AGENT_SETTING_KEYS].sort()).toEqual(Object.keys(agentSettingsSchema.shape).sort());
-    // What a desk's file held before is every key but where the account runs, which no file said.
+    // What a desk's file held before is every key but where the account runs and who decides
+    // what costs money, which no file said.
     expect([...MOVED_SETTING_KEYS].sort()).toEqual(
-      AGENT_SETTING_KEYS.filter((key) => key !== "runs").sort(),
+      AGENT_SETTING_KEYS.filter((key) => key !== "runs" && key !== "costs").sort(),
     );
+  });
+
+  it("take for what costs money the account itself, or the members its supervisors name, and no other word (ADR-0374)", () => {
+    const [one, other] = [1, 2].map((end) => `00000000-0000-7000-8000-00000000000${end}`);
+    for (const costs of ["itself", [one], [one, other]]) {
+      expect(agentSettingsSchema.parse({ costs })).toEqual({ costs });
+      // Kept, and read again where it stands.
+      expect(readAgentSettings({ costs })).toEqual({ settings: { costs }, notRead: [] });
+    }
+    for (const costs of ["anyone", "", [], ["kim"], [one, "itself"], Array(10).fill(one), true]) {
+      expect(agentSettingsSchema.safeParse({ costs }).success, JSON.stringify(costs)).toBe(false);
+      // One this release does not take is left out whole: its supervisors decide, as at its default.
+      expect(readAgentSettings({ costs })).toEqual({ settings: {}, notRead: ["costs"] });
+    }
   });
 
   it.each<[name: string, settings: unknown]>([
@@ -536,7 +551,7 @@ describe("an agent account's settings (ADR-0385)", () => {
 
   it("say whose word each key is: the account's as its supervisors may, but for what is one's alone", () => {
     expect(OWN_SETTING_KEYS).toEqual(["secrets"]);
-    expect(SUPERVISED_SETTING_KEYS).toEqual(["gather", "runs"]);
+    expect(SUPERVISED_SETTING_KEYS).toEqual(["costs", "gather", "runs"]);
     expect(AGENT_SETTING_KEYS.filter((key) => maySetSetting("account", key))).toEqual([
       "driver",
       "cloud",
@@ -551,6 +566,7 @@ describe("an agent account's settings (ADR-0385)", () => {
       "cloud",
       "wake",
       "conversation",
+      "costs",
       "gather",
       "status",
     ]);
