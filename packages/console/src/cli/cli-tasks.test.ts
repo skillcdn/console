@@ -298,7 +298,7 @@ describe("the plan on the command line", () => {
     const { cli, refuses } = fakeConsole({
       "GET /api/v1/categories": pageOf(CATEGORY),
       "GET /api/v1/me": { body: ME },
-      "GET /api/v1/projects": { body: { items: [PROJECT] } },
+      "GET /api/v1/projects": pageOf(PROJECT, { ...PROJECT, key: "ops" }),
       "GET /api/v1/work": {
         body: {
           tasks: [

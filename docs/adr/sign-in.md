@@ -80,9 +80,11 @@ The console a command talks to is resolved first, and the token is the one kept 
 A checkout's `.skillcdn-console.json` binds its directory to a project and, every time, to the console that has it, and to an account only where one was asked for; it holds no secret.
 A runner hands its sessions its own console and its account's login, by two variables read in the default login's place, never a token.
 `console whoami` asks the console for that project and fails where the member is not shown it.
+Where nothing names a project, a command on the board works in the only one its member may work in, and else says which there are.
 Why: a token is one console's credential, and an address and a token read apart send it wherever a flag points; a binding is read on other machines than the one that wrote it, where the default login is another console's, and a check that repeats the key it read holds nothing.
 The console writes a wake's commands and knows no machine: typed at one whose default is another console, they went there.
-Rejected: a token in the directory's file, committed, shared and backed up; the system's keychain, absent in containers and jobs; logins keyed by address alone, two accounts at one console being two people's standing; a `whoami` that warns and exits with success, which an agent reading the exit code passes; the console's address on every line of a wake, which every agent pays for;
+Rejected: the project last worked in, or one that has the number typed, where a write would go unasked; a token in the directory's file, committed, shared and backed up; the system's keychain, absent in containers and jobs;
+logins keyed by address alone, two accounts at one console being two people's standing; a `whoami` that warns and exits with success, which an agent reading the exit code passes; the console's address on every line of a wake, which every agent pays for;
 the account written because a machine holds several logins, one person's in a file every clone reads.
 Spec: [cli/signing-in.md](../specs/cli/signing-in.md), "Signing in" and "The project".
 

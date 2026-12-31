@@ -45,13 +45,30 @@ describe("the help of the command (ADR-0167)", () => {
     );
     expect(unnamed).toEqual([]);
     // A line of it begins with a command, so that it is one to type after `console`.
-    const begun = [...overview.matchAll(/^ {2}([a-z-]+)/gm)].map(([, word = ""]) => word);
+    const begun = [...overview.matchAll(/^[ *] ([a-z-]+)/gm)].map(([, word = ""]) => word);
     expect(begun.length).toBeGreaterThan(15);
     expect(begun.filter((word) => COMMAND_HELP[word] === undefined)).toEqual([]);
     // It says how one is typed, where it is said in full and where what holds everywhere is.
     expect(overview).toContain("Type each line after console, as console take 12;");
     expect(overview).toContain("console help <command>");
     expect(overview).toContain("console help everywhere");
+  });
+
+  it("says in the overview who acts and in which project, and marks what needs one where none is named", () => {
+    // A login, an address and a key of ordinary length, within the same bound.
+    const who = "You act as someone@organization.example at https://console.organization.example.";
+    const unbound = usage("0.6.3", { who });
+    expect(bytes(unbound)).toBeLessThanOrEqual(HELP_BOUNDS.overview);
+    expect(unbound.startsWith(`console 0.6.3: your organization's board. ${who}\n`)).toBe(true);
+    expect(unbound).toContain("a line marked * needs --project <key> (console projects)");
+    expect(unbound).toMatch(/^\* take <n>/m);
+    expect(unbound).toMatch(/^ {2}work /m);
+    // Where the folder names a project every line works as it stands, and none is marked.
+    const bound = usage("0.6.3", { who, project: "website" });
+    expect(bytes(bound)).toBeLessThanOrEqual(HELP_BOUNDS.overview);
+    expect(bound).toContain("This folder works in the project website.");
+    expect(bound).toMatch(/^ {2}take <n>/m);
+    expect(bound).not.toMatch(/^\*/m);
   });
 
   it("keeps every page within its bound, a command's and a form's", () => {

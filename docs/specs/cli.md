@@ -32,9 +32,13 @@ What holds for every command is below; read it, then the page of the command at 
 The command's shape ([ADR-0167](../adr/cli.md)).
 A word in the plural lists (`tasks`, `docs`, `agents`); the same word in the singular reads one by what it is called by (`task 7`, `doc guides/onboarding`, `agent mira`, `team platform`), and with a word after it does something to one or makes one (`task new`, `doc write`, `agent tell`): a form.
 The words at the top that name no thing are those of a run, which act on the one open run (`take`, `report`, `hand-in`, `ask`, `answer`, `comment`, `file`, `finish`, `fail`, `abandon`), of signing in (`login`, `logins`, `logout`, `whoami`, `use`), of what one is told (`work`, `notify`, `manager`, `rules`) and of a machine (`serve`, `desk`, `runner`); nothing else is added there.
-`console help` prints the lines most work is done with, each to be typed after `console` as it stands, and the names of the rest, grouped by what they are for, within 2,000 bytes; `console help <command>` is a command's page: its forms a line each with every flag, what must be known before it is run, a line an option that is not plain from its name, and its limits, within 1,500 bytes;
+`console help` prints the lines most work is done with, each to be typed after `console` as it stands, and the names of the rest, grouped by what they are for, within 2,000 bytes.
+Its first line says as whom a command typed there acts and at which console, or that nobody is signed in and what signs one in; the next the project named there, or that none is and which lines, each marked `*`, need one: both from what the machine keeps, with nothing asked of the console.
+`console help <command>` is a command's page: its forms a line each with every flag, what must be known before it is run, a line an option that is not plain from its name, and its limits, within 1,500 bytes;
 a command of several forms says the first on its page and, under it, the lines of the others, each with what it is for; what an option of one means is on that form's own page, `console help <command> <form>`, which `<command> <form> --help` opens too.
-`agent` and `plugin` have too many for that and name theirs. A command that lists things (`teams`) ends with the lines about one of them (`team`). `console help everywhere` says what holds for every command.
+`agent` and `plugin` have too many for that and name theirs.
+A command that lists things (`teams`) ends with the lines about one of them (`team`).
+`console help everywhere` says what holds for every command.
 A page that is clear only with more has a bound of its own, by name (`HELP_BOUNDS.longer`).
 No page says what the console may refuse: a refusal says it when it comes, with the way on under it ([Output and exit codes](#output-and-exit-codes)).
 

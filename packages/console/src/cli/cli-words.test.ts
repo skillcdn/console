@@ -4,7 +4,17 @@ import { COMMAND_HELP, formsOf, HELP_BOUNDS, helpFor, MEANT_BY } from "./help.js
 import type { Install } from "./install.js";
 import { WAYS_ON } from "./refusals.js";
 import { ME, PROJECT, TASK } from "./testing/board.js";
-import { cliAt, fakeConsole, IN, memoryNotices, ORIGIN, pageOf, refusalOf } from "./testing/cli.js";
+import {
+  cliAt,
+  fakeConsole,
+  IN,
+  memoryNotices,
+  memoryStore,
+  ORIGIN,
+  one,
+  pageOf,
+  refusalOf,
+} from "./testing/cli.js";
 
 // The command's own words: its help, what it does not understand, and the versions it goes with.
 
@@ -32,10 +42,10 @@ describe("the console command", () => {
     // The overview is the lines of a run as they are typed, then the names of the rest
     // (ADR-0167); what holds everywhere is a page of its own. That every command is in it, and
     // its bound, are held by help.test.ts.
-    expect(whole.out()).toMatch(/\n {2}take <n> {2,}begins your run on a task/);
-    expect(whole.out()).toMatch(/\n {2}finish --summary "<text>" {2,}done: up for review/);
+    expect(whole.out()).toMatch(/\n\* take <n> {2,}begins your run on a task/);
+    expect(whole.out()).toMatch(/\n\* finish --summary "<text>" {2,}done: up for review/);
     expect(whole.out()).not.toContain("--agent");
-    expect(whole.out()).toContain("Exit codes, which console a command talks to");
+    expect(whole.out()).toContain("console help everywhere");
     expect(whole.out()).toContain("console help <command>");
     expect(new TextEncoder().encode(whole.out()).length).toBeLessThanOrEqual(HELP_BOUNDS.overview);
     // A command's page: its forms a line each, with every flag, then what to know and its
@@ -62,6 +72,14 @@ describe("the console command", () => {
     expect(noForm.err()).toBe(
       "Not a form of console task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
     );
+    // Who would act here and in which project, from what this machine keeps: asked of nobody.
+    expect(whole.out()).toContain("Not signed in. ");
+    const here = await cli("help", {
+      env: { CONSOLE_PROJECT: "web" },
+      store: memoryStore(one(ORIGIN, "cns_t_kept")).store,
+    });
+    expect(here.out()).toContain(`You act as alice at ${ORIGIN}.\n`);
+    expect(here.out()).toContain("This folder works in the project web.");
     let version = await cli("--version", { version: "0.1.1", env: {} });
     expect(version.out()).toBe("console 0.1.1 (@skillcdn/console)\n");
     // Where the documentation of that version is, beside it and not in what a script reads (ADR-0294).

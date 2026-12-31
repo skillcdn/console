@@ -65,7 +65,7 @@ Spec: [stability.md](../specs/stability.md), "How it is held".
 
 ## ADR-0167: The commands are one table, their help is in layers within bounds, and a mistake gets a sentence
 
-The commands are one table, each with a page, and `console help` names every one of them: those most work is done with as they are typed, the rest by name; a test holds both.
+The commands are one table, each with a page, and `console help` says who acts, where and in which project, then names every one of them: those most work is done with as typed, the rest by name; a test holds both.
 A word in the plural lists, the same word in the singular reads one, and a word after it is a form: what does something to a thing, or makes one, is added as a form of that thing.
 The words at the top that name no thing are a closed list, those of a run, of signing in, of what one is told and of a machine, and a new one is a decision of its own.
 The help is in layers, the map, a command's page and a form's page, each within a bound in bytes a test holds (`HELP_BOUNDS`); a page that is clear only with more has a bound of its own by name, since a page that is short and unclear is opened and then guessed at.

@@ -43,6 +43,9 @@ export interface Says {
 /** What every sending at a messenger asks the console first (ADR-0398): whether the words hold a secret. */
 export const LOOKED_THROUGH = "POST /api/v1/agents/me/words";
 
+/** What a sign-in asks last: the projects a checkout may be bound to, where there are none. */
+export const NO_PROJECTS = { "GET /api/v1/projects": { body: { items: [] } } } as const;
+
 /**
  * A console that answers from a table: one answer per route, or several in turn. A route the
  * table does not list is answered 404 and fails the test once it is over: a command that asked

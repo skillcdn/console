@@ -378,7 +378,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     usage: "whoami",
     synopsis: "Who you act as, at which console, and in which project this folder works.",
     about:
-      "Who you act as, at which console, and in which project this folder works and by whose word: --project, CONSOLE_PROJECT or .skillcdn-console.json. Changes nothing, and needs no project.",
+      "Who you act as, at which console, and in which project this folder works and by whose word: --project, CONSOLE_PROJECT or .skillcdn-console.json; or, where nothing names one, the projects there are. Changes nothing, and needs no project.",
   },
   work: {
     usage: "work [--person <member>]",
@@ -1072,7 +1072,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "--agent: what this agent is called; the product it runs in unless said.",
       "--default: makes this the console of folders bound to none.",
       "--wait: how many seconds to wait for the approval.",
-      "--token-stdin: a token made on the Agents page, typed unseen or piped in, never an argument.",
+      "--token-stdin: a token made on the Agents page, typed unseen or piped in, never an argument: for a machine with nobody to approve, a build server say. A person makes it there, and it acts as them. A job may be given it as CONSOLE_URL and CONSOLE_TOKEN instead, and is signed in by the two alone.",
     ],
   },
   logins: {
@@ -1291,6 +1291,12 @@ export function ownSkillPath(skillsDir: string, skill = "working-the-board"): st
   return `${base}${skill}${separator}SKILL.md`;
 }
 
+/** What the overview says of where it is asked (`cli.ts`): as whom a command typed there acts, and the project named there. */
+export interface StandingHere {
+  readonly who?: string | undefined;
+  readonly project?: string | undefined;
+}
+
 /**
  * The overview: the lines most work is done with, as they are typed, then the names of the rest.
  * Whoever read an overview of names alone opened a page for each of them, and a page costs more
@@ -1298,37 +1304,43 @@ export function ownSkillPath(skillsDir: string, skill = "working-the-board"): st
  * its case of the dispatch: `help.test.ts` holds every command to be named here, and
  * `cli-words.test.ts` the dispatch to the pages.
  */
-export function usage(version?: string): string {
-  return `console${version === undefined ? "" : ` ${version}`}: your organization's board. You act as whoever this command is signed in as (console whoami).
-Type each line after console, as console take 12; what a command takes besides: console help <command>. Where no project is bound to this folder, add --project <key>.
+export function usage(version?: string, here: StandingHere = {}): string {
+  const project =
+    here.project === undefined
+      ? "No project is bound to this folder: a line marked * needs --project <key> (console projects)."
+      : `This folder works in the project ${here.project}.`;
+  const lines = `console${version === undefined ? "" : ` ${version}`}: your organization's board.${here.who === undefined ? "" : ` ${here.who}`}
+Type each line after console, as console take 12; what a command takes besides: console help <command>. ${project}
 
 Your work
   work                                    what is on your plate: decisions, verdicts, open tasks
-  take <n>                                begins your run on a task; prints the task, the rules and what comes next
-  task new "<title>" --take               the same for work that has no task yet
-  report "<text>", hand-in <path|url>     how it goes, what was made
-  ask "<question>" --option "<a>" --option "<b>"    a decision for a person;  decision <id>, answer <id>
-  finish --summary "<text>"               done: up for review;  fail, abandon
+* take <n>                                begins your run on a task; prints the task, the rules and what comes next
+* task new "<title>" --take               the same for work that has no task yet
+* report "<text>", hand-in <path|url>     how it goes, what was made
+* ask "<question>" --option "<a>" --option "<b>"    a decision for a person;  decision <id>, answer <id>
+* finish --summary "<text>"               done: up for review;  fail, abandon
 The board
-  tasks [--mine|--search "<words>"]       the open tasks
-  task <n>                                one task;  task new|edit|pass|back|archive|restore|follow|mute
-  comment <n> "<text>"                    a word on a task;  file <n> <name>: a file of it, written here
-  decisions, runs, run <id>, goals, goal <id>, categories, rules
-  notifications, notify                   what the board told you, what you are told of
+* tasks [--mine|--search "<words>"]       the open tasks
+* task <n>                                one task;  task new|edit|pass|back|archive|restore|follow|mute
+* comment <n> "<text>"                    a word on a task;  file <n> <name>: a file of it, written here
+* decisions, runs, run <id>, goals, goal <id>, rules, members, member
+  notifications, notify, categories       what the board told you, what you are told of
 Skills, pages, plugins
   skills --search "<words>", skill <path>
-  docs, doc <path>, doc write <path> --title "<title>" --file <path>
+* docs, doc <path>, doc write <path> --title "<title>" --file <path>
   plugins, plugin <key>
 People and agent accounts
-  people, teams, members, manager
+  people, person <member>, teams, team <key>, manager
   agents, agent <handle>                  agent tell|wake|secret|settings|new|invite|say|messages and more
   secrets, secret <name>                  an agent account's own store
 Setting up
   login, logins, logout, whoami, projects, use <key>
-  workspace, person, team, project, member, category    for an administrator or an owner
+  workspace, project, category            for an administrator or an owner
   serve, desk, runner                     this machine's own
 
-Exit codes, which console a command talks to, and what else holds for all: console help everywhere\n`;
+Exit codes, and what else holds for all: console help everywhere\n`;
+  // Where the folder names a project, every line works as it stands.
+  return here.project === undefined ? lines : lines.replaceAll(/^\* /gm, "  ");
 }
 
 /** What holds for every command, as `console help everywhere` prints it. */

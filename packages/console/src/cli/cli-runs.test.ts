@@ -845,6 +845,37 @@ describe("the console command", () => {
     expect(many.err()).toContain("p11, p12 and 2 more (console projects). For every");
   });
 
+  it("works in the only project there is where none is named, and asks which there are nowhere else (ADR-0112)", async () => {
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/projects": pageOf(PROJECT),
+      [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: pageOf(TASK),
+      [`GET /api/v1/decisions/${DECISION.id}`]: {
+        body: {
+          project: { key: "web", name: "Web", color: null, symbol: null, glyph: null, icon: null },
+          decision: DECISION,
+          mayAnswer: true,
+        },
+      },
+      "GET /api/v1/me": { body: ME },
+      "GET /api/v1/rules": { body: RULES.workspace },
+    });
+    const listed = await cli("tasks", { env: UNBOUND });
+    expect(listed.out()).toContain("Fix the parser");
+    expect(calls.map((call) => call.key)).toEqual([
+      "GET /api/v1/projects",
+      `GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`,
+    ]);
+    // What is found by its id, or is the workspace's own where no project is named, asks nothing of them.
+    for (const args of [`decision ${DECISION.id}`, "rules"]) {
+      calls.length = 0;
+      await cli(args, { env: UNBOUND });
+      expect(
+        calls.map((call) => call.key),
+        args,
+      ).not.toContain("GET /api/v1/projects");
+    }
+  });
+
   it("lists with --mine the person's runs, whichever of their agents began them", async () => {
     const MINE = `GET ${IN}/runs?person=${PERSON.id}&limit=50&offset=0`;
     const { cli } = fakeConsole({

@@ -83,7 +83,7 @@
   a folder and a file a page at a time, a skill whole where a host shows it whole and otherwise in parts ([ADR-0118](../adr/pack.md), [ADR-0124](../adr/pack.md)).
 - **An agent is its person, and no more.**
   Its token is made by one person, scoped to that person, revocable, and expiring unless the person chose otherwise; what the person may do in a project is what the agent may do there, and what the agent does names it beside the person.
-  The command works in one project at a time: the one `--project` names, or `CONSOLE_PROJECT`, or `.skillcdn-console.json` in the working directory, which `console use` writes and a private checkout commits;
+  The command works in one project at a time: the one `--project` names, or `CONSOLE_PROJECT`, or `.skillcdn-console.json` in the working directory, which `console use` writes and a private checkout commits, or, where nothing names one, the only one its member may work in;
   and it talks to one console at a time, the one `--url`, `CONSOLE_URL` or that file names, else its runner's in a session, else the default login, with the token kept for that console alone, so that a token never travels to a console it was not made at ([ADR-0027](../adr/sign-in.md)).
   A checkout's `.skillcdn-console.json` names its project and its console's address, never a token, and `console whoami` asks the console for that project before any command on the board ([ADR-0112](../adr/sign-in.md)).
   What an agent settles alone and what waits for a person as a decision is said by the rules of the board, below.

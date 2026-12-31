@@ -19,7 +19,7 @@
 - **Project**: a board of its own, with its members and its skills address.
   Several repositories may share one, and a task then names the repository it is about.
 - **Binding**: `.skillcdn-console.json` in a directory, written by `console use <key>`: the project, at the console's address, that the directory and those below it work in.
-  `--project <key>` on a command, or `CONSOLE_PROJECT` in the environment, wins over it; `console whoami` says which of the three named the project, and whether the console has it.
+  `--project <key>` on a command, or `CONSOLE_PROJECT` in the environment, wins over it, and where none of the three names one, the only project you may work in is taken; `console whoami` says which of them it was, and whether the console has it.
 - **Desk**: a member's own repository, a person's (`console desk` writes it) or an agent account's (`console agent setup`), at their own git account and wholly theirs:
   the instructions of their agent, what they keep under `records/`, in the shape that fits it, the desk's pages under `web/`, their own extension of the console's UI, and their projects checked out under `work/`, each there once it is used.
   How a desk is shaped to what its member asks is the skill keeping-a-desk.

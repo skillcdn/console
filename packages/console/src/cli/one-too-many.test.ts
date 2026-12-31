@@ -9,6 +9,7 @@ import {
   IN,
   memoryStore,
   NO_LISTENS,
+  NO_PROJECTS,
   NO_TURNS,
   ORIGIN,
   one,
@@ -59,6 +60,7 @@ describe("a sign-in that waits for its person", () => {
     const { calls, cli } = fakeConsole({
       "POST /api/v1/connect": { status: 201, body: CONNECTION },
       [CLAIM]: [LIMITED, CONNECTED],
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: ME },
     });
     await cli(`login --url ${ORIGIN}`, { store: memory.store, hostname: "laptop", ...time.io });
@@ -74,6 +76,7 @@ describe("a sign-in that waits for its person", () => {
     const { cli } = fakeConsole({
       "POST /api/v1/connect": { status: 201, body: CONNECTION },
       [CLAIM]: CONNECTED,
+      ...NO_PROJECTS,
       "GET /api/v1/me": [LIMITED, { body: ME }],
     });
     const h = await cli(`login --url ${ORIGIN}`, {
@@ -104,6 +107,7 @@ describe("a sign-in that waits for its person", () => {
     });
     const { calls, cli } = fakeConsole({
       [CLAIM]: [LIMITED, CONNECTED],
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: ME },
     });
     const over = { store: memory.store, terminal: false, ...time.io };
@@ -302,6 +306,7 @@ describe("a sign-in in place of another", () => {
     async (answer, said) => {
       const memory = memoryStore(one(ORIGIN, "cns_t_before"));
       const { calls, cli } = fakeConsole({
+        ...NO_PROJECTS,
         "GET /api/v1/me": { body: ME },
         "DELETE /api/v1/me/token": answer,
       });

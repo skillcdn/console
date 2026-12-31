@@ -24,6 +24,7 @@ import {
   memoryDirectory,
   memoryStore,
   NO_LISTENS,
+  NO_PROJECTS,
   NO_TURNS,
   NO_WAKES,
   ORIGIN,
@@ -41,7 +42,7 @@ const SAME_YEAR = WHEN_SAID.slice(5);
 
 describe("the console command", () => {
   it("signs in: keeps the console and the token once the console knows the token", async () => {
-    const { calls, cli, refuses } = fakeConsole({ "GET /api/v1/me": { body: ME } });
+    const { calls, cli, refuses } = fakeConsole({ ...NO_PROJECTS, "GET /api/v1/me": { body: ME } });
     const memory = memoryStore();
     const h = await cli("login --url https://console.test/ --token-stdin", {
       store: memory.store,
@@ -95,6 +96,7 @@ describe("the console command", () => {
         { status: 202, body: { status: "pending", expiresAt: WHEN } },
         { body: { status: "connected", token: TOKEN, secret: "cns_t_handed" } },
       ],
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: ME },
     });
     const memory = memoryStore();
@@ -116,6 +118,7 @@ describe("the console command", () => {
       "POST /api/v1/connect/claim": {
         body: { status: "connected", token: TOKEN, secret: "cns_t_handed" },
       },
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: ME },
     }).cli(`login --url ${ORIGIN}`, {
       store: memoryStore().store,
@@ -159,6 +162,7 @@ describe("the console command", () => {
       "POST /api/v1/connect/claim": {
         body: { status: "connected", token: TOKEN, secret: "cns_t_handed" },
       },
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: ME },
       // The token of the login before is given back.
       "DELETE /api/v1/me/token": { status: 204 },
@@ -242,6 +246,7 @@ describe("the console command", () => {
       const { calls, cli } = fakeConsole({
         "POST /api/v1/connect": { status: 201, body: CONNECTION },
         "POST /api/v1/connect/claim": CONNECTED,
+        ...NO_PROJECTS,
         "GET /api/v1/me": { body: ME },
       });
       const memory = memoryStore();
@@ -433,6 +438,7 @@ describe("the console command", () => {
       // A person who then runs it at the terminal is shown the same code, and waits for it.
       const again = fakeConsole({
         "POST /api/v1/connect/claim": [WAITS, CONNECTED],
+        ...NO_PROJECTS,
         "GET /api/v1/me": { body: ME },
       });
       const a = await again.cli(`login --url ${ORIGIN} --default`, {
@@ -468,6 +474,7 @@ describe("the console command", () => {
       const { calls, cli } = fakeConsole({
         "POST /api/v1/connect": { status: 201, body: CONNECTION },
         "POST /api/v1/connect/claim": [...Array.from({ length: 120 }, () => WAITS), CONNECTED],
+        ...NO_PROJECTS,
         "GET /api/v1/me": { body: ME },
       });
       const memory = memoryStore();
@@ -526,7 +533,7 @@ describe("the console command", () => {
       expect(only.kept()).toBeUndefined();
       // A token given by hand at a console ends the connection that waited there.
       const byHand = memoryStore({ default: undefined, logins: [], pending: [PENDING] });
-      await fakeConsole({ "GET /api/v1/me": { body: ME } }).cli(
+      await fakeConsole({ ...NO_PROJECTS, "GET /api/v1/me": { body: ME } }).cli(
         `login --url ${ORIGIN} --token-stdin`,
         { store: byHand.store, readStdin: async () => "cns_t_new\n", ...time },
       );
@@ -536,6 +543,7 @@ describe("the console command", () => {
     it("logout forgets the connection that waits at a console nobody is signed in to, and what is kept anew carries none whose code ran out", async () => {
       const there = { ...PENDING, url: OTHER, page: `${OTHER}/connect/ABCD-EFGH` };
       const { calls, cli, refuses } = fakeConsole({
+        ...NO_PROJECTS,
         "GET /api/v1/me": {
           body: { ...ME, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
         },
@@ -617,6 +625,7 @@ describe("the console command", () => {
         "POST /api/v1/connect/claim": {
           body: { status: "connected", token: TOKEN, secret: "t".repeat(1025) },
         },
+        ...NO_PROJECTS,
         "GET /api/v1/me": { body: ME },
         "DELETE /api/v1/me/token": { status: 204 },
       });
@@ -667,6 +676,7 @@ describe("the console command", () => {
         { status: 202, body: { status: "pending", expiresAt: WHEN } },
         { body: { status: "signed_in", session, secret: "cns_a_handed" } },
       ],
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: itself },
     });
     const memory = memoryStore();
@@ -703,6 +713,7 @@ describe("the console command", () => {
       "POST /api/v1/connect/claim": {
         body: { status: "signed_in", session, secret: "cns_a_handed" },
       },
+      ...NO_PROJECTS,
       "GET /api/v1/me": { body: itself },
     });
     const under = memoryStore();
@@ -718,7 +729,7 @@ describe("the console command", () => {
       "Signed in to Acme at https://console.test as @mira (mira@acme.example, member), the account itself, the default console here: what this command does, mira@acme.example does, and no agent is named beside it. The session is kept while it is used; its secret is kept on this machine by the command, and never shown.\n" +
         "Only a project's checkout is bound to it: console use <key> (console projects lists them).\n",
     );
-    const byHand = await fakeConsole({ "GET /api/v1/me": { body: ME } }).cli(
+    const byHand = await fakeConsole({ ...NO_PROJECTS, "GET /api/v1/me": { body: ME } }).cli(
       `login --url ${ORIGIN} --token-stdin`,
       { store: memoryStore().store, readStdin: async () => "cns_t_new\n", terminal: false },
     );
@@ -740,7 +751,7 @@ describe("the console command", () => {
       "Bearer cns_a_handed",
     );
     expect(who.out()).toContain(
-      "@mira (mira@acme.example, member) at Acme, https://console.test; no project named here; signed in as the account itself",
+      "@mira (mira@acme.example, member) at Acme, https://console.test; in no project yet; signed in as the account itself",
     );
     // Its desk names no project, and the help sends an agent here for where the skill is.
     expect(who.out()).toContain(
@@ -1049,7 +1060,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
   });
 
   it("says at a sign-in which console stays the default here, and names this one on the lines to be run next", async () => {
-    const signIn = { "GET /api/v1/me": { body: ME } };
+    const signIn = { ...NO_PROJECTS, "GET /api/v1/me": { body: ME } };
     const { fetch } = twoConsoles(signIn);
     const typed = { readStdin: async () => "cns_t_new\n" };
     const second = await cliAt(fetch, `login --url ${OTHER} --token-stdin`, {
@@ -1414,20 +1425,50 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       });
     });
 
-    it("is asked for by nobody where none is named", async () => {
-      // No project named: nothing is asked of the console about one, and the command ends well.
-      const none = fakeConsole(table);
-      const unnamed = await none.cli("whoami", { env: pair });
-      expect(unnamed.out()).toBe(
-        `alice (member) at Acme, ${ORIGIN}; no project named here\n${LINES}`,
+    it("is, where none is named, one of those whoami names, or the only one there is (ADR-0112)", async () => {
+      const said = async (projects: Answer) => {
+        const { cli } = fakeConsole({ ...table, "GET /api/v1/projects": projects });
+        const words = await cli("whoami", { env: pair });
+        const json = await cli("whoami --json", { env: pair });
+        const { project, projectName, projectSource } = JSON.parse(json.out());
+        return { words: words.out(), json: { project, projectName, projectSource } };
+      };
+      const none = { project: null, projectName: null, projectSource: null };
+      const several = await said(pageOf(PROJECT, { ...PROJECT, key: "ops" }));
+      expect(several.words).toBe(
+        `alice (member) at Acme, ${ORIGIN}; no project named here: --project <key>, of web, ops\n${LINES}`,
       );
-      expect(none.calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
-      const unnamedJson = await none.cli("whoami --json", { env: pair });
-      expect(JSON.parse(unnamedJson.out())).toMatchObject({
-        project: null,
-        projectName: null,
-        projectSource: null,
+      expect(several.json).toEqual(none);
+      const only = await said(pageOf(PROJECT));
+      expect(only.words).toBe(
+        `alice (member) at Acme, ${ORIGIN}; project web (The web app), the only one you may work in\n${LINES}`,
+      );
+      expect(only.json).toEqual({
+        project: "web",
+        projectName: "The web app",
+        projectSource: { kind: "only" },
       });
+      const no = await said(pageOf());
+      expect(no.words).toContain("; in no project yet\n");
+      expect(no.json).toEqual(none);
+      // A console that does not say which there are leaves the rest of the answer as it is.
+      const unsaid = await said(refusalOf(503, "http.unavailable", "Not now."));
+      expect(unsaid.words).toContain("; no project named here\n");
+      expect(unsaid.json).toEqual(none);
+    });
+
+    it("is named by a sign-in as what a checkout is bound to, where there are some", async () => {
+      const { cli } = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "GET /api/v1/projects": pageOf(PROJECT, { ...PROJECT, key: "ops" }),
+      });
+      const h = await cli(`login --url ${ORIGIN} --token-stdin`, {
+        store: memoryStore().store,
+        readStdin: async () => "cns_t_new\n",
+      });
+      expect(h.out()).toContain(
+        "Only a project's checkout is bound to it: console use <key>, of web, ops.\n",
+      );
     });
 
     it("is said not to be there or not shown, and whoami ends as refused, or in the console's words where it refuses otherwise", async () => {
@@ -1540,10 +1581,10 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       store: memoryStore().store,
       readStdin: async () => "cns_t_x\n",
     });
-    const local = await fakeConsole({ "GET http://localhost:3000/api/v1/me": { body: ME } }).cli(
-      "whoami",
-      { store: memoryStore(one("http://localhost:3000", "cns_t_local")).store },
-    );
+    const local = await fakeConsole({
+      "GET http://localhost:3000/api/v1/me": { body: ME },
+      "GET http://localhost:3000/api/v1/projects": { body: { items: [] } },
+    }).cli("whoami", { store: memoryStore(one("http://localhost:3000", "cns_t_local")).store });
     expect(local.out()).toContain("alice (member) at Acme, http://localhost:3000");
   });
 

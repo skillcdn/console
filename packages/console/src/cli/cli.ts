@@ -194,6 +194,7 @@ import {
   type RestPluginEnableInput,
   type RestPluginGrantInput,
   type RestPluginInvocation,
+  type RestProject,
   type RestRules,
   type RestRun,
   type RestRunBrief,
@@ -382,6 +383,7 @@ import {
   meantAfter,
   nearestCommands,
   ownSkillPath,
+  type StandingHere,
   usage,
 } from "./help.js";
 import { describeInstall, type Install, installStepFor, updateCommandFor } from "./install.js";
@@ -841,12 +843,17 @@ interface Session {
   /** What the command keeps, as it was read for this command. */
   readonly credentials: Credentials | undefined;
   readonly json: boolean;
-  /** The project the command works in: named by `--project`, the environment, or the working directory. */
+  /**
+   * The project the command works in: named by `--project`, the environment, or the working
+   * directory; where none is, the only one the member may work in (ADR-0112).
+   */
   project(): Promise<ProjectClient>;
-  /** The key of that project, or nothing when none is named. */
+  /** The key of that project, or nothing where none is named and there is not one alone. */
   projectKey(): Promise<string | undefined>;
   /** The key with what named it, for `whoami` to say (ADR-0112); nothing when none is named. */
   projectNamed(): { readonly key: string; readonly source: ProjectSource } | undefined;
+  /** The projects the member may work in, asked once and only where none is named; nothing where the console does not say. */
+  projectsHere(): Promise<readonly RestProject[] | undefined>;
 }
 
 /**
@@ -951,29 +958,40 @@ const inNoProject = async (client: ConsoleClient): Promise<string> =>
     ? `No projects you may work in. Make one: ${lineToRun('console project new <key> "<name>"')}`
     : "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it.";
 
+/** The keys of the projects there are to name, as many as are quickly read, with the line that lists the rest. */
+function keysOf(projects: readonly RestProject[]): string {
+  const more = projects.length - PROJECTS_NAMED_AT_MOST;
+  return `${projects
+    .slice(0, PROJECTS_NAMED_AT_MOST)
+    .map((one) => one.key)
+    .join(", ")}${more > 0 ? ` and ${more} more (${lineToRun("console projects")})` : ""}`;
+}
+
 /**
  * What a command in a project says where none was named: the projects there are to name, since
  * a list asked for next is one more request, and the line that names one for every command here;
  * or that there is none to name. Where the console does not say them, the line that asks it.
  */
-async function noProject(client: ConsoleClient): Promise<string> {
-  // Whatever kept the console from saying them, the command's own refusal is what is told.
-  const projects = await client.projects().catch(() => undefined);
-  if (projects?.items.length === 0) {
+async function noProject(
+  client: ConsoleClient,
+  projects: readonly RestProject[] | undefined,
+): Promise<string> {
+  if (projects?.length === 0) {
     const none = await inNoProject(client).catch(() => undefined);
     if (none !== undefined) {
       return none;
     }
   }
-  const keys = projects?.items.map((one) => one.key) ?? [];
-  const named = keys.slice(0, PROJECTS_NAMED_AT_MOST).join(", ");
-  const more = keys.length - PROJECTS_NAMED_AT_MOST;
   const list =
-    keys.length === 0
+    projects === undefined || projects.length === 0
       ? `<key>, one that ${lineToRun("console projects")} lists.`
-      : `<key>: ${named}${more > 0 ? ` and ${more} more (${lineToRun("console projects")})` : ""}.`;
+      : `<key>: ${keysOf(projects)}.`;
   return `Say which project, --project ${list} For every command in this folder: ${lineToRun("console use <key>")}.`;
 }
+
+/** The one project there is, where there is one alone: what a command that names none works in (ADR-0112). */
+const onlyOf = (projects: readonly RestProject[] | undefined): RestProject | undefined =>
+  projects?.length === 1 ? projects[0] : undefined;
 
 /** What the command keeps, or nothing; a file that cannot be read stops the command, and is never written over. */
 async function loadCredentials(io: CliIo): Promise<Credentials | undefined> {
@@ -1106,7 +1124,16 @@ async function open(io: CliIo, values: Values): Promise<Session> {
       ? undefined
       : { key: directory.project, source: { kind: "directory", directory: directory.directory } };
   };
-  const projectKey = async () => projectNamed()?.key;
+  let listing: Promise<readonly RestProject[] | undefined> | undefined;
+  // Whatever kept the console from saying them, what is told is that no project was named.
+  const projectsHere = () => {
+    listing ??= client.projects().then(
+      ({ items }) => items,
+      () => undefined,
+    );
+    return listing;
+  };
+  const projectKey = async () => projectNamed()?.key ?? onlyOf(await projectsHere())?.key;
   return {
     client,
     url,
@@ -1117,10 +1144,16 @@ async function open(io: CliIo, values: Values): Promise<Session> {
     json: on(values, "json"),
     projectKey,
     projectNamed,
+    projectsHere,
     async project() {
       const named = projectNamed();
       if (named === undefined) {
-        throw failed(await noProject(client));
+        const projects = await projectsHere();
+        const only = onlyOf(projects);
+        if (only === undefined) {
+          throw failed(await noProject(client, projects));
+        }
+        return client.project(only.key);
       }
       // A key typed on the command is in front of whoever typed it; one the directory or the
       // environment named is not, and is said with the refusal.
@@ -1756,7 +1789,7 @@ async function taskPage(session: Session, number: number): Promise<string | unde
  * decision's own (ADR-0068), which whoever it reaches may open, in that project or not.
  */
 async function decisionPage(session: Session, id: string, atItsAddress = false): Promise<string> {
-  const key = atItsAddress ? undefined : await session.projectKey();
+  const key = atItsAddress ? undefined : session.projectNamed()?.key;
   return `${session.url}${key === undefined ? myDecisionHref(id) : decisionHref(key, id)}`;
 }
 
@@ -1791,8 +1824,8 @@ async function keep(
   asDefault: boolean,
   /** Whether what is kept is the command's own session, signed in as the account itself (ADR-0084). */
   self = false,
-  /** Where the words go: nowhere, for a command that says its own. */
-  say: (text: string) => void = io.stdout,
+  /** Whether it says so: not for a command that says its own. */
+  says = true,
 ): Promise<number> {
   // A connection answers its token once: one request too many just then must not lose it.
   const me = await clientOf(patiently(io), url, token).me();
@@ -1867,7 +1900,16 @@ async function keep(
   // Last, what holds where, never a next step: the line once said to bind this directory
   // next, and a folder that is no checkout of a project's repository, a desk or a home
   // directory, was bound to a project because it said so.
-  const binding = `${elsewhere}Only a project's checkout is bound to it: ${lineToRun("console use <key>")} (${lineToRun("console projects")} lists them).`;
+  // The keys are said, since whoever binds a checkout next would ask for them first.
+  const projects = !says
+    ? []
+    : await clientOf(io, url, token)
+        .projects()
+        .then(
+          ({ items }) => items,
+          () => [],
+        );
+  const binding = `${elsewhere}Only a project's checkout is bound to it: ${lineToRun("console use <key>")}${projects.length === 0 ? ` (${lineToRun("console projects")} lists them)` : `, of ${keysOf(projects)}`}.`;
   // Where it is kept: the file, for a person at a terminal. Where no terminal shows the words,
   // an agent reads them, and the path of the one file it must never open is not handed to it.
   const where =
@@ -1879,7 +1921,10 @@ async function keep(
       : stored.kept.length === 0
         ? ""
         : `It is in your secret store too, as ${keptConsoleName(url)}${stored.renewed.length === 0 ? "" : ", in the place of the older sign-in there"}: your runner asks that console with it, and your command finds it wherever you work next.\n`;
-  say(
+  if (!says) {
+    return EXIT.ok;
+  }
+  io.stdout(
     self
       ? `Signed in to ${me.workspace.name} at ${url} as ${whoOf(person)}, the account itself${standing}: what this command does, ${person.login} does, and no agent is named beside it. The session is kept while it is used; its secret is kept ${where}.\n${inStore}${binding}\n`
       : `${agent === undefined ? "Signed in" : `Connected as "${agent}"`} to ${me.workspace.name} at ${url} as ${whoOf(person)}${standing}. The token is kept ${where}.\n${inStore}${binding}\n`,
@@ -2361,9 +2406,18 @@ const whoami: Command = async (args, io) => {
     }
   }
   const missing = named !== undefined && projectName === undefined;
+  // Where nothing names one, the projects there are to name, which would be asked for next.
+  const projects = named === undefined ? await session.projectsHere() : undefined;
+  const only = onlyOf(projects);
   const projectWords =
     named === undefined
-      ? "; no project named here"
+      ? only !== undefined
+        ? `; project ${only.key} (${only.name}), the only one you may work in`
+        : projects === undefined
+          ? "; no project named here"
+          : projects.length === 0
+            ? "; in no project yet"
+            : `; no project named here: --project <key>, of ${keysOf(projects)}`
       : projectName === undefined
         ? `; project ${named.key}, named by ${sourceWords(named.source)}, which this console does not have or does not show you`
         : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (${lineForAnother(`console project restore ${named.key}`)})` : ""}`;
@@ -2382,10 +2436,10 @@ const whoami: Command = async (args, io) => {
     io,
     session,
     joined("console whoami", me, {
-      project: key ?? null,
-      projectName: projectName ?? null,
+      project: key ?? only?.key ?? null,
+      projectName: projectName ?? only?.name ?? null,
       projectArchived,
-      projectSource: named?.source ?? null,
+      projectSource: named?.source ?? (only === undefined ? null : { kind: "only" }),
       command: own("console whoami, its command", {
         version: io.version ?? null,
         install: io.install ?? null,
@@ -3251,7 +3305,7 @@ async function readSkills(
 async function packNamed(
   session: Session,
 ): Promise<{ readonly reader: PackReader; readonly owner: PackOwner }> {
-  return (await session.projectKey()) === undefined
+  return session.projectNamed() === undefined
     ? { reader: session.client.organizationPack(), owner: "organization" }
     : { reader: await session.project(), owner: "project" };
 }
@@ -3632,7 +3686,7 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
   const body = await noteWords(io, words);
   const on_ = path === undefined ? undefined : notePathOf(path);
   const session = await open(io, values);
-  const project = await session.projectKey();
+  const project = session.projectNamed()?.key;
   const left = await session.client.leavePackNote({
     ...(on_ === undefined ? {} : { path: on_ }),
     body,
@@ -3785,7 +3839,7 @@ async function runAtThePlugin(
     throw severalRuns(runsOn(items, ref));
   }
   if (only === undefined) {
-    const there = (await session.projectKey()) === board.key ? "" : ` --project ${board.key}`;
+    const there = session.projectNamed()?.key === board.key ? "" : ` --project ${board.key}`;
     throw failed(
       `run.none: no run begun through this sign-in is open on ${taskGiven(ref)} of ${board.key}, the board project of the plugin ${key}, whose runs alone its commands are on. ${items.length === 0 ? "" : `Yours there are open on ${items.map((run) => `#${run.taskNumber}`).join(", ")}. `}Say it without --task, or take that task first: ${lineToRun(`console take ${ref}${there}`)}`,
     );
@@ -4607,9 +4661,10 @@ const rules: Command = async (args, io) => {
   }
   const { values } = parse(args, {}, false);
   const session = await open(io, values);
-  const key = await session.projectKey();
   const [found, me] = await Promise.all([
-    key === undefined ? session.client.rules() : (await session.project()).rules(),
+    session.projectNamed() === undefined
+      ? session.client.rules()
+      : (await session.project()).rules(),
     session.client.me(),
   ]);
   const read =
@@ -6111,7 +6166,7 @@ async function reachDecision(
   /** Whether it was reached at its own address, outside the project the command works in. */
   readonly atItsAddress: boolean;
 }> {
-  if ((await session.projectKey()) !== undefined) {
+  if (session.projectNamed() !== undefined) {
     const project = await session.project();
     try {
       return { decision: await project.decision(id), waiter: project, atItsAddress: false };
@@ -6148,7 +6203,7 @@ async function reachDecision(
  * looked up, and the console answers for that project as before.
  */
 async function projectOfDecision(session: Session, id: string): Promise<ProjectClient> {
-  if ((await session.projectKey()) !== undefined) {
+  if (session.projectNamed() !== undefined) {
     return session.project();
   }
   try {
@@ -6167,7 +6222,7 @@ async function answerReached(
   id: string,
   input: RestAnswerInput,
 ): Promise<{ readonly decision: RestDecision; readonly atItsAddress: boolean }> {
-  if ((await session.projectKey()) !== undefined) {
+  if (session.projectNamed() !== undefined) {
     try {
       return {
         decision: await (await session.project()).answerDecision(id, input),
@@ -11866,7 +11921,7 @@ async function signInAsAccount(
       `The page said that this command is ${me.person?.login ?? "nobody"}, who is not @${handle}. ${over}, and nothing was set up. Sign out of the console in that browser, sign in as ${login}, and run the line again.`,
     );
   }
-  await keep(io, url, secret, undefined, true, true, () => undefined);
+  await keep(io, url, secret, undefined, true, true, false);
   io.stdout(
     `Signed in as @${handle}: what this command does from now on, the account does. The session is kept while it is used.\n`,
   );
@@ -13934,14 +13989,38 @@ function notCommand(
 }
 
 /**
+ * What the overview says of the folder it is asked in: as whom a command typed here acts and at
+ * which console, or what is missing for that, and the project named here. It is read from what
+ * the command keeps and what the folder says; the console is asked nothing.
+ */
+async function standingHere(io: CliIo): Promise<StandingHere> {
+  const directory = boundTo(await io.directory.load().catch(() => undefined));
+  const credentials = await io.store.load().catch(() => undefined);
+  const found = resolveLogin({
+    envUrl: readsAsOrigin(io.env.CONSOLE_URL),
+    envToken: io.env.CONSOLE_TOKEN,
+    directoryUrl: directory?.url,
+    directoryAccount: directory?.account,
+    ...handedDefault(io.env),
+    credentials,
+  });
+  return {
+    who: found.ok
+      ? `You act as ${found.account ?? "whoever its sign-in is of"} at ${found.url}.`
+      : wordsOf(found),
+    project: io.env.CONSOLE_PROJECT ?? directory?.project,
+  };
+}
+
+/**
  * The help the words ask for (ADR-0167): the table of the commands for none, else the page of
  * a command, or of one of its forms. Flags among the words are left unread.
  */
-function help(io: CliIo, words: readonly string[]): number {
+async function help(io: CliIo, words: readonly string[]): Promise<number> {
   const named = words.filter((word) => !word.startsWith("-"));
   // Help asked of help is the table too.
   if (named.length === 0 || (named.length === 1 && named[0] === "help")) {
-    io.stdout(usage(io.version));
+    io.stdout(usage(io.version, await standingHere(io)));
     return EXIT.ok;
   }
   const found = helpFor(named, io.skillsDir);
@@ -14517,7 +14596,7 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
       return EXIT.ok;
     }
     if (name === undefined || name === "help" || name === "--help" || name === "-h") {
-      return help(io, rest);
+      return await help(io, rest);
     }
     if (rest.includes("--help") || rest.includes("-h")) {
       // The page of the form that was being typed, where it has one.
@@ -14525,7 +14604,7 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
         name,
         rest.filter((word) => word !== "--help" && word !== "-h"),
       );
-      return help(io, form === undefined ? [name] : [name, form]);
+      return await help(io, form === undefined ? [name] : [name, form]);
     }
     const command = held(COMMANDS, name);
     if (command === undefined) {

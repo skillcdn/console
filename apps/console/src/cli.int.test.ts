@@ -358,9 +358,9 @@ describe("the command line", () => {
   });
 
   it("works in the project the directory names, lists the projects, and refuses one it may not see", async () => {
-    const none = await console_(["tasks"], aliceToken, { project: undefined });
-    expect(none.code).toBe(EXIT.failed);
-    expect(none.err).toContain("console use <key>");
+    // Named by nothing, it is the only one she may work in.
+    const only = await console_(["tasks", "--state", "idea"], aliceToken, { project: undefined });
+    expect(only.code, only.err).toBe(EXIT.ok);
     const directory = memoryDirectory();
     const used = await console_(["use", "web"], aliceToken, { project: undefined, directory });
     expect(used.code, used.err).toBe(EXIT.ok);
@@ -381,6 +381,13 @@ describe("the command line", () => {
     expect(hidden.err).toContain("project.not_found");
     expect(hidden.err).toContain("console projects");
     expect((await console_(["projects"])).out).not.toContain("secret");
+    // Whoever may work in several says which, of those named.
+    await h.project(alice, { key: "field", name: "The field" });
+    const several = await console_(["tasks"], aliceToken, { project: undefined });
+    expect(several.code).toBe(EXIT.failed);
+    expect(several.err).toMatch(
+      /^Say which project, --project <key>: (?:field, web|web, field)\. For every command in this folder: console use <key>\.\n$/,
+    );
     // whoami asks the console for the project (ADR-0112): one that is not Alice's to see is not
     // found, with who she is and where still said, and the place the key came from.
     const elsewhere = await console_(["whoami"], aliceToken, { project: "secret" });
@@ -405,7 +412,9 @@ describe("the command line", () => {
     expect(bound.out).toContain("; project web (The web app), named by .skillcdn-console.json\n");
     const unbound = await console_(["whoami"], aliceToken, { project: undefined });
     expect(unbound.code, unbound.err).toBe(EXIT.ok);
-    expect(unbound.out).toContain("; no project named here\n");
+    expect(unbound.out).toMatch(
+      /; no project named here: --project <key>, of (?:field, web|web, field)\n/,
+    );
     const who = await console_(["whoami"]);
     expect(who.out).toBe(
       `Alice (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> prints the task, the rules and a run's commands. Work with no task: console task new "<title>" --take. For what a take leaves unsaid: the skill working-the-board, in the skills folder of the package @skillcdn/console, which this build has none of beside it.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from ${CONSOLE_AT_LEAST} on.\n`,

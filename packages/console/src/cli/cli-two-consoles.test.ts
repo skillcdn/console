@@ -145,7 +145,11 @@ describe("a command at a console that is not the default, where two accounts are
           "GET /api/v1/me": { body: { ...ME, person: { ...PERSON, role: "admin" } } },
         },
       ],
-      ["console use <key>", "tasks", { "GET /api/v1/projects": pageOf(PROJECT) }],
+      [
+        "console use <key>",
+        "tasks",
+        { "GET /api/v1/projects": pageOf(PROJECT, { ...PROJECT, key: "ops" }) },
+      ],
       // An account to be made, whose login the workspace does not say.
       [
         `console agent new nova --title Marketing ${HERE} --login <login>`,
