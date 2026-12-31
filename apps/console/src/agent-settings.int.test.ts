@@ -6,6 +6,7 @@ import {
   restAgentSchema,
   restAgentSettingsSchema,
   restEventsSchema,
+  restPeopleSchema,
   restRunnerHeartbeatSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
@@ -29,7 +30,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   admins: ["alice", "dana"],
   listed: ["alice", "bob", "dana", "acme-pax"],
 });
-const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+const { get, send, readAs, sendAs, commandOf, idOf } = apiOf(h);
 
 let alice: string;
 let bob: string;
@@ -89,7 +90,14 @@ beforeAll(async () => {
 
 describe("an agent account's settings are the console's (ADR-0385)", () => {
   it("are every default until somebody says one, with nothing counted", async () => {
-    const none = { settings: {}, revision: 0, moved: true, updatedAt: null, notRead: [] };
+    const none = {
+      settings: {},
+      costMembers: [],
+      revision: 0,
+      moved: true,
+      updatedAt: null,
+      notRead: [],
+    };
     expect(await kept(bearer(command))).toEqual(none);
     expect(await kept(alice, "mira")).toEqual(none);
     expect((await heartbeat()).settingsRevision).toBe(0);
@@ -116,7 +124,14 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
         settings: { driver: "codex", gather: { outsiders: { day: 10000 } } },
       });
       expect(answer.status).toBe(200);
-      const none = { settings: {}, revision: 0, moved: true, updatedAt: null, notRead: [] };
+      const none = {
+        settings: {},
+        costMembers: [],
+        revision: 0,
+        moved: true,
+        updatedAt: null,
+        notRead: [],
+      };
       expect(restAgentSettingsSchema.parse(await answer.json())).toEqual(none);
       expect(await kept(alice, made.handle)).toEqual(none);
     }
@@ -323,6 +338,75 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
     }
     await changed(bearer(command), "me", { cloud: null });
     await changed(fromPages(alice), "mira", { gather: null });
+  });
+
+  it("say who each member is whom costs names, to whoever reads them and sees that member by no other rule (ADR-0418)", async () => {
+    const people = async (as: As) => (await readAs(restPeopleSchema, as, REST_ROUTES.people)).items;
+    const patch = async (path: string, body: unknown) =>
+      expect((await send(alice, "PATCH", path, body)).status).toBe(200);
+    const person = (id: string, body: unknown) => patch(`${REST_ROUTES.people}/${id}`, body);
+    const [bobId, danaId, miraId, otisId] = await Promise.all([
+      idOf(bob),
+      idOf(dana),
+      idOf(mira),
+      idOf(otis),
+    ]);
+    await patch(REST_ROUTES.workspace, { peopleVisibility: "shared_projects" });
+    await changed(fromPages(alice), "mira", { costs: [bobId, otisId] });
+    // Mira shares no project with either, and no list of hers has them.
+    expect((await people(mira)).map((one) => one.id)).not.toContain(bobId);
+    const named = async (as: As) =>
+      (await kept(as, "mira")).costMembers.map(({ login, answers }) => [login, answers]);
+    for (const as of [mira, bearer(command), alice, dana]) {
+      expect(await named(as)).toEqual([
+        ["bob", true],
+        ["acme-otis", true],
+      ]);
+    }
+    // As a member found by their login is answered, and no more of them.
+    expect((await kept(mira, "mira")).costMembers[1]).toEqual({
+      id: otisId,
+      login: "acme-otis",
+      name: "Otis",
+      avatar: null,
+      kind: "agent",
+      handle: "otis",
+      avatarParts: expect.anything(),
+      answers: true,
+    });
+    // One who reports to her by now, and one who left, are named still, and answer nothing.
+    await person(otisId, { managerId: miraId });
+    await person(bobId, { status: "deactivated" });
+    expect(await named(mira)).toEqual([
+      ["bob", false],
+      ["acme-otis", false],
+    ]);
+    await person(bobId, { status: "active" });
+    bob = await h.signIn("bob");
+    // Any single one is taken off, and a change is answered with who is left.
+    const left = await changed(fromPages(alice), "mira", { costs: [bobId] });
+    expect(left.costMembers.map((one) => one.login)).toEqual(["bob"]);
+
+    // A manager who sees not everybody names whom they see: an id of anybody else is answered
+    // as an id of nobody's is, and tells nothing of whose it is.
+    await person(otisId, { managerId: bobId });
+    const refusals = await Promise.all(
+      [miraId, randomUUID()].map(async (id) => {
+        const refused = await change(fromPages(bob), "otis", { settings: { costs: [id] } });
+        return [refused.status, await refused.json()];
+      }),
+    );
+    expect(refusals[0]).toEqual(refusals[1]);
+    expect(refusals[0]?.[0]).toBe(400);
+    // One an administrator named there stays, while the manager says who is named beside them.
+    await changed(fromPages(alice), "otis", { costs: [miraId] });
+    const beside = await changed(fromPages(bob), "otis", { costs: [miraId, danaId] });
+    expect(beside.costMembers.map((one) => one.login)).toEqual(["carol", "dana"]);
+
+    await changed(fromPages(alice), "otis", { costs: null });
+    await changed(fromPages(alice), "mira", { costs: null });
+    await person(otisId, { managerId: await idOf(alice) });
+    await patch(REST_ROUTES.workspace, { peopleVisibility: "everyone" });
   });
 
   it("tells whoever has the account's page open of a change, and of none that changes nothing", async () => {

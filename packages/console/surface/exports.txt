@@ -554,6 +554,7 @@ entry ./api
 ./api restConnectInputSchema
 ./api restConnectRequestSchema
 ./api restConnectionSchema
+./api restCostMemberSchema
 ./api restDecisionBriefSchema
 ./api restDecisionDecidersSchema
 ./api restDecisionFileSchema
@@ -969,6 +970,7 @@ entry ./api
 ./api type RestConnectInput
 ./api type RestConnectRequest
 ./api type RestConnection
+./api type RestCostMember
 ./api type RestDecision
 ./api type RestDecisionBrief
 ./api type RestDecisionDeciders

@@ -15,9 +15,11 @@ import {
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { personVisibleTo } from "../auth/policy.js";
 import type { Database } from "../db/client.js";
 import {
   changeSettings,
+  namedForCostsOf,
   SettingsChangedError,
   type SettingsRecord,
   SettingsTooLargeError,
@@ -26,14 +28,15 @@ import {
 } from "../db/queries/agent-settings.js";
 import type { Actor } from "../db/queries/events.js";
 import { roleOf } from "../db/queries/hosting.js";
-import { findPerson } from "../db/queries/people.js";
-import { thoseBelow } from "../db/queries/who-answers.js";
+import { nameableForCosts } from "../db/queries/who-answers.js";
+import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Clock } from "../ports/clock.js";
 import { createAgentGuards, noHosting } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin } from "./auth.js";
 import { type Problem, problemOf } from "./problem.js";
 import type { AppEnv } from "./request-context.js";
+import { restPersonFound } from "./rest-shapes.js";
 
 export interface AgentSettingsRestDependencies {
   readonly database: Database;
@@ -44,9 +47,20 @@ export interface AgentSettingsRestDependencies {
 /** The most a request's body is: the settings are bounded far under it. */
 const MAX_BODY_BYTES = 64 * 1024;
 
-/** An account's settings as the API answers them. */
-export const restSettings = (kept: SettingsRecord): RestAgentSettings => ({
+/** An account's settings as the API answers them, with who the members are that they name. */
+const restSettings = async (
+  database: Database,
+  account: string,
+  kept: SettingsRecord,
+): Promise<RestAgentSettings> => ({
   settings: kept.settings,
+  costMembers: (
+    await namedForCostsOf(
+      database,
+      account,
+      Array.isArray(kept.settings.costs) ? kept.settings.costs : [],
+    )
+  ).map(({ person, answers }) => ({ ...restPersonFound(person), answers })),
   revision: kept.revision,
   moved: kept.moved,
   updatedAt: kept.updatedAt === null ? null : kept.updatedAt.toISOString(),
@@ -100,7 +114,9 @@ export function registerAgentSettingsRest(
     const found = await reading(c);
     return found instanceof Response
       ? found
-      : c.json(restSettings(await settingsOf(database, found.agent.id)));
+      : c.json(
+          await restSettings(database, found.agent.id, await settingsOf(database, found.agent.id)),
+        );
   });
 
   // Changed by the account itself, on a session of its own, and by a supervisor of it, on a
@@ -148,24 +164,24 @@ export function registerAgentSettingsRest(
             403,
           );
     }
-    // Members who are in, and never the account itself nor whoever reports to it, whom it tells
-    // what to do: it decides nothing of its own that way. One named before of whom that is not so
-    // any more is no reason to refuse who is named beside them, and counts for nothing.
+    // Members who are in and whom whoever names them sees, since the answer says who each is, and
+    // never the account itself nor whoever reports to it, whom it tells what to do: it decides
+    // nothing of its own that way. One named before of whom that is not so any more is no reason
+    // to refuse who is named beside them, and counts for nothing.
     const { costs } = parsed.data.settings;
     if (Array.isArray(costs)) {
       const before = (await settingsOf(database, found.agent.id)).settings.costs;
       const added = costs.filter((id) => before?.includes(id) !== true);
-      const [members, below] = await Promise.all([
-        Promise.all(added.map((id) => findPerson(database, found.agent.workspaceId, id))),
-        thoseBelow(database, found.agent.id, added),
-      ]);
-      if (
-        below.length > 0 ||
-        members.some((one) => one?.status !== "active" || one.id === found.agent.id)
-      ) {
+      const { person } = found.caller;
+      const visible = personVisibleTo(
+        person,
+        await readWorkspaceSettings(database, person.workspaceId),
+      );
+      const may = await nameableForCosts(database, found.agent, added, visible);
+      if (added.some((id) => !may.has(id))) {
         return invalid(
           c,
-          "costs: names members of the workspace who are in, other than the account and whoever reports to it",
+          "costs: names members of the workspace who are in and whom you see, other than the account and whoever reports to it",
         );
       }
     }
@@ -187,7 +203,7 @@ export function registerAgentSettingsRest(
         notRead: parsed.data.notRead,
         now: clock.now(),
       });
-      return c.json(restSettings(kept));
+      return c.json(await restSettings(database, found.agent.id, kept));
     } catch (error) {
       return refused(c, error);
     }
@@ -216,7 +232,7 @@ export function registerAgentSettingsRest(
         file: parsed.data.settings,
         now: clock.now(),
       });
-      return c.json(restSettings(kept));
+      return c.json(await restSettings(database, caller.person.id, kept));
     } catch (error) {
       return refused(c, error);
     }

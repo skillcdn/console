@@ -1,5 +1,5 @@
 import { MAX_DECIDERS } from "@skillcdn/console/api";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   answersCostsOf,
@@ -13,6 +13,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { decisions, people, projects, workspaces } from "../schema.js";
 import { tellPeople } from "./changes.js";
 import { recordOwnEvents } from "./events.js";
+import type { PersonRecord } from "./people.js";
 
 // Whom a question that waits is addressed to, once who may answer it moves (ADR-0374). What an
 // agent account may not do on its own word is answered by its supervisors and whom they named,
@@ -308,19 +309,38 @@ export async function whereAnswerersMove<T>(
   });
 }
 
-/** Those of some members who report to an agent account, directly or below: nobody it can tell what to answer is named for its costs. */
-export async function thoseBelow(
+/**
+ * Those of some members whom a supervisor of an agent account may name for its costs: who is in
+ * and whom they see (`visible`, on a `people` row), and neither the account itself nor whoever
+ * reports to it, directly or below, whom it can tell what to answer.
+ */
+export async function nameableForCosts(
   database: Database,
-  account: string,
+  account: Pick<PersonRecord, "id" | "workspaceId">,
   members: readonly string[],
-): Promise<readonly string[]> {
+  visible: SQL,
+): Promise<ReadonlySet<string>> {
   if (members.length === 0) {
-    return [];
+    return new Set();
   }
-  const rows = await drizzleOf(database)
-    .select({ id: deciders.id })
-    .from(people)
-    .innerJoin(deciders, reportsTo(deciders.id))
-    .where(and(eq(people.id, account), inArray(deciders.id, [...members])));
-  return rows.map((row) => row.id);
+  const [seen, below] = await Promise.all([
+    drizzleOf(database)
+      .select({ id: people.id })
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, account.workspaceId),
+          inArray(people.id, [...members]),
+          eq(people.status, "active"),
+          visible,
+        ),
+      ),
+    drizzleOf(database)
+      .select({ id: deciders.id })
+      .from(people)
+      .innerJoin(deciders, reportsTo(deciders.id))
+      .where(and(eq(people.id, account.id), inArray(deciders.id, [...members]))),
+  ]);
+  const not = new Set([account.id, ...below.map((row) => row.id)]);
+  return new Set(seen.map((row) => row.id).filter((id) => !not.has(id)));
 }

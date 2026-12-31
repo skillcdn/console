@@ -2238,6 +2238,7 @@ describe("an agent account's settings (ADR-0385)", () => {
     moved: true,
     updatedAt: WHEN,
     notRead: [],
+    costMembers: [],
   };
 
   it("reads its own, a line a word under the path that changes it, and a supervisor's by the handle", async () => {

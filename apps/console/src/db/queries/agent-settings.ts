@@ -8,13 +8,15 @@ import {
   type RestAgentSettingsMovedInput,
   readAgentSettings,
 } from "@skillcdn/console/api";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { answersCostsOf } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { agentSettings } from "../schema.js";
+import { agentSettings, people } from "../schema.js";
 import { noteMoved } from "./agent-moves.js";
 import { type Actor, recordEvent } from "./events.js";
-import { notErased, type PersonRecord } from "./people.js";
+import { notErased, type PersonRecord, personColumns, toPerson } from "./people.js";
 import { whereAnswerersMove } from "./who-answers.js";
 
 // An agent account's settings (ADR-0385, docs/specs/runner/settings.md): what the account is on
@@ -95,6 +97,41 @@ export async function settingsOfAccounts(
     .from(agentSettings)
     .where(inArray(agentSettings.personId, [...personIds]));
   return new Map(rows.map((row) => [row.personId, toRecord(row).settings]));
+}
+
+/** Whoever the settings of an account name: `people` again, under another name. */
+const named = alias(people, "named");
+
+/** A member named for an account's costs, and whether their answer counts now. */
+export interface NamedForCosts {
+  readonly person: PersonRecord;
+  readonly answers: boolean;
+}
+
+/**
+ * Who the members are that an account's settings name for its costs, in the order named, whoever
+ * asks: nobody who may answer for it is hidden from whoever reads its settings (ADR-0418).
+ */
+export async function namedForCostsOf(
+  database: Database,
+  account: string,
+  members: readonly string[],
+): Promise<readonly NamedForCosts[]> {
+  if (members.length === 0) {
+    return [];
+  }
+  const rows = await drizzleOf(database)
+    .select({
+      person: personColumns(named),
+      answers: sql<boolean>`coalesce(${answersCostsOf(named)}, false)`,
+    })
+    .from(people)
+    .innerJoin(named, eq(named.workspaceId, people.workspaceId))
+    .where(and(eq(people.id, account), inArray(named.id, [...members])));
+  return members.flatMap((id) => {
+    const row = rows.find((one) => one.person.id === id);
+    return row === undefined ? [] : [{ person: toPerson(row.person), answers: row.answers }];
+  });
 }
 
 /** How many times an account's settings were said anew: nought where it has none. */

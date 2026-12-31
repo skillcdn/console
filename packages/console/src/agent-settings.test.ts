@@ -262,7 +262,14 @@ describe("an agent account's settings (ADR-0385)", () => {
     // One that reads whole names nothing, and a console that says nothing of it said none.
     expect(
       restAgentSettingsSchema.parse({ settings: FULL, revision: 1, moved: true, updatedAt: null }),
-    ).toEqual({ settings: FULL, revision: 1, moved: true, updatedAt: null, notRead: [] });
+    ).toEqual({
+      settings: FULL,
+      costMembers: [],
+      revision: 1,
+      moved: true,
+      updatedAt: null,
+      notRead: [],
+    });
     // Of what is shown too, whatever type a later release gave a word there: a word costs itself.
     const working = { text: "Working" };
     for (const [status, read, notRead] of [

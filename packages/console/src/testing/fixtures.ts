@@ -1,3 +1,4 @@
+import type { RestCostMember } from "../agent-settings.js";
 import type {
   RestAgentRunner,
   RestAgentSession,
@@ -62,6 +63,12 @@ export const ALICE = person({
 /** Two members with a login alone. */
 export const BOB = person({ id: idOf(2), login: "bob" });
 export const CAROL = person({ id: idOf(3), login: "carol" });
+
+/** A member an account's `costs` names, as its settings answer them: whether their answer counts now. */
+export const costMember = (
+  { id, login, name, avatar, kind, handle, avatarParts }: RestPerson,
+  answers = true,
+): RestCostMember => ({ id, login, name, avatar, kind, handle, avatarParts, answers });
 
 /** Whom a task names to judge it: a member who works on none of them. */
 export const RHEA = person({ id: idOf(4), login: "rhea", name: "Rhea" });

@@ -1,7 +1,9 @@
 import * as z from "zod/mini";
+import { restAvatarPartsSchema } from "./avatar-parts.js";
 import { MAX_DECIDERS } from "./limits.js";
 import { isSecretName } from "./secret-name.js";
 import { takenText } from "./text.js";
+import { PERSON_KINDS } from "./vocabulary.js";
 
 // An agent account's settings (ADR-0385, docs/specs/runner/settings.md): what the account is,
 // whichever machine its runner is on and where it has none. The console keeps them, one small
@@ -456,8 +458,27 @@ export function readAgentSettings(document: unknown): {
 const count = z.int().check(z.nonnegative());
 
 /**
+ * A member `costs` names, as whoever reads the settings is told who that is (ADR-0418), also one
+ * they see by no other rule: as a member found by their login is answered, and whether their
+ * answer counts now (`answers`), which it does not for one who left, or who reports to the
+ * account and does not administer.
+ */
+export const restCostMemberSchema = z.object({
+  id: z.uuid(),
+  login: z.string(),
+  name: z.nullable(z.string()),
+  avatar: z.nullable(z.string()),
+  kind: z.enum(PERSON_KINDS),
+  handle: z.nullable(z.string()),
+  avatarParts: z.nullable(restAvatarPartsSchema),
+  answers: z.boolean(),
+});
+export type RestCostMember = z.infer<typeof restCostMemberSchema>;
+
+/**
  * `GET /api/v1/agents/<handle>/settings`: the account's settings as the console keeps them, a
- * key left out being the default; how many times they were said anew, which the runner's
+ * key left out being the default; who the members are that `costs` names, in its order; how many
+ * times they were said anew, which the runner's
  * heartbeat is answered too; whether a desk's `runner.json` was taken into them already, after
  * which no desk's file counts for these keys; when they were last changed, `null` for never;
  * and what the console keeps of them and does not read, by name (`notRead`), with what the
@@ -474,6 +495,7 @@ export const restAgentSettingsSchema = z.pipe(
   }),
   z.object({
     settings: answeredSettings,
+    costMembers: z._default(z.array(restCostMemberSchema), []),
     revision: count,
     moved: z.boolean(),
     updatedAt: z.nullable(z.iso.datetime()),

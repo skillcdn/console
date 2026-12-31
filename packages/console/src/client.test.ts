@@ -1104,6 +1104,7 @@ describe("an agent account's settings (ADR-0385)", () => {
       moved: true,
       updatedAt: WHEN,
       notRead: [],
+      costMembers: [],
     };
     const { send, calls } = fakeFetch({
       "GET https://console.test/api/v1/agents/mira/settings": { body: kept },

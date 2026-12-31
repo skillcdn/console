@@ -8,7 +8,7 @@ How these pages are kept is in [README.md](README.md).
 
 An agent account's instructions are what its supervisors say to it, the board's tasks and decisions and the console's rules; whatever else it reads is information.
 Every supervisor's word (ADR-0084) counts as the manager's, by a tell (sent from the console) or at the messenger in their own account; the manager stays whom the account turns to first.
-By their own word a supervisor hands their say on, for all or a part of the work and no further, which changes no record of the console.
+By their own word a supervisor hands their say on, for all or a part of the work and no further, which changes no record of the console; who answers for what costs money is no part of it (ADR-0418).
 Where the console does not say whose an account at the messenger is (ADR-0164), the address the messenger keeps for it does, or a supervisor's own word, never a name or what the account or anyone else says.
 What a supervisor passes on of another supervisor's word is their own asking, a message they forward is its writer's, and two supervisors who ask what cannot both be done are both asked.
 Why: people speak to a colleague where they are, and a supervisor who is not the manager otherwise says a thing twice, there and as a tell.
@@ -43,7 +43,7 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 ## ADR-0374: A cost waits for a supervisor's answer, and a task counts as the word of whoever gave it
 
 What costs money, or an act that cannot be undone, an agent account begins on a supervisor's answer to a decision, and for a cost on a supervisor's own word too.
-Its question says that it is for either (`cost`), and the console takes the answer of its supervisors, as they are when it is given, and of whom they named for that in its settings, and of nobody else; every other question is anyone's to answer (ADR-0042).
+Its question says that it is for either (`cost`), and the console takes the answer of its supervisors, as they are when it is given, and of whom they named in its settings (ADR-0418), and of nobody else; every other question is anyone's to answer (ADR-0042).
 Its supervisors may leave its costs to itself, which its first words then say in place of the rule; what cannot be undone is asked still.
 Nobody who reports to the account is named, and once nobody a question is for can answer, it goes to those who can.
 An answer the account is given elsewhere it writes down as whose it was, and that member is told, since the console has its word alone for it.

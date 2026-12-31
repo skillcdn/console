@@ -30,6 +30,7 @@ const fileOf = (json: Record<string, unknown>) => {
 function consoleOf(first: Partial<RestAgentSettings> = {}) {
   let kept: RestAgentSettings = {
     settings: {},
+    costMembers: [],
     revision: 0,
     moved: false,
     updatedAt: null,
