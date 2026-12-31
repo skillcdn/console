@@ -193,7 +193,7 @@ export const MAX_AGENT_WRITERS = 200;
 export const MAX_SAID_BEFORE = 10;
 /**
  * How many who wrote to an agent account from outside its runner keeps by name, the latest
- * (ADR-0354): what the page of what the console keeps says too, of an account that runs there.
+ * (ADR-0354).
  */
 export const MAX_OUTSIDERS_KEPT = 150;
 /**

@@ -99,15 +99,49 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(kept.removal.erased.name).toContain(people.erase);
   });
 
-  it("says who may have a removal begin at once: an administrator, and among several workspaces one who runs them all", () => {
+  it("says in one sentence, true of one workspace and of several, who may have a removal begin at once", () => {
+    for (const [pack, sentence] of [
+      [ENGLISH, "Only an administrator who runs the whole console can begin at once."],
+      [KOREAN, "바로 지우는 것은 이 콘솔 전체를 운영하는 관리자만 할 수 있습니다."],
+    ] as const) {
+      for (const page of [<WhatIsKept key="one" />, <WhatIsKept key="several" operated />]) {
+        expect(count(textOf(drawnIn(pack, page)), sentence)).toBe(1);
+      }
+    }
+  });
+
+  it("leads whoever is no member from the glance to what is theirs", () => {
     for (const pack of PACKS) {
-      const { atOnce } = pack.messages.kept.removal.erased;
-      const alone = textOf(drawnIn(pack, <WhatIsKept />));
-      expect(alone).toContain(atOnce.alone);
-      expect(alone).not.toContain(atOnce.operated);
-      const several = textOf(drawnIn(pack, <WhatIsKept operated />));
-      expect(several).toContain(atOnce.operated);
-      expect(several).not.toContain(atOnce.alone);
+      const { glance, person, outside } = pack.messages.kept;
+      const html = drawnIn(pack, <WhatIsKept />);
+      const top = html.slice(0, html.indexOf(`<h2 class="sc-section-title">${person.title}</h2>`));
+      expect(top).toContain(`<a href="#kept-outside">${glance.removal.outside}</a>`);
+      const group = html.slice(html.indexOf('id="kept-outside"'));
+      expect(group.indexOf(outside.title)).toBeLessThan(group.indexOf("</h2>"));
+    }
+  });
+
+  it("calls a member of the workspace 구성원, and 멤버 one of a project alone", () => {
+    const said = sayingsOf(KOREAN).map(([, one]) => one);
+    expect(said.filter((one) => one.includes("구성원")).length).toBeGreaterThan(5);
+    expect(said.filter((one) => one.includes("멤버"))).toEqual(["프로젝트의 멤버"]);
+  });
+
+  it("says of each row, for whoever has the page read out, what its last column holds", () => {
+    for (const pack of PACKS) {
+      const { lasts, readBy } = pack.messages.kept;
+      const { person, agent } = rowsOf(pack);
+      const html = drawnIn(pack, <WhatIsKept />);
+      // The heads stand in no row, and are not read out; a row's own words are.
+      expect(html).toMatch(/class="sc-kept-row sc-kept-heads sc-eyebrow" aria-hidden="true"/);
+      for (const [label, rows] of [
+        [lasts, person],
+        [readBy, agent],
+      ] as const) {
+        expect(count(html, `<span class="sc-kept-label sc-eyebrow">${label}</span>`)).toBe(
+          rows?.length,
+        );
+      }
     }
   });
 

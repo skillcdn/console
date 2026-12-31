@@ -340,7 +340,7 @@ export const en = {
     "person.last_admin": "The workspace needs at least one administrator.",
     "person.still_in": "They are still in. Deactivate them first, then erase.",
     "person.erase_now_forbidden":
-      "Only an administrator who also runs the whole console can erase at once. Erase them with the wait instead.",
+      "Only an administrator who runs the whole console can erase at once. Erase them with the wait instead.",
     "outsider.is_member": "That account is a member's. Erase the member instead.",
     "outsider.is_place": "That ID is a conversation's. Give the account ID of whoever wrote.",
     "person.manager_required":
@@ -1298,7 +1298,7 @@ export const en = {
       },
       readers: {
         name: "Who reads it",
-        says: "What you write: members who see the project. An agent's transcript: its supervisors. Administrators read both.",
+        says: "What you write: members who see the project. An agent's transcript, and what you send it: its supervisors. Administrators read both.",
       },
       leaves: {
         name: "What goes elsewhere",
@@ -1307,12 +1307,14 @@ export const en = {
       time: {
         name: "For how long",
         says: ({ notificationDays }: KeptFigures) =>
-          `What you write stays. Notifications go after ${notificationDays} days, and past sign-ins after a time whoever runs this console sets.`,
+          `What you write stays, but for what you send an agent account, which goes with it. Notifications go after ${notificationDays} days, and past sign-ins after a time whoever runs this console sets.`,
       },
       removal: {
         name: "Having it removed",
         says: ({ erasureDays }: KeptFigures) =>
           `Ask an administrator. It is done ${erasureDays} days after they set it; what you wrote stays, under “Removed member”.`,
+        /** For whoever is no member, whose own is another matter: the link to their group. */
+        outside: "Not a member? See below.",
       },
       /** What the installation adds of its own, where it says any. */
       contact: "Contact",
@@ -1370,7 +1372,7 @@ export const en = {
               "secrets you offer it, with your note",
             ],
             beside: "Until that account is erased",
-            note: "A secret's value goes to that account alone, and leaves the offer once it is taken, declined or out of time.",
+            note: "Its supervisors read it too. A secret's value goes to that account alone, and leaves the offer once it is taken, declined or out of time.",
           },
           {
             name: "Settings and notifications",
@@ -1404,14 +1406,9 @@ export const en = {
           },
           {
             name: "Your agents",
-            things: [
-              "Name here",
-              "last use",
-              "version of its command",
-              "network address and place it was connected from",
-              "who approved it and for how long",
-            ],
+            things: ["Name here", "last use", "version of its command", "until when it is good"],
             beside: `Until you take it away; an expired one ${endedTokenDays} days more`,
+            note: "The network address a connection was asked from goes once it is connected.",
           },
           {
             name: "What you connect",
@@ -1509,7 +1506,7 @@ export const en = {
               "What it was told, said and did",
               "each session's start, end, model and machine",
               "reminders it set itself",
-              "what an administrator took out, when and why",
+              "what an administrator took out, who, when and why",
             ],
             beside: `The account and supervisors ${supervisorDays} days back, administrators ${administratorDays}`,
             note: "What is older nobody reads through the console; it stays until whoever runs it removes it. What it was sent, the account reads at any age.",
@@ -1559,7 +1556,8 @@ export const en = {
         {
           name: "Supervisors of an agent account",
           things: [
-            "Its transcript and settings",
+            "What it was sent",
+            "its transcript and settings",
             "name, login and picture of whoever is named to decide on its costs",
           ],
           note: "The account reads that name too. Both see it even where they do not see the member otherwise.",
@@ -1602,12 +1600,7 @@ export const en = {
       erased: {
         name: "Then erased",
         says: ({ erasureDays }: KeptFigures) =>
-          `${erasureDays} days after an administrator sets it. Until then it can be canceled.`,
-        /** Who may have it begin without the wait: an administrator, and in a workspace among several one who also runs the whole console. */
-        atOnce: {
-          alone: "An administrator can also begin at once.",
-          operated: "Only an administrator who also runs the whole console can begin at once.",
-        },
+          `${erasureDays} days after an administrator sets it. Until then it can be canceled. Only an administrator who runs the whole console can begin at once.`,
       },
       lists: {
         goes: {
@@ -1664,7 +1657,7 @@ export const en = {
               "whether you are a colleague, a guest or of another organization",
               "names of files",
               "your name there, where a message at Discord mentions you",
-              "your login at another console, where the agent account knows you from it",
+              "your login at another console the agent account knows you from (it may be an e-mail address)",
             ],
             note: "Your e-mail address and profile picture at the messenger do not come with a message.",
           },
@@ -3479,10 +3472,16 @@ export const en = {
       },
       stays: {
         name: "What stays",
-        things: ["Tasks, comments, decisions, documents and files"],
+        things: [
+          "Tasks, comments, decisions, documents and files",
+          "Their name where somebody else wrote it",
+        ],
         note: "under “Removed member”",
       },
-      again: "Signing in again with the same account makes a new member.",
+      after: {
+        ofPerson: "Signing in again with the same account makes a new member.",
+        ofAgent: "Its handle cannot be used again.",
+      },
     },
     removed: "Removed member",
     /** In place of the name of the agent an erased member acted through, after "as" and "through". */

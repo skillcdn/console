@@ -256,7 +256,8 @@ export function ErasingAsked(props: {
 }) {
   const { common, people } = useWords();
   const { goes, stays, ...ask } = people.eraseAsk;
-  const what = [...goes.things, props.person.kind === "agent" ? goes.ofAgent : goes.ofPerson];
+  const kind = props.person.kind === "agent" ? "ofAgent" : "ofPerson";
+  const what = [...goes.things, goes[kind]];
   return (
     <form
       className="sc-person-row-form"
@@ -269,7 +270,7 @@ export function ErasingAsked(props: {
       <h3 className="sc-subtitle">{ask.title(personName(props.person))}</h3>
       <p className="sc-note">{ask.when(ERASURE_WAIT_DAYS)}</p>
       <Fates lists={{ goes: { name: goes.name, things: what }, stays }} />
-      <p className="sc-note">{ask.again}</p>
+      <p className="sc-note">{ask.after[kind]}</p>
       <div className="sc-form-actions">
         <Button type="submit" variant="danger" size="sm" disabled={props.busy}>
           {people.erase}

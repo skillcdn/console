@@ -183,7 +183,10 @@ describe("configuring, as the person", () => {
     // At once is no less for good: the flag that says so is asked for with it.
     await refuses("person erase bob --now", "console person erase <member> --for-good");
     // Before it is asked for, the command says who may have it at once.
-    await refuses("person erase bob", "for an administrator who also operates the console");
+    const whose =
+      "where the console holds several workspaces, for an administrator who operates it too";
+    await refuses("person erase bob", `at once with --now (${whose})`);
+    expect((await cli("person erase --help")).out()).toContain(`--now: begins at once; ${whose}.`);
     expect((await cli("people")).out()).toContain("deactivated, to be erased on 2031-07-03");
     const kept = await cli("person erase bob --call-off");
     expect(calls.filter((call) => call.key === callOff)).toHaveLength(1);
@@ -204,12 +207,12 @@ describe("configuring, as the person", () => {
       [`POST /api/v1/people/${BOB.id}/erase`]: refusalOf(
         403,
         "person.erase_now_forbidden",
-        "Only an administrator of this workspace who also operates the whole console has a member erased at once",
+        "Only an administrator who runs the whole console has a member erased at once, signed in themselves",
       ),
     });
     const refused = await cli("person erase bob --for-good --now", { exit: EXIT.failed });
     expect(refused.err()).toContain("person.erase_now_forbidden");
-    expect(refused.err()).toContain("operates the whole console");
+    expect(refused.err()).toContain("who runs the whole console");
     expect(refused.err()).toContain(
       "With the seven days: console person erase <member> --for-good\n",
     );

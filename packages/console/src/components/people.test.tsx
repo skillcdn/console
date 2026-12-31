@@ -462,9 +462,16 @@ describe("people", () => {
       expect(asked).toContain(`Done in ${ERASURE_WAIT_DAYS} days.`);
       expect(asked).toMatch(/What goes.*Name, login.*Sign-ins they linked.*What stays.*Tasks/s);
       expect(asked).not.toContain("transcript");
+      // What stays of them that no removal takes: their name in what somebody else wrote.
+      expect(asked).toMatch(/What stays.*Their name where somebody else wrote it/s);
+      // A person may be back, as somebody new; of an agent account it is the handle that is spent.
+      expect(asked).toContain("Signing in again with the same account makes a new member.");
+      expect(asked).not.toContain("handle");
       const ofAnAccount = textOf(draw({ person: agentAccount() }, KOREAN));
       expect(ofAnAccount).toMatch(/지워지는 것.*시크릿.*대화 기록.*남는 것.*쓴 작업/s);
       expect(ofAnAccount).not.toContain("연결해 둔 로그인");
+      expect(ofAnAccount).toContain("이 핸들은 다시 쓸 수 없습니다.");
+      expect(ofAnAccount).not.toContain("새 구성원");
     });
 
     it("names the organization that says who is in, and when it was last read", () => {

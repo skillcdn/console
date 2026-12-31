@@ -52,9 +52,14 @@
   display: inline;
 }
 
-/* Where the columns have heads, a row says no name of its own for them. */
+/* Where the columns have heads, a row says no name of its own for them to the eye: whoever has
+   the page read out hears it, as the heads stand in no row. */
 .sc-kept-label {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 /* What goes, what stays, what is out of reach: cards of one height, side by side where they have
@@ -107,6 +112,10 @@
   }
 
   .sc-kept-label {
-    display: inline;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    white-space: normal;
   }
 }

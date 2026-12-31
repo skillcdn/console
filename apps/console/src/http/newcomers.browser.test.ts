@@ -119,6 +119,37 @@ describe("what someone new meets", () => {
     await member.context().close();
   });
 
+  it("opens what the console keeps at the group its address names, and reads a row's last column out by its name", async () => {
+    const page = await newPage();
+    const group = page.locator("#kept-removal");
+    /** How far under the window's upper edge the group begins. */
+    const top = async () => (await group.boundingBox())?.y;
+    // The page is drawn after its document is read, when the browser looked for the group already.
+    await page.goto(`${console_.origin}/kept#kept-removal`);
+    await group.waitFor();
+    await expect.poll(top).toBeLessThan(200);
+    expect(await top()).toBeGreaterThanOrEqual(0);
+    await page.context().close();
+
+    // From the glance, whoever is no member goes on to what is theirs.
+    const wide = await newPage({ viewport: { width: 1280, height: 800 } });
+    await wide.goto(`${console_.origin}/kept`);
+    await wide.getByRole("link", { name: "Not a member? See below." }).click();
+    await wide.waitForURL((url) => url.hash === "#kept-outside");
+    await expect
+      .poll(async () => (await wide.locator("#kept-outside").boundingBox())?.y)
+      .toBeLessThan(200);
+    // Under the heads of its columns a row shows no name for the last one, and says it to whoever
+    // has the page read out: the heads stand in no row, and are read by nobody.
+    const row = wide.locator("#kept-person .sc-kept-row").filter({ hasText: "Your sign-ins" });
+    const label = row.locator(".sc-kept-label");
+    expect((await label.boundingBox())?.width).toBeLessThan(2);
+    expect(await wide.locator("#kept-person").ariaSnapshot()).toMatch(
+      /term: Your sign-ins[\s\S]*?definition: For how long Set by whoever runs this console/i,
+    );
+    await wide.context().close();
+  });
+
   it("leads whoever was put in a project from the bell's row to the project", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     expect(

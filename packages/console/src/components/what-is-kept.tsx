@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { useWords } from "../i18n/index.js";
 import { KEPT_FIGURES, type KeptFate, type KeptRow } from "../what-is-kept.js";
 import { outsideHref } from "../workspace-lines.js";
@@ -31,8 +31,21 @@ export interface WhatIsKeptProps {
 /** The groups that are led to from the top of the page, each by the name in its address. */
 type Group = "person" | "agent" | "readers" | "removal" | "outside" | "operated";
 
-/** The address of a group within the page, which a link from elsewhere may name too. */
+/** The address of a group within the page, which a link from elsewhere may name too (`useGroupNamed`). */
 const idOf = (group: Group): string => `kept-${group}`;
+
+/**
+ * Goes to the group the page's address names as it opens: the browser looked for it before the
+ * page was drawn, and found nothing to go to.
+ */
+function useGroupNamed(): void {
+  useEffect(() => {
+    const named = window.location.hash.slice(1);
+    if (named !== "") {
+      document.getElementById(named)?.scrollIntoView();
+    }
+  }, []);
+}
 
 /** A group of the page, in a pane of its own. */
 function Pane(props: {
@@ -144,6 +157,7 @@ export function Fates(props: {
 
 export function WhatIsKept(props: WhatIsKeptProps) {
   const words = useWords().kept;
+  useGroupNamed();
   const contact = props.contact ?? null;
   const policy = outsideHref(props.policyLink);
   const several = props.operated === true;
@@ -181,7 +195,15 @@ export function WhatIsKept(props: WhatIsKeptProps) {
             glance.readers,
             glance.leaves,
             { name: glance.time.name, says: glance.time.says(KEPT_FIGURES) },
-            { name: glance.removal.name, says: glance.removal.says(KEPT_FIGURES) },
+            {
+              name: glance.removal.name,
+              says: (
+                <>
+                  {glance.removal.says(KEPT_FIGURES)}{" "}
+                  <a href={`#${idOf("outside")}`}>{glance.removal.outside}</a>
+                </>
+              ),
+            },
             ...(contact === null ? [] : [{ name: glance.contact, says: contact }]),
             ...(policy === undefined
               ? []
@@ -212,10 +234,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
           lines={[
             removal.ask,
             removal.leaving,
-            {
-              name: removal.erased.name,
-              says: `${removal.erased.says(KEPT_FIGURES)} ${several ? removal.erased.atOnce.operated : removal.erased.atOnce.alone}`,
-            },
+            { name: removal.erased.name, says: removal.erased.says(KEPT_FIGURES) },
           ]}
         />
         <Fates lists={removal.lists} />
