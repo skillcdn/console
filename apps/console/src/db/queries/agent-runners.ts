@@ -2,10 +2,8 @@ import {
   type AgentState,
   type AgentStateReason,
   ERASED_AGENT,
-  HOSTED_MACHINE,
   MAX_RUNNER_USAGE_WINDOWS,
   type RestRunnerHeartbeatInput,
-  SIGN_IN_TOLD_DAYS,
   type SignalKind,
   type SignalSender,
   type SignalSource,
@@ -125,6 +123,7 @@ export interface RunnerRecord {
         since: string;
         why?: string;
         reason?: string;
+        places?: { name: string; state: string; reason?: string }[];
         gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
         outside?: {
           day: string;
@@ -447,31 +446,6 @@ async function toldOf(
  * With a change of state it is that moment. Under a state that stays it is what the runner says
  * (`reasonAt`), never before the state began nor after now.
  */
-const DAY_MS = 86_400_000;
-
-/**
- * Whether whom an agent account reports to is told now that its product's sign-in ends
- * (ADR-0261): the end is ahead and within the days the package names, they were not told of
- * this end, one less than a day from it being the same, and were told of none within a day,
- * which bounds a runner that changes its word.
- */
-export function signInToTell(
-  endsAt: string,
-  told: { readonly end: string; readonly at: string } | null,
-  now: Date,
-): boolean {
-  const end = Date.parse(endsAt);
-  const left = end - now.getTime();
-  if (!(left > 0 && left <= SIGN_IN_TOLD_DAYS * DAY_MS)) {
-    return false;
-  }
-  return (
-    told === null ||
-    (Math.abs(end - Date.parse(told.end)) >= DAY_MS &&
-      now.getTime() - Date.parse(told.at) >= DAY_MS)
-  );
-}
-
 export async function recordHeartbeat(
   database: Database,
   input: {
@@ -539,14 +513,7 @@ export async function recordHeartbeat(
     // a runner that offers nothing to choose from takes nothing away.
     const gone = (chosen: string | null, offered: readonly string[]): boolean =>
       chosen !== null && offered.length > 0 && !offered.includes(chosen);
-    // The product's sign-in (ADR-0261). Whom the account reports to is told once its end is close.
     const { signIn } = heartbeat;
-    // Of one that runs at the console whoever linked the sign-in is told instead, by whoever
-    // keeps it there (ADR-0389).
-    const ending =
-      signIn !== null &&
-      heartbeat.machine.os !== HOSTED_MACHINE.os &&
-      signInToTell(signIn.endsAt, before.signInTold, now);
     const [row] = await tx
       .update(agentRunners)
       .set({
@@ -601,9 +568,6 @@ export async function recordHeartbeat(
             ? {}
             : { load: null }
           : { load: heartbeat.load }),
-        ...(ending && signIn !== null
-          ? { signInTold: { end: signIn.endsAt, at: now.toISOString() } }
-          : {}),
         updatedAt: now,
       })
       .where(eq(agentRunners.personId, account.id))
@@ -623,23 +587,6 @@ export async function recordHeartbeat(
       (reason === "was_cut") !== (before.reason === "was_cut")
     ) {
       await tellAgent(tx, account.id);
-    }
-    if (ending && signIn !== null) {
-      // Told apart from how the account stands, and not within the hour's bound of that: once
-      // for an end, and once a day at the most.
-      await recordEvent(tx, {
-        workspaceId: account.workspaceId,
-        kind: "agent.sign_in_ending",
-        actor: { id: account.id },
-        data: {
-          login: account.login,
-          personId: account.id,
-          ...(account.handle === undefined ? {} : { handle: account.handle }),
-          until: signIn.endsAt,
-          detail: signIn.by,
-        },
-        now,
-      });
     }
     // Which window a usage limit stands in, from what the product said of its windows with this
     // heartbeat or before it (ADR-0232): whoever is told reads a few hours apart from the week.

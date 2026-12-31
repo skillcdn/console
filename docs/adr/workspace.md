@@ -102,8 +102,8 @@ Spec: [rest/workspace.md](../specs/rest/workspace.md), "`GET /api/v1/workspace/d
 ## ADR-0243: A reading of who is in that fails for hours is told to the administrators
 
 How the readings of each directory stand is kept in the database, a row for each provider, the organization's as the Workspace's.
-After `TELL_FAILING_AFTER_MS` of failures the board records an event by nobody and notifies the active administrators, once for the streak, under a kind of its own, on until they choose otherwise, for an agent account too since it may be the only one (ADR-0180).
-A grant taken back is told at once, and a domain named with no directory connected is told once; a directory that was told of and is read again is told too, as news that asks nothing.
+After `TELL_FAILING_AFTER_MS` of failures the board records an event by nobody, once for the streak, and the administrators have a notice of it until it is read again (ADR-0404), an agent account too since it may be the only one (ADR-0180).
+A grant taken back is said at once, and a domain named with no directory connected once, which an administrator may close.
 The workspace's settings show an administrator how each directory stands and what to do.
 Why: a reading that fails changes nothing, so that a host that is away never empties the console, but a key revoked or an installation removed then leaves the console vouching for people at sign-in alone, and whoever left stays in for as long as nobody is told.
 Rejected: telling at every failed reading, since a host away for an hour would fill the bell; telling those who do not administer, who can do nothing about it; a decision on the board, since it asks for a fix and not a choice.

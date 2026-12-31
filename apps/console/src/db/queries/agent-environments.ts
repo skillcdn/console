@@ -1,5 +1,5 @@
 import { type EnvironmentStanding, MAX_ENVIRONMENTS } from "@skillcdn/console/api";
-import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lte } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { people, sessions } from "../schema.js";
@@ -185,10 +185,23 @@ export async function endEnvironment(
     const rows = await tx
       .delete(sessions)
       .where(and(eq(sessions.id, input.id), standing(account.id, now)))
-      .returning({ id: sessions.id });
-    if (rows.length === 0) {
+      .returning({ name: sessions.name });
+    const [ended] = rows;
+    if (ended === undefined) {
       throw new EnvironmentError("agent.environment_not_found");
     }
+    // Those whose day passed and that this one was made in place of go with it: their end is seen
+    // to, and is not said again (ADR-0404).
+    await tx
+      .delete(sessions)
+      .where(
+        and(
+          eq(sessions.personId, account.id),
+          eq(sessions.madeFor, "environment"),
+          eq(sessions.name, ended.name ?? ""),
+          lte(sessions.expiresAt, now),
+        ),
+      );
     await tell(tx, account, input.by, now);
   });
 }

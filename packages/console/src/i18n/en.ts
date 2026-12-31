@@ -1,3 +1,4 @@
+import type { NoticeOf } from "../own-notices.js";
 import type { SignInFailure } from "../routes.js";
 import type {
   CategoryColor,
@@ -1214,7 +1215,8 @@ export const en = {
       plugin: "From a plugin",
       added: "Added to a project",
       skills: "The skills you keep",
-      workspace: "Who is in",
+      workspace: "How the workspace stands",
+      joined: "A new member",
     },
     settings: {
       title: "Notifications",
@@ -1236,14 +1238,14 @@ export const en = {
           "What happens on the tasks you own, work on or review; and a comment that names you with @, on any task.",
         decisions: "The decisions addressed to you, and the ones you raised.",
         agents:
-          "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you. And one that wrote down an answer as yours.",
+          "An agent account that reports to you does not run, or its sign-in or messenger broke or is about to end; it is well again; or it raised a decision for you. And one that wrote down an answer as yours, or a token of yours that ends.",
         plugins:
           "What a plugin has to say to you: an account to link before you use it, or something of it that needs you. You are told once of each.",
         membership: "You were put in a project, as its member or its owner.",
         skills:
           "While you keep the default skills: notes on them wait. Told once a day at most, at the hour the settings of the skills keep.",
         workspace:
-          "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
+          "For administrators: who is in cannot be checked at GitHub or Google, a plugin does not work, or the workspace is nearly full; and someone new came in.",
       },
       projects: "Projects",
       projectsHint:
@@ -2667,6 +2669,238 @@ export const en = {
     },
   },
 
+  /**
+   * What the console itself says is broken, about to end or new (ADR-0404), by the notice's key
+   * and by what it is of: what it is called, and the sentence, which carriers send as it is.
+   */
+  notices: {
+    list: "To look at",
+    /** When it began, after the sentence. */
+    since: (moment: string) => `Since ${moment}.`,
+    hosting: {
+      action: "Open the agent accounts",
+      over: {
+        name: "The console runs agent accounts again",
+        says: () =>
+          "The console runs its agent accounts again. What waited for them comes in order.",
+      },
+      away: {
+        name: "The console runs no agent accounts now",
+        says: () =>
+          "What runs agent accounts at the console is not there, so none of those there works. What comes for them waits. Whoever operates the console starts it.",
+      },
+    },
+    account: {
+      action: "Open the account",
+      over: {
+        name: "An agent account runs again",
+        says: ({ who }: NoticeOf) => `${who} runs again.`,
+      },
+      waits: {
+        name: "An agent account does not start at the console",
+        says: ({ who }: NoticeOf) => `${who} does not start at the console. Its settings say why.`,
+      },
+      unheard: {
+        name: "An agent account is not heard from",
+        says: ({ who, atConsole }: NoticeOf) =>
+          atConsole
+            ? `${who} is not heard from. Start it again on its page.`
+            : `${who} is not heard from. See whether its machine is on and its runner runs there.`,
+      },
+      model_refused: {
+        name: "An agent account cannot use its model",
+        says: ({ who }: NoticeOf) =>
+          `${who}: its product refused the model it is set to. Choose another in its settings.`,
+      },
+      start: {
+        name: "An agent account did not start",
+        says: ({ who }: NoticeOf) => `${who}: its product does not start.`,
+      },
+      crashed: {
+        name: "An agent account stopped",
+        says: ({ who }: NoticeOf) => `${who}: its product ended unexpectedly.`,
+      },
+      usage_limit: {
+        name: "An agent account is at its usage limit",
+        says: ({ who, window, until }: NoticeOf) =>
+          `${who} is at its product's usage limit${window === undefined ? "" : `, ${window}`}. It goes on by itself${until === undefined ? "" : ` at ${until}`}.`,
+      },
+      cut_again: {
+        name: "An agent account's work is cut again and again",
+        says: ({ who }: NoticeOf) =>
+          `${who}: its work was cut each time its runner went on with it, so the runner no longer does by itself. A message to the account has it try again at once.`,
+      },
+      other: {
+        name: "An agent account does not run",
+        says: ({ who }: NoticeOf) => `${who} does not run.`,
+      },
+    },
+    sign_in: {
+      action: "Open its settings",
+      over: {
+        name: "An agent account is signed in again",
+        says: ({ who }: NoticeOf) => `${who}: the sign-in of its product is good again.`,
+      },
+      ending: {
+        name: "An agent account's sign-in ends soon",
+        says: ({ who, atConsole, until }: NoticeOf) =>
+          atConsole
+            ? `${who}: the sign-in you linked for its product ends ${until ?? "soon"}. Link it again before then, and it works on without a pause.`
+            : `${who}: the sign-in of its product ends ${until ?? "soon"}. The account renews it itself, and asks you for a step only a person can take.`,
+      },
+      ended: {
+        name: "An agent account's sign-in ended",
+        says: ({ who, atConsole }: NoticeOf) =>
+          atConsole
+            ? `${who}: the sign-in linked for its product ended. Link one again; what comes meanwhile waits in order.`
+            : `${who}: its product is not signed in. Sign it in again on its machine.`,
+      },
+      left: {
+        name: "An agent account's sign-in is good no more",
+        says: ({ who }: NoticeOf) =>
+          `${who}: whoever linked its product's sign-in does not supervise the account any more. Link one of yours.`,
+      },
+    },
+    environment: {
+      action: "Open its settings",
+      over: {
+        name: "A cloud environment is signed in again",
+        says: ({ who }: NoticeOf) => `${who}: its cloud environment has a sign-in that is good.`,
+      },
+      ending: {
+        name: "A cloud environment's sign-in ends soon",
+        says: ({ who, name, until }: NoticeOf) =>
+          `${who}: the sign-in of its cloud environment${name === "" ? "" : ` “${name}”`} ends ${until ?? "soon"}. Make a new one before then.`,
+      },
+      ended: {
+        name: "A cloud environment's sign-in ended",
+        says: ({ who, name }: NoticeOf) =>
+          `${who}: the sign-in of its cloud environment${name === "" ? "" : ` “${name}”`} ended. Make a new one to have it work there again.`,
+      },
+      left: {
+        name: "A cloud environment's sign-in is good no more",
+        says: ({ who, name }: NoticeOf) =>
+          `${who}: whoever made the sign-in of its cloud environment${name === "" ? "" : ` “${name}”`} does not supervise the account any more. Make a new one.`,
+      },
+    },
+    console_sign_in: {
+      action: "Open its settings",
+      over: {
+        name: "Another console takes an agent account again",
+        says: ({ who }: NoticeOf) =>
+          `${who} is signed in again at another console that had refused it.`,
+      },
+      signed_out: {
+        name: "Another console refuses an agent account",
+        says: ({ who, name }: NoticeOf) =>
+          name === ""
+            ? `Another console does not take ${who}'s sign-in. What waits there does not reach the account. Its settings say which.`
+            : `Another console (${name}) does not take ${who}'s sign-in. What waits there does not reach the account. Sign it in there again.`,
+      },
+    },
+    wake_source: {
+      action: "Open its settings",
+      over: {
+        name: "An agent account's messenger is connected again",
+        says: ({ who, name }: NoticeOf) => `${who} listens at ${name} again.`,
+      },
+      no_token: {
+        name: "An agent account's messenger has no token",
+        says: ({ who, name }: NoticeOf) =>
+          `${who} does not listen at ${name}: its secrets hold no token for it.`,
+      },
+      not_a_token: {
+        name: "An agent account's messenger token is wrong",
+        says: ({ who, name }: NoticeOf) =>
+          `${who} does not listen at ${name}: what its secrets hold for it is no token. Put the right one in its place.`,
+      },
+      token_refused: {
+        name: "An agent account's messenger token is refused",
+        says: ({ who, name }: NoticeOf) =>
+          `${who} does not listen at ${name}, which refuses its token. Put a new one in its secrets.`,
+      },
+      intent_off: {
+        name: "An agent account cannot read its messenger",
+        says: ({ who, name }: NoticeOf) =>
+          `${who} does not listen at ${name}: its app there may not read what messages say. Turn that on in the app's settings at ${name}.`,
+      },
+      other: {
+        name: "An agent account's messenger is not connected",
+        says: ({ who, name }: NoticeOf) => `${who} does not listen at ${name}: it cannot connect.`,
+      },
+    },
+    directory: {
+      action: "Open the settings",
+      /** What is read of who is in, by the provider whose it is. */
+      which: { google: "the Google Workspace directory", gh: "the organization at the git host" },
+      over: {
+        name: "Who is in is checked again",
+        says: ({ name }: NoticeOf) => `The console reads ${name} again.`,
+      },
+      failing: {
+        name: "Who is in cannot be checked",
+        says: ({ name }: NoticeOf) =>
+          `The console cannot read ${name}, so it does not see who leaves.`,
+      },
+      revoked: {
+        name: "Who is in cannot be checked",
+        says: ({ name }: NoticeOf) =>
+          `The console may not read ${name} any more, so it does not see who leaves. Connect it again.`,
+      },
+      unconnected: {
+        name: "Who leaves is not seen",
+        says: ({ name }: NoticeOf) =>
+          `The console is not connected to ${name}, so it does not see who leaves. Connect it.`,
+      },
+    },
+    plugin: {
+      action: "Open the plugin",
+      over: {
+        name: "A plugin works again",
+        says: ({ name }: NoticeOf) => `${name} works again.`,
+      },
+      failed: {
+        name: "A plugin does not work",
+        says: ({ name, why }: NoticeOf) =>
+          `${name} does not work.${why === undefined ? "" : ` ${why}`}`,
+      },
+      needs_consent: {
+        name: "A plugin is off until you allow it",
+        says: ({ name }: NoticeOf) =>
+          `${name}: its new version asks for more than it was allowed, and is off until an administrator allows it.`,
+      },
+      behind: {
+        name: "A plugin's update did not finish",
+        says: ({ name }: NoticeOf) =>
+          `${name}: its records were not brought to its new version, so parts of it may not work. Its page says why.`,
+      },
+      job: {
+        name: "A plugin's job fails",
+        says: ({ name }: NoticeOf) => `${name}: a job of it fails each time it runs.`,
+      },
+      missing: {
+        name: "A plugin is gone",
+        says: ({ name }: NoticeOf) => `${name} is on, and this version of the console has it not.`,
+      },
+    },
+    bound: {
+      action: "Open the settings",
+      near: {
+        name: "The workspace is nearly full",
+        says: ({ name }: NoticeOf) =>
+          `The workspace holds four fifths or more of what it may: ${name}.`,
+      },
+    },
+    joined: {
+      action: "See who is in",
+      joined: {
+        name: "A new member came in",
+        says: ({ who, count }: NoticeOf) =>
+          count > 1 ? `${who} and ${count - 1} more came in.` : `${who} came in.`,
+      },
+    },
+  },
+
   /** The front page as the person arranges it (ADR-0061). */
   home: {
     /** What the plugins have to say to the reader, over the tiles (ADR-0337). */
@@ -2680,6 +2914,8 @@ export const en = {
       closeNamed: (notice: string) => `Close: ${notice}`,
       /** The way to those folded away. */
       more: (n: number) => `Show ${n} more`,
+      /** Under all that are shown, where the console has more of them than it answers at once. */
+      beyond: (n: number) => `${n} more after these.`,
     },
     edit: "Edit layout",
     hint: "Drag to move. Pick a size at the top right; × takes a tile off this page.",

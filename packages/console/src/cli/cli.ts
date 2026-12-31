@@ -324,6 +324,7 @@ import {
   formatSecretLine,
   formatSecretOffer,
   formatSignalLine,
+  formatStandingNotices,
   formatTask,
   formatTaskBrief,
   formatTaskChanged,
@@ -5124,8 +5125,17 @@ const notifications: Command = async (args, io) => {
   }
   const asked = { unread, limit: limit ?? NOTIFICATIONS_PAGE, offset: offset ?? 0 };
   const session = await open(io, values);
-  const found = await session.client.notifications(asked);
-  answer(io, session, found, () => formatNotifications(found, asked));
+  const [found, standing] = await Promise.all([
+    session.client.notifications(asked),
+    // What stands is said once, over the first page; a console of before 0.9 answers none.
+    session.json || asked.offset > 0 ? undefined : answeredOrNothing(session.client.notices()),
+  ]);
+  answer(
+    io,
+    session,
+    found,
+    () => `${formatStandingNotices(standing)}${formatNotifications(found, asked)}`,
+  );
   return EXIT.ok;
 };
 

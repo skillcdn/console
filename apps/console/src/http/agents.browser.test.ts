@@ -36,6 +36,25 @@ const events = async (
     }),
   });
 };
+const product = { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true };
+const machine = { name: "mac-mini", os: "macOS 15.1", user: "mira" };
+/** The runner says how it stands. */
+const beats = (state: string, reason: string) =>
+  says("PUT", agentPath("me", "runner"), {
+    state,
+    reason,
+    delivered: 0,
+    session,
+    machine,
+    runner: "0.8.0",
+    product,
+    offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+    running: { model: null, effort: null },
+    sources: [],
+    usage: [],
+    reasonAt: new Date().toISOString(),
+    signIn: null,
+  });
 const WOKEN = ["wake", { signal: null, kind: "wake", source: "board", key: null }] as const;
 const DONE = ["status", { turn: "completed" }] as const;
 
@@ -58,8 +77,6 @@ beforeAll(async () => {
   }
   await admin.context().close();
   runner = await commandOf("dana");
-  const product = { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true };
-  const machine = { name: "mac-mini", os: "macOS 15.1", user: "mira" };
   session = restAgentSessionSchema.parse(
     await says("POST", agentPath("me", "sessions"), {
       product,
@@ -69,21 +86,7 @@ beforeAll(async () => {
       machine,
     }),
   ).id;
-  await says("PUT", agentPath("me", "runner"), {
-    state: "running",
-    reason: "started",
-    delivered: 0,
-    session,
-    machine,
-    runner: "0.8.0",
-    product,
-    offers: { models: [], efforts: [], steer: true, images: true, resume: true },
-    running: { model: null, effort: null },
-    sources: [],
-    usage: [],
-    reasonAt: new Date().toISOString(),
-    signIn: null,
-  });
+  await beats("running", "started");
 }, 180_000);
 
 describe("an agent account at work and free (ADR-0332)", () => {
@@ -268,6 +271,47 @@ describe("the secrets of an agent account", () => {
     page.once("dialog", (dialog) => void dialog.accept());
     await remove.click();
     await secret.waitFor({ state: "detached" });
+    await page.context().close();
+  });
+});
+
+describe("what broke of an agent account (ADR-0404)", () => {
+  it("stands at the top of the open front page, over the bell's word of it, and goes once it is mended", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const names = () => page.locator(".sc-notice strong").allTextContents();
+    expect(await names()).toEqual([]);
+    await page.evaluate("window.unloaded = 'never'");
+
+    await beats("failed", "model_refused");
+    await expect.poll(names, LIST_READ_AGAIN).toEqual(["An agent account cannot use its model"]);
+    const notice = page.locator(".sc-notice");
+    expect(await notice.textContent()).toContain("@mira: its product refused the model");
+    // Before the page's own title, and before anything of the board.
+    expect(
+      await page.evaluate(
+        "document.querySelector('.sc-notice').compareDocumentPosition(document.querySelector('main h1')) & 4",
+      ),
+    ).toBe(4);
+    const way = notice.getByRole("link");
+    expect(await way.getAttribute("href")).toBe("/agents/mira");
+
+    await beats("running", "started");
+    await expect.poll(names, LIST_READ_AGAIN).toEqual([]);
+    expect(await page.evaluate("window.unloaded")).toBe("never");
+
+    // So soon after it is told to nobody again, and is on the page all the same as it is opened.
+    // Closed, it stays away while the same goes on.
+    await beats("failed", "model_refused");
+    await page.reload();
+    await expect.poll(names, LIST_READ_AGAIN).toHaveLength(1);
+    await notice
+      .getByRole("button", { name: /^Close: An agent account cannot use/ })
+      .press("Enter");
+    await expect.poll(names, LIST_READ_AGAIN).toEqual([]);
+    const read = page.waitForResponse((response) => response.url().endsWith("/api/v1/notices"));
+    await page.reload();
+    expect(await (await read).json()).toEqual({ items: [], more: 0 });
+    expect(await names()).toEqual([]);
     await page.context().close();
   });
 });

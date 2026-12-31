@@ -196,6 +196,7 @@ GET /api/v1/events ?tasks = "false"
 GET /api/v1/events ?tasks = "true"
 GET /api/v1/me
 GET /api/v1/me/manager
+GET /api/v1/notices
 GET /api/v1/notifications
 GET /api/v1/notifications ?limit
 GET /api/v1/notifications ?limit at least 1
@@ -304,6 +305,7 @@ GET /api/v1/plugins/:key/events ?kind = "team.renamed"
 GET /api/v1/plugins/:key/events ?kind = "workspace.bound_near"
 GET /api/v1/plugins/:key/events ?kind = "workspace.directory_changed"
 GET /api/v1/plugins/:key/events ?kind = "workspace.notes_waiting"
+GET /api/v1/plugins/:key/events ?kind = "workspace.notified"
 GET /api/v1/plugins/:key/events ?kind = "workspace.updated"
 GET /api/v1/plugins/:key/events ?limit
 GET /api/v1/plugins/:key/events ?limit at least 1
@@ -760,6 +762,7 @@ POST /api/v1/connect/:code/deny
 POST /api/v1/connect/claim
 POST /api/v1/decisions/:id/answer
 POST /api/v1/listings
+POST /api/v1/notices/close
 POST /api/v1/notifications/read
 POST /api/v1/outsiders/erase
 POST /api/v1/pack-notes

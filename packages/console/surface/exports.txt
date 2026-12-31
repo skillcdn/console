@@ -237,6 +237,7 @@ entry ./api
 ./api MOVED_KEY
 ./api MOVED_SETTING_KEYS
 ./api MOVE_KEY
+./api NOTICE_KEYS
 ./api NOTIFICATIONS_KEPT_DAYS
 ./api NOTIFICATIONS_PAGE
 ./api NOTIFICATION_DEFAULTS
@@ -439,6 +440,9 @@ entry ./api
 ./api namesPlace
 ./api noLoginOf
 ./api normalizeConnectCode
+./api noticeOfEvent
+./api noticePage
+./api noticeWords
 ./api notificationKindFor
 ./api notificationSettingsOf
 ./api notificationWaits
@@ -596,6 +600,9 @@ entry ./api
 ./api restMembersSchema
 ./api restMentionSchema
 ./api restMyDecisionsSchema
+./api restNoticeCloseInputSchema
+./api restNoticeSchema
+./api restNoticesSchema
 ./api restNotificationSchema
 ./api restNotificationSettingsInputSchema
 ./api restNotificationSettingsSchema
@@ -706,6 +713,7 @@ entry ./api
 ./api restSkillRowsSchema
 ./api restSkillSchema
 ./api restSkillsSchema
+./api restStandingSchema
 ./api restTaskBriefSchema
 ./api restTaskBriefsSchema
 ./api restTaskChangesSchema
@@ -847,6 +855,10 @@ entry ./api
 ./api type MoveNeed
 ./api type NameableMember
 ./api type NamedService
+./api type NoticeKey
+./api type NoticeOf
+./api type NoticeSaidOf
+./api type NoticeWords
 ./api type NotificationKind
 ./api type NotificationKinds
 ./api type NotificationSettings
@@ -1003,6 +1015,9 @@ entry ./api
 ./api type RestMembers
 ./api type RestMention
 ./api type RestMyDecisions
+./api type RestNotice
+./api type RestNoticeCloseInput
+./api type RestNotices
 ./api type RestNotification
 ./api type RestNotificationSettings
 ./api type RestNotificationSettingsInput
@@ -1113,6 +1128,7 @@ entry ./api
 ./api type RestSkillLoad
 ./api type RestSkillRows
 ./api type RestSkills
+./api type RestStanding
 ./api type RestTask
 ./api type RestTaskBrief
 ./api type RestTaskBriefs

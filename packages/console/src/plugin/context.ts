@@ -22,6 +22,7 @@ import type {
 import type { NamedService } from "../services.js";
 import type { PeopleVisibility, WeekStart } from "../vocabulary.js";
 import type { PluginFileHandle } from "./args.js";
+import type { Localized } from "./manifest.js";
 
 /** A schema as the Standard Schema interface spells one: what every build of zod implements, so that a plugin's own copy validates its records. */
 export interface RecordSchema<T = unknown> {
@@ -949,8 +950,31 @@ export interface PluginHookEvent {
    * one to nobody, and `followed` where they are told because they turned that task's
    * notifications on themselves, whatever their kinds. The list is the same for every plugin
    * handed it, and the most there is to send: which of it a plugin sends is its own setting.
+   * With the same capability `console:workspace.notified` carries `notice` (`PluginHookNotice`).
    */
   readonly data: unknown;
+}
+
+/**
+ * What the console itself told members of (ADR-0404), as a hook with `notifications:read` is
+ * handed it in `data.notice` of `console:workspace.notified`: that something broke or is about to
+ * end, that it is mended, or that somebody came in. It is said whole, in every language of the
+ * console's, so that whoever carries it needs no words of its own for it, nor for the next one.
+ */
+export interface PluginHookNotice {
+  /** Which notice (`NOTICE_KEYS`; a later console may add one), and of which thing: the two are the same when it is over. */
+  readonly key: string;
+  readonly item: string;
+  /** `stands` until it is mended, `over` once it is, or `news`, which is said once. */
+  readonly state: string;
+  /** `warning`, `todo` or `info`; always `info` for what is `over`, whatever it was while it stood. */
+  readonly tone: string;
+  /** What it is called, its sentence, and the word of the way to it, by language; the moments in the sentence are the workspace's. */
+  readonly name: Localized;
+  readonly description: Localized;
+  readonly action: Localized;
+  /** The page it is mended on, a path of the console's address; `null` where there is none. */
+  readonly page: string | null;
 }
 
 /** One member the console told of an event, as a hook with `notifications:read` is handed them in `data.told`. */

@@ -686,6 +686,8 @@ export const tokens = pgTable(
     /** The version of the command that last presented it (ADR-0025); null when the last to present it named none. */
     client: text(),
     createdAt: createdAt(),
+    /** When its holder last made another of the same name, which stays so whatever becomes of that one: its own end is then missed by nobody (ADR-0404). */
+    replacedAt: instant(),
   },
   (table) => [
     uniqueIndex("tokens_token_hash_key").on(table.tokenHash),
@@ -838,10 +840,7 @@ export const agentRunners = pgTable(
      * runner knows none, and while none has said.
      */
     signIn: jsonb().$type<{ endsAt: string; by: string }>(),
-    /**
-     * The end whom the account reports to was last told of, and when (ADR-0261): told once for
-     * an end and once a day at the most; null while told of none.
-     */
+    /** Of before the console's own notices (ADR-0404), which keep whom they told by themselves: neither read nor written, and taken away in a later release. */
     signInTold: jsonb().$type<{ end: string; at: string }>(),
     /**
      * What its runner last measured of its machine (ADR-0293), and when: the OS account's
@@ -1264,6 +1263,7 @@ export const agentProductSignIns = pgTable(
     linkedAt: instant().notNull(),
     endsAt: instant(),
     outAt: instant(),
+    /** Of before the console's own notices (ADR-0404): neither read nor written, and taken away in a later release. */
     toldDays: integer(),
   },
   (table) => [
@@ -2016,7 +2016,7 @@ export const notifications = pgTable(
     projectId: uuid().references(() => projects.id, { onDelete: "cascade" }),
     taskId: uuid().references(() => tasks.id, { onDelete: "cascade" }),
     decisionId: uuid().references(() => decisions.id, { onDelete: "cascade" }),
-    /** The agent account it is about, for one of how an account stands. */
+    /** Whom it is about: an agent account, for one of how it stands. */
     aboutId: uuid().references(() => people.id, { onDelete: "cascade" }),
     createdAt: instant().notNull(),
     readAt: instant(),
@@ -2740,7 +2740,8 @@ export type NoticeItems = Readonly<Record<string, NoticeSaid & { readonly shownA
  * (`cleared_at`); they closed it (`closed_at`); they were told of it, once, by the event
  * `told_event_id`, and when they last were, whatever it was about (`told_at`). No row says that
  * none of it happened. The notices themselves are the manifest's, and which stand for everyone the
- * install's (`notices`); the rows go with the plugin's purge. The event is named by its number and
+ * install's (`notices`); the rows go with the plugin's purge. Under no plugin's key (`""`) are
+ * the console's own (ADR-0404), told and closed the same way. The event is named by its number and
  * no reference: a constraint on `events` would hold the feed's writers while it is made.
  */
 export const pluginNotices = pgTable(
@@ -2769,6 +2770,29 @@ export const pluginNotices = pgTable(
     }),
     index("plugin_notices_person_idx").on(table.personId),
   ],
+);
+
+/**
+ * What one of the console's own notices is of (ADR-0405), as the console last saw it: for which
+ * reason it is broken (`what`), since when it has seen it so (`broken_at`), whatever tried again
+ * or began anew meanwhile, since when it does not any more (`gone_at`), and since when it is well
+ * (`well_at`), until that has lasted. One that is well, or there no more, has no row. It says neither that a notice stands nor whom
+ * it is for: that is found each time it is asked.
+ */
+export const ownNotices = pgTable(
+  "own_notices",
+  {
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id),
+    notice: text().notNull(),
+    item: text().notNull(),
+    what: text().notNull(),
+    brokenAt: instant().notNull(),
+    goneAt: instant(),
+    wellAt: instant(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.notice, table.item] })],
 );
 
 /**

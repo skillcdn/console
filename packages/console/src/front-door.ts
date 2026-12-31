@@ -3,11 +3,14 @@ import { MAX_LOGIN_LENGTH } from "./limits.js";
 import { AUTH_ROUTES } from "./routes.js";
 import { PROVIDER_KEYS, type ProviderKey } from "./vocabulary.js";
 
+export { type NoticeInLanguages, noticeInLanguages } from "./notice-languages.js";
+
 // What the pages of a deployment that holds several workspaces ask of its front door (ADR-0367):
 // the origin of PUBLIC_URL, which is no workspace's. These routes are the deployment's own
 // pages' and change with them: nothing else calls them, no token opens them, and they are no
 // part of the REST API a release keeps (docs/specs/stability.md). A console installed by itself
-// has none of them.
+// has none of them. What a carrier is handed of a notice is here as well (ADR-0404): it too is
+// between this package and the console's own server, and loads every pack.
 
 /** What the front door answers whoever is there. */
 export const FRONT_ROUTES = {

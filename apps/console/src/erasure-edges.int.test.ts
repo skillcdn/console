@@ -691,13 +691,12 @@ describe("what the console wrote of a member to other accounts", () => {
     async () => {
       const otis = await account("acme-otis", "otis");
       const juno = await account("acme-juno", "juno", otis.id);
-      const wakes = wakesOf(h, clock);
-      await wakes.sweep();
-      for (const beat of [beatOf(), beatOf({ state: "failed", reason: "crashed" })]) {
+      await wakesOf(h, clock).sweep();
+      for (const beat of [beatOf(), beatOf({ state: "failed", reason: "model_refused" })]) {
         const sent = await send(bearer(juno.command), "PUT", agentPath("me", "runner"), beat);
         expect(sent.status).toBe(200);
       }
-      await wakes.sweep();
+      await wakesOf(h, clock).sweep();
       const before = (await signalsTo(otis.id)).filter((signal) => signal.key === "agent:juno");
       expect(before.length).toBe(1);
       expect(before[0]?.text).toContain("@juno");
@@ -721,7 +720,7 @@ describe("what the console wrote of a member to other accounts", () => {
       expect(after.filter((signal) => /juno/i.test(`${signal.key} ${signal.text}`))).toEqual([]);
       const about = after.filter((signal) => signal.key === `agent:${ERASED_LOGIN}`);
       expect(about.length).toBe(1);
-      expect(about[0]?.text).toContain(`The agent account ${ERASED_LOGIN}, which reports to you,`);
+      expect(about[0]?.text).toContain(`${ERASED_LOGIN}: its product refused the model`);
       const ran = (await linesOf("plugin.command")).at(-1);
       expect(ran?.data.args).toEqual({ account: ERASED_LOGIN, also: ERASED_LOGIN, other: "junot" });
       // Its own lines said its handle, and say none.

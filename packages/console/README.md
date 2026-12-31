@@ -179,7 +179,7 @@ createConsole({
   | For | There is |
   |---|---|
   | the frame of the pages | `Shell`, `HeadNotice`, `NotificationsMenu`, `SignIn`, `WhatIsKept` |
-  | the front page | `HomeGrid`, `ProjectTile`, `ProjectMark`, `PluginNotices`, and `useGlances`, which reads what the projects shown at a glance hold |
+  | the front page | `HomeGrid`, `ProjectTile`, `ProjectMark`, `PluginNotices`, which draws the console's own notices with the plugins' (`client.notices()`), and `useGlances`, which reads what the projects shown at a glance hold |
   | the board and a task | `Board`, `BoardFilters` with `filterTasks` and `byDue`, `TaskCard`, `TaskList`, `TaskView`, `TaskForm`, `TaskPeople`, `JudgeMark`, `VerdictForm`, `TaskBell`, and `judgeOf` with its like for who judges a task |
   | what is said and done on a task | `TaskThread` with `threadOf`, `CommentCard`, `CommentForm`, `RunList`, `RunCard` |
   | days | `Calendar`, `Week`, `Workload`, with `daysOf`, `workloadOf` and the day helpers (`today`, `addDays`, `monthGrid`, `formatDay`) |

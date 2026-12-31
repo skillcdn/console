@@ -310,6 +310,9 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: (r) => ({ kinds: {}, projectsOff: [r.project] }),
   },
   "POST /api/v1/notifications/read": { body: (r) => ({ ids: [r.notification] }) },
+  "POST /api/v1/notices/close": {
+    body: () => ({ key: "bound", item: "people", occasion: "near" }),
+  },
   "POST /api/v1/pack-notes": { body: (r) => ({ body: "A note.", project: r.project }) },
   "POST /api/v1/pack-notes/:id/close": { body: () => ({ state: "done", outcome: "Written." }) },
   // --- The skills: a workspace's from a pack both read, a project's from one it alone names.

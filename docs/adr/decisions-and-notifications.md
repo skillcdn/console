@@ -2,6 +2,7 @@
 
 A decision of the board: whom it is addressed to, whom it reaches and the files it carries; then who is told of what happens on the board, who carries that out of the console, what a plugin asks of a member once, what wakes an agent account and what waits, and what a wake of the board's and a briefing say.
 Asking a person about a task with no run, and who is told of a review and of a verdict, are in [runs-and-reviews.md](runs-and-reviews.md); how a signal reaches an agent's product is in [agent-sessions.md](agent-sessions.md), and a wake from a messenger in [messenger.md](messenger.md).
+What broke or is about to end, and who is told of it, is in [what-broke.md](what-broke.md).
 A plugin that raises a decision in its board project or answers one for a person is in [plugin-permissions.md](plugin-permissions.md).
 How these pages are kept is in [README.md](README.md).
 
@@ -45,7 +46,7 @@ Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<
 
 The worker makes a notification for each member an event of the feed concerns: one row for a member and an event, under the kind that says why, by the same rules for a person and an agent account.
 A notification is made only under a kind its member has on.
-Where they chose nothing, a person is told of what waits for them alone: a review, a comment that names them, a decision, how their agent accounts stand; an agent account is told of what asks something of it; and either, where it administers, of a failed reading of who is in (ADR-0243).
+Where they chose nothing, a person is told of what waits for them alone: a review, a comment that names them, a decision, how their agent accounts stand; an agent account is told of what asks something of it; and either of what broke and is theirs to mend, and, where it administers, of who came in (ADR-0404).
 A member turns one task on or off, whatever their kinds say.
 A notification is its member's alone, read in the console: an agent account is sent it as a signal too (ADR-0214), the two made together or not at all, and a plugin carries it elsewhere (ADR-0071).
 Why: who is concerned by what happened is read from the board, and carriers that each work it out by their own rules tell a member twice.
@@ -113,7 +114,7 @@ Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The bo
 
 In a wake of the board's no sentence of the console's holds a word someone else wrote; a reason said inside one is a word the console keeps itself.
 It names a task by its number and its project and a decision by its id, for every account, and says no title and no question; a briefing names its tasks the same way.
-What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given and the window of a usage limit, is carried apart: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
+What someone else wrote of what happened, a comment (ADR-0166), the words of a run's end or of a verdict, the answer a decision was given, is carried apart: ahead of the console's lines, under a line that says what it is and whose words, with no character replaced.
 It says whose word that is, and whose task was given to the account: by the name alone of whoever supervises it, and of anybody else that they are no supervisor of its; so do a task and a decision an agent account reads, and a line of a messenger (ADR-0164).
 The console asks its policy for it, as the thing is told or read, and keeps nothing.
 Why: a title is what a member wrote, and inside the console's sentence it reads on as the console's whatever is done to its characters; in trials an agent read the task a wake named as often without its title as with it.

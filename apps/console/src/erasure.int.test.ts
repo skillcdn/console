@@ -864,14 +864,12 @@ describe("an agent account erased", () => {
       });
       const mac = { name: QUILL.machine, os: "macOS 15.1", user: QUILL.user };
       const box = { name: "nell-box", os: "Ubuntu 24.04", user: "nell" };
-      const wakes = wakesOf(h, clock);
-      await wakes.sweep();
+      await wakesOf(h, clock).sweep();
       for (const [secret, state, reason, machine] of [
         [command, "running", "started", mac],
-        [command, "failed", "crashed", mac],
+        [command, "failed", "model_refused", mac],
         [nellCommand, "running", "started", box],
-        [nellCommand, "failed", "crashed", box],
-        [command, "running", "started", mac],
+        [nellCommand, "failed", "model_refused", box],
       ] as const) {
         const beat = await send(
           bearer(secret),
@@ -881,7 +879,7 @@ describe("an agent account erased", () => {
         );
         expect(beat.status, `${state} ${reason}`).toBe(200);
       }
-      await wakes.sweep();
+      await wakesOf(h, clock).sweep();
       // A supervisor tells it, and a comment names it.
       const told = await send(alice, "POST", agentPath(QUILL.handle, "signals"), {
         kind: "tell",

@@ -242,6 +242,7 @@ describe("what someone new meets on the front page and a board (ADR-0348)", () =
     client: neverClient({ plugin: () => neverPlugin({ frameUrl: () => "/plugins/hello/frame" }) }),
     language: "en",
     making: false,
+    notices: { value: undefined, failed: undefined, again: () => {}, now: async () => {} },
   });
   const homeOf = (over: Partial<ConsoleData>): string => drawHome({ data: { ...data, ...over } });
   /** Where each tile stands, by its id. */
@@ -253,6 +254,17 @@ describe("what someone new meets on the front page and a board (ADR-0348)", () =
       ]),
     );
   const newProject = 'href="/projects/new"';
+
+  it("is drawn once what stands for the reader is known, so that nothing moves under the pointer (ADR-0404)", () => {
+    const held = drawHome({
+      data: { ...data, me: meOf(CAROL), plugins: [hello] },
+      notices: undefined,
+    });
+    expect(held).toContain("sc-spinner");
+    expect(held).not.toContain("sc-page-title");
+    expect(held).not.toContain("data-tile=");
+    expect(homeOf({ me: meOf(CAROL), plugins: [hello] })).toContain("sc-page-title");
+  });
 
   it("tells a member who is in no project so, over the plugins' tiles, and how one comes to stand there", () => {
     const html = homeOf({ me: meOf(CAROL), plugins: [hello] });

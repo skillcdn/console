@@ -12,9 +12,10 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { recordEvent } from "./db/queries/events.js";
+import { noteDirectoryFailed } from "./db/queries/member-directories.js";
 import { endUnheardRuns } from "./db/queries/runs.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { runs } from "./db/schema.js";
+import { agentRunners, runs } from "./db/schema.js";
 import type { BoardWakes } from "./jobs/board-wakes.js";
 import { apiOf, boardOf, wakesOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -23,14 +24,17 @@ import { createFixtureProvider } from "./testing/fixture-provider.js";
 // agent account that is a member of another console is a person there most often, and its runner
 // asks for its notifications. The table is the specification's own, made to happen here.
 
+/** Those who come in, after the projects the test made before them. */
+const NEW_ONES = ["new-4", "new-5", "new-6"];
+
 const h = boardOf(process.env.TEST_DATABASE_URL, {
   providers: [
     createFixtureProvider("gh", {
-      more: ["under-1", "under-2", "under-3", "under-4", "under-5", "under-6"],
+      more: ["under-1", "under-2", "under-3", "under-4", "under-5", "under-6", ...NEW_ONES],
     }),
   ],
   admins: ["alice"],
-  listed: ["alice", "bob", "eli"],
+  listed: ["alice", "bob", "eli", ...NEW_ONES],
   clock: { now: () => now },
 });
 const { send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
@@ -138,13 +142,17 @@ const HAPPENS: Readonly<Record<string, (one: Member) => Promise<unknown>>> = {
     expect(put.status, await put.clone().text()).toBe(201);
   },
   "An account that reports to it fails, is refused or falls silent": async (one) => {
-    const { login } = await accountUnder(one);
-    await happened("agent.state_changed", {
-      login,
-      handle: login,
-      state: "failed",
-      was: "running",
-    });
+    const personId = await idOf((await accountUnder(one)).cookie);
+    const stands = {
+      state: "refused",
+      reason: "model_refused",
+      stateAt: now,
+      heardAt: now,
+    } as const;
+    await drizzleOf(h.database)
+      .insert(agentRunners)
+      .values({ personId, ...stands })
+      .onConflictDoUpdate({ target: agentRunners.personId, set: stands });
   },
   "An account that reports to it asks a decision and names nobody for it": async (one) =>
     ask((await accountUnder(one)).cookie, {}),
@@ -154,7 +162,18 @@ const HAPPENS: Readonly<Record<string, (one: Member) => Promise<unknown>>> = {
   },
   "The directory of members is read no more, and it is an administrator": async (one) => {
     await patched(`${REST_ROUTES.people}/${one.id}`, { role: "admin" });
-    await happened("workspace.directory_changed", { host: "gh", directory: "failing" });
+    const failed = (at: Date) =>
+      noteDirectoryFailed(h.database, { workspaceId, host: "gh", failure: "unreachable", now: at });
+    await failed(new Date(now.getTime() - 4 * 3_600_000));
+    await failed(now);
+  },
+  "Somebody comes in, and it is an administrator": async (one) => {
+    await patched(`${REST_ROUTES.people}/${one.id}`, { role: "admin" });
+    made += 1;
+    // Those who come within minutes of each other are told of together.
+    now = new Date(now.getTime() + 10 * 60_000);
+    await h.signIn(`new-${made}`);
+    await wakes.sweep();
   },
 };
 
@@ -234,9 +253,10 @@ describe("what a member of another console is told of, beside an agent account a
         await read(each);
       }
       await happens(one);
+      // The console looks at what stands every half a minute (ADR-0404).
+      now = new Date(now.getTime() + 60_000);
       await wakes.sweep();
       told.push((await read(one)).join(", ") || "nothing");
-      now = new Date(now.getTime() + 60_000);
     }
     expect(told).toEqual(tableOfTheSpec().get(what));
   });

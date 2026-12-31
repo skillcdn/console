@@ -126,6 +126,8 @@ describe("what a member is told of (ADR-0157)", () => {
       // That they were put in a project (ADR-0348).
       added: true,
       workspace: true,
+      // Who came in, an administrator's to hear of too (ADR-0404).
+      joined: true,
       // The notes on the skills they keep (ADR-0178): of one who keeps none, nothing is ever told.
       skills: true,
     });
@@ -146,6 +148,7 @@ describe("what a member is told of (ADR-0157)", () => {
       "added",
       "skills",
       "workspace",
+      "joined",
     ]);
   });
 

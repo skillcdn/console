@@ -49,6 +49,7 @@ import {
   type RestGoals,
   type RestMembers,
   type RestMyDecisions,
+  type RestNotices,
   type RestNotificationSettings,
   type RestNotifications,
   type RestNotificationsRead,
@@ -106,6 +107,7 @@ import {
   restListingInputSchema,
   restMemberInputSchema,
   restMemberPatchSchema,
+  restNoticeCloseInputSchema,
   restNotificationSettingsInputSchema,
   restNotificationsReadInputSchema,
   restOutsiderEraseInputSchema,
@@ -150,6 +152,7 @@ import * as z from "zod";
 import { type Connections, connectCommandOf, mayApprove, sameAddress } from "../auth/connect.js";
 import {
   archivesProjects,
+  configuresPlugins,
   configuresWorkspace,
   namesManagerOf,
   personFindableBy,
@@ -230,6 +233,13 @@ import {
   setFollow,
 } from "../db/queries/notifications.js";
 import { eraseOutsider } from "../db/queries/outsiders.js";
+import {
+  closeNoticeFor,
+  noticesFor,
+  noticesKept,
+  noticesOfPlugins,
+  type OwnNotice,
+} from "../db/queries/own-notices.js";
 import {
   endPackConnect,
   type PackConnectRecord,
@@ -2406,6 +2416,45 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const seen = await listProjectsFor(database, person.workspaceId, person);
     return restNotificationSettings(person, chosen, seen);
   };
+
+  // What broke of what the asker looks after, or is about to end, until it is mended (ADR-0404):
+  // found anew each time, so that nothing is answered that is well by now. How the plugins stand
+  // is the administrators' to mend, and nobody else is told that it was asked.
+  const noticesOf = async (person: PersonRecord): Promise<readonly OwnNotice[]> => {
+    const { workspaceId } = person;
+    const now = clock.now();
+    const standing = configuresPlugins(person) ? await plugins.standing() : undefined;
+    const [kept, ofPlugins] = await Promise.all([
+      noticesKept(database, workspaceId, now),
+      standing === undefined ? [] : noticesOfPlugins(database, workspaceId, standing, now),
+    ]);
+    return [...kept, ...ofPlugins];
+  };
+
+  app.get(REST_ROUTES.notices, async (c) => {
+    const person = await asking(c);
+    if (person instanceof Response) {
+      return person;
+    }
+    const { workspaceId, id } = person;
+    const body: RestNotices = await noticesFor(database, workspaceId, id, await noticesOf(person));
+    return c.json(body);
+  });
+
+  // Closed as it was shown: one that is over by now, or stands for something else, is left as it is.
+  app.post(`${REST_ROUTES.notices}/close`, tooLarge, async (c) => {
+    const caller = await changingCaller(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    const input = await bodyOf(c, restNoticeCloseInputSchema);
+    if (input instanceof Response) {
+      return input;
+    }
+    const { person } = caller;
+    await closeNoticeFor(database, person, await noticesOf(person), input, clock.now());
+    return c.body(null, 204);
+  });
 
   app.get(`${REST_ROUTES.notifications}/settings`, async (c) => {
     const person = await asking(c);

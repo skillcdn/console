@@ -34,6 +34,7 @@ import {
   type RestMember,
   type RestMemberDirectories,
   type RestMyDecisions,
+  type RestNotices,
   type RestNotification,
   type RestNotificationSettings,
   type RestNotifications,
@@ -197,6 +198,7 @@ import {
 import { shownForReviewOf } from "./judge.js";
 import { type Kept, keeperOf } from "./kept.js";
 import { COUNT_LIMIT, ERASURE_WAIT_DAYS, LIST_LIMIT } from "./limits.js";
+import { noticeOfEvent, noticePage } from "./own-notices.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
 import {
@@ -247,7 +249,7 @@ import {
 } from "./use-action.js";
 import { useGlances } from "./use-glances.js";
 import { useFollowLinks, useNavigation } from "./use-navigation.js";
-import { goneFor, useRead } from "./use-read.js";
+import { goneFor, type Read, useRead } from "./use-read.js";
 
 // The composition of the default console: the pages assembled from the components, with the
 // places a team may replace named. The UI the image serves is this, with the default config.
@@ -458,10 +460,17 @@ export function ProjectsPage(props: {
   readonly language: string;
   /** Whether the form for a new project is open: the page is at its address. */
   readonly making: boolean;
+  /**
+   * What broke or is about to end for the reader (ADR-0404); left out while it is asked for. The
+   * page is drawn once it is known, since it stands over everything else of it, which would move
+   * under the pointer as it came.
+   */
+  readonly notices: Read<RestNotices> | undefined;
 }) {
   const words = useWords().projects;
   const homeWords = useWords().home;
-  const { data, components, navigation, client, language } = props;
+  const loading = useWords().common.loading;
+  const { data, components, navigation, client, language, notices } = props;
   const me = data.me;
   // The person arranges the page (ADR-0061): the projects and the widgets, tiles on one grid.
   const [arranging, setArranging] = useState(false);
@@ -480,8 +489,43 @@ export function ProjectsPage(props: {
   // project, so that none for one is none at all, and the way to make the first.
   const none = noProjectWords(words.empty, administrator);
   const tiles = homeShows(data.plugins, me?.home);
+  if (notices === undefined) {
+    return <Spinner label={loading} />;
+  }
   return (
     <>
+      {!arranging && (
+        <components.PluginNotices
+          notices={pluginNoticesToShow(data.plugins)}
+          own={notices.value?.items}
+          ownMore={notices.value?.more}
+          onCloseOwn={(notice) =>
+            act(async () => {
+              await client.closeNotice(notice);
+              await notices.now();
+            })
+          }
+          href={({ plugin, notice }) =>
+            notice.page === null
+              ? undefined
+              : // The page is told by its path which of several it is opened for.
+                pluginHref(
+                  plugin.key,
+                  notice.page,
+                  undefined,
+                  notice.item === "" ? "" : `/${encodeURIComponent(notice.item)}`,
+                )
+          }
+          nameOf={(texts) => pluginWordOf(texts, language)}
+          busy={busy}
+          onClose={({ plugin, notice }) =>
+            act(async () => {
+              await client.plugin(plugin.key).closeNotice(notice);
+              await data.actions.refreshPlugins();
+            })
+          }
+        />
+      )}
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.title}</h1>
         {!arranging && (
@@ -531,30 +575,6 @@ export function ProjectsPage(props: {
         >
           {none.body}
         </Callout>
-      )}
-      {!arranging && (
-        <components.PluginNotices
-          notices={pluginNoticesToShow(data.plugins)}
-          href={({ plugin, notice }) =>
-            notice.page === null
-              ? undefined
-              : // The page is told by its path which of several it is opened for.
-                pluginHref(
-                  plugin.key,
-                  notice.page,
-                  undefined,
-                  notice.item === "" ? "" : `/${encodeURIComponent(notice.item)}`,
-                )
-          }
-          nameOf={(texts) => pluginWordOf(texts, language)}
-          busy={busy}
-          onClose={({ plugin, notice }) =>
-            act(async () => {
-              await client.plugin(plugin.key).closeNotice(notice);
-              await data.actions.refreshPlugins();
-            })
-          }
-        />
       )}
       <components.HomeGrid
         projects={data.projects}
@@ -3871,6 +3891,45 @@ function takeEarly<T>(name: string): Promise<T> | undefined {
     : undefined;
 }
 
+/** What the notices of the front page are asked for early and remembered by. */
+const NOTICES = "notices";
+/** How long the front page waits for them before it is drawn without: a console that answers its lists and not these keeps nobody from their work. */
+const NOTICES_AWAITED_MS = 1500;
+
+/**
+ * The front page with what broke or is about to end for the reader (ADR-0404), read as the page
+ * opens and kept while it shows it. Come back to, it stands at once with what it showed.
+ */
+function FrontPage(props: Omit<Parameters<typeof ProjectsPage>[0], "notices">) {
+  const { client, data } = props;
+  const read = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const answer = await (takeEarly<RestNotices>(NOTICES)?.catch(() =>
+          client.notices(signal),
+        ) ?? client.notices(signal));
+        shownBefore.set(NOTICES, answer);
+        return answer;
+      } catch (failure) {
+        if (goneFor(failure)) {
+          shownBefore.delete(NOTICES);
+        }
+        throw failure;
+      }
+    },
+    [client],
+  );
+  const notices = useRead(data.actions, read, { on: "me" });
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const waited = setTimeout(() => setLate(true), NOTICES_AWAITED_MS);
+    return () => clearTimeout(waited);
+  }, []);
+  const value = notices.value ?? rememberedAs<RestNotices>(NOTICES);
+  const known = value !== undefined || notices.failed !== undefined || late;
+  return <ProjectsPage {...props} notices={known ? { ...notices, value } : undefined} />;
+}
+
 function PlatePage(props: {
   readonly components: ConsoleComponents;
   /** Reads the plate; stable across renders, since the page reads again whenever it changes. */
@@ -4370,6 +4429,10 @@ function NotificationsBell(props: {
   /** Where what a notification is of is read: the task, the decision, the agent account, the settings. */
   const hrefOf = (notification: RestNotification): string | undefined => {
     const { event, project } = notification;
+    const own = noticeOfEvent(event);
+    if (own !== undefined) {
+      return noticePage(own);
+    }
     if (event.kind === "workspace.directory_changed" || event.kind === "workspace.bound_near") {
       // How who is in is read (ADR-0243) and what the workspace holds (ADR-0365) are on its settings.
       return PATHS.settings;
@@ -5430,7 +5493,9 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
     // round trip fewer before the page stands.
     // biome-ignore lint/correctness/useExhaustiveDependencies: the page the console opened on, once
     useEffect(() => {
-      if (route.name === "work") {
+      if (route.name === "projects" || route.name === "new-project") {
+        askEarly(NOTICES, () => client.notices());
+      } else if (route.name === "work") {
         askEarly("work", () => client.plate());
       } else if (route.name === "my-decisions") {
         for (const part of Object.keys(DECISION_PARTS) as DecisionPart[]) {
@@ -5745,7 +5810,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         );
       } else if (route.name === "projects" || route.name === "new-project") {
         page = (
-          <ProjectsPage
+          <FrontPage
             data={data}
             components={components}
             navigation={navigation}

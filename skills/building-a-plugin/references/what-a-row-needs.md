@@ -23,6 +23,7 @@ Two plugins that both send reach one person twice; and `data` holds nothing secr
 What waits for a person is a decision or a task, and the console tells of those itself.
 A plugin that is that carrier does not work out itself whom to tell of what happens on the board: with `notifications:read` each console event carries `data.told`, whom the console told of it and under which kind, and it carries that to each, leaving out one that is `woken`, whom the console told itself.
 `told` is the most there is to send: a kind a member turned off in the console's settings makes no notification, but of a task whose bell they turned on themselves, which `followed` says, so send to nobody `told` does not name.
+What the console tells of its own accord, an agent account that does not run or a sign-in that ends, comes as `console:workspace.notified` with `data.notice`, the name and the sentence in each language and the page, ready to send: write no words of your own for it.
 Which of it a member wants from your plugin is your plugin's setting and none of the console's, whose settings name no plugin:
 offer it on a page of your own and as a command of your plugin, since an agent account chooses from the command, keep it in your own records or tables by `personId` and kind (the kinds are `NOTIFICATION_KINDS` of `@skillcdn/console/api`), and leave out of what you send whoever turned a kind off there;
 show as off what is off in the console, which a member's own call reads of theirs (`ctx.console.notifications.settings()`), since nothing of it comes to send;

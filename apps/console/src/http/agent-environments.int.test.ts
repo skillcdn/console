@@ -411,11 +411,19 @@ describe("a sign-in of an agent account for an environment", () => {
       ).map((row) => row.madeFor);
     expect(await left()).toEqual(expect.arrayContaining(["environment", "runner"]));
     // With the history of past sign-ins a deployment keeps unless it says otherwise: neither is one.
-    await sweepSessions(
-      h.database,
-      new Date(Date.now() + (DEFAULT_ENVIRONMENT_DAYS + 1) * DAY),
-      90 * DAY,
-    );
+    // An environment's stays two weeks more, while its end is on the front page of whoever made it
+    // (ADR-0404).
+    const swept = (days: number) =>
+      sweepSessions(
+        h.database,
+        new Date(Date.now() + (DEFAULT_ENVIRONMENT_DAYS + days) * DAY),
+        90 * DAY,
+      );
+    for (const days of [1, 13]) {
+      await swept(days);
+      expect(new Set(await left())).toEqual(new Set(["environment"]));
+    }
+    await swept(15);
     expect(await left()).toEqual([]);
   });
 });

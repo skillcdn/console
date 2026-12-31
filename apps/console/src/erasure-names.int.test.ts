@@ -29,6 +29,12 @@ import { erasePerson } from "./db/queries/erasure.js";
 import { beginHosted, sayHosted, takeRunnerLeft } from "./db/queries/hosting.js";
 import { putMessengerAccount } from "./db/queries/messenger-accounts.js";
 import { makeNotification, setFollow } from "./db/queries/notifications.js";
+import {
+  closeNoticeFor,
+  noteJoined,
+  type OwnNotice,
+  tellOwnNotices,
+} from "./db/queries/own-notices.js";
 import { startPackConnect } from "./db/queries/pack-connects.js";
 import { closePackNote, leavePackNote } from "./db/queries/pack-notes.js";
 import { findPerson, updatePersonStatus } from "./db/queries/people.js";
@@ -969,6 +975,17 @@ describe("a request under way while its member is erased", () => {
             now,
           }),
       };
+      const own: OwnNotice = {
+        key: "bound",
+        item: "people",
+        state: "stands",
+        occasion: "near",
+        closes: true,
+        whom: "administrators",
+        standing: { what: "near", tone: "warning" },
+        to: [id],
+        account: undefined,
+      };
       // These find nobody there, and say so in words of their own, or nothing at all.
       const finds: Readonly<Record<string, () => Promise<unknown>>> = {
         "taken back in": () =>
@@ -1075,6 +1092,19 @@ describe("a request under way while its member is erased", () => {
             }),
           );
         },
+        "own notice closed": () => closeNoticeFor(h.database, late, [own], own, now),
+        "own notice told": () =>
+          tellOwnNotices(h.database, {
+            workspaceId,
+            keys: ["bound"],
+            notices: [own],
+            now,
+            failed: (_, error) => {
+              throw error;
+            },
+          }),
+        // Kept for the administrators who are in, whoever came.
+        "joining noted": () => noteJoined(h.database, { workspaceId, personId: actor.id, at: now }),
         "notice shown": () =>
           showNoticeTo(h.database, { ...notice, notice: "named" }, "", [id], { occasion: "" }, now),
         "notice settled": () =>

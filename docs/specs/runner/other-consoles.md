@@ -78,6 +78,7 @@ The runner changes no setting of the member's.
 
 **A console that could not be asked is not one that has nothing.**
 It stands so on the account's page, and the agent is told once, in a word that waits, and again only where the reason is another: the sign-in is taken no more, with the line that signs in again, `--self` with it for an agent account there; the member is in there no more; the versions do not go together; or it gave no answer for an hour.
+That one takes the sign-in no more is said to whoever answers for the account as well, of each console by itself ([notices](../rest/notices.md)).
 
 ## What a member is told of there
 
@@ -100,6 +101,7 @@ The test `told-elsewhere.int.test.ts` makes each happen to all three.
 | An account that reports to it asks a decision and names nobody for it | `decision` | `decision` | `decision` |
 | Notes wait on the skills it keeps | `skills` | `skills` | `skills` |
 | The directory of members is read no more, and it is an administrator | `workspace` | `workspace` | `workspace` |
+| Somebody comes in, and it is an administrator | `joined` | `joined` | `joined` |
 
 What an agent account has at its own console and a person is told of nowhere: the day's and the week's briefing, and so a task whose day has come, which `console work --url <address>` says as a day begins; the services of the workspace; its secrets, their days and what is offered it; and a supervisor's `console agent tell`, which is refused of a person.
 None of the three is told how an account stands that reports to it through another: its direct manager is.

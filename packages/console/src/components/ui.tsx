@@ -766,14 +766,19 @@ export function Time(props: {
 /** A link that reads as a button: where a form is, for instance. */
 export function LinkButton(props: {
   readonly href: string;
-  readonly variant?: "primary" | "secondary";
+  readonly variant?: "primary" | "secondary" | "ghost";
+  readonly size?: "md" | "sm";
   /** Whether it leads out of the console: into a window of its own, so that this page stays. */
   readonly away?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   return (
     <a
-      className={`sc-button sc-button-${props.variant ?? "secondary"}`}
+      className={cx(
+        "sc-button",
+        `sc-button-${props.variant ?? "secondary"}`,
+        props.size === "sm" && "sc-button-sm",
+      )}
       href={props.href}
       {...(props.away === true ? { target: "_blank", rel: "noopener noreferrer" } : {})}
     >

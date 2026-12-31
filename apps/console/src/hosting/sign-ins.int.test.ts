@@ -8,17 +8,17 @@ import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSecrets } from "../auth/secrets.js";
-import { drizzleOf } from "../db/client.js";
+import { type Database, drizzleOf } from "../db/client.js";
 import { boardTellingsOf } from "../db/queries/board-wakes.js";
 import { listAllEventsAfter } from "../db/queries/events.js";
 import { sayRole } from "../db/queries/hosting.js";
+import { lookForNotices } from "../db/queries/own-notices.js";
 import { type PersonRecord, toPerson } from "../db/queries/people.js";
 import {
   keepRenewed,
   linkSignIn,
   openSignIn,
   signInsOf,
-  tellSignInEnds,
   unlinkSignIn,
 } from "../db/queries/product-sign-ins.js";
 import { agentHosted, agentProductSignIns, agentSettings, people } from "../db/schema.js";
@@ -537,6 +537,29 @@ describe("a sign-in a product wrote anew", () => {
 });
 
 describe("the end of a sign-in", () => {
+  const LOOKER = randomUUID();
+  /** What the console tells of an account's sign-in as it looks (ADR-0404), to whom and by which words. */
+  const lookedAt = async (database: Database, account: SendAccount, now: Date) => {
+    const { workspaceId } = recordOf(at("south"), account.personId);
+    const from = (await listAllEventsAfter(database, workspaceId, 0, 100_000)).at(-1)?.id ?? 0;
+    // What runs accounts here is there at that moment: while it is not, that alone is said.
+    const until = new Date(now.getTime() + 3_600_000);
+    await sayRole(database, { workspaceId, instance: LOOKER, version: "0.9.0", now, until });
+    const failed = (_: unknown, error: unknown) => {
+      throw error;
+    };
+    await lookForNotices(database, { workspaceId, now, failed });
+    const events = await listAllEventsAfter(database, workspaceId, from, 200);
+    const tellings = await Promise.all(
+      events
+        .filter(
+          ({ data }) => data.personId === account.personId && data.standing?.key === "sign_in",
+        )
+        .map((event) => boardTellingsOf(database, event, "2027-02-01")),
+    );
+    return tellings.flat().map((one) => `${one.person.login}: ${one.text}`);
+  };
+
   it("is told to whoever linked it, seven, three and one days ahead and once it is there, each once", async () => {
     const instance = randomUUID();
     const [, cy] = at("south").accounts as readonly [SendAccount, SendAccount];
@@ -548,17 +571,12 @@ describe("the end of a sign-in", () => {
     const day = 86_400_000;
     let now = began;
     const signIns = createSignIns({ database, secrets, instance, clock: { now: () => now } });
-    const workspaceId = recordOf(at("south"), cy.personId).workspaceId;
-    let seen = 0;
-    /** What was said since the last time, to whom, by which words. */
     const said = async () => {
-      const all = await listAllEventsAfter(database, workspaceId, seen, 200);
-      seen = all.at(-1)?.id ?? seen;
-      const events = all.filter((event) => event.kind === "agent.sign_in_ending");
-      const tellings = await Promise.all(
-        events.map((event) => boardTellingsOf(database, event, "2027-02-01")),
-      );
-      return tellings.flat().map((one) => [one.person.login, one.text]);
+      await signIns.lookAfter();
+      const first = await lookedAt(database, cy, now);
+      // Another worker's look at the same moment tells nothing again.
+      expect(await lookedAt(database, cy, now)).toEqual([]);
+      return first;
     };
     await said();
     const ends = new Date(began.getTime() + 10 * day);
@@ -572,35 +590,27 @@ describe("the end of a sign-in", () => {
     const words: string[] = [];
     for (const left of [8, 7, 6.5, 5, 3, 2, 1, 0.5]) {
       now = new Date(ends.getTime() - left * day);
-      await signIns.lookAfter();
-      await tellSignInEnds(database, now);
       const told = await said();
       counts.push(told.length);
-      words.push(...told.map(([login, text]) => `${login}: ${text}`));
+      words.push(...told);
     }
     expect(counts).toEqual([0, 1, 0, 0, 1, 0, 1, 0]);
     expect(new Set(words)).toEqual(
       new Set([
-        `bob: The sign-in you linked for the agent account @cy ends ${ends.toISOString()}. Link it again before then, on the account's page, under Settings, and it works on without a pause.`,
+        `bob: @cy: the sign-in you linked for its product ends ${ends.toISOString().slice(0, 16)}Z. Link it again before then, and it works on without a pause. See how it stands: console agent cy`,
       ]),
     );
     // An end the product moved by a day or more is another: told of anew.
     const moved = new Date(ends.getTime() + 7 * day);
     await signIns.ends(cy, moved);
     now = new Date(moved.getTime() - 6 * day);
-    await signIns.lookAfter();
     expect(await said()).toHaveLength(1);
     // Once it is there the sign-in is out, by its day and before anything here marks it so:
     // said once, and opened for nothing more.
     now = new Date(moved.getTime() + 1000);
     expect((await signInsOf(database, cy.personId, now))[0]?.standing).toBe("out");
-    await signIns.lookAfter();
-    await signIns.lookAfter();
     expect(await said()).toEqual([
-      [
-        "bob",
-        expect.stringContaining("The sign-in you linked for the agent account @cy has ended"),
-      ],
+      expect.stringContaining("bob: @cy: the sign-in linked for its product ended."),
     ]);
     expect(await opened(cy, instance)).toBeUndefined();
     expect((await signInsOf(database, cy.personId, began))[0]?.standing).toBe("out");
@@ -612,22 +622,20 @@ describe("the end of a sign-in", () => {
     });
   });
 
-  it("is told to nobody of an account that runs elsewhere, is out, or that whoever linked it does not supervise any more", async () => {
+  it("is told to nobody of an account that runs elsewhere or is out, and to whoever answers for it where whoever linked it does not any more", async () => {
     const instance = randomUUID();
     const [, , dee] = at("south").accounts as readonly [SendAccount, SendAccount, SendAccount];
     const { alice, board, secrets } = at("south");
     const { database } = board;
     const api = apiOf(board);
     const day = 86_400_000;
-    const ends = new Date("2027-03-10T09:00:00.000Z");
-    let now = new Date(ends.getTime() - 5 * day);
+    let ends = new Date("2027-03-10T09:00:00.000Z");
+    let now = ends;
     const signIns = createSignIns({ database, secrets, instance, clock: { now: () => now } });
-    const { workspaceId } = recordOf(at("south"), dee.personId);
-    let seen = 0;
-    const said = async (): Promise<number> => {
-      const all = await listAllEventsAfter(database, workspaceId, seen, 200);
-      seen = all.at(-1)?.id ?? seen;
-      return all.filter((event) => event.kind === "agent.sign_in_ending").length;
+    /** Who is told as the console looks. */
+    const said = async (): Promise<readonly string[]> => {
+      await signIns.lookAfter();
+      return (await lookedAt(database, dee, now)).map((one) => one.split(":")[0] ?? "");
     };
     const begun = async (): Promise<void> => {
       await link(dee, 1, "bob");
@@ -652,34 +660,38 @@ describe("the end of a sign-in", () => {
         .update(people)
         .set({ status: to, deactivatedAt: to === "active" ? null : now })
         .where(eq(people.id, dee.personId));
-    for (const [away, back] of [
-      [() => runs(null), () => runs("hosted")],
-      [() => managed("carol"), () => managed("bob")],
-      [() => status("deactivated"), () => status("active")],
+    for (const [away, back, told] of [
+      [() => runs(null), () => runs("hosted"), []],
+      // Its manager by then, who links one of their own: the one there is good for nothing.
+      [() => managed("carol"), () => managed("bob"), ["carol"]],
+      [() => status("deactivated"), () => status("active"), []],
     ] as const) {
+      ends = new Date(ends.getTime() + 30 * day);
       now = new Date(ends.getTime() - 5 * day);
       await begun();
       await away();
-      await signIns.lookAfter();
-      expect(await said()).toBe(0);
-      // Once somebody is to hear of it again they do, and are not passed over for what was not said.
+      expect(await said()).toEqual(told);
+      // Once whoever linked it is to hear of it they do, an hour after they did, and are not passed over for what was not said.
       await back();
-      await signIns.lookAfter();
-      expect(await said()).toBe(1);
+      expect(await said()).toEqual([]);
+      now = new Date(now.getTime() + 3_600_000);
+      expect(await said()).toEqual(["bob"]);
       // At its end it is out whoever is told, by its day and by the product's own word.
       await away();
       now = new Date(ends.getTime() + 1000);
-      await signIns.lookAfter();
+      expect(await said()).toEqual(told);
       expect((await rowOf(dee))?.outAt).toEqual(now);
-      expect(await said()).toBe(0);
       await link(dee, 2, "bob");
       await back();
       await signIns.keeper.open(dee);
       await away();
       await signIns.out(dee);
       expect((await rowOf(dee))?.outAt).toEqual(now);
-      expect(await said()).toBe(0);
+      now = new Date(now.getTime() + day);
+      expect(await said()).toEqual(told);
+      await link(dee, 3, "bob");
       await back();
+      await said();
     }
   });
 

@@ -602,7 +602,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "notifications [--unread] [--limit <n>] [--offset <n>]  |  notifications --read <id> [<id>...]  |  notifications --read-all",
     synopsis: "What the board told you.",
     about:
-      "What the board told you, the newest first, across your projects; an agent account is woken by the same. Listing marks nothing as read. Needs no project.",
+      "What the board told you, the newest first, across your projects; an agent account is woken by the same. What broke for you and is not mended yet stands above it. Listing marks nothing as read. Needs no project.",
     options: [
       "--unread: those you have not read.",
       "--read: marks the ones named as read, by their ids.",

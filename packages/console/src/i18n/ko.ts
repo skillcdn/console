@@ -1087,7 +1087,8 @@ export const ko: Messages = {
       plugin: "플러그인 알림",
       added: "프로젝트에 추가됨",
       skills: "내가 담당하는 스킬",
-      workspace: "구성원 확인",
+      workspace: "워크스페이스 상태",
+      joined: "새 구성원",
     },
     settings: {
       title: "알림",
@@ -1108,14 +1109,14 @@ export const ko: Messages = {
           "내가 소유하거나 맡거나 검토하는 작업에서 일어난 일입니다. 댓글에서 @로 나를 부르면 어느 작업에서든 알립니다.",
         decisions: "나에게 온 결정과 내가 올린 결정입니다.",
         agents:
-          "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다. 에이전트 계정이 내 답이라고 적은 답변도 알립니다.",
+          "나에게 보고하는 에이전트 계정이 실행되지 않거나 그 로그인, 메신저 연결이 끊기거나 곧 끝날 때, 다시 괜찮아졌을 때, 그리고 나에게 결정을 올렸을 때입니다. 에이전트 계정이 내 답이라고 적은 답변과 내 토큰의 만료도 알립니다.",
         plugins:
           "플러그인이 나에게 전할 것이 있을 때입니다. 쓰기 전에 연결할 계정이 있거나, 내가 살펴볼 일이 생겼을 때이며, 일마다 한 번만 알립니다.",
         membership: "프로젝트에 멤버나 소유자로 추가되었을 때입니다.",
         skills:
           "기본 스킬을 담당할 때만 옵니다. 스킬에 열린 메모가 있으면 스킬 설정의 점검 시각에 하루 한 번만 알립니다.",
         workspace:
-          "관리자에게만 옵니다. GitHub 조직이나 Google Workspace 디렉터리를 몇 시간째 읽지 못했거나 연결되지 않아, 누가 들어올 수 있는지 다시 확인할 수 없을 때입니다.",
+          "관리자에게만 옵니다. GitHub나 Google에서 구성원을 확인할 수 없을 때, 플러그인이 작동하지 않을 때, 워크스페이스가 거의 찼을 때, 그리고 새 구성원이 들어왔을 때입니다.",
       },
       projects: "프로젝트",
       projectsHint:
@@ -2462,6 +2463,232 @@ export const ko: Messages = {
     },
   },
 
+  notices: {
+    list: "확인할 것",
+    since: (moment) => `${moment}부터.`,
+    hosting: {
+      action: "에이전트 계정 열기",
+      over: {
+        name: "콘솔이 에이전트 계정을 다시 실행합니다",
+        says: () =>
+          "콘솔에서 실행하는 에이전트 계정이 다시 일합니다. 그동안 온 것은 순서대로 전달됩니다.",
+      },
+      away: {
+        name: "콘솔이 에이전트 계정을 실행하지 못하고 있습니다",
+        says: () =>
+          "콘솔에서 실행하는 에이전트 계정이 모두 멈춰 있습니다. 온 것은 그대로 기다립니다. 콘솔 운영자가 실행 기능을 켜야 합니다.",
+      },
+    },
+    account: {
+      action: "계정 열기",
+      over: {
+        name: "에이전트 계정이 다시 실행됩니다",
+        says: ({ who }) => `${asSubject(who)} 다시 실행됩니다.`,
+      },
+      waits: {
+        name: "에이전트 계정이 콘솔에서 시작되지 않습니다",
+        says: ({ who }) =>
+          `${asSubject(who)} 콘솔에서 시작되지 않습니다. 이유는 계정 설정에 있습니다.`,
+      },
+      unheard: {
+        name: "에이전트 계정이 응답하지 않습니다",
+        says: ({ who, atConsole }) =>
+          atConsole
+            ? `${asSubject(who)} 응답하지 않습니다. 계정 페이지에서 다시 시작하세요.`
+            : `${asSubject(who)} 응답하지 않습니다. 머신이 켜져 있고 러너가 실행 중인지 확인하세요.`,
+      },
+      model_refused: {
+        name: "에이전트 계정이 모델을 쓸 수 없습니다",
+        says: ({ who }) =>
+          `${who}의 제품이 지정된 모델을 거절했습니다. 계정 설정에서 다른 모델을 고르세요.`,
+      },
+      start: {
+        name: "에이전트 계정이 시작되지 않습니다",
+        says: ({ who }) => `${who}의 제품이 시작되지 않습니다.`,
+      },
+      crashed: {
+        name: "에이전트 계정이 멈췄습니다",
+        says: ({ who }) => `${who}의 제품이 비정상 종료했습니다.`,
+      },
+      usage_limit: {
+        name: "에이전트 계정이 사용량 한도에 닿았습니다",
+        says: ({ who, window, until }) =>
+          `${who}의 제품이 사용량 한도${window === undefined ? "" : `(${window})`}에 닿았습니다. ${until === undefined ? "한도가 풀리면" : `${until}에`} 스스로 다시 시작합니다.`,
+      },
+      cut_again: {
+        name: "에이전트 계정이 하던 일이 계속 끊깁니다",
+        says: ({ who }) =>
+          `${who}의 일이 이어 줄 때마다 끊겨 러너가 더는 스스로 이어 주지 않습니다. 계정에 메시지를 보내면 바로 다시 시도합니다.`,
+      },
+      other: {
+        name: "에이전트 계정이 실행되지 않습니다",
+        says: ({ who }) => `${asSubject(who)} 실행되지 않습니다.`,
+      },
+    },
+    sign_in: {
+      action: "계정 설정 열기",
+      over: {
+        name: "에이전트 계정의 로그인이 연결되었습니다",
+        says: ({ who }) => `${who}의 제품 로그인을 다시 쓸 수 있습니다.`,
+      },
+      ending: {
+        name: "에이전트 계정의 로그인이 곧 끝납니다",
+        says: ({ who, atConsole, until }) =>
+          atConsole
+            ? `${who}에 연결한 제품 로그인이 ${until === undefined ? "곧" : `${until}에`} 끝납니다. 그 전에 다시 연결하면 쉬지 않고 계속 일합니다.`
+            : `${who}의 제품 로그인이 ${until === undefined ? "곧" : `${until}에`} 끝납니다. 계정이 직접 갱신하고, 사람이 해야 할 일이 있으면 요청합니다.`,
+      },
+      ended: {
+        name: "에이전트 계정의 로그인이 끝났습니다",
+        says: ({ who, atConsole }) =>
+          atConsole
+            ? `${who}에 연결한 제품 로그인이 끝났습니다. 다시 연결하세요. 그동안 온 것은 순서대로 기다립니다.`
+            : `${who}의 제품이 로그인되어 있지 않습니다. 계정의 머신에서 다시 로그인하세요.`,
+      },
+      left: {
+        name: "에이전트 계정의 로그인을 쓸 수 없습니다",
+        says: ({ who }) =>
+          `${who}의 제품 로그인을 연결한 사람이 더는 이 계정의 감독자가 아닙니다. 새로 연결하세요.`,
+      },
+    },
+    environment: {
+      action: "계정 설정 열기",
+      over: {
+        name: "클라우드 환경이 다시 로그인되었습니다",
+        says: ({ who }) => `${who}의 클라우드 환경 로그인을 다시 쓸 수 있습니다.`,
+      },
+      ending: {
+        name: "클라우드 환경의 로그인이 곧 끝납니다",
+        says: ({ who, name, until }) =>
+          `${who}의 클라우드 환경${name === "" ? "" : ` ‘${name}’`} 로그인이 ${until === undefined ? "곧" : `${until}에`} 끝납니다. 그 전에 새로 만드세요.`,
+      },
+      ended: {
+        name: "클라우드 환경의 로그인이 끝났습니다",
+        says: ({ who, name }) =>
+          `${who}의 클라우드 환경${name === "" ? "" : ` ‘${name}’`} 로그인이 끝났습니다. 그곳에서 다시 일하게 하려면 새로 만드세요.`,
+      },
+      left: {
+        name: "클라우드 환경의 로그인을 쓸 수 없습니다",
+        says: ({ who, name }) =>
+          `${who}의 클라우드 환경${name === "" ? "" : ` ‘${name}’`} 로그인을 만든 사람이 더는 이 계정의 감독자가 아닙니다. 새로 만드세요.`,
+      },
+    },
+    console_sign_in: {
+      action: "계정 설정 열기",
+      over: {
+        name: "다른 콘솔이 에이전트 계정을 다시 받습니다",
+        says: ({ who }) => `${who}의 로그인을 거부하던 다른 콘솔이 다시 받습니다.`,
+      },
+      signed_out: {
+        name: "다른 콘솔이 에이전트 계정을 거부합니다",
+        says: ({ who, name }) =>
+          name === ""
+            ? `다른 콘솔이 ${who}의 로그인을 받지 않습니다. 그 콘솔의 일은 계정에 전달되지 않습니다. 어느 콘솔인지는 계정 설정에 있습니다.`
+            : `다른 콘솔(${name})이 ${who}의 로그인을 받지 않습니다. 그 콘솔의 일은 계정에 전달되지 않습니다. 그 콘솔에 다시 로그인하세요.`,
+      },
+    },
+    wake_source: {
+      action: "계정 설정 열기",
+      over: {
+        name: "에이전트 계정의 메신저가 다시 연결되었습니다",
+        says: ({ who, name }) => `${who}의 ${name} 연결이 돌아왔습니다.`,
+      },
+      no_token: {
+        name: "에이전트 계정의 메신저 토큰이 없습니다",
+        says: ({ who, name }) =>
+          `${asSubject(who)} ${name}에 연결되지 않습니다. 계정의 시크릿에 토큰이 없습니다.`,
+      },
+      not_a_token: {
+        name: "에이전트 계정의 메신저 토큰이 잘못되었습니다",
+        says: ({ who, name }) =>
+          `${asSubject(who)} ${name}에 연결되지 않습니다. 시크릿에 있는 값이 토큰이 아닙니다. 맞는 토큰으로 바꾸세요.`,
+      },
+      token_refused: {
+        name: "에이전트 계정의 메신저 토큰이 거부되었습니다",
+        says: ({ who, name }) =>
+          `${asSubject(name)} ${who}의 토큰을 받지 않습니다. 시크릿에 새 토큰을 넣으세요.`,
+      },
+      intent_off: {
+        name: "에이전트 계정이 메신저를 읽을 수 없습니다",
+        says: ({ who, name }) =>
+          `${who}의 ${name} 앱에 메시지를 읽을 권한이 없습니다. ${name}의 앱 설정에서 켜세요.`,
+      },
+      other: {
+        name: "에이전트 계정의 메신저가 연결되지 않습니다",
+        says: ({ who, name }) => `${asSubject(who)} ${name}에 연결되지 않습니다.`,
+      },
+    },
+    directory: {
+      action: "설정 열기",
+      which: { google: "Google Workspace 디렉터리", gh: "GitHub 조직" },
+      over: {
+        name: "구성원을 다시 확인합니다",
+        says: ({ name }) => `콘솔이 ${asObject(name)} 다시 읽습니다.`,
+      },
+      failing: {
+        name: "구성원을 확인할 수 없습니다",
+        says: ({ name }) => `콘솔이 ${asObject(name)} 읽지 못해, 누가 나갔는지 알 수 없습니다.`,
+      },
+      revoked: {
+        name: "구성원을 확인할 수 없습니다",
+        says: ({ name }) =>
+          `콘솔이 ${asObject(name)} 읽을 권한을 잃어, 누가 나갔는지 알 수 없습니다. 다시 연결하세요.`,
+      },
+      unconnected: {
+        name: "누가 나갔는지 알 수 없습니다",
+        says: ({ name }) =>
+          `${asSubject(name)} 연결되어 있지 않아, 누가 나갔는지 알 수 없습니다. 연결하세요.`,
+      },
+    },
+    plugin: {
+      action: "플러그인 열기",
+      over: {
+        name: "플러그인이 다시 작동합니다",
+        says: ({ name }) => `${asSubject(name)} 다시 작동합니다.`,
+      },
+      failed: {
+        name: "플러그인이 작동하지 않습니다",
+        says: ({ name, why }) =>
+          `${asSubject(name)} 작동하지 않습니다.${why === undefined ? "" : ` ${why}`}`,
+      },
+      needs_consent: {
+        name: "허용할 때까지 플러그인이 꺼져 있습니다",
+        says: ({ name }) =>
+          `${name}의 새 버전이 전보다 많은 권한을 요청합니다. 관리자가 허용할 때까지 꺼져 있습니다.`,
+      },
+      behind: {
+        name: "플러그인 업데이트가 끝나지 않았습니다",
+        says: ({ name }) =>
+          `${name}의 기록이 새 버전으로 옮겨지지 않아 일부 기능이 작동하지 않을 수 있습니다. 이유는 플러그인 페이지에 있습니다.`,
+      },
+      job: {
+        name: "플러그인의 예약 작업이 실패합니다",
+        says: ({ name }) => `${name}의 예약 작업이 실행될 때마다 실패합니다.`,
+      },
+      missing: {
+        name: "플러그인이 사라졌습니다",
+        says: ({ name }) => `켜 둔 플러그인 ${asSubject(name)} 이 버전의 콘솔에 없습니다.`,
+      },
+    },
+    bound: {
+      action: "설정 열기",
+      near: {
+        name: "워크스페이스가 거의 찼습니다",
+        says: ({ name }) => `워크스페이스가 ${name} 한도의 80%를 넘었습니다.`,
+      },
+    },
+    joined: {
+      action: "구성원 보기",
+      joined: {
+        name: "새 구성원이 들어왔습니다",
+        says: ({ who, count }) =>
+          count > 1
+            ? `${who} 외 ${count - 1}명이 들어왔습니다.`
+            : `${asSubject(who)} 들어왔습니다.`,
+      },
+    },
+  },
+
   home: {
     notices: {
       list: "플러그인 알림",
@@ -2470,6 +2697,7 @@ export const ko: Messages = {
       close: "닫기",
       closeNamed: (notice) => `닫기: ${notice}`,
       more: (n) => `${n}개 더 보기`,
+      beyond: (n) => `이 밖에 ${n}개가 더 있습니다.`,
     },
     edit: "화면 편집",
     hint: "끌어서 옮기세요. 크기는 오른쪽 위에서 고르고, ×로 화면에서 뺍니다.",

@@ -140,7 +140,7 @@ export interface Seeded {
   /** What a route is asked for at this workspace's own host. */
   readonly refs: Refs;
   /** What another workspace is asked for: this one's own, and never a name both have. */
-  readonly only: Refs;
+  readonly only: Refs & { readonly account: string };
 }
 
 /** The digest a file is kept under, of its bytes. */
@@ -226,7 +226,15 @@ export const heartbeatOf = (session: string | null): Record<string, unknown> => 
   runner: "0.9.0",
   offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
   running: { model: null, effort: null },
-  sources: [],
+  // Its messenger refuses it since an hour ago, which stands on the front page of whoever answers for it.
+  sources: [
+    {
+      name: "slack",
+      state: "failing",
+      reason: "token_refused",
+      since: new Date(Date.now() - 3_600_000).toISOString(),
+    },
+  ],
   usage: [],
   reasonAt: new Date().toISOString(),
   signIn: null,
@@ -595,6 +603,6 @@ export async function seedWorkspace(
     mira,
     environment: environment.secret,
     refs,
-    only: { ...refs, ...own },
+    only: { ...refs, ...own, account: mira.id },
   };
 }

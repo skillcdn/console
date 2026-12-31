@@ -1,20 +1,8 @@
 import type { ProviderKey, SessionKind, SignInEnd } from "@skillcdn/console/api";
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { answersFor } from "../../auth/policy.js";
+import { ENVIRONMENT_ENDED_WITHIN_MS } from "../../own-notices.js";
 import { type Database, drizzleOf } from "../client.js";
 import { people, type SessionMadeFor, sessions } from "../schema.js";
 import { tellAgent, tellPeople } from "./changes.js";
@@ -588,19 +576,31 @@ export async function sweepSessions(
   historyMs: number,
 ): Promise<{ readonly expired: number; readonly removed: number }> {
   const db = drizzleOf(database);
-  // The session of a runner the console ran, or of an environment, is no sign-in, and none of the past.
-  await db.delete(sessions).where(and(isNotNull(sessions.madeFor), lte(sessions.expiresAt, now)));
+  // The session of a runner the console ran, or of an environment, is no sign-in, and none of the
+  // past. That of an environment is kept a while, good for nothing, so that whoever made it is
+  // told that it ended for as long as it stands (ADR-0404).
+  await db
+    .delete(sessions)
+    .where(
+      or(
+        and(eq(sessions.madeFor, "runner"), lte(sessions.expiresAt, now)),
+        and(
+          eq(sessions.madeFor, "environment"),
+          lte(sessions.expiresAt, new Date(now.getTime() - ENVIRONMENT_ENDED_WITHIN_MS)),
+        ),
+      ),
+    );
   if (historyMs <= 0) {
     const removed = await db
       .delete(sessions)
-      .where(lte(sessions.expiresAt, now))
+      .where(and(signedInTo, lte(sessions.expiresAt, now)))
       .returning({ id: sessions.id });
     return { expired: 0, removed: removed.length };
   }
   const expired = await db
     .update(sessions)
     .set({ endedAt: sql`${sessions.expiresAt}`, endedBy: "expired", tokenHash: null })
-    .where(and(isNull(sessions.endedAt), lte(sessions.expiresAt, now)))
+    .where(and(signedInTo, isNull(sessions.endedAt), lte(sessions.expiresAt, now)))
     .returning({ id: sessions.id });
   const removed = await db
     .delete(sessions)

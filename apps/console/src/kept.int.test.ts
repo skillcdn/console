@@ -207,6 +207,9 @@ const TABLES: Readonly<Record<string, Placed>> = {
     none: "how far a plugin has read the feed, a number, and which of its bounds it met there",
   },
   "public.plugin_jobs": { rows: [PLUGINS] },
+  "public.own_notices": {
+    none: "since when a thing the console tells of is broken, by the thing's own id: an account's rows go once it is well or let go",
+  },
   // The console's own bookkeeping.
   "drizzle.__drizzle_migrations": { none: "the record of the migrations that ran" },
   "feed_order.events": { none: "holds no row: the lock a feed's writers take" },
@@ -401,7 +404,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [AGENTS]: ["name", "last_used_at", "client"],
     [SIGN_INS]: ["token_hash"],
     [ENDS]: ["expires_at"],
-    [BARE]: ["id", "person_id", "created_at"],
+    [BARE]: ["id", "person_id", "created_at", "replaced_at"],
   },
   "public.connect_requests": {
     // What an agent account's own command asks is to be signed in as the account.
@@ -474,7 +477,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "listens",
       "briefed_on",
       "wrapped_on",
-      // When its manager was last told that the product's sign-in ends: no route answers it.
+      // Written by releases before 0.9 alone (ADR-0404): no route answers it.
       "sign_in_told",
       "updated_at",
     ],

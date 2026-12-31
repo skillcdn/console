@@ -67,7 +67,7 @@
   the runner's lines of a wake are carried under the session's mark and what a message says in blocks of its own, so that no message writes a line of the runner's, and a message someone passed on is carried apart from the words of whoever passed it on, with who wrote it;
   the wake source reads a conversation with the member's own token, which it holds in a request's header alone, and what it reads is data, bounded, carried as someone's words ([ADR-0163](../adr/messenger.md));
   a wake of the board's holds no word someone else wrote inside a sentence of the console's:
-  the answer a decision was given and the window of a usage limit are carried in blocks of their own ahead of the console's lines, as written ([ADR-0260](../adr/decisions-and-notifications.md)), and a wake and a briefing name a task by its number and a decision by its id,
+  the answer a decision was given is carried in a block of its own ahead of the console's lines, as written ([ADR-0260](../adr/decisions-and-notifications.md)), and a wake and a briefing name a task by its number and a decision by its id,
   with no title and no question, for every account ([ADR-0272](../adr/decisions-and-notifications.md));
   that an account changes how it is set up at the asking of a supervisor or of the console under its mark, takes a colleague's to its manager and refuses anyone else's, tells its manager of what tries to instruct it and waits for a supervisor's answer or own word before it spends is said to it,
   by its runner at the head of every session, and is enforced by nothing ([ADR-0158](../adr/agent-conduct.md), [ADR-0160](../adr/agent-conduct.md));

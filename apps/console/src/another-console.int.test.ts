@@ -383,7 +383,7 @@ describe("an agent account that is a member of another console too (ADR-0394)", 
     }
   }
 
-  it("tells a manager once of twenty accounts that fell silent together", async () => {
+  it("tells a manager once of twenty accounts that stopped together", async () => {
     const member = await memberThere("person", "mira-twenty");
     const { id: workspaceId } = await ensureWorkspace(there.database, {
       name: "Acme",
@@ -405,9 +405,8 @@ describe("an agent account that is a member of another console too (ADR-0394)", 
           data: {
             login: "otto-account",
             handle: "otto",
-            state: "unheard",
+            state: "stopped",
             was: "running",
-            detail: "no_heartbeat",
           },
           now,
         });

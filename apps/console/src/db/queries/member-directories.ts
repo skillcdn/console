@@ -1,8 +1,10 @@
 import type { DirectoryFailure, ProviderKey } from "@skillcdn/console/api";
 import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { UNCONNECTED } from "../../own-notices.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { memberDirectories, people } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
+import { closeOwnNotice } from "./own-notices.js";
 import { NO_ERASURE_WAITS } from "./people.js";
 import { whereAnswerersMove } from "./who-answers.js";
 
@@ -200,6 +202,15 @@ export async function disconnectMemberDirectory(
       actor: input.actor,
       now,
     });
+    // Whoever let it go knows, and has nothing to be told of (ADR-0404); the others have.
+    await closeOwnNotice(tx, {
+      workspaceId,
+      personId: input.actor.id,
+      key: "directory",
+      item: "google",
+      occasion: UNCONNECTED,
+      now,
+    });
     return row.token;
   });
 }
@@ -331,6 +342,11 @@ export async function noteDirectoryUnconnected(
   return drizzleOf(database).transaction(async (tx) => {
     const row = await heldRow(tx, workspaceId, "google", now);
     if (row.token !== null || row.toldAt !== null) {
+      // Looked at still: the notice that it is not connected stands while this deployment asks (ADR-0404).
+      await tx
+        .update(memberDirectories)
+        .set({ updatedAt: now })
+        .where(ofDirectory(workspaceId, "google"));
       return false;
     }
     await tx

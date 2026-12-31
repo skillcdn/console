@@ -1,7 +1,5 @@
 import {
-  AGENT_STATE_REASONS,
   firstOf,
-  isDirectoryFailure,
   type NotificationKind,
   notificationKindFor,
   notificationSettingsOf,
@@ -10,6 +8,7 @@ import {
   wakePartsOf,
   wakeTextOf,
 } from "@skillcdn/console/api";
+import { noticeInLanguages } from "@skillcdn/console/front-door/api";
 import { and, desc, eq, gt, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { decisionReachableBy, decisionToldAbove, projectInUse } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -33,9 +32,9 @@ import { calledInWords } from "./agent-runners.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
+import { toldOf } from "./own-notices.js";
 import { actors, type PersonRecord, personColumns, toPerson } from "./people.js";
 import { forgetTelling, noticeToldOf, toldBy } from "./plugin-notices.js";
-import { linkerOf } from "./product-sign-ins.js";
 import { excerptOf } from "./runs.js";
 import { type Doer, doerOf, doerTo, givenOf, known, namesOf, supervisionOf } from "./standing.js";
 import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
@@ -76,7 +75,7 @@ export interface BoardTelling {
   readonly projectId: string | undefined;
   readonly taskId: string | undefined;
   readonly decisionId: string | undefined;
-  /** The agent account it is about, for one of how an account stands. */
+  /** Whom it is about: an agent account, for one of how it stands. */
   readonly aboutId: string | undefined;
   /** Whom its words call by name, for the signal to keep beside them (ADR-0352): the account it is about, and whoever did what it tells of. */
   readonly names: readonly SignalName[];
@@ -975,15 +974,17 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
 }
 
 /**
- * What an agent account's standing tells: whom it reports to, when it stops, is refused, fails
- * or is not heard from, and when it runs again after.
+ * What an agent account's standing tells whom it reports to: that it was stopped and runs again
+ * after, and that it waits to go on with work that was cut. What is broken of it is a notice of
+ * the console's own, and is told as one (`ownTellings`).
  */
 async function agentTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
-  const { login, state, was } = event.data;
+  const { login, state, was, detail, until } = event.data;
+  // One that its runner goes on with by itself is running and does nothing until then.
+  const waiting = state === "running" && detail === "was_cut" && (was ?? null) !== null;
   if (
     login === undefined ||
-    state === undefined ||
-    (state === "running" && (was ?? null) === null)
+    !(waiting || state === "stopped" || (state === "running" && was === "stopped"))
   ) {
     return [];
   }
@@ -1008,124 +1009,22 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   const concerned = new Concerned();
   concerned.add([account.managerId], "agent");
   const about = calledInWords({ ...account, login });
-  const called = `@${about.as}`;
-  // A usage limit says in its own words which window it stands in and until when, where the
-  // console knows (ADR-0232): a manager who reads the week where a few hours stand plans again.
-  const limited = state === "failed" && event.data.detail === "usage_limit";
-  const { window } = event.data;
-  const limitOf = (inWindow: string | undefined): string =>
-    [
-      "stopped at its product's usage limit",
-      ...(inWindow === undefined ? [] : [inWindow]),
-      ...(event.data.until === undefined ? [] : [`until ${event.data.until}`]),
-    ].join(", ");
-  // Why it stands so is one of the words the console keeps for it, which a heartbeat is held to
-  // where it is taken in: anything else is no word of the console's, and no sentence says it.
-  const reason = (AGENT_STATE_REASONS as readonly string[]).includes(event.data.detail ?? "")
-    ? event.data.detail
-    : undefined;
-  // Its work was cut each time its runner brought it back (ADR-0321): what that means and what
-  // its manager can do about it stand in no word of the list.
-  const cut = state === "failed" && reason === "cut_again";
-  // One that its runner goes on with by itself is running and does nothing until then.
-  const waiting = state === "running" && reason === "was_cut";
-  const detail = limited || cut || waiting || reason === undefined ? "" : ` (${reason})`;
-  const sentence = (inWindow: string | undefined): string => {
-    const stands = waiting
-      ? `waits: its work was cut, and its runner goes on with it by itself${event.data.until === undefined ? "" : ` at ${event.data.until}`}`
-      : state === "running"
-        ? "runs again"
-        : state === "unheard"
-          ? "is not heard from"
-          : state === "refused"
-            ? "was refused"
-            : limited
-              ? `${limitOf(inWindow)}; its runner brings it back by itself`
-              : cut
-                ? "was cut in the middle of its work each time its runner brought it back, by the end of its machine, its runner or its product. Its runner no longer brings it back by itself, and tries a message of yours at once"
-                : state;
-    return `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${about.as}`;
-  };
-  const members = await membersToTell(database, event.workspaceId, concerned.ids());
-  // The window is the runner's word, by the name its product gave it: carried apart, and the
-  // console's sentence says "that window" (ADR-0260, ADR-0272).
-  return tellingsOf(event, members, concerned, new Map(), {
-    key: `agent:${about.as}`,
-    words: () =>
-      !limited || window === undefined
-        ? sentence(undefined)
-        : carrying(
-            [["The window of a usage limit, in its runner's words:", window]],
-            sentence("in that window"),
-          ),
-    // What the account gets over by itself asks nothing of its manager: it runs again, or
-    // it stopped at its product's limit, which its runner waits out (ADR-0150).
-    waits: (kind) =>
-      notificationWaits(kind, {
-        asksNothing:
-          state === "running" || (state === "failed" && event.data.detail === "usage_limit"),
-      }),
-    about,
-  });
-}
-
-/**
- * Whom an agent account reports to is told that its product's sign-in ends within days
- * (ADR-0261): the account was woken to renew it and does what it can itself, and a person may
- * have to take a step of it, so it does not wait as what asks nothing does.
- */
-async function signInTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
-  const { login, until } = event.data;
-  if (login === undefined || until === undefined) {
-    return [];
-  }
-  const [account] = await drizzleOf(database)
-    .select({ id: people.id, handle: people.handle, managerId: people.managerId })
-    .from(people)
-    .where(
-      and(
-        eq(people.workspaceId, event.workspaceId),
-        // By the account's id, which a line says since ADR-0352; one of before says its login.
-        event.data.personId === undefined
-          ? eq(people.login, login)
-          : eq(people.id, event.data.personId),
-        eq(people.kind, "agent"),
-        isNull(people.erasedAt),
-      ),
-    )
-    .limit(1);
-  if (account === undefined) {
-    return [];
-  }
-  // At the console it is a sign-in of their own that somebody linked (ADR-0389): they are told of
-  // it, whoever the account reports to, since nobody else can link it again as theirs.
-  const { detail } = event.data;
-  const linked = detail === "linked" || detail === "ended";
-  const told = linked
-    ? await linkerOf(database, account.id, event.data.name ?? "")
-    : account.managerId;
-  if (told === undefined || told === null) {
-    return [];
-  }
-  const concerned = new Concerned();
-  concerned.add([told], "agent");
-  const about = calledInWords({ ...account, login });
-  const called = `@${about.as}`;
-  const by = detail === "secret" ? "by the day its secret carries" : "as its product says";
-  const said =
-    detail === "ended"
-      ? `The sign-in you linked for the agent account ${called} has ended: what comes for it waits in order until one is linked again, on the account's page, under Settings.`
-      : detail === "linked"
-        ? `The sign-in you linked for the agent account ${called} ends ${until}. Link it again before then, on the account's page, under Settings, and it works on without a pause.`
-        : `The agent account ${called}, which reports to you, is signed in to its product until ${until} (${by}). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent ${about.as}`;
+  const stands = waiting
+    ? `waits: its work was cut, and its runner goes on with it by itself${until === undefined ? "" : ` at ${until}`}`
+    : state === "running"
+      ? "runs again"
+      : "stopped";
+  const text = `The agent account @${about.as}, which reports to you, ${stands}. See how it stands: console agent ${about.as}`;
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),
     concerned,
     new Map(),
     {
-      key: `sign-in:${about.as}`,
-      words: () => said,
+      key: `agent:${about.as}`,
+      words: () => text,
+      // What the account gets over by itself asks nothing of its manager (ADR-0150).
+      waits: (kind) => notificationWaits(kind, { asksNothing: state === "running" }),
       about,
     },
   );
@@ -1171,121 +1070,73 @@ async function moveTellings(database: Database, event: EventRecord): Promise<Boa
   );
 }
 
-/**
- * What the bounds of a workspace are called where the console tells of one in its own words, and
- * what makes room again where one is full.
- */
-const BOUND_SAID: Readonly<Record<string, { readonly what: string; readonly room: string }>> = {
-  projects: {
-    what: "projects",
-    room: "only whoever runs the console can make room, by a wider bound: no project can be deleted, and those put away are counted",
-  },
-  people: { what: "people", room: "one more is let in once another is deactivated" },
-  agentAccounts: { what: "agent accounts", room: "one more is made once another is deactivated" },
-  storedBytes: {
-    what: "bytes of files",
-    room: "only whoever runs the console can make room, by a wider bound: the files of a project cannot be deleted",
-  },
-  plugins: { what: "plugins on", room: "one more is turned on once another is turned off" },
+/** The command that shows what a notice of the console's own is of. */
+const commandOf = (key: string, item: string, account: string | undefined): string | undefined => {
+  if (account !== undefined) {
+    return `console agent ${account}`;
+  }
+  return key === "plugin"
+    ? `console plugin ${item}`
+    : key === "hosting"
+      ? "console agents"
+      : "console workspace";
 };
 
-/** That a bound came near, and what makes room where it is full, as an administrator is told. */
-export function boundSaid(bound: string): string {
-  const said = Object.hasOwn(BOUND_SAID, bound) ? BOUND_SAID[bound] : undefined;
-  const full = said === undefined ? "" : ` Where it is full, ${said.room}.`;
-  return `The workspace holds four fifths or more of the ${said?.what ?? "things"} it may.${full} What it holds is on the workspace's settings.`;
-}
-
 /**
- * What a bound come near tells (ADR-0365): the administrators who are in, an agent account
- * among them, once a crossing, that the workspace holds four fifths or more of what it may of
- * one thing. It is news: where the thing is full the refusal says so to whoever adds.
+ * What a notice of the console's own tells (ADR-0404): whoever the event told, that something
+ * broke or is about to end, is mended, or that somebody came in. An agent account reads the
+ * sentence a person reads, in English and with nothing in it that is another's word: a plugin by
+ * its key and without what its code said, a usage limit without its window. With what stands
+ * comes the command that shows it; what is over, what mends itself and who came in ask nothing.
  */
-async function boundTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
-  const { bound } = event.data;
-  if (bound === undefined) {
+async function ownTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const { standing, personId, login, handle } = event.data;
+  if (standing === undefined) {
     return [];
   }
-  const administrators = await drizzleOf(database)
-    .select({ id: people.id })
-    .from(people)
-    .where(
-      and(
-        eq(people.workspaceId, event.workspaceId),
-        eq(people.role, "admin"),
-        eq(people.status, "active"),
-      ),
-    );
-  const concerned = new Concerned();
-  concerned.add(
-    administrators.map((one) => one.id),
-    "workspace",
-  );
-  const text = boundSaid(bound);
-  return tellingsOf(
-    event,
-    await membersToTell(database, event.workspaceId, concerned.ids()),
-    concerned,
-    new Map(),
+  const about =
+    personId === undefined || login === undefined
+      ? undefined
+      : calledInWords({ id: personId, login, handle });
+  const { key, item, state, tone, window: _, problems: __, reasons: ___, ...of } = standing;
+  const joined = key === "joined";
+  const words = noticeInLanguages(
     {
-      key: `bound:${bound}`,
-      words: () => text,
-      // News: nothing an agent account that administers must do the moment it happens.
-      waits: (kind) => notificationWaits(kind, { asksNothing: true }),
+      ...of,
+      key,
+      item,
+      state,
+      tone,
+      ...(key === "plugin" ? { name: item } : {}),
+      account: about?.as,
+      member: event.actor === undefined ? undefined : `@${calledInWords(event.actor).as}`,
     },
-  );
-}
-
-/**
- * What a reading of who is in tells (ADR-0242, ADR-0243): the administrators who are in, an
- * agent account among them, that a directory was not read for hours, that the grant of the
- * Workspace's directory was taken back, that the Workspace's directory is not connected or was
- * let go of, and that a directory they were told of is read again. Connecting it tells nobody:
- * the administrator who did it knows, and the settings say so to the others.
- */
-async function directoryTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
-  const { host, directory, detail } = event.data;
-  if (host === undefined || directory === undefined || directory === "connected") {
+    (instant) => `${instant.slice(0, 16)}Z`,
+  )?.description.en;
+  if (words === undefined) {
     return [];
   }
-  const administrators = await drizzleOf(database)
-    .select({ id: people.id })
-    .from(people)
-    .where(
-      and(
-        eq(people.workspaceId, event.workspaceId),
-        eq(people.role, "admin"),
-        eq(people.status, "active"),
-      ),
-    );
+  const command = state === "stands" ? commandOf(key, item, about?.as) : undefined;
+  const text = command === undefined ? words : `${words} See how it stands: ${command}`;
   const concerned = new Concerned();
   concerned.add(
-    administrators.map((one) => one.id),
-    "workspace",
+    await toldOf(database, event),
+    joined ? "joined" : about === undefined ? "workspace" : "agent",
   );
-  const which =
-    host === "google" ? "The Google Workspace directory" : "The organization at the git host";
-  // Why a reading failed is one of the words the console keeps for it, and nothing else is said.
-  const why = isDirectoryFailure(detail) ? ` (${detail})` : "";
-  const text =
-    directory === "read"
-      ? `${which} is read again: who is in is checked again.`
-      : directory === "unconnected"
-        ? event.actor === undefined
-          ? "The Google Workspace directory is not connected: the console does not see who leaves the Workspace or is suspended there. An administrator connects it on the workspace's settings."
-          : "An administrator disconnected the Google Workspace directory: the console no longer sees who leaves the Workspace. Connect it again on the workspace's settings."
-        : detail === "revoked"
-          ? "The grant to read the Google Workspace directory was taken back at Google: connect it again on the workspace's settings."
-          : `${which} has not been read for hours${why}: who leaves is not seen until it is. See the workspace's settings.`;
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),
     concerned,
     new Map(),
     {
-      key: `directory:${host}`,
+      key: about === undefined ? `${key}:${item}` : `agent:${about.as}`,
+      doers: joined ? [doerOf(event)] : [],
       words: () => text,
-      waits: (kind) => notificationWaits(kind, { asksNothing: directory === "read" }),
+      waits: (kind, member) =>
+        notificationWaits(kind, {
+          asksNothing: state !== "stands" || tone === "info" || member.person.id === about?.id,
+        }),
+      about,
     },
   );
 }
@@ -1420,14 +1271,10 @@ export async function boardTellingsOf(
       return decisionTellings(database, event);
     case "agent.state_changed":
       return agentTellings(database, event);
-    case "agent.sign_in_ending":
-      return signInTellings(database, event);
     case "agent.move_changed":
       return moveTellings(database, event);
-    case "workspace.directory_changed":
-      return directoryTellings(database, event);
-    case "workspace.bound_near":
-      return boundTellings(database, event);
+    case "workspace.notified":
+      return ownTellings(database, event);
     case "workspace.notes_waiting":
       return roundTellings(database, event);
     case "plugin.notified":

@@ -678,7 +678,7 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     at.fails = new TypeError("fetch failed");
     expect(await work.asks()).toEqual([]);
     expect((await work.asks(CONSOLES_AWAY_MS))[0]).toContain("it gives no answer that reads");
-    // What no waiting mends is said by its name too.
+    // What no waiting mends is said by its name too, which its own console tells of (ADR-0404).
     expect(work.stands).toEqual([
       "waiting: a.example (mira, 2026-12-01): sign-in refused [signed_out]",
       "waiting: a.example (mira, 2026-12-01): sign-in refused [signed_out]",

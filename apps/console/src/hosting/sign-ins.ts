@@ -3,13 +3,13 @@ import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
 import type { HostedRow } from "../db/queries/hosting.js";
 import {
+  endSignIns,
   forgetLinks,
   keepRenewed,
   linkedAmong,
   noteSignInEnd,
   openSignIn,
   signInOut,
-  tellSignInEnds,
 } from "../db/queries/product-sign-ins.js";
 import type { Clock } from "../ports/clock.js";
 import type { SendAccount, SignInKeeper } from "./sends.js";
@@ -23,7 +23,7 @@ export interface SignIns {
   ends(account: SendAccount, endsAt: Date): Promise<void>;
   /** The product said that nobody is signed in with what it was handed last. */
   out(account: SendAccount): Promise<void>;
-  /** Tells whoever linked one that it ends within days, or that it ended; and lets go of what was begun and came to nothing long ago. */
+  /** Marks out those whose end has passed, and lets go of what was begun and came to nothing long ago. */
   lookAfter(): Promise<void>;
 }
 
@@ -80,7 +80,7 @@ export function createSignIns(options: {
       }
     },
     async lookAfter() {
-      await tellSignInEnds(database, clock.now());
+      await endSignIns(database, clock.now());
       await forgetLinks(database, clock.now());
     },
   };

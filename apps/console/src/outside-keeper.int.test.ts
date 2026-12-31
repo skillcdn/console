@@ -166,6 +166,7 @@ const READS: Readonly<Record<string, readonly string[]>> = {
   "GET /api/v1/changes": [],
   "GET /api/v1/decisions": [],
   "GET /api/v1/me/manager": ["<admin>"],
+  "GET /api/v1/notices": [],
   "GET /api/v1/notifications": [],
   "GET /api/v1/notifications/settings": [],
   "GET /api/v1/pack-notes": ["<admin>", "<note>", "A note of acme."],
@@ -229,6 +230,7 @@ const CHANGES_OF_ITS_OWN: Readonly<Record<string, string>> = {
   "PATCH /api/v1/me": "what it is called and how it is shown",
   "POST /api/v1/agents/me/writers": "nothing: a question about accounts at a messenger",
   "POST /api/v1/notifications/read": "its own notifications",
+  "POST /api/v1/notices/close": "its own notices",
   "POST /api/v1/pack-notes/:id/close": "a note on the skills it keeps",
 };
 

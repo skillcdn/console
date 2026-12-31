@@ -88,6 +88,7 @@ import { keptAsJson, NOT_KEPT_AS_JSON } from "../db/kept-as-json.js";
 import { findDecisionReachable } from "../db/queries/decisions.js";
 import { highestCommitted, settledEnd, settledEndOrRefused } from "../db/queries/event-order.js";
 import { type Actor, type EventRecord, listEventsOfPlugin } from "../db/queries/events.js";
+import { lookAtPlugins } from "../db/queries/own-notices.js";
 import {
   findPerson,
   hasActiveReports,
@@ -181,6 +182,7 @@ import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/works
 import { ProjectArchivedError } from "../errors.js";
 import type { Problem } from "../http/problem.js";
 import type { Logger } from "../logger.js";
+import { type PluginKept, SETTLES_MS } from "../own-notices.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
@@ -230,6 +232,8 @@ import { runPluginUpgrades, type UpgradeOutcome } from "./upgrades.js";
 const SCHEMA_RETRY_MS = 30_000;
 /** How often a process looks for hosts of plugins that are off, whoever turned them off. */
 const OFF_LOOK_MS = 10_000;
+/** How long a job of a plugin fails before the administrators are told: the next run of one that runs often may go well. */
+const JOB_SETTLES_MS = 3_600_000;
 
 /** The kinds of a call that has somebody here who says why its plugin was ended, or tells it on. */
 const SAID_BY_ITSELF: ReadonlySet<CallKind> = new Set([
@@ -251,7 +255,13 @@ interface Entry {
   /** Why the plugin cannot run, or not as it says: the package did not read, or its two halves differ. */
   problems: PluginProblem[];
   /** Why the module did not load, and when it is asked for again; nothing once it did. */
-  notLoaded?: { readonly said: readonly PluginProblem[]; readonly againAt: number } | undefined;
+  notLoaded?:
+    | {
+        readonly said: readonly PluginProblem[];
+        readonly againAt: number;
+        readonly since: Date;
+      }
+    | undefined;
   /** The attempt under way for a module that did not load, which all who ask meanwhile wait for. */
   loading?: Promise<void> | undefined;
   /** Whether the log says that the hooks and jobs of a module that did not load wait. */
@@ -790,6 +800,8 @@ export class Plugins {
   private retrying: Promise<void> = Promise.resolve();
   /** The events of ends that are being written, one after another. */
   private telling: Promise<void> = Promise.resolve();
+  /** Whether each plugin there is was read and asked for: before that nothing is known to be missing. */
+  private stockTaken = false;
   /** Whether this deployment gives a plugin a schema of its own: the SQL service, and a database user that may make roles. */
   private sqlAvailable = false;
   /** The webhook requests each plugin took this minute. */
@@ -897,6 +909,7 @@ export class Plugins {
       }
       await this.load(entry, plugin, host);
     }
+    this.stockTaken = true;
     if (this.options.suspended === true) {
       return;
     }
@@ -994,6 +1007,7 @@ export class Plugins {
     entry.notLoaded = {
       said: loadProblems(reply),
       againAt: Date.now() + (this.options.failedForMs ?? FAILED_FOR_MS),
+      since: entry.notLoaded?.since ?? this.options.clock.now(),
     };
     if (this.options.told === undefined && !this.stopped) {
       logger.warn(
@@ -1730,6 +1744,85 @@ export class Plugins {
   }
 
   /**
+   * How each plugin that is to be on stands, for the console's own notices (ADR-0404): one that
+   * was turned off on purpose is none of them. Nothing before stock was taken of them all.
+   */
+  async standing(): Promise<readonly PluginKept[] | undefined> {
+    if (!this.stockTaken) {
+      return undefined;
+    }
+    const { database } = this.options;
+    const workspace = await this.options.workspace();
+    const installs = (await this.installsOf(workspace.id)).filter(
+      (install) => install.state !== "disabled",
+    );
+    const jobs = installs.length === 0 ? undefined : await readAllJobs(database, workspace.id);
+    return installs.map((install): PluginKept => {
+      const entry = this.entries.get(install.key);
+      const plugin = {
+        key: install.key,
+        name: entry?.manifest?.name ?? { en: install.key },
+        version: entry?.version ?? install.version,
+      };
+      const broken = (
+        what: PluginKept["what"],
+        problems: readonly PluginProblem[],
+        since?: Date,
+        settlesMs?: number,
+      ): PluginKept => ({ ...plugin, what, problems, since, settlesMs, unsure: false });
+      if (entry === undefined) {
+        return broken("missing", []);
+      }
+      if (install.state === "needs_consent") {
+        return broken("needs_consent", []);
+      }
+      const problems = problemsOf(entry, this.options.discovery);
+      if (problems.length > 0) {
+        // Its module is asked for again, and its migrations wait for another's, by the console itself.
+        return {
+          ...broken(
+            "failed",
+            problems,
+            entry.notLoaded?.since,
+            entry.notLoaded === undefined ? undefined : SETTLES_MS,
+          ),
+          ...(entry.schemaProblem?.waits === true ? { unsure: true } : {}),
+        };
+      }
+      const behind = recordsBehind(entry.manifest, install);
+      if (behind.length > 0) {
+        return broken("behind", behind);
+      }
+      const [failing] = jobsFailing(entry, install, jobs?.get(install.key) ?? []).toSorted(
+        (one, other) => (one.failedSince?.getTime() ?? 0) - (other.failedSince?.getTime() ?? 0),
+      );
+      return failing === undefined
+        ? broken(undefined, [])
+        : broken("job", [], failing.failedSince, JOB_SETTLES_MS);
+    });
+  }
+
+  /**
+   * Tells of what of the plugins is broken to the administrators, and that it is mended, by the
+   * console's own notices: how many events it wrote.
+   */
+  private async tellOfPlugins(now: Date): Promise<number> {
+    const plugins = await this.standing();
+    if (plugins === undefined) {
+      return 0;
+    }
+    const { id: workspaceId } = await this.options.workspace();
+    const { database, logger } = this.options;
+    return lookAtPlugins(database, {
+      workspaceId,
+      plugins,
+      now,
+      failed: ({ item }, error) =>
+        logger.warn({ err: error, plugin: item }, "how a plugin stands was not kept or told"),
+    });
+  }
+
+  /**
    * Tells of the notices that stand, each member one is for who was not told of this occasion of
    * it, once for all the items that are new to them, takes back those whose time is up, and
    * forgets what was over long ago: how many were told. One that fails keeps none of the others
@@ -1739,6 +1832,11 @@ export class Plugins {
     const { database, logger } = this.options;
     const workspace = await this.options.workspace();
     let told = 0;
+    try {
+      told += await this.tellOfPlugins(now);
+    } catch (error) {
+      logger.warn({ err: error }, "nobody was told how the plugins stand");
+    }
     for (const install of await this.installsOf(workspace.id)) {
       const { manifest, description } = this.entries.get(install.key) ?? {};
       if (

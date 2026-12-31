@@ -75,8 +75,8 @@ It answers `{ "items": [...] }`, one item a thing counted, in the order `project
 
 `projects` carries the bound the package holds every console to; the others are bounded only where the deployment says ([deploy/README.md](../../../deploy/README.md#what-a-workspace-may-hold)).
 At a bound, the request that would add one more is refused by a code of its own, `workspace.too_many_people`, `workspace.too_many_agents`, `workspace.too_many_bytes` or `workspace.too_many_plugins` ([the refusals](refusals.md)), and nothing else is.
-A member deactivated and a plugin turned off make room; no project and no file of one is deleted, so there a wider bound is what makes room, and the pages, the command and the word to the administrators say so.
-The worker writes `workspace.bound_near` once each time a bound comes near ([the feeds](events-and-notifications.md)), by which every administrator is told, with the kind `workspace`.
+A member deactivated and a plugin turned off make room; no project and no file of one is deleted, so there a wider bound is what makes room, and the pages and the command say so.
+The worker writes `workspace.bound_near` once each time a bound comes near ([the feeds](events-and-notifications.md)), and every administrator has [a notice](notices.md) while it is.
 
 ## `GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`
 
@@ -106,7 +106,7 @@ Where neither is, as in every workspace of a deployment that holds several, both
 The grant itself is answered nowhere.
 
 `POST .../read` reads both now, as the worker's passes do, and answers the same; from the console's own pages or with a token.
-`DELETE` lets the Workspace's directory go and takes its grant back at Google: by a person signed in, on the console's own pages (`auth.session_required` for a token), and answers the same; it writes `workspace.directory_changed` with `directory: "unconnected"` by them.
+`DELETE` lets the Workspace's directory go and takes its grant back at Google: by a person signed in, on the console's own pages (`auth.session_required` for a token), and answers the same; it writes `workspace.directory_changed` with `directory: "unconnected"` by them, and the other administrators have [a notice](notices.md) of it.
 
 Connecting it is a navigation, not a call: `GET /auth/google/directory` (`AUTH_ROUTES.directory`) from the settings sends an administrator's browser to Google's page, and Google sends it back to `/auth/google/callback`, the address registered for signing in, which tells the answer apart by the cookie the attempt left.
 It comes back to `/settings?directory=connected`, or `?directory=<failure>` with `&google_project=<number>` for `api_off` where Google named the project (not `project`, which the pages read as a project of the console's own).

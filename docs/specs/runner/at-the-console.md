@@ -229,8 +229,8 @@ Two ways, both on the account's page.
 
 ### The end of one
 
-Whoever linked a sign-in is told seven, three and one days before it ends, where the product says when, and once it has ended ([ADR-0389](../../adr/runner-service.md)).
-Nobody is told of an account that runs elsewhere by then or is out, nor whoever linked it once they supervise the account no more.
+Whoever linked a sign-in is told seven, three and one days before it ends, where the product says when, and once it has ended, by [a notice](../rest/notices.md) that stands on their front page until another is linked ([ADR-0389](../../adr/runner-service.md)).
+Nobody is told of an account that runs elsewhere by then or is out; where whoever linked it supervises the account no more, whoever answers for the account by then is told to link one of theirs.
 It is out as well once the product says that nobody is signed in with it.
 What comes for the account waits in order meanwhile, and is handed over once one is linked again: nothing is lost and nothing said twice.
 Codex renews its sign-in by itself and names no end: of its sign-in only that it ended is told.

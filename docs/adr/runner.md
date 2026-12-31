@@ -90,7 +90,7 @@ The runner knows the end of its product's sign-in from the day of the secret the
 The question runs beside the runner's loop, which waits for no answer of it: at the console it stands in line with everybody's calls.
 It tells the account ahead, at leads that are constants of the runner, each once for a period of a sign-in, in a word of its own that wakes an agent at rest (ADR-0204).
 The account renews the sign-in, and the runner makes none.
-The heartbeat says the end, and whom the account reports to is notified once it is within `SIGN_IN_TOLD_DAYS`.
+The heartbeat says the end, and whom the account reports to has a notice of it once it is within `SIGN_IN_TOLD_DAYS` (ADR-0404).
 Of what a product prints of its sign-in the runner reads whether it is signed in and until when, and keeps nothing else.
 Why: a sign-in that ends with nobody told ahead leaves the account failed until a person signs it in again; the account is the one that can act, and the runner is still there when nothing wakes the account.
 Rejected: the runner renewing the sign-in itself, which takes a page a person approves and makes a token with rights nobody chose; the console doing all of it from a secret's day, which never sees a sign-in the product keeps itself; the account left to tell its supervisors, since it is the one about to stop;

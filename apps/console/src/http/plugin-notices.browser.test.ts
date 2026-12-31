@@ -24,7 +24,7 @@ const focused = (page: Page) =>
   );
 /** An open page hears of what changed by its stream, within seconds. */
 const HEARD = { timeout: 15_000 };
-const names = (page: Page) => page.locator(".sc-notice-name").allTextContents();
+const names = (page: Page) => page.locator(".sc-notice strong").allTextContents();
 
 describe("the notices over the front page in a browser", () => {
   it("keep the focus as one is closed and as the rest is shown, and change with the plugin", async () => {
@@ -116,6 +116,113 @@ describe("the notices over the front page in a browser", () => {
     await page.getByRole("button", { name: closeOf("Carol") }).press("Enter");
     await expect.poll(closes, HEARD).toEqual([closeOf("Dana"), closeOf("Bob")]);
     await expect.poll(() => focused(page), HEARD).toBe(closeOf("Bob"));
+    await page.context().close();
+  });
+
+  it("are the first alone on a phone, with the page's own title on its first screen", async () => {
+    const page = await signedIn(BROWSER_ADMIN, { viewport: { width: 390, height: 844 } });
+    await says(page, "show", "link");
+    await says(page, "show", "door-stuck", "--occasion", "a third time");
+    await page.reload();
+    const lines = page.locator(".sc-notice");
+    await expect.poll(() => lines.count(), HEARD).toBe(3);
+    const seen = async () => {
+      const all = await lines.all();
+      const which = await Promise.all(all.map((one) => one.isVisible()));
+      return which.filter(Boolean).length;
+    };
+    expect(await seen()).toBe(1);
+    const title = await page.getByRole("heading", { level: 1 }).boundingBox();
+    expect(title?.y).toBeLessThan(844 / 2);
+    // The way to those a wide screen would fold away is not there twice.
+    const more = page.getByRole("button", { name: /^Show \d+ more$/ });
+    expect(await more.allTextContents()).toHaveLength(1);
+    await more.press("Enter");
+    await expect.poll(seen, HEARD).toBe(4);
+    expect(await more.count()).toBe(0);
+    // The first of those that were folded away.
+    expect(await focused(page)).toBe(
+      await lines.nth(1).getByRole("button").getAttribute("aria-label"),
+    );
+    await page.context().close();
+  });
+
+  it("are asked for as the page opens, which waits for them so that nothing moves, and not for ever", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const title = page.getByRole("heading", { level: 1 });
+    /** What was asked for before the first answer came, who is signed in or any of the lists. */
+    let early: readonly string[] | undefined;
+    const asked: string[] = [];
+    const pathOf = (of: { url(): string }) => new URL(of.url()).pathname;
+    page.on("request", (request) => asked.push(pathOf(request)));
+    page.on("response", (response) => {
+      if (pathOf(response).startsWith("/api/v1/")) {
+        early ??= [...asked];
+      }
+    });
+    // How many lines stood over the page's title as it was first there.
+    await page.addInitScript(`(() => {
+      const look = () => {
+        if (document.querySelector("main h1") === null) requestAnimationFrame(look);
+        else window.linesAtFirst = document.querySelectorAll(".sc-notice").length;
+      };
+      look();
+    })()`);
+    let answer: () => void = () => {};
+    let held = new Promise<void>((resolve) => setTimeout(resolve, 600));
+    await page.route("**/api/v1/notices", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.reload();
+    await expect.poll(() => title.count(), HEARD).toBe(1);
+    expect(early).toContain("/api/v1/notices");
+    expect(asked.filter((path) => path === "/api/v1/notices")).toHaveLength(1);
+    expect(await page.evaluate("window.linesAtFirst")).toBe(3);
+
+    // A console that does not answer them keeps nobody from the page.
+    held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.reload();
+    await expect.poll(() => title.count(), HEARD).toBe(1);
+    answer();
+    await page.context().close();
+  });
+
+  it("are not kept from before once the console says that they are none of the reader's", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const missed = {
+      key: "hosting",
+      item: "console",
+      state: "stands",
+      what: "away",
+      tone: "warning",
+      occasion: "away",
+      account: null,
+      closes: true,
+    };
+    let refused = false;
+    await page.route("**/api/v1/notices", (route) =>
+      refused
+        ? route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "no" } } })
+        : route.fulfill({ json: { items: [missed], more: 0 } }),
+    );
+    await page.reload();
+    const line = page.getByText("The console runs no agent accounts now");
+    await expect.poll(() => line.count(), HEARD).toBe(1);
+    const comesBack = async () => {
+      await page.locator('a[href="/people"]:visible').first().click();
+      await page.waitForURL((url) => url.pathname === "/people");
+      await page.goBack();
+      await page.waitForURL((url) => url.pathname === "/");
+    };
+    // Come back to, the page has it at once, as it was.
+    await comesBack();
+    expect(await line.count()).toBe(1);
+    refused = true;
+    await comesBack();
+    await expect.poll(() => line.count(), HEARD).toBe(0);
     await page.context().close();
   });
 });

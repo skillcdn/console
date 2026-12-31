@@ -145,8 +145,8 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       words.push(...say("everyone", "categories"));
       break;
     case "workspace":
-      if (kind === "workspace.notes_waiting") {
-        // No page shows it but the bell of whom it is told to, which their notification says.
+      if (kind === "workspace.notes_waiting" || kind === "workspace.notified") {
+        // No page shows it but the bell and the front page of whom it is told to, who hear of it as they are told.
         break;
       }
       // Its settings are everyone's to read, and who sees whom is one of them.

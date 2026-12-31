@@ -586,7 +586,7 @@ describe.concurrent("the runner", () => {
     expect(console.beats.at(-1)?.sources?.[0]?.since).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it("says at once that another of the places a wake source listens at fails, where all else of it stays (ADR-0394)", async ({
+  it("says at once that another of the places a wake source listens at fails, where all else of it stays (ADR-0404)", async ({
     setup,
   }) => {
     const places = (...failing: readonly string[]) =>

@@ -1,6 +1,10 @@
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { PLUGIN_CAPABILITIES, type PluginHookEvent } from "@skillcdn/console/plugin";
+import {
+  PLUGIN_CAPABILITIES,
+  type PluginHookEvent,
+  type PluginHookNotice,
+} from "@skillcdn/console/plugin";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
@@ -992,6 +996,8 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
     const { logger, warnings } = capture();
     const KINDS = [
       "plugin.notified",
+      "workspace.notified",
+      // Whoever is to act on it is told by the one before (ADR-0404); it is heard as it was.
       "workspace.directory_changed",
       "agent.state_changed",
     ] as const;
@@ -1037,9 +1043,80 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
     // How an agent account stands is a member's directory to read, and no part of this.
     expect(heard.get("carries")).toEqual([
       "console:plugin.notified",
+      "console:workspace.notified",
       "console:workspace.directory_changed",
     ]);
     expect(heard.get("listens")).toBeUndefined();
     expect(warnings()).toEqual([]);
+  });
+
+  it("hands it what the console itself tells whole, in each language (ADR-0404)", async () => {
+    const database = testDatabase.database;
+    const heard: PluginHookEvent[] = [];
+    const { logger } = capture();
+    const kind = "workspace.notified";
+    const dispatcher = dispatcherOn(
+      database,
+      plugins(
+        [
+          {
+            key: "carries",
+            hooks: [`console:${kind}`],
+            consent: ["events:console", "notifications:read"],
+            boardProjectId: undefined,
+            projects: "all",
+          },
+        ],
+        async (_, event) => {
+          heard.push(event);
+          return delivered;
+        },
+      ),
+      logger,
+    );
+    await dispatcher.dispatch();
+    await drizzleOf(database).transaction(async (tx) => {
+      const last = await recordEvent(tx, {
+        workspaceId: workspace.id,
+        kind,
+        actor: undefined,
+        data: {
+          standing: {
+            key: "plugin",
+            item: "club",
+            state: "stands",
+            what: "failed",
+            tone: "warning",
+            name: "Club",
+            since: "2026-11-10T00:30:00.000Z",
+            problems: ["it did not load: Error: no such file"],
+            reasons: [{ why: "load", said: "Error: no such file" }],
+          },
+          members: 1,
+        },
+        now: new Date(),
+      });
+      await takeWakeCursor(tx, workspace.id, new Date());
+      await moveWakeCursor(tx, workspace.id, last, new Date());
+    });
+    await dispatcher.dispatch();
+    expect(heard).toHaveLength(1);
+    expect(heard[0]?.project).toBeNull();
+    const { notice } = (heard[0]?.data ?? {}) as { readonly notice?: PluginHookNotice };
+    expect(notice).toMatchObject({
+      key: "plugin",
+      item: "club",
+      state: "stands",
+      tone: "warning",
+      page: "/settings/plugins/club",
+      name: { en: "A plugin does not work", ko: "플러그인이 작동하지 않습니다" },
+      action: { en: "Open the plugin", ko: "플러그인 열기" },
+    });
+    // Why, in each language and without what its code said.
+    expect(notice?.description?.en).toMatch(/^Club does not work\. It could not start\. /);
+    expect(notice?.description?.ko).toMatch(
+      /^Club[이가] 작동하지 않습니다\. 시작하지 못했습니다\. /,
+    );
+    expect(JSON.stringify(notice)).not.toContain("no such file");
   });
 });

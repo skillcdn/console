@@ -651,6 +651,9 @@ describe("a browser at whose other window another person signs in (ADR-0334)", (
 
   it("does nothing in their name that is sent from it, where no word came between the windows", async () => {
     const first = await signedIn(BROWSER_ADMIN);
+    // That bob came in is told to whoever administers (ADR-0404), and the window that hears of it
+    // reads who it is for: here nothing is to have it read.
+    await sent(first, "PUT", "/api/v1/notifications/settings", { kinds: { joined: false } });
     // A browser without the channel, as a window put to sleep hears nothing of it.
     await first.addInitScript("delete globalThis.BroadcastChannel");
     await first.goto(`${console_.origin}/projects/ours/tasks/1`);

@@ -126,6 +126,37 @@ describe("the bell a member's notifications open under", () => {
     expect(menu(props)).toContain("From a plugin · chat</span>");
   });
 
+  it("says what the console itself tells as it says it, whole, in the reader's language (ADR-0404)", () => {
+    const told = notification({
+      kind: "agent",
+      project: null,
+      event: event({
+        kind: "workspace.notified",
+        actor: null,
+        projectId: null,
+        taskId: null,
+        data: {
+          standing: {
+            key: "sign_in",
+            item: "one",
+            state: "stands",
+            what: "ended",
+            tone: "warning",
+            place: "machine",
+          },
+          login: "acme-mira",
+          handle: "mira",
+        },
+      }),
+    });
+    const seen = listed([told], "/agents/mira/settings");
+    const whole = "@mira: its product is not signed in. Sign it in again on its machine.";
+    expect(seen).toContain('href="/agents/mira/settings"');
+    expect(seen).toMatch(new RegExp(`title="${whole}">\\s*${whole}</span>`));
+    // Nobody did it: the sentence says itself whose it is.
+    expect(seen).not.toContain("sc-menu-row-who");
+  });
+
   it("marks what was new when the list opened, by when it was read, and nothing read before", () => {
     // Not read yet: it arrived as the list was being read.
     expect(listed([notification()])).toContain('aria-label="New"');
@@ -299,14 +330,19 @@ describe("what a member chose to be told of", () => {
     const seen = chosen(settings({ kinds: { ...settings().kinds, commented: true } }));
     expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(5);
     // What a plugin sends on of this is the plugin's own setting: nothing here names one.
-    expect(seen).not.toMatch(/plugin|messenger/i);
+    expect(seen).not.toMatch(/plugin/i);
   });
 
   it("draws the workspace's group where the console answers its kind, and no empty row where not (ADR-0243)", () => {
     const withWorkspace = { ...settings().kinds, workspace: true };
     const seen = chosen(settings({ kinds: withWorkspace, defaults: withWorkspace }));
     expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(6);
-    expect(seen).toContain(chip("Who is in", true));
+    expect(seen).toContain(chip("How the workspace stands", true));
+    // Who came in is a choice of its own beside it (ADR-0404).
+    const withJoined = { ...withWorkspace, joined: false };
+    expect(chosen(settings({ kinds: withJoined, defaults: withWorkspace }))).toContain(
+      chip("A new member", false),
+    );
     expect(chosen(settings())).not.toContain("The workspace");
   });
 

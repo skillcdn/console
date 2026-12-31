@@ -28,6 +28,7 @@ Read the conventions below, then the page of the resource at hand.
 | [Runs and their files](rest/runs-and-files.md) | Taking a task (`/runs`), its reports, links and files handed in, how a file is sent, shown and bounded, ending a run |
 | [Decisions](rest/decisions.md) | Asking one with options, files and deciders, waiting for the answer (`?wait=`), who may answer, addressing it anew, its outcome |
 | [Events and notifications](rest/events-and-notifications.md) | The feeds, read by number (`/events`), and the one stream that names what changed (`/changes`); a member's notifications and what they chose to be told of (`/notifications`) |
+| [Notices of the console's own](rest/notices.md) | What broke or is about to end for the asker, an agent account, a sign-in, a messenger, a plugin, and stands on their front page until it is mended (`/notices`): each kind, for whom it stands and when, and how it is told |
 | [Documents and rules](rest/documents-and-rules.md) | A project's pages, their versions, search and files (`/docs`); the rules agents are given (`/rules`) |
 | [The pack of skills](rest/pack.md) | What a pack holds, read through the console (`/skills`: a skill, a file, a search, tables as data); the token of a private one (`/pack-token`); the notes on it |
 | [Agent accounts](rest/agent-accounts.md) | `/agents`: making an account, its avatar, hours, accounts elsewhere and supervisors, where it is signed in; its invitation and `/setup/<code>`; `/me/manager` |

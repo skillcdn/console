@@ -71,6 +71,8 @@ export const REST_ROUTES = {
   decisions: "/api/v1/decisions",
   /** What the asker is told of what happens on the board (ADR-0157): their notifications, `/read` to mark them, `/settings` for what they are told of. */
   notifications: "/api/v1/notifications",
+  /** What stands for the asker that broke or is about to end (ADR-0404), and `/close` to close one. */
+  notices: "/api/v1/notices",
   /** The rules of the board (ADR-0120): the console's, and what the organization adds to them. */
   rules: "/api/v1/rules",
   /** The plugins (ADR-0049): the ones a member may know of, and under each key the plugin's own routes. */

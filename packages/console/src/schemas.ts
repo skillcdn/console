@@ -1475,7 +1475,7 @@ const runnerSource = z.object({
   since: machineInstant,
   why: z.optional(runnerLine),
   reason: z.optional(sourceReason),
-  /** How each place stands that it listens at, by its host, where there may be several and one can fail alone (ADR-0394). */
+  /** How each place stands that it listens at, by its host, where there may be several and one can fail alone (ADR-0404). */
   places: z.optional(
     z
       .array(
@@ -4049,6 +4049,63 @@ export const restTaskChangesSchema = z.object({
 export type RestTaskChanges = z.infer<typeof restTaskChangesSchema>;
 
 /**
+ * A notice of the console's own (ADR-0404): something the asker, or whoever they look after, was
+ * connected with broke or is about to end. `NOTICE_KEYS` says of what, `what` in which way, by a
+ * word the packs have a sentence for (`noticeWords`), and what the sentence is put together of is
+ * beside it. Every code is read as a word, since a later console may add one.
+ */
+const standing = {
+  key: z.string(),
+  /** Which of several things it is about, by an id of the console's: named again to close it. */
+  item: z.string(),
+  /** Whether it stands (`stands`), is mended (`over`), or is said once and stands nowhere (`news`). */
+  state: z.string(),
+  what: z.string(),
+  /** What it is to its reader, as a plugin's notice has it: `warning`, `todo` or `info`. */
+  tone: z.string(),
+  /** What the thing is called, where it has a name: a text, or one by language. */
+  name: z.optional(z.union([z.string(), z.record(z.string(), z.string())])),
+  /** Where the account it is of runs, `machine` or `console`, where what to do differs by it. */
+  place: z.optional(z.string()),
+  /** Since when it stands, and until when what ends is good, or what stopped waits. */
+  since: z.optional(instant),
+  until: z.optional(instant),
+  /** The window of a usage limit, by the name its product gave it. */
+  window: z.optional(z.string()),
+  /** What is wrong with a plugin, as the list of the plugins has it (`problems`). */
+  problems: z.optional(z.array(z.string())),
+  /** The same as reasons the pages have words of their own for, one for each of the problems. */
+  reasons: z.optional(z.array(restPluginReasonSchema)),
+  /** How many came in, for `joined`. */
+  count: z.optional(z.int()),
+};
+export const restStandingSchema = z.object(standing);
+export type RestStanding = z.infer<typeof restStandingSchema>;
+
+export const restNoticeSchema = z.object({
+  ...standing,
+  /** What it is about this time: named again to close it, so that what came in its place meanwhile is not closed unseen. */
+  occasion: z.string(),
+  /** The agent account it is of, by its handle; `null` where it is of none. */
+  account: z.nullable(z.string()),
+  /** Whether it may be closed before it is mended. */
+  closes: z.boolean(),
+});
+export type RestNotice = z.infer<typeof restNoticeSchema>;
+
+/** `GET /api/v1/notices`: what stands for the asker, the gravest first, and how many more there are than are answered. */
+export const restNoticesSchema = z.object({ items: z.array(restNoticeSchema), more: z.int() });
+export type RestNotices = z.infer<typeof restNoticesSchema>;
+
+/** What `POST /api/v1/notices/close` is sent: the notice the asker was shown, by its key, its item and its occasion. */
+export const restNoticeCloseInputSchema = z.object({
+  key: z.string().check(z.maxLength(60)),
+  item: z.string().check(z.maxLength(200)),
+  occasion: z.string().check(z.maxLength(200)),
+});
+export type RestNoticeCloseInput = z.infer<typeof restNoticeCloseInputSchema>;
+
+/**
  * What an event says about its subject, so that a feed can show a line without asking for the
  * task or the decision: every field is there only when the kind has it.
  */
@@ -4221,6 +4278,11 @@ export const restEventDataSchema = z.object({
     }),
   ),
   members: z.optional(z.int()),
+  /**
+   * For `workspace.notified` (ADR-0404): what the console told members of, whose account it is of
+   * in `personId`. Read by those it told, in their own notifications, and in no feed.
+   */
+  standing: z.optional(restStandingSchema),
 });
 export type RestEventData = z.infer<typeof restEventDataSchema>;
 

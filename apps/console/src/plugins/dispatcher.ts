@@ -1,4 +1,4 @@
-import type { PluginHookEvent } from "@skillcdn/console/plugin";
+import type { PluginHookEvent, PluginHookNotice } from "@skillcdn/console/plugin";
 import { PLUGIN_HOOK_MS, PLUGIN_HOOK_RETRIES } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../db/client.js";
@@ -18,8 +18,9 @@ import {
   writeCursor,
 } from "../db/queries/plugin-board.js";
 import { findProjectBrief } from "../db/queries/plugins.js";
-import type { WorkspaceRecord } from "../db/queries/workspaces.js";
+import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
+import { noticeToCarry } from "../own-notices.js";
 import type { Clock } from "../ports/clock.js";
 import { type EndedDuring, failureOf, type PluginEnd } from "./ended.js";
 import { hadNoTurn } from "./host-room.js";
@@ -611,6 +612,7 @@ export class PluginDispatcher {
       ? {
           told:
             (await notificationsOfEvents(this.options.database, [event.id])).get(event.id) ?? [],
+          ...(await this.noticeOf(workspace, event)),
         }
       : {};
     return {
@@ -623,6 +625,19 @@ export class PluginDispatcher {
       project: project === undefined ? null : { id: project.id, key: project.key },
       data: { ...ids, ...erasedOf(event), ...content, ...answer, ...told },
     };
+  }
+
+  /** What the console itself told of by the event (ADR-0404), said whole for a plugin that carries it: what stands in it is codes alone. */
+  private async noticeOf(
+    workspace: WorkspaceRecord,
+    event: EventRecord,
+  ): Promise<{ readonly notice?: PluginHookNotice }> {
+    if (event.kind !== "workspace.notified") {
+      return {};
+    }
+    const { timeZone } = await readWorkspaceSettings(this.options.database, workspace.id);
+    const notice = noticeToCarry(event, timeZone);
+    return notice === undefined ? {} : { notice };
   }
 
   private pluginPayloadOf(
@@ -669,12 +684,17 @@ export function hookEventId(source: "console" | "plugin", number: number): strin
   return `${source}:${number}`;
 }
 
-/** The kinds of event of no project, and none of the people's, that become a member's notification. */
+/**
+ * The kinds of event of no project, and none of the people's, that become a member's
+ * notification; and the two that did before 0.9 (ADR-0404), which tell nobody and are heard as
+ * they were by a plugin that did something else with them.
+ */
 const TOLD_OF_THE_WORKSPACE: readonly string[] = [
   "plugin.notified",
+  "workspace.notified",
+  "workspace.notes_waiting",
   "workspace.directory_changed",
   "workspace.bound_near",
-  "workspace.notes_waiting",
 ];
 
 /** The plugin kinds a plugin with `plugins:<key>` hears of (ADR-0072). */

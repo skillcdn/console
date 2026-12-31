@@ -3,7 +3,7 @@ import { createSecrets } from "../auth/secrets.js";
 import { type Config, WORKER_POOL_MAX } from "../config/config.js";
 import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { anyErasureLeft } from "../db/queries/erasure.js";
-import { anyPluginEnabled } from "../db/queries/plugins.js";
+import { anyPluginOn } from "../db/queries/plugins.js";
 import type { NameElsewhere } from "../db/queries/workspaces.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
@@ -456,7 +456,7 @@ export async function passErasures(
 /**
  * One pass of the plugins of a workspace that is quiet (ADR-0372): the hooks its feed holds for
  * them, the jobs that are due, their records' retention and, where `tellsNotices`, their
- * notices, over a pool that is closed after it. A workspace with no plugin enabled costs one
+ * notices, over a pool that is closed after it. A workspace with no plugin on costs one
  * question. `ending` cuts the pass off, as a unit's end does.
  */
 export async function passPlugins(
@@ -480,7 +480,7 @@ export async function passPlugins(
   });
   const previews = new Previews({ thread: shared.previewThread, logger });
   try {
-    if (!(await anyPluginEnabled(database)) || shared.ending.aborted) {
+    if (!(await anyPluginOn(database)) || shared.ending.aborted) {
       return;
     }
     const blobs = await blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`);

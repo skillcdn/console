@@ -95,6 +95,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
       ["skills", true],
       // Who is in, where it can no longer be checked (ADR-0243): told to administrators alone.
       ["workspace", true],
+      // Who came in (ADR-0404): told to administrators alone too.
+      ["joined", true],
     ]);
     // An agent account is told that it was put in a project as a person is.
     expect(account.kinds.added).toBe(true);
@@ -143,8 +145,9 @@ describe("the kind an event is told to a member under", () => {
 describe("whether what an agent account is told waits for what wakes it next (ADR-0214)", () => {
   it("wakes for what asks something of the account, and waits for news of a task", () => {
     const waits = NOTIFICATION_KINDS.filter((kind) => notificationWaits(kind));
-    // Being put in a project is news too (ADR-0348): it asks nothing of the account.
-    expect(waits).toEqual(["assigned", "moved", "changed", "archived", "added"]);
+    // Being put in a project is news too (ADR-0348), and so is who came in (ADR-0404): neither
+    // asks anything of the account.
+    expect(waits).toEqual(["assigned", "moved", "changed", "archived", "added", "joined"]);
   });
 
   it("wakes for a task given that is also the account's to begin now", () => {

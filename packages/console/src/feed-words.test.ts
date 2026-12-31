@@ -137,6 +137,31 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     "found that the workspace holds nearly as many constructor as it may",
   ],
   ["workspace.notes_waiting", {}, "found notes waiting for whoever keeps the skills"],
+  // What the console told somebody is said whole, as every other place says it (ADR-0404).
+  [
+    "workspace.notified",
+    {
+      standing: {
+        key: "account",
+        item: "one",
+        state: "stands",
+        what: "unheard",
+        tone: "warning",
+        place: "machine",
+        since: "2026-11-24T02:58:00.000Z",
+      },
+      login: "acme-mira",
+      handle: "mira",
+    },
+    "@mira is not heard from. See whether its machine is on and its runner runs there. Since 2026-11-24T02:58Z.",
+    "@mira가 응답하지 않습니다. 머신이 켜져 있고 러너가 실행 중인지 확인하세요. 2026-11-24T02:58Z부터.",
+  ],
+  // One of a console newer than the page, which has no words for it.
+  [
+    "workspace.notified",
+    { standing: { key: "weather", item: "", state: "stands", what: "rain", tone: "info" } },
+    "did something this page has no words for yet: workspace.notified",
+  ],
   ["category.created", { name: "Design" }, "made the category Design"],
   [
     "category.updated",

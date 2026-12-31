@@ -302,7 +302,7 @@ export const WAKE_SOURCE_REASONS = [
 
 export type WakeSourceReason = (typeof WAKE_SOURCE_REASONS)[number];
 
-/** How a place a wake source listens at is called (ADR-0394), a host with its port where it has one: no word anybody wrote. */
+/** How a place a wake source listens at is called (ADR-0404), a host with its port where it has one: no word anybody wrote. */
 export const WAKE_PLACE = /^[A-Za-z0-9[][A-Za-z0-9.:_[\]-]{0,119}$/;
 
 /**
@@ -752,6 +752,7 @@ export const EVENT_KINDS = [
   "workspace.directory_changed",
   "workspace.bound_near",
   "workspace.notes_waiting",
+  "workspace.notified",
   "category.created",
   "category.updated",
   "category.removed",
@@ -795,6 +796,28 @@ export const EVENT_KINDS = [
 ] as const;
 
 export type EventKind = (typeof EVENT_KINDS)[number];
+
+/**
+ * What a notice of the console's own is of (ADR-0404), the gravest of a tone first: what runs
+ * agent accounts at the console, which is not there; an agent account that does not run; its
+ * product's sign-in; the sign-in given to an environment of it; its sign-in at another console;
+ * its messenger; how who is in is read; a plugin; what the workspace holds of what it may; and who
+ * came in, which is news and stands nowhere.
+ */
+export const NOTICE_KEYS = [
+  "hosting",
+  "account",
+  "sign_in",
+  "environment",
+  "console_sign_in",
+  "wake_source",
+  "directory",
+  "plugin",
+  "bound",
+  "joined",
+] as const;
+
+export type NoticeKey = (typeof NOTICE_KEYS)[number];
 
 /**
  * What the stream of names (`GET /api/v1/changes`, ADR-0316) says changed, for a page to read

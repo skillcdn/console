@@ -26,9 +26,11 @@ import {
 } from "../agent-usage.js";
 import { everyWords } from "../comes-again.js";
 import { byNoMember, describeEvent } from "../feed-words.js";
+import { en } from "../i18n/en.js";
 import { MAX_COMMENT_MENTIONS } from "../limits.js";
 import { type ListenKind, listenKindOf } from "../listen-kind.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
+import { noticeWords } from "../own-notices.js";
 import { argUsage } from "../plugin/args.js";
 import { pluginHref } from "../router.js";
 import { MAX_LASTING_NAMED, sizeWords } from "../runner/load.js";
@@ -58,6 +60,7 @@ import type {
   RestListing,
   RestMember,
   RestMention,
+  RestNotices,
   RestNotification,
   RestNotificationSettings,
   RestNotifications,
@@ -3052,7 +3055,11 @@ export function formatPluginEvents(
 export function formatNotificationLine(notification: RestNotification): string {
   const { event, project } = notification;
   const why = `${notification.kind}${notification.followed ? " (followed)" : ""}`;
-  const happened = `${eventBy(event)} ${describeEvent(event)}`.replaceAll(/\s+/g, " ");
+  const says = describeEvent(event, en, moment);
+  // What the console told of its own accord says itself what it is of (ADR-0404).
+  const happened = (
+    event.kind === "workspace.notified" ? says : `${eventBy(event)} ${says}`
+  ).replaceAll(/\s+/g, " ");
   const decision = event.decisionId === null ? "" : `  (decision ${event.decisionId})`;
   return `${notification.id}  ${notification.readAt === null ? "unread" : "read"}  ${moment(notification.createdAt)}  ${why}  ${project === null ? "" : `${project.key}  `}${happened}${decision}`;
 }
@@ -3076,6 +3083,24 @@ export function formatNotifications(
   return `${page.items.map(formatNotificationLine).join("\n")}\n${unread}${more}`;
 }
 
+/** How many of what stands a listing of notifications says before it: the rest is said by its number. */
+const NOTICES_SAID = 5;
+
+/**
+ * What stands for the member that broke or is about to end (ADR-0404), over their notifications:
+ * a line each, the gravest first; nothing at all where nothing does.
+ */
+export function formatStandingNotices(standing: RestNotices | undefined): string {
+  const lines = (standing?.items ?? []).flatMap((notice) => {
+    const says = noticeWords(notice, en, moment)?.says.replaceAll(/\s+/g, " ");
+    return says === undefined ? [] : [`- ${says}`];
+  });
+  const rest = lines.length - NOTICES_SAID + (standing?.more ?? 0);
+  return lines.length === 0
+    ? ""
+    : `To look at, until it is mended:\n${lines.slice(0, NOTICES_SAID).join("\n")}${rest > 0 ? `\nand ${rest} more` : ""}\n\n`;
+}
+
 /** What each kind of notification is of (`NOTIFICATION_KINDS`), in a few words said to the member. */
 const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   assigned: "a task was given to you, as its owner or to work on",
@@ -3089,14 +3114,15 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   decision: "a decision waits for you",
   answered: "a decision you raised was answered",
   agent:
-    "an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
+    "an agent account that reports to you, or a sign-in or a connection of it, broke, is about to end or is mended, or it raised a decision for you",
   plugin:
     "a plugin has something to say to you, an account to link before you use it say, told once",
   added: "you were put in a project, as its member or its owner",
   skills:
     "for whoever keeps the organization's skills: notes on them wait, told at the hour of the keeper's round",
   workspace:
-    "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
+    "for an administrator: who is in cannot be checked at GitHub or Google, a plugin does not work, or the workspace is nearly full",
+  joined: "for an administrator: someone came in",
 };
 
 const onOrOff = (value: boolean): string => (value ? "on" : "off");

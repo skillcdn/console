@@ -5,7 +5,7 @@ import {
   type RestPluginReason,
   withoutForbiddenCodePoints,
 } from "@skillcdn/console/api";
-import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { listedInPrivateProject, memberOfProject } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -498,12 +498,12 @@ export async function upgradeInstall(
   });
 }
 
-/** Whether any plugin is enabled in the database's workspace. */
-export async function anyPluginEnabled(database: Database): Promise<boolean> {
+/** Whether any plugin of the database's workspace is on, or was until its new version asked for more, of which the administrators are told (ADR-0404). */
+export async function anyPluginOn(database: Database): Promise<boolean> {
   const rows = await drizzleOf(database)
     .select({ key: pluginInstalls.key })
     .from(pluginInstalls)
-    .where(eq(pluginInstalls.state, "enabled"))
+    .where(ne(pluginInstalls.state, "disabled"))
     .limit(1);
   return rows.length > 0;
 }

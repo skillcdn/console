@@ -39,6 +39,7 @@ import {
 import { settledEnd, unsettledFor } from "../db/queries/event-order.js";
 import { type EventRecord, listAllEventsAfter } from "../db/queries/events.js";
 import { makeNotification } from "../db/queries/notifications.js";
+import { lookForNotices, noteJoined, tellJoined } from "../db/queries/own-notices.js";
 import {
   notePackRounded,
   packNotesWaiting,
@@ -95,6 +96,8 @@ export const WAKE_TRIES = 12;
  */
 export const UNSETTLED_WARNING_MS = 30_000;
 const UNSETTLED_WARNING_EVERY_MS = 60_000;
+/** How often the job looks for what broke or was mended (ADR-0404). */
+const NOTICES_EVERY_MS = 30_000;
 
 /** The day it is in a time zone, as the board writes a day; in UTC where the zone is none or unknown. */
 export function dayIn(zone: string | null | undefined, now: Date): string {
@@ -149,6 +152,9 @@ export class BoardWakes {
   readonly #unsettledWarningMs: number;
   readonly #ownWakesPerHour: number;
   readonly #organizationPack: string | undefined;
+  readonly #upForMs: () => number;
+  /** When the job last looked for what broke. */
+  #lookedAt: Date | undefined;
   /** When the job last said that the feed stands unsettled, on this process's own clock. */
   #warnedOfUnsettled: number | undefined;
   /** The event the last failed pass stopped at, and how many passes in a row have: kept by this process. */
@@ -177,8 +183,14 @@ export class BoardWakes {
      * deployment names no address.
      */
     readonly organizationPack?: string | undefined;
+    /**
+     * For how long this process has run, before which it tells of no silence (ADR-0405): its own
+     * time and not the job's, which a quiet workspace is given anew for each pass.
+     */
+    readonly upForMs?: (() => number) | undefined;
   }) {
     this.#database = options.database;
+    this.#upForMs = options.upForMs ?? (() => performance.now());
     this.#workspaceId = options.workspaceId;
     this.#clock = options.clock;
     this.#logger = options.logger;
@@ -209,6 +221,7 @@ export class BoardWakes {
     const database = this.#database;
     const workspaceId = await this.#workspaceId();
     let sent = 0;
+    await this.#notices(workspaceId);
     // Whom this pass told that a task is theirs to begin, or that it was given to them. A task
     // is read as it stands, so the first telling had in it every change written before the
     // pass read it: a later event of the same task, in this batch or the next, says the same
@@ -261,6 +274,13 @@ export class BoardWakes {
               ) {
                 begun.add(begunKey(telling.person.id, telling.taskId));
               }
+            }
+            if (event.kind === "person.joined" && event.actor !== undefined) {
+              await noteJoined(database, {
+                workspaceId,
+                personId: event.actor.id,
+                at: event.createdAt,
+              });
             }
             // What the console says of its own accord: no notification, and nobody's to turn off.
             for (const wake of await boardWakesOf(database, event)) {
@@ -334,6 +354,40 @@ export class BoardWakes {
       }
     }
     return sent;
+  }
+
+  /**
+   * Writes down what broke, what is mended and who came in, for the pass that follows to tell of
+   * (ADR-0404), now and then and not in every pass. What fails here is the next look's, and
+   * keeps nothing of the board waiting.
+   */
+  async #notices(workspaceId: string): Promise<void> {
+    const now = this.#clock.now();
+    if (
+      this.#lookedAt !== undefined &&
+      Math.abs(now.getTime() - this.#lookedAt.getTime()) < NOTICES_EVERY_MS
+    ) {
+      return;
+    }
+    this.#lookedAt = now;
+    const database = this.#database;
+    try {
+      // All but the plugins, of which the process that runs them tells.
+      await lookForNotices(database, {
+        workspaceId,
+        now,
+        upForMs: this.#upForMs(),
+        failed: ({ key, item }, error) =>
+          this.#logger.warn({ err: error, notice: key, item }, "one notice was not kept or told"),
+      });
+    } catch (error) {
+      this.#logger.warn({ err: error }, "what broke and what was mended was not told");
+    }
+    try {
+      await tellJoined(database, { workspaceId, now });
+    } catch (error) {
+      this.#logger.warn({ err: error }, "who came in was not told");
+    }
   }
 
   /**

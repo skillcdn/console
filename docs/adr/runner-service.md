@@ -128,7 +128,8 @@ Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The produc
 
 ## ADR-0389: Whoever linked a sign-in is told before it ends, and what comes meanwhile waits
 
-At the console the end of a product's sign-in is told to the person who linked it, seven, three and one days ahead and once it is there, and the account runs no more until one is linked.
+At the console the end of a product's sign-in is told to the person who linked it, seven, three and one days ahead and once it is there (ADR-0404), and the account runs no more until one is linked.
+An environment's is told the same way to whoever made it.
 What comes for it stays among its signals, in order, and its runner goes on from the last one it took.
 Why: nobody else can link it again as theirs, the account's manager among them, and the agent, which a machine's runner wakes for it, has no way to; a runner that went on asking a product that refuses would hand each message over in vain.
 Rejected: telling the account's manager, who may be another; one word at the end, when the work already stands.

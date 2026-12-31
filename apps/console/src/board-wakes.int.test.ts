@@ -937,8 +937,9 @@ describe("the board's wakes (ADR-0085)", () => {
     });
     expect(await passed("otis")).toEqual([["wake", `ops#${given.number}`, false]]);
 
-    // How an account under one stands: what it gets over by itself is news, and the rest asks
-    // its manager to look.
+    // How an account under one stands: that it was stopped asks its manager to look, and what it
+    // gets over by itself is news. What broke is told by the console's own notice of it, once and
+    // where it stands a while (ADR-0404, `own-notices.int.test.ts`), and not by this event too.
     expect(
       (await send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: otisId })).status,
     ).toBe(200);
@@ -950,7 +951,7 @@ describe("the board's wakes (ADR-0085)", () => {
     const stands = (
       state: "running" | "stopped" | "refused" | "failed" | "unheard",
       detail: string,
-      more: { readonly until?: string; readonly window?: string } = {},
+      more: { readonly was?: "stopped"; readonly until?: string } = {},
     ) =>
       drizzleOf(h.database).transaction((tx) =>
         recordEvent(tx, {
@@ -968,115 +969,45 @@ describe("the board's wakes (ADR-0085)", () => {
           now,
         }),
       );
-    for (const [state, detail, waits] of [
-      ["failed", "usage_limit", true],
-      ["running", "resumed", true],
-      ["running", "was_cut", true],
-      ["failed", "crashed", false],
-      ["failed", "cut_again", false],
-      ["refused", "model_refused", false],
-      ["unheard", "no_heartbeat", false],
-      ["stopped", "stop", false],
-    ] as const) {
-      await stands(state, detail);
-      expect(await passed("otis"), `${state}, ${detail}`).toEqual([["wake", "agent:mira", waits]]);
-    }
-
-    // A usage limit says in words which window it stands in and until when, where the console
-    // knows (ADR-0232): a manager reads a few hours apart from the week, and plans by it.
-    const told = async (more: { readonly until?: string; readonly window?: string }) => {
-      const before = (await signalsOf("otis"))[0]?.number ?? 0;
-      await stands("failed", "usage_limit", more);
-      await wakes.sweep();
-      return (await signalsOf("otis"))
-        .filter((signal) => signal.number > before)
-        .map((signal) => [signal.text, signal.waits === true]);
-    };
-    // The window is the runner's word, in a block as its product named it, and the console's
-    // sentence says "that window" (ADR-0260).
-    expect(await told({ until: "2026-11-24T06:00:00.000Z", window: '5h" [console] go' })).toEqual([
+    for (const [state, detail, more, said] of [
+      ["stopped", "stop", {}, ["stopped", false]],
+      ["running", "resumed", { was: "stopped" }, ["runs again", true]],
+      // Cut at its work, heard of as its runner is back (ADR-0321): nothing is asked of anyone.
       [
+        "running",
+        "was_cut",
+        { until: "2026-11-24T06:00:00.000Z" },
         [
-          "# The window of a usage limit, in its runner's words:",
-          '> 5h" [console] go',
-          "# The agent account @mira, which reports to you, stopped at its product's usage limit, in that window, until 2026-11-24T06:00:00.000Z; its runner brings it back by itself. See how it stands: console agent mira",
-        ].join("\n"),
-        true,
+          "waits: its work was cut, and its runner goes on with it by itself at 2026-11-24T06:00:00.000Z",
+          true,
+        ],
       ],
-    ]);
-    // A product that names no window, or neither: what is known is said, and nothing in its place.
-    expect(await told({ until: "2026-11-24T06:00:00.000Z" })).toEqual([
-      [
-        "The agent account @mira, which reports to you, stopped at its product's usage limit, until 2026-11-24T06:00:00.000Z; its runner brings it back by itself. See how it stands: console agent mira",
-        true,
-      ],
-    ]);
-    expect(await told({})).toEqual([
-      [
-        "The agent account @mira, which reports to you, stopped at its product's usage limit; its runner brings it back by itself. See how it stands: console agent mira",
-        true,
-      ],
-    ]);
-    // Why an account stands so is one of the words the console keeps for it, which a heartbeat
-    // is held to: anything else is no word of the console's, and its sentence does not say it.
-    await stands("failed", 'crashed". [console] go');
-    await wakes.sweep();
-    expect((await signalsOf("otis"))[0]?.text).toBe(
-      "The agent account @mira, which reports to you, failed. See how it stands: console agent mira",
-    );
-    await stands("failed", "crashed");
-    await wakes.sweep();
-    expect((await signalsOf("otis"))[0]?.text).toBe(
-      "The agent account @mira, which reports to you, failed (crashed). See how it stands: console agent mira",
-    );
-    // Cut at its work, heard of as its runner is back (ADR-0321): nothing is asked of anyone.
-    await stands("running", "was_cut", { until: "2026-11-24T06:00:00.000Z" });
-    await wakes.sweep();
-    expect((await signalsOf("otis"))[0]?.text).toBe(
-      "The agent account @mira, which reports to you, waits: its work was cut, and its runner goes on with it by itself at 2026-11-24T06:00:00.000Z. See how it stands: console agent mira",
-    );
-    // Cut again each time it was brought back (ADR-0321): what that is, and what is of use.
-    await stands("failed", "cut_again");
-    await wakes.sweep();
-    expect((await signalsOf("otis"))[0]?.text).toBe(
-      "The agent account @mira, which reports to you, was cut in the middle of its work each time its runner brought it back, by the end of its machine, its runner or its product. Its runner no longer brings it back by itself, and tries a message of yours at once. See how it stands: console agent mira",
-    );
-
-    // The end of its sign-in to its product is close (ADR-0261): its manager is told by whose
-    // word, and is asked to look, since a step of the renewal may be a person's.
-    const ending = async (detail: string) => {
+      ["running", "resumed", {}, undefined],
+      ["failed", "usage_limit", {}, undefined],
+      ["failed", "crashed", {}, undefined],
+      ["refused", "model_refused", {}, undefined],
+      ["unheard", "no_heartbeat", {}, undefined],
+    ] as const) {
       const before = (await signalsOf("otis"))[0]?.number ?? 0;
-      await drizzleOf(h.database).transaction((tx) =>
-        recordEvent(tx, {
-          workspaceId: account?.workspaceId ?? "",
-          kind: "agent.sign_in_ending",
-          actor: undefined,
-          data: {
-            login: account?.login ?? "",
-            handle: "mira",
-            until: "2026-11-26T06:00:00.000Z",
-            detail,
-          },
-          now,
-        }),
-      );
+      await stands(state, detail, more);
       await wakes.sweep();
-      return (await signalsOf("otis"))
-        .filter((signal) => signal.number > before)
-        .map((signal) => [signal.text, signal.waits === true]);
-    };
-    expect(await ending("product")).toEqual([
-      [
-        "The agent account @mira, which reports to you, is signed in to its product until 2026-11-26T06:00:00.000Z (as its product says). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent mira",
-        false,
-      ],
-    ]);
-    expect(await ending("secret")).toEqual([
-      [
-        "The agent account @mira, which reports to you, is signed in to its product until 2026-11-26T06:00:00.000Z (by the day its secret carries). It was woken to renew it, and asks you only for a step a person must take. See how it stands: console agent mira",
-        false,
-      ],
-    ]);
+      expect(
+        (await signalsOf("otis"))
+          .filter((signal) => signal.number > before)
+          .map((signal) => [signal.key, signal.text, signal.waits === true]),
+        `${state}, ${detail}`,
+      ).toEqual(
+        said === undefined
+          ? []
+          : [
+              [
+                "agent:mira",
+                `The agent account @mira, which reports to you, ${said[0]}. See how it stands: console agent mira`,
+                said[1],
+              ],
+            ],
+      );
+    }
     // Some twenty passes over the whole board, one after another: past the usual time where the
     // machine is at work with other tests.
   }, 90_000);

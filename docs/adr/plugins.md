@@ -87,7 +87,7 @@ Spec: [plugins/rest-and-command.md](../specs/plugins/rest-and-command.md), "The 
 ## ADR-0128: A plugin's jobs are seen, and one that keeps failing is a problem of its plugin
 
 Each job a plugin declares is answered as the scheduler keeps it, with how its last run went, when it runs next and since when it has failed run after run, on the plugin's route, command and settings page.
-A job that failed twice running is a problem of its plugin until its next run goes well, shown to whoever lists the plugins; the plugin stays enabled and its state unchanged.
+A job that failed twice running is a problem of its plugin until its next run goes well, shown to whoever lists the plugins, and a notice of the administrators' once it lasts (ADR-0404); the plugin stays enabled and its state unchanged.
 A plugin's events are read from the command, each reader what is theirs: an administrator every event, anyone else those of a project they may see, their own doing, and what the console says of the plugin with nobody in it.
 Why: a failed job leaves a log line and an event that reach nobody, so a plugin reads as enabled and well while its jobs fail for days; a command's event names who ran it and with what, which no project opens to another reader.
 Rejected: a problem at the first failure, since a job that reaches another service fails now and then, and one that comes and goes is read by nobody; a state of its own, as a state decides what runs and nothing here stops running; holding a plugin whose records are behind its code as failed, which takes down the commands and pages that read them;

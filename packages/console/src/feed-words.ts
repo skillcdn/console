@@ -1,6 +1,7 @@
 import { usageWindowName } from "./agent-usage.js";
 import { dayOf, formatDay } from "./dates.js";
 import { en, type Messages } from "./i18n/en.js";
+import { noticeOfEvent, noticeWords } from "./own-notices.js";
 import { wordsForPluginEnd } from "./plugin-end.js";
 import { wordsForPluginProblems } from "./plugin-reason.js";
 import type { RestEvent } from "./schemas.js";
@@ -26,7 +27,17 @@ export const byNoMember = (event: RestEvent, words: Messages = en): string =>
   event.data.by === "operator" ? words.feed.operator : words.feed.console;
 
 /** What an event says, without its actor: the words after the name, in the words given; a board's event a plugin caused says so (ADR-0052). */
-export function describeEvent(event: RestEvent, words: Messages = en): string {
+export function describeEvent(
+  event: RestEvent,
+  words: Messages = en,
+  moment: (instant: string) => string = (instant) => `${instant.slice(0, 16)}Z`,
+): string {
+  // What the console told somebody is said as it says it, and stands in no feed (ADR-0404).
+  const said = noticeOfEvent(event);
+  const told = said === undefined ? undefined : noticeWords(said, words, moment)?.says;
+  if (told !== undefined) {
+    return told;
+  }
   const sentence = sentenceOf(event, words);
   return event.plugin !== null && !event.kind.startsWith("plugin.")
     ? `${sentence} ${words.feed.throughPlugin(event.plugin)}`

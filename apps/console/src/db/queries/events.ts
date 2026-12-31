@@ -9,6 +9,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   notInArray,
   or,
   sql,
@@ -254,6 +255,8 @@ type EventRow = Awaited<ReturnType<typeof selectEvents>>[number];
 function within(scope: EventScope) {
   return and(
     eq(events.workspaceId, scope.workspaceId),
+    // What the console told a member is theirs, and is read where they are told (ADR-0404).
+    ne(events.kind, "workspace.notified"),
     scope.projectId === null ? isNull(events.projectId) : eq(events.projectId, scope.projectId),
     scope.taskId === undefined ? undefined : eq(events.taskId, scope.taskId),
     scope.runId === undefined ? undefined : eq(events.runId, scope.runId),

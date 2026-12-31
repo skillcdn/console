@@ -14,7 +14,7 @@ import { Icon } from "./icon.js";
 import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
 import { useMenu } from "./popover.js";
 import { isPlainClick } from "./shell.js";
-import { Avatar, Button, cx, Spinner, shownName, Time } from "./ui.js";
+import { Avatar, Button, cx, formatInstant, Spinner, shownName, Time } from "./ui.js";
 
 // What a member is told of what happens on the board (ADR-0157): their notifications as a list
 // that opens under a bell in the page's head, what they chose to be told of, and whether one
@@ -41,7 +41,7 @@ const KIND_GROUPS = [
   { group: "plugins", kinds: ["plugin"] },
   { group: "membership", kinds: ["added"] },
   { group: "skills", kinds: ["skills"] },
-  { group: "workspace", kinds: ["workspace"] },
+  { group: "workspace", kinds: ["workspace", "joined"] },
 ] as const;
 
 /**
@@ -196,7 +196,12 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                 event.kind === "plugin.notified" && event.data.notice !== undefined
                   ? pluginWordOf(event.data.notice.name, language)
                   : undefined;
-              const sentence = noticed ?? describeEvent(shortened(event), words);
+              // So is what the console says of its own accord (ADR-0404), whole.
+              const owned = event.kind === "workspace.notified";
+              const whole =
+                noticed ?? describeEvent(event, words, (at) => formatInstant(at, language));
+              const sentence =
+                noticed === undefined && !owned ? describeEvent(shortened(event), words) : whole;
               const where =
                 noticed === undefined || event.plugin === null || event.plugin === undefined
                   ? notification.project?.name
@@ -217,11 +222,8 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                     <Avatar person={event.actor} size="sm" />
                   )}
                   <span className="sc-menu-row-text">
-                    <span
-                      className="sc-menu-row-title"
-                      title={noticed ?? describeEvent(event, words)}
-                    >
-                      {noticed === undefined && (
+                    <span className="sc-menu-row-title" title={whole}>
+                      {noticed === undefined && !owned && (
                         <span className="sc-menu-row-who">
                           {event.actor === null
                             ? byNoMember(event, words)

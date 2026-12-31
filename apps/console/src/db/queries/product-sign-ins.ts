@@ -7,13 +7,7 @@ import { answersFor } from "../../auth/policy.js";
 import type { Secrets } from "../../auth/secrets.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import {
-  agentHosted,
-  agentProductLinks,
-  agentProductSignIns,
-  agentSettings,
-  people,
-} from "../schema.js";
+import { agentHosted, agentProductLinks, agentProductSignIns, people } from "../schema.js";
 import { tellAgent } from "./changes.js";
 import { recordEvent } from "./events.js";
 import {
@@ -250,7 +244,6 @@ async function link(tx: Transaction, secrets: Secrets, input: SignInLink): Promi
     linkedAt: now,
     endsAt: null,
     outAt: null,
-    toldDays: null,
   };
   await tx
     .insert(agentProductSignIns)
@@ -688,13 +681,10 @@ export async function finishLink(
   });
 }
 
-// ---- Until when a sign-in is good, and that it ended (ADR-0389)
+// ---- Until when a sign-in is good, and that it ended (ADR-0389): whoever linked it is told by
+// the notice that stands of it (ADR-0404), which is read of what is kept here.
 
-const DAY_MS = 86_400_000;
-/** How many days ahead of its end whoever linked a sign-in is told. */
-const TOLD_DAYS = [1, 3, 7] as const;
-
-/** Keeps when the product says that the sign-in ends, of the writing it was asked with. An end a day or more after the one kept begins anew what is told of it. */
+/** Keeps when the product says that the sign-in ends, of the writing it was asked with. */
 export async function noteSignInEnd(
   database: Database,
   input: {
@@ -708,10 +698,7 @@ export async function noteSignInEnd(
   const at = sql`${endsAt.toISOString()}::timestamptz`;
   await drizzleOf(database)
     .update(agentProductSignIns)
-    .set({
-      endsAt,
-      toldDays: sql`case when ${agentProductSignIns.endsAt} is null or ${at} >= ${agentProductSignIns.endsAt} + interval '1 day' then null else ${agentProductSignIns.toldDays} end`,
-    })
+    .set({ endsAt })
     .where(
       and(
         eq(agentProductSignIns.personId, input.personId),
@@ -722,10 +709,7 @@ export async function noteSignInEnd(
     );
 }
 
-/**
- * Says that a sign-in is out: the product said that nobody is signed in with it. Of the writing
- * named alone, so that one linked meanwhile stays; whoever linked it is told once.
- */
+/** Says that a sign-in is out: the product said that nobody is signed in with it. Of the writing named alone, so that one linked meanwhile stays. */
 export async function signInOut(
   database: Database,
   input: {
@@ -748,131 +732,22 @@ export async function signInOut(
         ),
       )
       .returning({ personId: agentProductSignIns.personId });
-    if (row !== undefined && (await isTold(tx, input))) {
-      await tellEnd(tx, input, { detail: "ended", until: input.now, now: input.now });
+    if (row !== undefined) {
+      await tellAgent(tx, input.personId);
     }
   });
 }
 
-/**
- * Whether the end of an account's sign-in is anybody's to hear of: the account is in and runs at
- * the console, and whoever linked it may link it again.
- */
-const isTold = async (
-  tx: Transaction,
-  { personId, driver }: { readonly personId: string; readonly driver: string },
-): Promise<boolean> => {
-  const rows = await tx
-    .select({ personId: people.id })
-    .from(agentProductSignIns)
-    .innerJoin(people, eq(people.id, agentProductSignIns.personId))
-    .innerJoin(linkers, eq(linkers.id, agentProductSignIns.linkedById))
-    .innerJoin(agentSettings, eq(agentSettings.personId, agentProductSignIns.personId))
-    .where(
-      and(
-        eq(agentProductSignIns.personId, personId),
-        eq(agentProductSignIns.driver, driver),
-        eq(people.status, "active"),
-        sql`${agentSettings.settings} ->> 'runs' = 'hosted'`,
-        stillLinked,
-      ),
-    );
-  return rows.length > 0;
-};
-
-const tellEnd = async (
-  tx: Transaction,
-  { personId, driver }: { readonly personId: string; readonly driver: string },
-  said: { readonly detail: "linked" | "ended"; readonly until: Date; readonly now: Date },
-): Promise<void> => {
-  const [account] = await tx.select().from(people).where(eq(people.id, personId));
-  if (account === undefined) {
-    return;
-  }
-  await recordEvent(tx, {
-    workspaceId: account.workspaceId,
-    kind: "agent.sign_in_ending",
-    actor: undefined,
-    data: {
-      login: account.login,
-      personId: account.id,
-      ...(account.handle === null ? {} : { handle: account.handle }),
-      until: said.until.toISOString(),
-      detail: said.detail,
-      name: driver,
-    },
-    now: said.now,
+/** Marks out the sign-ins whose end has passed: of an account that rests nothing else would find it. */
+export async function endSignIns(database: Database, now: Date): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
+    const ended = await tx
+      .update(agentProductSignIns)
+      .set({ outAt: now })
+      .where(and(isNull(agentProductSignIns.outAt), lte(agentProductSignIns.endsAt, now)))
+      .returning({ personId: agentProductSignIns.personId });
+    for (const { personId } of ended) {
+      await tellAgent(tx, personId);
+    }
   });
-  await tellAgent(tx, personId);
-};
-
-/**
- * Tells of the sign-ins whose end is near, once at each of the days ahead, and marks out those
- * whose end has passed: of an account that rests nothing else would find it. Of one that nobody
- * is to hear of now nothing is said, and it is told of once somebody is.
- */
-export async function tellSignInEnds(database: Database, now: Date): Promise<void> {
-  const near = await drizzleOf(database)
-    .select({
-      personId: agentProductSignIns.personId,
-      driver: agentProductSignIns.driver,
-    })
-    .from(agentProductSignIns)
-    .where(
-      and(
-        isNull(agentProductSignIns.outAt),
-        lte(agentProductSignIns.endsAt, new Date(now.getTime() + Math.max(...TOLD_DAYS) * DAY_MS)),
-      ),
-    );
-  for (const { personId, driver } of near) {
-    await drizzleOf(database).transaction(async (tx) => {
-      const its = and(
-        eq(agentProductSignIns.personId, personId),
-        eq(agentProductSignIns.driver, driver),
-      );
-      const [row] = await tx
-        .select({
-          endsAt: agentProductSignIns.endsAt,
-          outAt: agentProductSignIns.outAt,
-          told: agentProductSignIns.toldDays,
-        })
-        .from(agentProductSignIns)
-        .where(its)
-        .for("update");
-      if (row === undefined || row.endsAt === null || row.outAt !== null) {
-        return;
-      }
-      const left = row.endsAt.getTime() - now.getTime();
-      if (left <= 0) {
-        await tx.update(agentProductSignIns).set({ outAt: now }).where(its);
-        if (await isTold(tx, { personId, driver })) {
-          await tellEnd(tx, { personId, driver }, { detail: "ended", until: row.endsAt, now });
-        }
-        return;
-      }
-      const due = TOLD_DAYS.find((days) => left <= days * DAY_MS);
-      if (
-        due === undefined ||
-        (row.told !== null && row.told <= due) ||
-        !(await isTold(tx, { personId, driver }))
-      ) {
-        return;
-      }
-      await tx.update(agentProductSignIns).set({ toldDays: due }).where(its);
-      await tellEnd(tx, { personId, driver }, { detail: "linked", until: row.endsAt, now });
-    });
-  }
-}
-
-/** Whoever linked an account's sign-in of a product, for a word of its end: nobody where none is linked. */
-export async function linkerOf(
-  database: Database,
-  personId: string,
-  driver: string,
-): Promise<string | undefined> {
-  const [row] = await drizzleOf(database)
-    .select({ linker: agentProductSignIns.linkedById })
-    .from(agentProductSignIns)
-    .where(and(eq(agentProductSignIns.personId, personId), eq(agentProductSignIns.driver, driver)));
-  return row?.linker ?? undefined;
 }

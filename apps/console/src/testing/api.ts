@@ -207,7 +207,7 @@ export function workIn(h: Pick<Harness, "request" | "signIn">, project: string) 
   };
 }
 
-/** The job that wakes the accounts and writes the notifications, on a board's database, by its clock. */
+/** The job that wakes the accounts and writes the notifications, on a board's database, by its clock, in a process that has run for long. */
 export const wakesOf = (
   h: Pick<Harness, "database">,
   clock: Clock,
@@ -219,6 +219,7 @@ export const wakesOf = (
       (await ensureWorkspace(h.database, { name: "Acme", now: clock.now(), rename: false })).id,
     clock,
     logger: pino({ level: "silent" }),
+    upForMs: () => Number.POSITIVE_INFINITY,
     ...options,
   });
 

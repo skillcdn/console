@@ -10,6 +10,7 @@ import {
   projectPath,
   REST_ROUTES,
   restEventsSchema,
+  restNoticesSchema,
   restPluginDetailSchema,
   restPluginsSchema,
   restWritersSchema,
@@ -309,6 +310,82 @@ describe("a plugin that does not load", () => {
       await later.plugins.stop();
     }
     expect((await disabling("late")).status).toBe(200);
+  }, 120_000);
+
+  it("is a notice to the administrators once it lasts where it is on, until it loads (ADR-0404)", async () => {
+    await enable(admin, "late", { consent: [] });
+    const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
+    sources.push(root);
+    let now = new Date();
+    const begun = async (written: Readonly<Record<string, Written>>) =>
+      (
+        await startPlugins({
+          database: h.database,
+          workspace: h.workspace,
+          root: await install(root, written),
+          env: process.env,
+          clock: { now: () => now },
+          logger: pino({ level: "silent" }),
+          with: { failedForMs: 50 },
+        })
+      ).plugins;
+    const plugins = await begun({ late: { module: "throw new Error('not yet');" } });
+    try {
+      const late = { key: "late", name: { en: "late" }, version: "1.0.0" };
+      const problem = {
+        words: expect.stringContaining("not yet"),
+        reason: expect.objectContaining({ why: "load" }),
+      };
+      const failed = { ...late, what: "failed", problems: [problem] };
+      const since = now;
+      const stands = { ...failed, since, settlesMs: 600_000, unsure: false };
+      expect(await plugins.standing()).toEqual([stands]);
+      expect(await plugins.tellOfNotices(now)).toBe(0);
+      now = new Date(now.getTime() + 600_000);
+      expect(await plugins.standing()).toEqual([stands]);
+      expect(await plugins.tellOfNotices(now)).toBe(1);
+      expect(await plugins.tellOfNotices(now)).toBe(0);
+      await install(root, { late: {} });
+      await vi.waitFor(
+        async () => {
+          await plugins.hookTargets();
+          expect(await plugins.standing()).toEqual([
+            { ...late, what: undefined, problems: [], since: undefined, unsure: false },
+          ]);
+        },
+        { timeout: 30_000, interval: 100 },
+      );
+      expect(await plugins.tellOfNotices(now)).toBe(0);
+      now = new Date(now.getTime() + 600_000);
+      expect(await plugins.tellOfNotices(now)).toBe(1);
+      expect(await plugins.tellOfNotices(now)).toBe(0);
+    } finally {
+      await plugins.stop();
+    }
+    // A workspace nobody uses is looked at by a process that has just begun, each time (ADR-0372).
+    now = new Date(now.getTime() + 7_200_000);
+    const told: number[] = [];
+    for (let look = 0; look < 4; look += 1) {
+      const anew = await begun({ late: { module: "throw new Error('not again');" } });
+      try {
+        told.push(await anew.tellOfNotices(now));
+      } finally {
+        await anew.stop();
+      }
+      now = new Date(now.getTime() + 300_000);
+    }
+    expect(told).toEqual([0, 0, 1, 0]);
+    // One that is on and is not there any more is said at once: nothing brings it back by itself.
+    const without = await begun({ base: {} });
+    try {
+      expect(await without.standing()).toEqual([
+        expect.objectContaining({ key: "late", what: "missing", unsure: false }),
+      ]);
+    } finally {
+      await without.stop();
+    }
+    expect((await disabling("late")).status).toBe(200);
+    expect(await h.plugins.standing()).toEqual([]);
   }, 120_000);
 });
 
@@ -659,6 +736,7 @@ describe("a plugin that was ended in a workspace that is used now and then", () 
         };
         await new PluginDispatcher({ ...common, backoffMs: () => 0 }).dispatch();
         await new PluginScheduler(common).tick();
+        return await made.plugins.standing();
       } finally {
         await made.plugins.stop();
       }
@@ -711,6 +789,10 @@ describe("a plugin that was ended in a workspace that is used now and then", () 
     const [again, ...before] = await after(60);
     expect([again, before]).toEqual([expect.objectContaining({ ended, during }), both]);
     expect(await after(6)).toEqual([again, ...both]);
+    // It failed for more than an hour by now, which the administrators have a notice of (ADR-0404).
+    expect(await look(new Date(at + 60_000))).toContainEqual(
+      expect.objectContaining({ key: "often", what: "job", problems: [], unsure: false }),
+    );
     expect((await disabling("often")).status).toBe(200);
   }, 120_000);
 });
@@ -822,6 +904,11 @@ describe("a new version of a plugin that asks more than was consented to", () =>
         200,
       )
     ).items.map((one) => one.told);
+  /** What the front page there says of the plugin (ADR-0404). */
+  const notices = async (as: string) =>
+    (await api.readAs(restNoticesSchema, as, REST_ROUTES.notices)).items
+      .filter(({ key, item }) => key === "plugin" && item === "grows")
+      .map(({ what }) => what);
   /** What the plugin does with nobody asking: the hooks and the jobs it is run for, and what a run of one answers. */
   const byItself = async (on: Plugins) => ({
     hooks: (await on.hookTargets())
@@ -844,6 +931,7 @@ describe("a new version of a plugin that asks more than was consented to", () =>
     expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
     expect(await byItself(plugins)).toEqual(still);
     expect(await told(api)).toEqual([false]);
+    expect([await notices(admin), await notices(member)]).toEqual([["needs_consent"], []]);
     const consented = await api.send(admin, "POST", pluginPath("grows", "enable"), {
       consent: more,
       board: null,
@@ -853,6 +941,7 @@ describe("a new version of a plugin that asks more than was consented to", () =>
     expect((await say()).status).toBe(200);
     expect(await byItself(plugins)).toEqual(running);
     expect(await told(api)).toEqual([true]);
+    expect(await notices(admin)).toEqual([]);
   });
 
   it("waits again, with nothing started anew, where the version before is enabled beside it", async () => {

@@ -169,7 +169,7 @@ export interface NotificationToMake {
   readonly projectId: string | undefined;
   readonly taskId: string | undefined;
   readonly decisionId: string | undefined;
-  /** The agent account it is about, for one of how an account stands. */
+  /** Whom it is about: an agent account, for one of how it stands. */
   readonly aboutId: string | undefined;
   readonly createdAt: Date;
 }
@@ -215,8 +215,8 @@ export async function makeNotification(
  * On a `notifications` row: whether `person` may still read what it is of. A decision reaches
  * whom it reaches wherever it is (ADR-0068), and one an account under them asked of nobody is
  * read by whoever may see its project; anything else of a project is read by whoever may
- * see the project; how an agent account stands by whoever supervises it; how who is in is read
- * (ADR-0243) by an administrator; that notes wait on the skills (ADR-0178) by whoever keeps
+ * see the project; how an agent account stands by whoever supervises it, and by itself; how the
+ * workspace stands and who came in (ADR-0404) by an administrator; that notes wait on the skills (ADR-0178) by whoever keeps
  * them; and a plugin's notice (ADR-0337) while the plugin is on.
  */
 function stillSeenBy(person: PersonRecord) {
@@ -225,8 +225,8 @@ function stillSeenBy(person: PersonRecord) {
     when ${notifications.decisionId} is not null and ${notifications.kind} = 'agent' then exists (select 1 from ${decisions} where ${decisions.id} = ${notifications.decisionId} and ${decisionToldAbove(person)})
     when ${notifications.decisionId} is not null then exists (select 1 from ${decisions} where ${decisions.id} = ${notifications.decisionId} and ${decisionReachableBy(person)})
     when ${notifications.projectId} is not null then exists (select 1 from ${projects} where ${projects.id} = ${notifications.projectId} and ${projectVisibleTo(person)})
-    when ${notifications.aboutId} is not null then exists (select 1 from ${people} where ${people.id} = ${notifications.aboutId} and ${supervises(person)})
-    when ${notifications.kind} = 'workspace' then ${administrator}
+    when ${notifications.aboutId} is not null then ${notifications.aboutId} = ${person.id} or exists (select 1 from ${people} where ${people.id} = ${notifications.aboutId} and ${supervises(person)})
+    when ${notifications.kind} in ('workspace', 'joined') then ${administrator}
     when ${notifications.kind} = 'skills' then exists (select 1 from ${workspaces} where ${workspaces.id} = ${notifications.workspaceId} and ${workspaces.packKeeperId} = ${person.id})
     when ${notifications.kind} = 'plugin' then exists (
       select 1 from ${events} join ${pluginInstalls}

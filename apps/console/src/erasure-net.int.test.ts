@@ -702,6 +702,7 @@ async function usesPlugins(who: Member): Promise<void> {
   await act("DELETE", pluginPath("vault", "grants", grant.id));
   await enable("club", ["people:read"]);
   await act("POST", pluginPath("club", "notices", "link", "close"), { item: "", occasion: "" });
+  await act("POST", `${REST_ROUTES.notices}/close`, { key: "plugin", item: "club", occasion: "" });
   const board = { create: { key: "leave-board", name: "Leave", description: "" } };
   await enable(
     "leave",
@@ -738,7 +739,7 @@ async function runsItself(who: Member): Promise<void> {
   const at = clock.now().toISOString();
   for (const [state, reason] of [
     ["running", "started"],
-    ["failed", "crashed"],
+    ["failed", "model_refused"],
     ["running", "started"],
   ]) {
     await act("PUT", mine("runner"), {

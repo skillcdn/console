@@ -55,7 +55,9 @@ const consoles = (
         ? json({ ...MIRA, person: { ...MIRA.person, login: "octomira" } })
         : pathname === "/api/v1/notifications"
           ? json({ items: [], more: false, total: 0, unread: 0 })
-          : json(undefined, 204);
+          : pathname === "/api/v1/notices"
+            ? json({ items: [], more: 0 })
+            : json(undefined, 204);
     }
     if (as !== `Bearer ${HOME_TOKEN}`) {
       return refused(401, "auth.required");

@@ -120,6 +120,12 @@ const told = async () =>
       .orderBy(desc(events.id))
   ).map((one) => ({ ...one.data, actorId: one.actorId }));
 
+/** The console looks at what stands and tells of it (ADR-0404), which it does every half a minute. */
+const looks = async (): Promise<void> => {
+  now = new Date(now.getTime() + 60_000);
+  await wakes.sweep();
+};
+
 const statusOf = async (personId: string) =>
   (
     await db()
@@ -207,15 +213,15 @@ describe("how who is in is read, before the Workspace's directory is connected",
     await sync.sync();
     expect(await told()).toEqual([{ host: "google", directory: "unconnected", actorId: null }]);
     expect(directory.calls.listUsers).toBe(0);
-    await wakes.sweep();
+    await looks();
     const alicesBell = restNotificationsSchema.parse(
       await (await get(alice, REST_ROUTES.notifications)).json(),
     );
     expect(
       alicesBell.items
         .filter((one) => one.kind === "workspace")
-        .map((one) => [one.event.kind, one.event.data.directory]),
-    ).toEqual([["workspace.directory_changed", "unconnected"]]);
+        .map((one) => [one.event.kind, one.event.data.standing?.what]),
+    ).toEqual([["workspace.notified", "unconnected"]]);
     const bobsBell = restNotificationsSchema.parse(
       await (await get(bob, REST_ROUTES.notifications)).json(),
     );
@@ -224,7 +230,7 @@ describe("how who is in is read, before the Workspace's directory is connected",
     const kept = await db()
       .select({ kind: notifications.kind })
       .from(notifications)
-      .where(eq(notifications.personId, miraId));
+      .where(and(eq(notifications.personId, miraId), eq(notifications.kind, "workspace")));
     expect(kept).toEqual([{ kind: "workspace" }]);
   });
 
@@ -429,13 +435,15 @@ describe("the Workspace's directory, connected", () => {
       failingSince: start.toISOString(),
       failure: "unreachable",
     });
-    await wakes.sweep();
+    await looks();
     const bell = restNotificationsSchema.parse(
       await (await get(alice, REST_ROUTES.notifications)).json(),
     );
-    expect(bell.items[0]).toMatchObject({
-      kind: "workspace",
-      event: { kind: "workspace.directory_changed", data: { directory: "failing" } },
+    expect(bell.items.find((one) => one.kind === "workspace")).toMatchObject({
+      event: {
+        kind: "workspace.notified",
+        data: { standing: { key: "directory", state: "stands", what: "failing" } },
+      },
     });
     directory.fail();
     await sync.sync();

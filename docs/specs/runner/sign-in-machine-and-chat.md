@@ -17,7 +17,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   An end read a day or more after the one kept begins a period anew, with the lead it begins inside taken as said: a sign-in that was renewed, or one whose end moves on as the product is used, is not announced.
   A runner whose state keeps no end tells an account that is inside a lead at once.
   An end that passed owes no word: the product's failure says it, as `sign_in`.
-  The heartbeat says the end (`signIn`), and the console tells whom the account reports to when three days are left.
+  The heartbeat says the end (`signIn`), and the console tells whom the account reports to, three days and one day ahead and at the end, by [a notice](../rest/notices.md) that stands until the end is another.
   A sign-in secret that carries no day is said once for a value, with a message and waking nobody, with how the day is set without the value being typed again: `console secret <name> | console secret <name> --set --expires <day>`.
   A session that is open when that secret is set again ends once nothing goes on in it, and the next one starts with the new value, in the same conversation.
   Between its restarts the runner keeps `signIn` in `work/runner-state.json`: the end the leads are counted for, the smallest lead said for it, and when the secret was set that was said to carry no day.

@@ -4,6 +4,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 
 A notice is what a plugin has to say to a member on the console's front page: an account to link before the plugin is of use to them, a connection that broke, something that was shared with them ([ADR-0337](../../adr/decisions-and-notifications.md)).
 The manifest declares it, words and all; the plugin says when it stands and when it is over; and the console does the rest: it finds whom the notice is for, shows it on their front page and tells them of it once.
+What broke of the plugin itself is the console's own to say, to the administrators ([notices of the console's own](../rest/notices.md)): both are one list, those of one tone with the console's first.
 
 ## What the manifest says
 
@@ -138,12 +139,12 @@ No bound is on how many people a notice reaches, and none is met in silence but 
 | an item and an occasion | 200 characters, and 100 | the call is refused: they are the plugin's own ids and nobody's words |
 | members told at once | `NOTICE_TOLD_AT_ONCE`, 100 an event, `NOTICE_EVENTS_A_PASS`, 5 events of a notice in half a minute | the rest are told in the next half minutes; the front page has it at once |
 | what a member is told by the bell | of one notice once in five minutes, for all that is new; of one item once an hour | what comes meanwhile is on their front page, and is told after |
-| what stands over a member's tiles | the first three | a button shows the rest |
+| what stands over a member's tiles | the first three, the first on a phone | a button shows the rest |
 
 ## What a member sees
 
-- The front page shows, over the tiles, a line for each notice that stands for them: the picture or the icon, the name, the plugin's name with the description, a button to the notice's page where it has one, on its item where it names one, and one that closes it.
-  What is wrong stands first, then what is to do, then what is to know, and the first three are shown, with a button to the rest.
+- The front page shows, over the tiles, one card with a line for each notice that stands for them: the picture or the icon, the name, the plugin's name with the description, the way to the notice's page where it has one, on its item where it names one, and the way to close it.
+  What is wrong stands first, then what is to do, then what is to know, and the first three are shown, on a phone the first alone, with a button to the rest.
   Among those of one tone the last item of each notice stands before the second of any, so that one notice about many things folds no other away.
   They are no tiles, and are not there while the page is arranged.
 - Closed, it is shown no more to that member for that occasion, whatever the plugin says of it after.

@@ -22,7 +22,7 @@ The last column is the reach of a plugin that turns out malicious and holds the 
 | `board:decisions` | decisions raised in its projects; the answers to its own read | questions that mislead; never an answer of its own (an answer for a person is `people:act`) |
 | `board:documents` | pages written under `plugins/<key>/` in its projects | pages that mislead, in its folder |
 | `events:console` | hooks on the console's events of its board projects: the kind, the ids and the time, the content with `board:read` | when things happen on those boards |
-| `notifications:read` | with a console event it hears, whom the console told of it ([ADR-0157](../../adr/decisions-and-notifications.md)); and the events of the workspace that members are told of, `plugin.notified`, `workspace.directory_changed`, `workspace.bound_near` and `workspace.notes_waiting` | who is told of what on those boards, of any plugin's notices and of the workspace, and so what each member chose to be told of |
+| `notifications:read` | with a console event it hears, whom the console told of it ([ADR-0157](../../adr/decisions-and-notifications.md)); and the events of the workspace, `plugin.notified`, `workspace.notified`, `workspace.notes_waiting`, `workspace.directory_changed` and `workspace.bound_near`, of which the last two tell nobody since 0.9 | who is told of what on those boards, of any plugin's notices and of the workspace, and so what each member chose to be told of |
 | `events:plugins` | hooks on the events other plugins emit | what they publish |
 | `jobs` | runs on a schedule | time, within the bound |
 | `outbound:<host>` | `ctx.fetch` to that host, a public address, over https | what it may read, sent to that host; a cost there |
@@ -46,6 +46,11 @@ Some capabilities need more than their row:
   it offers the choice on a page of its own and by a command of its own, since an agent account chooses from the command as a person does from a page, and keeps it in its own records or tables, by the member's `personId` and the kind, and the console's settings, which are of everything a member is told, name no plugin and keep nothing of one.
   The event itself reaches the plugin as it did, whoever was told of it and whoever was not, so that what the plugin does with an event besides carrying it goes on.
   A plugin that holds it hears an event once the board's pass has read it, a few seconds after it happened.
+  `console:workspace.notified`, what the console tells of its own accord ([notices](../rest/notices.md)), carries all there is to send as `data.notice` (`PluginHookNotice`), so that a carrier needs no words of its own for a notice, nor for one a later console adds:
+  `{ key, item, state, tone, name, description, action, page }`, the last four what it is called, its sentence with every value filled in, the word of the way to it, each by language, and that way, a path of the console's address or `null`.
+  `tone` is `warning`, `todo` or `info`, and always `info` for what is over, so that a carrier that colours by it says a good thing in no colour of a bad one.
+  `state` is `stands`, `over` once it is mended, or `news`; `key` and `item` together are the same for what stands and for its end, so that a carrier may write the second over the first.
+  A moment in a sentence is in the workspace's time zone, or in UTC and said so.
   And in a member's own call, what that member chose to be told of (`ctx.console.notifications.settings`), so that it shows as off what is off in the console.
 
 `outbound:<host>` names a host exactly or as `*.example.com`; the console resolves the host before connecting and refuses its own networks, as it does for a picture ([ADR-0048](../../adr/documents-and-files.md)).

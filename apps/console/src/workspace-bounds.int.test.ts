@@ -9,13 +9,11 @@ import {
   restRunSchema,
   restTaskSchema,
   restWorkspaceUsageSchema,
-  WORKSPACE_BOUNDS,
 } from "@skillcdn/console/api";
 import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { boundSaid } from "./db/queries/board-wakes.js";
 import { noteBoundsNear, workspaceUsageOf } from "./db/queries/usage.js";
 import { artifacts, events, workspaces } from "./db/schema.js";
 import { BoundsWatch } from "./jobs/bounds-watch.js";
@@ -529,32 +527,16 @@ describe("a bound come near", () => {
     const bellOf = async (cookie: string) =>
       restNotificationsSchema
         .parse(await (await get(cookie, `${REST_ROUTES.notifications}?limit=200`)).json())
-        .items.filter((one) => one.event.kind === "workspace.bound_near")
-        .map((one) => [one.kind, one.event.data.bound])
+        .items.filter((one) => one.kind === "workspace")
+        .map((one) => [one.event.kind, one.event.data.standing?.key, one.event.data.standing?.item])
         .sort();
+    // Each that is near when the console looks (ADR-0404), however often it was crossed before.
     expect(await bellOf(alice)).toEqual([
-      ["workspace", "agentAccounts"],
-      ["workspace", "people"],
-      ["workspace", "people"],
+      ["workspace.notified", "bound", "agentAccounts"],
+      ["workspace.notified", "bound", "people"],
     ]);
     expect(await bellOf(await h.signIn("bob"))).toEqual([]);
     expect(await bellOf(await h.signIn("carol"))).toEqual([]);
-  });
-
-  it("names what makes room where it is full, and nothing that cannot be done", () => {
-    for (const bound of WORKSPACE_BOUNDS) {
-      const said = boundSaid(bound);
-      expect(said, bound).not.toContain("things");
-      expect(said, bound).toMatch(
-        bound === "projects" || bound === "storedBytes"
-          ? /only whoever runs the console can make room, by a wider bound: (no project can|the files of a project cannot) be deleted/
-          : /one more is .* once another is (deactivated|turned off)/,
-      );
-    }
-    // What a later console counts is told of without a word of what would make room.
-    expect(boundSaid("constructor")).toBe(
-      "The workspace holds four fifths or more of the things it may. What it holds is on the workspace's settings.",
-    );
   });
 
   it("keeps what was near where it is asked to keep the same, and writes nothing", async () => {

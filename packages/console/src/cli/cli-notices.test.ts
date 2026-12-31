@@ -118,9 +118,12 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   const ALL = "GET /api/v1/notifications?limit=50&offset=0";
   const READ = "POST /api/v1/notifications/read";
   const SETTINGS_AT = "/api/v1/notifications/settings";
+  /** What is broken for the member (ADR-0404), which the first page of the listing says over it. */
+  const NOTHING_STANDS = { "GET /api/v1/notices": { body: { items: [], more: 0 } } };
 
   it("lists what one was told, newest first, each with why and what happened as the feed says it", async () => {
     const { calls, cli } = fakeConsole({
+      ...NOTHING_STANDS,
       [ALL]: { body: { items: [COMMENTED, MOVED, UNHEARD, ASKED], more: false, unread: 3 } },
       "GET /api/v1/notifications?unread=true&limit=2&offset=4": {
         body: { items: [COMMENTED], more: true, unread: 7 },
@@ -151,7 +154,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       ].join("\n"),
     );
     // The member's own, across the projects: nothing of a project is asked for.
-    expect(calls.map((call) => call.key)).toEqual([ALL]);
+    expect(calls.map((call) => call.key)).toEqual([ALL, "GET /api/v1/notices"]);
     // Those not read yet, a page of them, and how the next is asked for.
     const paged = await cli("notifications --unread --limit 2 --offset 4");
     expect(paged.out()).toMatch(
@@ -160,9 +163,10 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     // Nothing to list is one plain line, and none unread is said so.
     const none = await cli("notifications --unread");
     expect(none.out()).toBe("No unread notifications.\n");
-    const all = await fakeConsole({ [ALL]: { body: { items: [], more: false, unread: 0 } } }).cli(
-      "notifications",
-    );
+    const all = await fakeConsole({
+      ...NOTHING_STANDS,
+      [ALL]: { body: { items: [], more: false, unread: 0 } },
+    }).cli("notifications");
     expect(all.out()).toBe("No notifications.\n");
     const read = await cli("notifications --offset 50");
     expect(read.out()).toMatch(/\nNone unread\.\n$/);
@@ -178,14 +182,66 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     });
   });
 
+  it("says what stands and is not mended over the first page of it, and nothing where the console has no such list (ADR-0404)", async () => {
+    const standing = (item: string, more = {}) => ({
+      key: "account",
+      item,
+      state: "stands",
+      what: "unheard",
+      tone: "warning",
+      place: "machine",
+      since: WHEN,
+      occasion: "unheard",
+      account: item,
+      closes: true,
+      ...more,
+    });
+    const listed = { body: { items: [COMMENTED], more: true, unread: 1 } };
+    const answers = {
+      [ALL]: listed,
+      "GET /api/v1/notifications?limit=50&offset=50": listed,
+      "GET /api/v1/notices": {
+        body: {
+          items: [
+            standing("mira"),
+            standing("otis", { key: "sign_in", what: "ended", since: undefined }),
+            // Of a console newer than the command, which has no words for it.
+            standing("nobody", { key: "weather" }),
+          ],
+          more: 0,
+        },
+      },
+    };
+    const { cli } = fakeConsole(answers);
+    const first = (await cli("notifications")).out().split("\n");
+    expect(first.slice(0, 4)).toEqual([
+      "To look at, until it is mended:",
+      `- @mira is not heard from. See whether its machine is on and its runner runs there. Since ${WHEN_SAID}.`,
+      "- @otis: its product is not signed in. Sign it in again on its machine.",
+      "",
+    ]);
+    expect(first[4]).toContain(COMMENTED.id);
+    expect((await cli("notifications --offset 50")).out()).not.toContain("To look at");
+    // More than a few are said by their number.
+    const many = fakeConsole({
+      ...answers,
+      "GET /api/v1/notices": {
+        body: { items: Array.from({ length: 7 }, (_, n) => standing(`one-${n}`)), more: 30 },
+      },
+    });
+    expect((await many.cli("notifications")).out()).toMatch(/@one-4 .*\nand 32 more\n\n/);
+  });
+
   it("keeps a notification a line, whatever someone wrote in what it carries", async () => {
     const broken = {
       ...COMMENTED,
       event: happened({ data: { number: 7, title: TASK.title, excerpt: "One.\n\nTwo.\tThree." } }),
     };
-    const h = await fakeConsole({
-      [ALL]: { body: { items: [broken], more: false, unread: 1 } },
-    }).cli("notifications");
+    // A console of before 0.9 answers no notices, and its listing is as it was.
+    const h = await fakeConsole(
+      { [ALL]: { body: { items: [broken], more: false, unread: 1 } } },
+      { unlisted: true },
+    ).cli("notifications");
     expect(h.out().split("\n")).toHaveLength(3);
     expect(h.out()).toContain("commented on #7 Fix the parser: One. Two. Three.\n");
   });
@@ -253,7 +309,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         "archived  off  a task of yours was put away",
         "decision  off  a decision waits for you",
         "answered  off  a decision you raised was answered",
-        "agent  on  an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
+        "agent  on  an agent account that reports to you, or a sign-in or a connection of it, broke, is about to end or is mended, or it raised a decision for you",
         "praised  on",
         "projects off: ops (Operations)",
         "own agents: off  (what an agent of your own did as you is not told to you)",

@@ -117,6 +117,8 @@ import {
   type RestMembers,
   type RestMePatch,
   type RestMyDecisions,
+  type RestNoticeCloseInput,
+  type RestNotices,
   type RestNotificationSettings,
   type RestNotificationSettingsInput,
   type RestNotifications,
@@ -273,6 +275,7 @@ import {
   restMembersSchema,
   restMeSchema,
   restMyDecisionsSchema,
+  restNoticesSchema,
   restNotificationSettingsSchema,
   restNotificationsReadSchema,
   restNotificationsSchema,
@@ -1417,6 +1420,10 @@ export interface ConsoleClient {
     filter?: { readonly unread?: boolean } & Page,
     signal?: AbortSignal,
   ): Promise<RestNotifications>;
+  /** What stands for the asker that broke or is about to end (ADR-0404), the gravest first, and how many more there are. */
+  notices(signal?: AbortSignal): Promise<RestNotices>;
+  /** Closes one of them for the asker, until its next occasion. */
+  closeNotice(notice: RestNoticeCloseInput): Promise<void>;
   /** Marks notifications as read: those named, or all of the asker's. */
   readNotifications(input: RestNotificationsReadInput): Promise<RestNotificationsRead>;
   /** What the asker is told of: each kind on or off, the projects turned off, whether their own agents count. */
@@ -2995,6 +3002,15 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         undefined,
         restNotificationsSchema,
         signal,
+      ),
+    notices: (signal) =>
+      request("GET", `${base}${REST_ROUTES.notices}`, undefined, restNoticesSchema, signal),
+    closeNotice: ({ key, item, occasion }) =>
+      request(
+        "POST",
+        `${base}${REST_ROUTES.notices}/close`,
+        { key, item, occasion } satisfies RestNoticeCloseInput,
+        undefined,
       ),
     readNotifications: (input) =>
       request(

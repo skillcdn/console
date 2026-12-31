@@ -37,7 +37,8 @@
  *   administrators: the organization at the git host or the Workspace's directory at Google
  *   has not been read for hours, or its grant was taken back, and is read again after; or the
  *   Workspace's directory is not connected, so that its accounts are vouched for at sign-in
- *   alone (ADR-0242).
+ *   alone (ADR-0242); or a plugin does not work, or the workspace is nearly full (ADR-0404);
+ * - `joined`: someone came in (ADR-0404), told to the administrators, many within minutes at once.
  */
 export const NOTIFICATION_KINDS = [
   "assigned",
@@ -55,6 +56,7 @@ export const NOTIFICATION_KINDS = [
   "added",
   "skills",
   "workspace",
+  "joined",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -86,7 +88,7 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * that they were put in a project (ADR-0348), which nothing on a page they look at says;
  * that notes wait on the skills they keep (ADR-0178), which nobody else answers;
  * and, to an administrator, who is in that can no longer be checked (ADR-0243), which waits for
- * one of them to act. Of nothing else until they turn it on: what else happens to their own work
+ * one of them to act, and who came in (ADR-0404). Of nothing else until they turn it on: what else happens to their own work
  * is on the board when they look, and a notification they did not ask for is noise. An agent
  * account is told of what asks something of it, a task to begin, a task up for its verdict or
  * back from one, a comment, one that names it on whatever task (ADR-0338), a decision that waits
@@ -107,6 +109,7 @@ export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", Notifica
     "added",
     "skills",
     "workspace",
+    "joined",
   ]),
   agent: kinds([
     "ready",
@@ -120,6 +123,7 @@ export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", Notifica
     "added",
     "skills",
     "workspace",
+    "joined",
   ]),
 };
 
@@ -278,6 +282,7 @@ export function notificationKindFor(input: {
  * - `workspace` asks, but where it says that a directory is read again, or that the workspace
  *   holds nearly as much of a thing as it may (`asksNothing`): the refusal at the bound itself
  *   is told to whoever adds.
+ * - `joined` is news: whoever came in is there when the account next looks.
  * - `added` is news (ADR-0348): the project is there to work in when the account next looks,
  *   and whatever is given to it there is told by itself.
  *
@@ -301,6 +306,7 @@ export function notificationWaits(
     case "changed":
     case "archived":
     case "added":
+    case "joined":
       return true;
     case "assigned":
       return of.toBegin !== true;
