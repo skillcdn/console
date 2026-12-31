@@ -66,3 +66,161 @@
 .sc-step-next .sc-step-body {
   color: var(--sc-color-text);
 }
+
+/* What is done inside a step, read beside another page: a numbered row each, quieter than the
+   steps' own numbers, with what it takes under its name. */
+.sc-step-parts {
+  display: grid;
+  gap: var(--sc-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-step-part {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sc-space-3);
+  align-items: start;
+}
+
+.sc-step-part-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: var(--sc-border-strong);
+  border-radius: var(--sc-radius-full);
+  color: var(--sc-color-text-muted);
+  font-size: var(--sc-text-xs);
+  font-weight: var(--sc-weight-bold);
+  line-height: 1;
+}
+
+.sc-step-part-what {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sc-space-3);
+  min-width: 0;
+}
+
+.sc-step-part-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-2);
+  min-height: 1.5rem;
+  font-weight: var(--sc-weight-bold);
+}
+
+.sc-step-part-what > p {
+  margin: 0;
+}
+
+.sc-step-part-title > .sc-note {
+  font-weight: var(--sc-weight-normal);
+}
+
+/* What is filled into a form on another page: the field's name, and its value with the way to
+   copy it on the same line. A long value wraps in its place and pushes nothing. */
+.sc-step-form > dl {
+  margin: 0;
+  border: var(--sc-border);
+  border-radius: var(--sc-radius-md);
+  background: var(--sc-color-bg-raised);
+  font-size: var(--sc-text-sm);
+}
+
+.sc-step-form > .sc-note {
+  margin: 0 0 var(--sc-space-1);
+}
+
+.sc-step-field {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: var(--sc-space-1) var(--sc-space-4);
+  align-items: start;
+  padding: var(--sc-space-2) var(--sc-space-2) var(--sc-space-2) var(--sc-space-4);
+}
+
+.sc-step-field + .sc-step-field {
+  border-top: var(--sc-hairline);
+}
+
+.sc-step-field > :is(dt, dd) {
+  margin: 0;
+  padding-block: calc((2rem - 1lh) / 2);
+}
+
+.sc-step-field > dt {
+  color: var(--sc-color-text-muted);
+}
+
+.sc-step-field > dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sc-space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.sc-step-field > dd > :not(.sc-button) {
+  width: 100%;
+}
+
+.sc-step-value {
+  display: flex;
+  gap: var(--sc-space-3);
+  align-items: start;
+  justify-content: space-between;
+}
+
+.sc-step-value > :is(code, pre) {
+  min-width: 0;
+  margin: 0;
+}
+
+.sc-step-field :is(code, pre) {
+  font-family: var(--sc-font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The buttons stand on the first line of what they are of, and make no line taller. */
+.sc-step-value > :is(.sc-button, .sc-step-value-ways) {
+  flex: none;
+  margin-block: calc(var(--sc-space-1) * -1);
+}
+
+.sc-step-value-ways {
+  display: flex;
+  gap: var(--sc-space-2);
+}
+
+@media (max-width: 40rem) {
+  .sc-step-part {
+    gap: var(--sc-space-2);
+  }
+
+  /* On a phone a field stands over its value. */
+  .sc-step-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding-inline-start: var(--sc-space-3);
+  }
+
+  .sc-step-field > dt {
+    padding-bottom: 0;
+  }
+
+  /* Several lines keep the whole width there, and what is done with them stands under them. */
+  .sc-step-value:has(> pre) {
+    flex-direction: column;
+    gap: var(--sc-space-2);
+  }
+
+  .sc-step-value > .sc-step-value-ways {
+    margin-block: 0;
+    align-self: end;
+  }
+}

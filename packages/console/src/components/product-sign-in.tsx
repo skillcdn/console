@@ -11,7 +11,8 @@ import {
 } from "../product-sign-in.js";
 import { runsWithoutMachine } from "./agent-hosting.js";
 import { Field } from "./field.js";
-import { Button, Callout, CopyButton, shownName, Time } from "./ui.js";
+import { StepForm, type StepPart, StepParts } from "./step-list.js";
+import { Button, Callout, LinkButton, shownName, Time } from "./ui.js";
 
 // The sign-in of its product an agent account at the console works with (ADR-0387), on the
 // account's page: linked by whoever supervises it, through the product's own page or as the file
@@ -131,24 +132,38 @@ function LinkingSteps(props: {
       });
     }
   };
-  return (
-    <Callout tone="warning" title={words.steps}>
-      <p>
-        {words.open}{" "}
-        <a href={linking.link} target="_blank" rel="noopener noreferrer">
-          {new URL(linking.link).host}
-        </a>
-      </p>
-      {linking.code !== null && (
+  const at = new URL(linking.link).host;
+  const parts: StepPart[] = [
+    {
+      key: "open",
+      title: words.open,
+      at,
+      body: (
         <>
-          <p>{words.type}</p>
-          <div className="sc-copyable">
-            <pre className="sc-code">{linking.code}</pre>
-            <CopyButton text={linking.code} size="sm" />
+          <div>
+            <LinkButton href={linking.link} away>
+              {words.openPage}
+            </LinkButton>
           </div>
+          <p className="sc-note">{words.yoursAlone}</p>
         </>
-      )}
-      {linking.takesCode && (
+      ),
+    },
+  ];
+  if (linking.code !== null) {
+    parts.push({
+      key: "type",
+      title: words.type,
+      at,
+      body: <StepForm fields={[{ name: words.code, copy: linking.code }]} />,
+    });
+  }
+  if (linking.takesCode) {
+    parts.push({
+      key: "bring",
+      title: words.bring,
+      at: all.agents.page.cloud.place.here,
+      body: (
         <form className="sc-agent-invitation" onSubmit={send}>
           <Field
             label={words.bringBack}
@@ -172,14 +187,19 @@ function LinkingSteps(props: {
             </Button>
           </div>
         </form>
-      )}
-      <p>
-        <strong>{words.begunByYou}</strong> {words.yoursAlone}
-      </p>
-      <p>
+      ),
+    });
+  }
+  return (
+    <>
+      <Callout tone="warning">
+        <strong>{words.begunByYou}</strong>
+      </Callout>
+      <StepParts parts={parts} />
+      <p className="sc-note">
         {words.goodUntil} <Time iso={linking.endsAt} precision="clock" /> {stop}
       </p>
-    </Callout>
+    </>
   );
 }
 
@@ -190,11 +210,12 @@ function SignInFile(props: {
   readonly busy: boolean;
   readonly onFile: ProductSignInPanelProps["onFile"];
 }) {
-  const words = useWords().agents.page.settings.signIn;
+  const { page } = useWords().agents;
+  const words = page.settings.signIn;
   const { driver, busy } = props;
   const [text, setText] = useState("");
   const [tooLarge, setTooLarge] = useState(false);
-  const where: Readonly<Record<string, string>> = words.anew;
+  const systems: Readonly<Record<string, string>> = words.anew;
   const anew = anewFor(driver, props.handle);
   const choose = async (file: File | undefined): Promise<void> => {
     if (file === undefined) {
@@ -214,30 +235,14 @@ function SignInFile(props: {
       });
     }
   };
-  return (
-    <details>
-      <summary className="sc-note">{words.file}</summary>
+  const bring = (
+    <>
+      {anew !== undefined && <StepForm fields={[{ name: words.fileAt, copy: anew.file }]} />}
       <form className="sc-agent-invitation" onSubmit={send}>
-        <p className="sc-field-hint">
-          {words.alone} {where[driver]}
-        </p>
-        {anew !== undefined && (
-          <>
-            <div className="sc-copyable">
-              <pre className="sc-code">{anew.shell}</pre>
-              <CopyButton text={anew.shell} size="sm" />
-            </div>
-            <p className="sc-field-hint">{words.onWindows}</p>
-            <div className="sc-copyable">
-              <pre className="sc-code">{anew.powershell}</pre>
-              <CopyButton text={anew.powershell} size="sm" />
-            </div>
-          </>
-        )}
         <Field
           label={words.paste}
           problem={tooLarge ? words.tooLarge : undefined}
-          hint={anew === undefined ? undefined : words.where(anew.file)}
+          hint={anew === undefined ? undefined : words.after}
         >
           {(field) => (
             <textarea
@@ -270,6 +275,38 @@ function SignInFile(props: {
           </label>
         </div>
       </form>
+    </>
+  );
+  return (
+    <details>
+      <summary className="sc-agent-hand-over-fold sc-note">{words.file}</summary>
+      <StepParts
+        parts={[
+          ...(anew === undefined
+            ? []
+            : [
+                {
+                  key: "run",
+                  title: words.run,
+                  at: words.machine,
+                  body: (
+                    <>
+                      <StepForm
+                        fields={[
+                          { name: systems[driver] ?? "", copy: anew.shell },
+                          { name: words.windows, copy: anew.powershell },
+                        ]}
+                      />
+                      <p className="sc-note">
+                        {words.alone} {driver === "claude-cloud" && words.keychain}
+                      </p>
+                    </>
+                  ),
+                },
+              ]),
+          { key: "bring", title: words.bringFile, at: page.cloud.place.here, body: bring },
+        ]}
+      />
     </details>
   );
 }
@@ -351,16 +388,13 @@ export function ProductSignInPanel(props: ProductSignInPanelProps) {
             </Button>
           </div>
           {!commandless && (
-            <>
-              <p className="sc-field-hint">{words.unseen}</p>
-              <SignInFile
-                key={driver}
-                driver={driver}
-                handle={props.handle}
-                busy={busy}
-                onFile={props.onFile}
-              />
-            </>
+            <SignInFile
+              key={driver}
+              driver={driver}
+              handle={props.handle}
+              busy={busy}
+              onFile={props.onFile}
+            />
           )}
           <p className="sc-field-hint">{words.kept}</p>
         </>

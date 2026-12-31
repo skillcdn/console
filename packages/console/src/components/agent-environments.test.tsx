@@ -83,7 +83,10 @@ describe("the environments an agent account's command is signed in at", () => {
     for (const pack of [ENGLISH, KOREAN]) {
       const html = page({ environments: [cloud], made }, pack);
       expect(textOf(html)).toContain("CONSOLE_URL=https://console.example.com");
-      expect(textOf(html)).toContain(`CONSOLE_TOKEN=${secret}`);
+      // People send pictures of this page: what it is shows, and nothing of it is in the page.
+      expect(textOf(html)).toContain("CONSOLE_TOKEN=cns_a_•••••• NODE_USE_ENV_PROXY=1");
+      expect(html).not.toContain("xx");
+      expect(textOf(html)).toContain(pack.messages.common.uncover);
       expect(html).not.toContain("<form");
     }
     // The others are no secret: the command goes by the proxy such a machine has, and Node.js says nothing of it.
@@ -104,6 +107,11 @@ describe("the variables of the place an account is set up at", () => {
     const again = textOf(drawPlace({ environments: [cloud] }));
     expect(again).toContain(its.made);
     expect(again).toContain(its.again);
+    // A press ends the ones that were never used, which may stand in the environment by now.
+    expect(again).toContain(its.anew);
+    const read = drawPlace({ environments: [cloud], changes: false });
+    expect(textOf(read)).not.toContain(its.anew);
+    expect(textOf(drawPlace({}))).not.toContain(its.anew);
     // One that lets nobody in any more is none, and whoever may make none is offered no press.
     expect(textOf(drawPlace({ environments: [{ ...cloud, standing: "left" }] })).trim()).toBe(
       its.make,
@@ -111,11 +119,15 @@ describe("the variables of the place an account is set up at", () => {
     expect(drawPlace({ environments: [cloud], changes: false })).not.toContain("<button");
   });
 
-  it("are shown as they are put there, with whose they are to be", () => {
+  it("are shown as they are put there with the token covered, and with whose they are to be", () => {
     const secret = `cns_a_${"x".repeat(43)}`;
     const made = { environment: cloud, url: "https://console.example.com", secret };
     const page = drawPlace({ environments: [cloud], made });
-    expect(page).toContain(`<pre class="sc-code">${environmentLines(made)}</pre>`);
+    expect(page).toContain(`<pre>${environmentLines({ ...made, secret: "cns_a_••••••" })}</pre>`);
+    expect(page).toContain(`aria-label="Copy: ${its.variables}"`);
     expect(textOf(page)).toContain(its.once);
+    // One of another form is covered whole.
+    const other = drawPlace({ environments: [cloud], made: { ...made, secret: "x".repeat(40) } });
+    expect(textOf(other)).toContain("CONSOLE_TOKEN=•••••• ");
   });
 });

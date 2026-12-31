@@ -1,4 +1,4 @@
-/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/agent-wakes.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, components/agent-cloud.tsx, components/agent-cloud-move.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
+/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/agent-wakes.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, components/agent-cloud.tsx, components/agent-cloud-move.tsx, components/agent-cloud-place.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
 
 /* An agent account's card (ADR-0084): a person's card, with how the account stands across from
    its name, where every card says it. Where the card leads to the account's page, the name's
@@ -1789,15 +1789,16 @@
   list-style: disc;
 }
 
-/* What is done within a numbered step begins where the step's words do, and what stands under a
-   form or a button of it keeps apart from that. */
-.sc-agent-start .sc-setup-steps {
-  gap: var(--sc-space-4);
-  padding-inline-start: 0;
+/* The rows of what is to do keep apart from the word they fold under. */
+.sc-agent-start .sc-agent-hand-over-fold + :is(.sc-agent-cloud-do, .sc-step-parts) {
+  margin-top: var(--sc-space-3);
 }
 
-.sc-agent-start .sc-setup-steps > li > :is(form, .sc-button) + * {
-  margin-top: var(--sc-space-3);
+/* What is done at the product's page, and what is said of it under its rows. */
+.sc-agent-cloud-do {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sc-space-4);
 }
 
 /* The invitation under an agent account, and the guide its code opens (ADR-0088). */

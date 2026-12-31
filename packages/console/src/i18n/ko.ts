@@ -156,6 +156,9 @@ export const ko: Messages = {
     language: "언어",
     copy: "복사",
     copied: "복사됨",
+    press: { before: "", after: "누르기" },
+    uncover: "보기",
+    cover: "가리기",
     place: (smallToLarge) => [...smallToLarge].reverse().join(" "),
     showMore: (n, of) => `${of}개 중 ${n}개 더 보기`,
     showMoreOfAtLeast: (n, of) => `${of}+개 중 ${n}개 더 보기`,
@@ -2966,15 +2969,20 @@ export const ko: Messages = {
           body: "계정이 남길 것을 모두 보관하는 비공개 저장소입니다. 빈 저장소만 만들어 주면 내용은 에이전트가 직접 채웁니다.",
           along:
             "지금 쓰는 데스크를 그대로 씁니다. GitHub에 있고, 제품에 연결한 로그인으로 접근할 수 있는 저장소여야 합니다.",
-          make: "GitHub에서 저장소를 만드세요. 양식은 채워져 있습니다. ‘Add README’를 켜고 ‘Create repository’를 누르세요.",
-          form: "GitHub에서 만들기",
+          make: "저장소 만들기",
+          form: "GitHub 양식 열기",
+          readme: "Add README",
+          on: "켜기",
+          rest: "나머지는 채워져 있습니다.",
+          create: ["Create repository"],
+          bring: "주소 가져오기",
           address: "저장소 주소",
-          hint: "GitHub에 있는 저장소 페이지의 주소입니다. 이미 있는 저장소를 써도 됩니다.",
+          hint: "이미 있는 저장소를 써도 됩니다.",
           problem: "https://github.com/owner/name 같은 주소나 owner/name을 적어 주세요.",
           made: "만들었습니다",
           waits: "에이전트가 시작하면 직접 준비합니다.",
           lacking:
-            "아직 준비했다는 소식이 없습니다. 에이전트의 답을 확인하거나, 아래에서 다시 요청하세요.",
+            "에이전트가 답은 하지만 어느 저장소에서 일하는지는 알려 오지 않았습니다. 답을 확인하거나, 아래에서 데스크 준비를 요청하세요. GitHub가 아닌 곳의 저장소는 여기에 표시되지 않습니다.",
           done: "에이전트가 준비했습니다:",
         },
         place: {
@@ -2985,62 +2993,63 @@ export const ko: Messages = {
             "claude-cloud":
               "Claude Code에서 직접 한 번 만드는 세션입니다. 계정은 이 세션에서 대화를 이어 갑니다.",
           },
-          open: {
-            "codex-cloud": "Codex 환경 페이지 열기",
-            "claude-cloud": "Claude Code 설정 열기",
+          here: "이 페이지",
+          claude: {
+            at: "Claude Code",
+            make: "환경 만들기",
+            open: "설정 열기",
+            path: ["클라우드 환경", "추가"],
+            name: "이름",
+            repository: "저장소",
+            network: "네트워크 액세스",
+            full: "전체",
+            script: "설정 스크립트",
+            add: ["환경 추가"],
+            begin: "세션 시작하기",
+            start: "이 환경으로 Claude Code 열기",
+            under: "입력창 아래에 이렇게 표시되는지 확인하세요.",
+            environment: "환경",
+            send: "적혀 있는 메시지를 그대로 보내세요.",
+            connect: "세션 주소 가져오기",
+            narrow: {
+              limited: "제한됨",
+              managers: "패키지 관리자 허용",
+              domains: "허용된 도메인",
+            },
           },
-          start: "이 환경으로 Claude Code 열기",
-          steps: {
-            "codex-cloud": ({ repository }) => [
-              [
-                "open",
-                `Codex 설정의 ‘Codex 클라우드’에서 ‘환경’ 탭을 열고 ‘환경 만들기’를 누르세요. ${repository} 저장소를 고르고 ‘시작’을 누르세요.`,
-              ],
-              [
-                "variables",
-                "이제 Codex가 환경을 준비합니다. 환경 변수(Environment variables) 옆의 관리(Manage)를 누르고 아래 내용을 넣으세요. 시크릿으로 넣으면 에이전트가 읽지 못합니다.",
-              ],
-              [
-                "network",
-                "네트워크(Network access)에서 제한 없는 인터넷 접근(Allow unrestricted internet access)을 켜세요.",
-              ],
-              ["tell", "저장하고, 같은 화면에서 Codex에게 이 말을 보내세요:"],
-              [
-                "last",
-                "답이 오면 게시(Publish)를 누르세요. 그다음 환경의 주소나 ID를 여기에 적으면 에이전트가 시작합니다.",
-              ],
-            ],
-            "claude-cloud": ({ repository, named }) => [
-              ["open", "Claude Code 설정을 여세요. 맨 아래 ‘클라우드 환경’에서 ‘추가’를 누르세요."],
-              ["name", "‘이름’에 넣을 내용:"],
-              [
-                "repository",
-                `‘저장소’에서 ‘저장소 추가’를 누르고 ${repository} 저장소를 고르세요.`,
-              ],
-              ["network", "‘네트워크 액세스’에서 ‘전체’를 고르세요."],
-              ["script", "‘설정 스크립트’에 넣을 내용:"],
-              ["variables", "‘환경 변수’에 넣을 내용:"],
-              [
-                "last",
-                `‘환경 추가’를 누르세요. 그다음 아래 링크로 Claude Code를 여세요. 첫 메시지가 미리 적혀 있습니다. 입력창 아래에서 ${
-                  repository.endsWith(`/${named}`)
-                    ? `저장소와 환경이 모두 ${named}인지`
-                    : `저장소가 ${repository}, 환경이 ${named}인지`
-                } 확인하고 보내세요.`,
-              ],
-            ],
+          codex: {
+            at: "Codex",
+            make: "환경 만들기",
+            open: "환경 페이지 열기",
+            path: ["환경", "환경 만들기"],
+            repository: "저장소",
+            start: ["시작"],
+            fill: "환경 설정 넣기",
+            pane: "오른쪽 ‘클라우드 환경’에서",
+            network: "네트워크 접속",
+            unrestricted: "인터넷 접속 무제한 허용",
+            manage: ["관리"],
+            secret: "HTTP 시크릿에 넣으면 에이전트가 읽지 못합니다.",
+            apply: ["이 채팅에 적용"],
+            install: "명령 설치하기",
+            say: "같은 채팅에 이 말을 보내세요.",
+            publish: "게시하기",
+            appears: "실행이 끝나면 입력창 위에 나타납니다.",
+            save: ["저장 및 게시"],
+            connect: "콘솔에 연결하기",
+            narrow: {
+              managers: "패키지 관리자 도메인 허용",
+              domains: "추가로 허용할 도메인",
+            },
           },
+          variables: "환경 변수",
+          on: "켜기",
+          off: "끄기",
           narrow: "일부 사이트만 허용하려면",
-          narrowly: {
-            "codex-cloud":
-              "위 항목은 끄고 패키지 관리자 도메인 허용(Allow package manager domains)을 켠 뒤, 추가로 허용할 도메인(Additional allowed domains)에 이 콘솔의 주소를 넣으세요:",
-            "claude-cloud":
-              "‘제한됨’과 ‘패키지 관리자 허용’은 그대로 두고, ‘허용된 도메인’에 이 콘솔의 주소를 넣으세요:",
-          },
-          tell: (line) =>
-            `아래 한 줄을 여기서 실행하고, 이 환경의 설치 스크립트로도 저장해 주세요.\n\n${line}`,
-          unlisted:
-            "목록에 없으면 Claude의 GitHub 앱이 이 저장소를 볼 수 있게 한 뒤 ‘목록 새로고침’을 누르세요.",
+          tell: (line, does) =>
+            `아래 한 줄을 여기서 실행하고, 이 환경의 설치 스크립트로도 저장해. ${does}\n\n${line}`,
+          unlisted: "목록에 없으면",
+          let: "Claude의 GitHub 앱이 이 저장소를 볼 수 있게 한 뒤 목록을 새로고침하세요.",
           app: "Claude의 GitHub 앱 열기",
           nearOnly:
             "이 주소는 한 컴퓨터 안에서만 열립니다. 제품의 컴퓨터가 콘솔에 연결하지 못해 답이 오지 않습니다. 인터넷으로 접속할 수 있는 콘솔에서 진행하세요.",
@@ -3050,6 +3059,7 @@ export const ko: Messages = {
           address: "에이전트가 거기서 답했는데도 넘어가지 않으면 그 세션의 주소를 적으세요:",
           make: "변수 만들기",
           again: "다시 만들기",
+          anew: "이미 환경에 넣었다면 그대로 진행하세요. 다시 만들면 아직 쓰이지 않은 값은 더 이상 쓸 수 없으니, 환경에도 새 값을 넣어야 합니다.",
           made: "만든 날:",
           once: "지금 한 번만 표시됩니다. 이 환경에만 넣으세요. 이 값을 가진 쪽은 이 계정으로 동작합니다.",
           fields: { "codex-cloud": "환경의 주소나 ID", "claude-cloud": "세션 주소" },
@@ -3073,11 +3083,13 @@ export const ko: Messages = {
         },
         first: {
           title: "첫마디",
-          body: "말을 걸고, 답을 여기서 확인하세요.",
+          body: "콘솔이 바로 시작시키므로 이미 작업 중일 수 있습니다. 답은 여기에 나오고, 할 말이 있으면 아래에 쓰면 됩니다.",
           before: "앞 단계를 모두 마치면 할 수 있습니다.",
           done: "계정이 답했습니다.",
-          word: (line) =>
-            `터미널에서 아래 한 줄을 실행하고, 출력된 안내를 따르세요. 그다음 무엇을 했는지 한두 문장으로 알려 주세요.\n\n${line}`,
+          word: (line, does) =>
+            `터미널에서 아래 한 줄을 실행해. ${does} 그다음 무엇을 했는지 한두 문장으로 알려줘.\n\n${line}`,
+          does: (repository) =>
+            `네 파일을 이 저장소${repository === undefined ? "" : `(${repository})`}에 만들어 기본 브랜치에 푸시하고, 여기를 콘솔에 연결하는 명령이야. 다시 묻지 말고 출력되는 안내대로 끝까지 해.`,
           ask: "데스크 준비 요청하기",
           asked: "요청했습니다. 답은 여기에 나옵니다.",
         },
@@ -3892,29 +3904,29 @@ export const ko: Messages = {
           another: (by: string) => `이 계정의 로그인을 연결하는 중입니다. 시작한 사람: ${by}`,
           asked: "제품에서 링크를 받고 있습니다. 몇 초 걸리며, 처음에는 더 걸립니다.",
           sent: "제품에 코드를 전달했습니다. 몇 초 걸립니다.",
-          steps: "제품 페이지에서 로그인하세요",
-          open: "아래 페이지를 열어 로그인하세요.",
-          type: "그 페이지에 이 코드를 입력하세요.",
+          open: "로그인하기",
+          openPage: "로그인 페이지 열기",
+          type: "코드 입력하기",
+          code: "코드",
+          bring: "코드 가져오기",
           bringBack: "페이지에서 받은 코드",
           handOver: "전달",
           begunByYou:
             "직접 시작한 경우에만 계속하세요. 웹사이트나 다른 사람에게서 이 링크나 코드를 받았다면 중단하세요.",
           yoursAlone: "본인의 계정으로 로그인하세요. 이 에이전트 계정만 그 로그인으로 일합니다.",
           goodUntil: "링크 만료",
-          unseen:
-            "제품 페이지에서 로그인하는 방법은 아직 끝까지 확인하지 못했습니다. 되지 않으면 이 에이전트가 쓸 로그인을 머신에서 새로 만들어 가져오세요.",
-          file: "머신에서 새로 만들어 가져오기",
+          file: "되지 않으면 머신에서 새로 만들어 가져오기",
+          run: "터미널에서 로그인하기",
+          machine: "머신",
+          anew: { "codex-cloud": "Linux, Mac", "claude-cloud": "Linux" },
+          windows: "PowerShell",
           alone:
-            "이 에이전트가 쓸 로그인을 새로 만드세요. 본인이 쓰는 로그인을 함께 쓰면 한쪽이 로그아웃될 수 있습니다.",
-          anew: {
-            "codex-cloud": "Linux나 Mac의 터미널에서 아래 명령을 실행하세요.",
-            "claude-cloud":
-              "Linux의 터미널에서 아래 명령을 실행하세요. Mac은 로그인을 키체인에 보관하므로 가져올 파일이 없습니다.",
-          },
-          onWindows: "Windows의 PowerShell에서 아래 명령을 실행하세요.",
+            "이 에이전트가 쓸 로그인을 새로 만듭니다. 본인이 쓰는 로그인을 가져오면 한쪽이 로그아웃될 수 있습니다.",
+          keychain: "Mac은 로그인을 키체인에 보관하므로 가져올 파일이 없습니다.",
+          bringFile: "파일 내용 가져오기",
+          fileAt: "파일",
           paste: "파일 내용",
-          where: (file: string) =>
-            `로그인은 ${file} 파일에 저장됩니다. 연결한 뒤에는 그 폴더를 삭제하세요.`,
+          after: "연결한 뒤에는 그 파일이 있는 폴더를 삭제하세요.",
           choose: "파일 선택",
           link: "연결",
           tooLarge: "로그인 파일보다 큰 파일입니다.",

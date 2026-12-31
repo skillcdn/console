@@ -232,7 +232,12 @@ export function Avatar(props: { readonly person: RestPerson; readonly size?: Ava
 }
 
 /** Puts a text on the clipboard, where the browser offers one, and says so once it is there. */
-export function CopyButton(props: { readonly text: string; readonly size?: "md" | "sm" }) {
+export function CopyButton(props: {
+  readonly text: string;
+  readonly size?: "md" | "sm";
+  /** What is copied, for whoever does not see what the button stands beside. */
+  readonly of?: string | undefined;
+}) {
   const words = useWords().common;
   const [copied, setCopied] = useState(false);
   const copy = () => {
@@ -244,9 +249,14 @@ export function CopyButton(props: { readonly text: string; readonly size?: "md" 
       () => setCopied(false),
     );
   };
+  const said = copied ? words.copied : words.copy;
   return (
-    <Button size={props.size ?? "md"} onClick={copy}>
-      {copied ? words.copied : words.copy}
+    <Button
+      size={props.size ?? "md"}
+      onClick={copy}
+      aria-label={props.of === undefined ? undefined : `${said}: ${props.of}`}
+    >
+      {said}
     </Button>
   );
 }
@@ -757,10 +767,16 @@ export function Time(props: {
 export function LinkButton(props: {
   readonly href: string;
   readonly variant?: "primary" | "secondary";
+  /** Whether it leads out of the console: into a window of its own, so that this page stays. */
+  readonly away?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   return (
-    <a className={`sc-button sc-button-${props.variant ?? "secondary"}`} href={props.href}>
+    <a
+      className={`sc-button sc-button-${props.variant ?? "secondary"}`}
+      href={props.href}
+      {...(props.away === true ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+    >
       {props.children}
     </a>
   );

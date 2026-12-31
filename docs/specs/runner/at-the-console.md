@@ -75,7 +75,8 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 
 - **The desk is the account's to write.** No file is shown, handed over or checked: one line, `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud`, has the account write what its desk lacks, commit and push it, and name its repository and its session in its own settings ([Setting a machine up](../cli/setting-a-machine-up.md#where-the-product-works-at-its-provider)).
   The place's script runs it as the machine is made, and the first message has the agent run it again, so either alone is enough: a session of Claude Code is begun with that message, and an account of Codex is told it by the console as its environment is named.
-  The step is then said done, with the repository. An account that answered and named none is said to have said nothing of it, and can be asked again by a press.
+  What a person sends with the line says what the line does, by the repository's name, and that it is wanted: Codex reads what a command does before it runs it, and stopped to ask leave for a push to a default branch that nobody had spoken of.
+  The step is then said done, with the repository. Of an account that answered and named none the step says so and is not done, and it can be asked by a press to set its desk up: it may have begun where no desk is, which its answer says. One whose desk is at another git host than github.com stays so, and works all the same.
 - **Whoever made the repository goes on**: the step asks for no more of them, and waits for the account while the next ones are taken.
   Its address is asked for, since the environment and the session are begun with that repository. It is sent nowhere, and no browser keeps it: the console's page has it while it is open, until the account has named it, and one that is loaded anew asks for it again.
 - **A session is begun in the environment that is made for it**, and not in the one the product has for everybody: the console's link to Claude Code names it, the repository and the first message, and is given once the repository is known.
@@ -83,11 +84,15 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
   In that other one nobody is signed in and its network reaches no console, and the line says so to the agent, with the address of the page where its own is made.
 - **Every site is open to it**, as the step says: an account's work leads to all sorts. Folded under it stands what to allow at the least, the console's own domain and the package registries.
 - **It can be left at any step.** Nothing of it is kept but what the console holds of the account anyway, so another window, another supervisor or the same person a week later finds the same step next.
-  What was typed and not sent, and a sign-in shown this once, are gone with the page: the sign-in is made anew by a press, which ends the one that was never used.
+  What was typed and not sent, and a sign-in shown this once, are gone with the page: the sign-in is made anew by a press, which ends the ones that were never used and leaves one that is at work beside the new one.
+  They may stand in the environment by then, so the press says that whoever has put them in goes on without it.
 - **What stops holding is the next step again**: a sign-in that ended stands before a first word that was answered long ago.
+- **A step is read beside the page it is done at**: its doings are numbered rows, each with where it is done, what to press by the labels that page has, and what to fill in as a table in its form's order, a button beside each value that copies it.
+  The token among the variables is covered until somebody asks to see it, since people send pictures of this page, and is copied whole either way.
 - **What is pasted is read before it is sent**: a repository as `owner/name` or its address, an environment by its id or an address that names it, a session by its address; anything else is said to be none, under the field.
 - **The console looks into nothing at the providers**, not even whether an environment has its variables. What comes of it is seen in the first answer, or in what the account is said to wait for.
 - **Until it began**, the account's page and the list of accounts say that it is being set up, and not that no runner was heard of, since there is none for anybody to connect: the page with the step that is next and the way to it. Nothing is said of its allowance.
+  It is not counted among those that wait for something, which an administrator is shown, and one that is out is said to be out alone.
 - **The product's computers reach the console over the internet**: at an address that is good on one computer alone, `localhost` say, the step says that no answer would come.
 - **An account at work on a machine** opens the same page from its settings: the first step names what stays behind, and offers to have the account look at its machine itself; the place is named and the account moved by one press at the fourth, and until then its runner goes on.
 - **The way back** stands at the page's end, with what stays at the product; an account with no login is given one there first, by an administrator.

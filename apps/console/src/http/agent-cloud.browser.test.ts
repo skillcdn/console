@@ -168,9 +168,7 @@ describe("an agent account made for its product's cloud", () => {
     await field.fill("https://github.com/acme/desk-mira/tree/main");
     await keep.click();
     await standsAt(page, PLACE);
-    expect(await step(page, PLACE).textContent()).toContain(
-      "Choose the repository acme/desk-mira,",
-    );
+    await step(page, PLACE).getByText("acme/desk-mira", { exact: true }).waitFor();
     // Whoever pressed goes on at the step that is next, by the keyboard too.
     expect(
       await page.evaluate(
@@ -182,9 +180,7 @@ describe("an agent account made for its product's cloud", () => {
     await page.waitForURL(/\/agents\/mira\/settings/);
     await page.goBack();
     await standsAt(page, PLACE);
-    expect(await step(page, PLACE).textContent()).toContain(
-      "Choose the repository acme/desk-mira,",
-    );
+    await step(page, PLACE).getByText("acme/desk-mira", { exact: true }).waitFor();
     await step(page, DESK).locator("summary").first().click();
     expect(await field.inputValue()).toBe("acme/desk-mira");
     await field.fill("https://github.com/acme/desk-mira.git");
@@ -204,13 +200,24 @@ describe("an agent account made for its product's cloud", () => {
   it("makes the environment's variables by one press, shown this once, is refused aloud where the line breaks, and has the agent begin", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     const place = step(page, PLACE);
-    const lines = place.locator("pre.sc-code", { hasText: "CONSOLE_TOKEN=" });
+    const lines = place.locator("pre", { hasText: "CONSOLE_TOKEN=" });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const environments = async () =>
       restAgentEnvironmentsSchema.parse(await sent(page, "GET", agentPath("mira", "environments")))
         .items;
     const made: string[] = [];
-    // Made, never put anywhere, and made anew: what was good for nobody is ended.
-    for (const press of ["Make the variables", "Make them anew"]) {
+    // Made anew, what was never used is ended, and what is at work somewhere stays good beside it.
+    for (const [press, used] of [
+      ["Make the variables", false],
+      ["Make them anew", false],
+      ["Make them anew", true],
+    ] as const) {
+      if (used) {
+        const token = /^CONSOLE_TOKEN=(\S+)$/m.exec(made.at(-1) ?? "")?.[1];
+        const headers = { authorization: `Bearer ${token}` };
+        expect((await fetch(`${console_.origin}/api/v1/me`, { headers })).status).toBe(200);
+        await expect.poll(async () => (await environments())[0]?.lastUsedAt ?? null).not.toBeNull();
+      }
       await page.goto(`${console_.origin}/agents/mira/cloud`);
       await step(page, SIGN_IN).waitFor();
       if ((await nextOf(page)) !== PLACE) {
@@ -220,10 +227,21 @@ describe("an agent account made for its product's cloud", () => {
       await standsAt(page, PLACE);
       await place.getByRole("button", { name: press }).click();
       await lines.waitFor();
-      made.push((await lines.textContent()) ?? "");
+      // The token is covered, which a picture of the page then holds, and copied whole.
+      expect(await lines.textContent()).toMatch(/\nCONSOLE_TOKEN=cns_a_•+\n/);
+      await place.getByRole("button", { name: "Copy: Environment variables" }).click();
+      await place.getByRole("button", { name: "Copied: Environment variables" }).waitFor();
+      made.push(String(await page.evaluate("navigator.clipboard.readText()")));
+      expect(made.at(-1)).toMatch(/\nCONSOLE_TOKEN=cns_a_[\w-]{43}\n/);
+      await place.getByRole("button", { name: "Show" }).click();
+      expect(await lines.textContent()).toBe(made.at(-1));
+      await place.getByRole("button", { name: "Hide" }).click();
+      expect(await lines.textContent()).toContain("CONSOLE_TOKEN=cns_a_•");
       expect(made.at(-1)).toContain(`CONSOLE_URL=${console_.origin}\n`);
       expect(made.at(-1)).toMatch(/\nNODE_USE_ENV_PROXY=1\nNODE_NO_WARNINGS=1$/);
-      expect((await environments()).map(({ name }) => name)).toEqual(["desk-mira"]);
+      expect((await environments()).map(({ name }) => name)).toEqual(
+        used ? ["desk-mira", "desk-mira"] : ["desk-mira"],
+      );
       expect(await lines.count()).toBe(1);
     }
     expect(made[1]).not.toBe(made[0]);
@@ -302,6 +320,11 @@ describe("an agent account made for its product's cloud", () => {
     await expect
       .poll(async () => (await settingsOf(page, "mira")).settings.cloud, { timeout: 15_000 })
       .toEqual({ repository: "acme/elsewhere", environment: "mine" });
+    // Its desk is there, so nothing asks it to set that up a second time.
+    const { items } = restSignalsSchema.parse(
+      await sent(page, "GET", agentPath("mira", "signals")),
+    );
+    expect(items.filter((one) => one.text.includes("console agent setup --cloud"))).toHaveLength(1);
     await page.context().close();
   });
 
@@ -458,7 +481,7 @@ describe("an account that moves", () => {
     expect(
       restAgentEnvironmentsSchema.parse(await sent(page, "GET", agentPath("mira", "environments")))
         .items,
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     await page.context().close();
   });
 });

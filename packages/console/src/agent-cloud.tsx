@@ -96,8 +96,8 @@ export function KeptEnvironments(props: {
 
 /**
  * The variables of the one place an account is set up at, by one press: a sign-in of its command
- * called as its desk is. One that was made before and never used was not put anywhere, and is
- * ended as another is made.
+ * called as its desk is. One that was made before and never used is ended as another is made,
+ * and one that is at work stays good beside it.
  */
 function KeptVariables(props: {
   readonly client: ConsoleClient;

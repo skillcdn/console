@@ -108,6 +108,7 @@ An administrator gives it one, once; a machine, whose command signs in as the ac
 What it takes to its first answer is one page, `/agents/<handle>/cloud`: its product, that product's sign-in, its desk, the place it works at, and a first word.
 Each step is said done by what the console holds and not by what the page remembers, so a person goes on where they were, in another window or as another supervisor.
 A person does what nobody else can: signs the product in, makes an empty repository and an environment open to every site, and sends the first word.
+What is done at another page is laid out for whoever has the two side by side: numbered rows, that page's labels in bold, its form as a table that copies each value, and no prose.
 The desk is the account's to write: one line, `console agent setup --cloud`, is the environment's script and that first word alike.
 It writes what the desk lacks, pushes it, and names the repository and the session in the account's settings; the console asks the git host for nothing.
 An account at work on a machine moves by the same steps ([ADR-0392](runner-service.md)).

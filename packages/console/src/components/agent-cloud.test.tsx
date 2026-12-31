@@ -97,6 +97,11 @@ describe("how far an account is on its way into the cloud", () => {
     ]);
     const cloud = { ...settings.cloud, repository: "acme/desk-mira" };
     expect(of({ settings: { ...settings, cloud }, signIns })[2]).toBe("where sign_in desk place");
+    // One that answers and named none is not finished: it may have found none there.
+    expect(of({ settings, signIns, answered: true }).slice(2)).toEqual([
+      "where sign_in place first",
+      undefined,
+    ]);
   });
 
   it("leaves an account on its machine until its place is named, and says so of one that had one", () => {
@@ -213,33 +218,67 @@ describe("the page an account is set up in the cloud on", () => {
     expect(claude).toContain("sign-in of claude-cloud");
     // A session begins also where the line failed, and says so itself.
     expect(claude).toContain(
-      '<pre class="sc-code">npm i -g @skillcdn/console --loglevel=error &amp;&amp; console agent setup --cloud || true</pre>',
+      "<code>npm i -g @skillcdn/console --loglevel=error &amp;&amp; console agent setup --cloud || true</code>",
     );
     expect(claude).toContain('href="https://claude.ai/code#settings/claude-code"');
     for (const drawn of [page, claude]) {
       // For whoever lets it reach some sites only, as it is put there: a domain, with no port.
-      expect(drawn).toContain('<pre class="sc-code">console.acme.example</pre>');
+      expect(drawn).toContain("<code>console.acme.example</code>");
       expect(readOf(drawn)).not.toMatch(/README\.md|AGENTS\.md|\.claude|upload|download/i);
     }
   });
 
-  it("hands over at every step what its words ask for, and says no step without its words", () => {
+  it("numbers what is done at the product's page, says where, and has the form's fields in its order", () => {
+    const all = (html: string, piece: RegExp) =>
+      [...html.matchAll(piece)].map(([, ...found]) => (found.length > 1 ? found : found[0]));
+    const placeOf = (driver: "codex-cloud" | "claude-cloud", pack: LanguagePack) => {
+      const settings = { runs: "hosted", driver, cloud: { repository: "acme/desk-mira" } } as const;
+      const page = drawPage({ settings }, pack);
+      const from = page.indexOf('class="sc-agent-cloud-do"');
+      expect(from).toBeGreaterThan(0);
+      const html = page.slice(from, page.indexOf('class="sc-step-mark"', from));
+      return {
+        rows: all(html, /sc-step-part-title">([^<]*)<span class="sc-note">([^<]*)/g),
+        fields: all(html, /<dt>([^<]*)<\/dt>/g),
+        copied: all(html, /aria-label="[^":]*: ([^"]*)"/g),
+      };
+    };
     for (const pack of [ENGLISH, KOREAN]) {
-      const its = wordsOf(pack).place.steps;
-      const keysOf = (driver: string) =>
-        its[driver]?.({ repository: "a/b", named: "desk-b" }).map(([key]) => key);
-      expect(keysOf("codex-cloud")).toEqual(["open", "variables", "network", "tell", "last"]);
-      // In the order its form asks: a session begins with the repository its environment has.
-      expect(keysOf("claude-cloud")).toEqual([
-        "open",
-        "name",
-        "repository",
-        "network",
-        "script",
-        "variables",
-        "last",
-      ]);
+      const { claude, codex, here, variables } = wordsOf(pack).place;
+      // A session begins with the repository its environment has: it is a field of its form.
+      const narrow = [claude.network, claude.narrow.managers, claude.narrow.domains];
+      expect(placeOf("claude-cloud", pack)).toEqual({
+        rows: [
+          [claude.make, "Claude Code"],
+          [claude.begin, "Claude Code"],
+        ],
+        fields: [
+          ...[claude.name, claude.repository, claude.network, ...narrow, claude.script, variables],
+          ...[claude.repository, claude.environment],
+        ],
+        copied: [claude.name, claude.repository, claude.narrow.domains, claude.script],
+      });
+      expect(placeOf("codex-cloud", pack)).toEqual({
+        rows: [
+          [codex.make, "Codex"],
+          [codex.fill, "Codex"],
+          [codex.install, "Codex"],
+          [codex.publish, "Codex"],
+          [codex.connect, here],
+        ],
+        fields: [
+          ...[codex.repository, codex.network, codex.unrestricted],
+          ...[codex.narrow.managers, codex.narrow.domains, variables],
+        ],
+        copied: [codex.repository, codex.narrow.domains],
+      });
     }
+  });
+
+  it("says what to press as each language says it", () => {
+    const settings: AgentSettings = { runs: "hosted", driver: "claude-cloud" };
+    expect(readOf(drawPage({ settings }))).toContain("Press Cloud environments › Add ");
+    expect(readOf(drawPage({ settings }, KOREAN))).toContain("클라우드 환경 › 추가 누르기 ");
   });
 
   it("begins at Claude Code in the environment that is made for it, with the first word written and its repository, and not before one is known", () => {
@@ -252,22 +291,41 @@ describe("the page an account is set up in the cloud on", () => {
     for (const pack of [ENGLISH, KOREAN]) {
       const page = drawPage({ settings }, pack);
       const asked = askedOf(page);
-      expect(asked.get("prompt")).toBe(wordsOf(pack).first.word(CLOUD_SETUP));
+      const { word, does } = wordsOf(pack).first;
+      expect(asked.get("prompt")).toBe(word(CLOUD_SETUP, does("acme/desk-mira")));
+      // What the line does is said by whoever sends it, so that the agent asks for no leave.
+      expect(asked.get("prompt")).toContain("(acme/desk-mira)");
       // By the name it was made with: the one that was there before reaches no console.
       expect(asked.get("environment")).toBe("desk-mira");
-      expect(page).toContain('<pre class="sc-code">desk-mira</pre>');
+      expect(page).toContain("<code>desk-mira</code>");
       expect(asked.get("repositories")).toBe("acme/desk-mira");
       // One that begins without it finds no desk: there is no way there before it is known.
       const early = drawPage({ settings: driver }, pack);
       expect(early).not.toContain("https://claude.ai/code?");
       expect(readOf(early)).toContain(wordsOf(pack).place.deskFirst);
     }
-    // Both are called as the desk is, and one that is not is said by its own name.
-    const page = readOf(drawPage({ settings }));
-    expect(page).toContain("choose acme/desk-mira.");
-    expect(page).toContain("the repository and the environment both read desk-mira,");
-    const other = readOf(drawPage({ settings: { ...driver, cloud: { repository: "acme/box" } } }));
-    expect(other).toContain("the repository is acme/box and the environment desk-mira,");
+    // What to see before the message is sent: the names as that page has them, with no owner.
+    const its = words.place.claude;
+    expect(readOf(drawPage({ settings }))).toContain(
+      `${its.under} Repository desk-mira Environment desk-mira ${its.send}`,
+    );
+    const other = drawPage({ settings: { ...driver, cloud: { repository: "acme/box" } } });
+    expect(readOf(other)).toContain("Repository box Environment desk-mira");
+  });
+
+  it("gives Codex leave with the line, for the repository that is known, since it stops before a push nobody spoke of", () => {
+    const driver = { runs: "hosted", driver: "codex-cloud" } as const;
+    for (const pack of [ENGLISH, KOREAN]) {
+      const { place, first } = wordsOf(pack);
+      const known = readOf(
+        drawPage({ settings: { ...driver, cloud: { repository: "acme/box" } } }, pack),
+      );
+      const [said] = place.tell(CLOUD_SETUP, first.does("acme/box")).split("\n");
+      expect(known).toContain(said);
+      expect(said).toContain("(acme/box)");
+      expect(readOf(drawPage({ settings: driver }, pack))).toContain(first.does(undefined));
+      expect(first.does(undefined)).not.toContain("(");
+    }
   });
 
   it("says of the desk whose turn it is: a person's to make it, the agent's to fill it, and done once the agent said so", () => {
@@ -277,10 +335,13 @@ describe("the page an account is set up in the cloud on", () => {
     const waiting = { ...HOSTED, cloud: { environment: "env_1" } };
     expect(deskOf({ signIns, settings: waiting })).toContain(words.desk.waits);
     expect(deskOf({ signIns, settings: waiting, answered: true })).toContain(words.desk.lacking);
-    // Asked again where a word is written to it, and the page does not say that all is well.
+    // It is asked for it, and nothing says that all is done: one at another git host names none, ever.
     const silent = readOf(drawPage({ signIns, settings: waiting, answered: true }));
     expect(silent).toContain(words.first.ask);
+    expect(silent).toContain(words.first.done);
     expect(silent).not.toContain(words.ready);
+    expect(silent).not.toContain(words.desk.done);
+    expect(deskOf({ signIns, settings: waiting, answered: true })).toContain(words.toDo);
     const done = deskOf({ signIns, settings: PLACED });
     expect(done).toContain(`${words.desk.done} acme/desk-mira`);
     // Nothing is left to do there.
@@ -378,9 +439,6 @@ describe("the page an account is set up in the cloud on", () => {
       for (const said of [
         its.place.titles,
         its.place.bodies,
-        its.place.open,
-        its.place.steps,
-        its.place.narrowly,
         its.place.fields,
         its.place.problems,
         its.place.done,

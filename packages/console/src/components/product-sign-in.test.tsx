@@ -51,14 +51,7 @@ const under = (over: Partial<RestProductSignInLinking>, items: (typeof LINKED)[]
 describe("the sign-in of an account's product", () => {
   it("is offered where none is linked, by the product's page or as a file, and said where one is", () => {
     const none = readOf(drawPanel({}));
-    for (const said of [
-      words.none,
-      words.begin,
-      words.unseen,
-      words.file,
-      words.alone,
-      words.kept,
-    ]) {
+    for (const said of [words.none, words.begin, words.file, words.alone, words.kept]) {
       expect(none).toContain(said);
     }
     const linked = drawPanel({ signIns: { changes: true, items: [LINKED], linking: null } });
@@ -87,12 +80,14 @@ describe("the sign-in of an account's product", () => {
       // Windows has no such shell of its own: its line sets the same variable to the same folder.
       const [variable, rest] = line.split("=") as [string, string];
       const [folder, ...command] = rest.split(" ");
-      expect(said).toContain(words.onWindows);
+      expect(said).toContain(words.windows);
       expect(said).toContain(
         `$env:${variable} = (mkdir -Force ${folder}).FullName; ${command.join(" ")}; $env:${variable} = $null`,
       );
-      expect(said).toContain(words.where(file));
-      expect(said).toContain(words.anew[driver]);
+      expect(said).toContain(`${words.fileAt} ${file}`);
+      expect(said).toContain(`${words.anew[driver]} mkdir`);
+      // A Mac keeps the one of Claude Code where there is no file to bring.
+      expect(said.includes(words.keychain)).toBe(driver === "claude-cloud");
     }
   });
 
@@ -112,6 +107,8 @@ describe("the sign-in of an account's product", () => {
   it("shows whoever began one its link and its code, with the product's own warning, and others neither", () => {
     const shown = under({});
     expect(shown).toContain('href="https://auth.openai.com/codex/device"');
+    // Whose page it is, before it is opened.
+    expect(readOf(shown)).toContain(`${words.open} auth.openai.com ${words.openPage}`);
     expect(shown).toContain('rel="noopener noreferrer"');
     expect(readOf(shown)).toContain("THE-CODE");
     expect(readOf(shown)).toContain(words.yoursAlone);
@@ -176,12 +173,10 @@ describe("the sign-in of an account's product", () => {
       for (const why of ["volume", "platform", "changed"]) {
         expect(beneath(why), why).toContain(page.signIn.begin);
         expect(beneath(why), why).not.toContain(page.signIn.file);
-        expect(beneath(why), why).not.toContain(page.signIn.unseen);
       }
       expect(beneath("link")).toContain(page.signIn.file);
       const anew = pack === ENGLISH ? "for this agent" : "이 에이전트가 쓸 로그인";
       for (const said of [
-        page.signIn.unseen,
         page.signIn.alone,
         page.signIn.problems.link,
         page.signIn.problems.refused,
@@ -214,7 +209,7 @@ describe("the sign-in of an account's product", () => {
         // The account was set to another product since.
         const other = drawnFor("claude-cloud");
         expect(other, problem).not.toContain(its.problems[problem]);
-        for (const said of [its.none, its.begin, its.unseen, its.file]) {
+        for (const said of [its.none, its.begin, its.file]) {
           expect(other, problem).toContain(said);
         }
       }

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   MAX_ENVIRONMENT_DAYS,
   type RestAgentEnvironment,
@@ -5,7 +6,7 @@ import {
   type RestAgentEnvironmentMade,
 } from "../agent-environment.js";
 import { useWords } from "../i18n/index.js";
-import { Line } from "./setup.js";
+import { StepForm } from "./step-list.js";
 import { TokenForm } from "./tokens.js";
 import { Button, Callout, CopyButton, shownName, Time } from "./ui.js";
 
@@ -35,11 +36,39 @@ export interface AgentEnvironmentsProps {
 export const environmentLines = (made: Pick<RestAgentEnvironmentMade, "url" | "secret">): string =>
   `CONSOLE_URL=${made.url}\nCONSOLE_TOKEN=${made.secret}\nNODE_USE_ENV_PROXY=1\nNODE_NO_WARNINGS=1`;
 
+/** Nothing of a secret but what it is one of: people send pictures of a page that shows one. */
+const covered = (secret: string): string =>
+  `${/^[a-z]{1,8}_[a-z]{1,8}_/.exec(secret)?.[0] ?? ""}••••••`;
+
+/**
+ * The variables to copy, with the secret among them covered until somebody asks to see it: what
+ * is copied is the whole of them either way.
+ */
+function Variables(props: { readonly made: RestAgentEnvironmentMade }) {
+  const { common, agents } = useWords();
+  const [shown, setShown] = useState(false);
+  const { made } = props;
+  return (
+    <div className="sc-step-value">
+      <pre>{environmentLines(shown ? made : { url: made.url, secret: covered(made.secret) })}</pre>
+      <span className="sc-step-value-ways">
+        <Button size="sm" variant="ghost" onClick={() => setShown(!shown)}>
+          {shown ? common.cover : common.uncover}
+        </Button>
+        <CopyButton
+          text={environmentLines(made)}
+          of={agents.page.cloud.place.variables}
+          size="sm"
+        />
+      </span>
+    </div>
+  );
+}
+
 /** What is put into the environment, this once. */
 function JustMade(props: { readonly made: RestAgentEnvironmentMade; readonly onDone: () => void }) {
   const all = useWords();
   const words = all.agents.page.settings.environments;
-  const lines = environmentLines(props.made);
   return (
     <Callout
       tone="warning"
@@ -51,10 +80,11 @@ function JustMade(props: { readonly made: RestAgentEnvironmentMade; readonly onD
       }
     >
       <p>{words.putThere}</p>
-      <div className="sc-copyable">
-        <pre className="sc-code">{lines}</pre>
-        <CopyButton text={lines} size="sm" />
-      </div>
+      <StepForm
+        fields={[
+          { name: all.agents.page.cloud.place.variables, more: <Variables made={props.made} /> },
+        ]}
+      />
       <p>{words.once}</p>
     </Callout>
   );
@@ -76,25 +106,28 @@ export function PlaceVariables(props: PlaceVariablesProps) {
   if (made !== undefined) {
     return (
       <>
-        <Line text={environmentLines(made)} />
+        <Variables made={made} />
         <p className="sc-note">{words.once}</p>
       </>
     );
   }
   const good = props.environments.find((environment) => environment.standing === "good");
   return (
-    <div className="sc-agent-invitation-actions">
-      {good !== undefined && (
-        <span className="sc-note">
-          {words.made} <Time iso={good.createdAt} />
-        </span>
-      )}
-      {props.changes && (
-        <Button size="sm" disabled={props.busy === true} onClick={props.onMake}>
-          {good === undefined ? words.make : words.again}
-        </Button>
-      )}
-    </div>
+    <>
+      <div className="sc-agent-invitation-actions">
+        {good !== undefined && (
+          <span className="sc-note">
+            {words.made} <Time iso={good.createdAt} />
+          </span>
+        )}
+        {props.changes && (
+          <Button size="sm" disabled={props.busy === true} onClick={props.onMake}>
+            {good === undefined ? words.make : words.again}
+          </Button>
+        )}
+      </div>
+      {good !== undefined && props.changes && <p className="sc-note">{words.anew}</p>}
+    </>
   );
 }
 

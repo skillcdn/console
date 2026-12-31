@@ -212,6 +212,11 @@ export const en = {
     language: "Language",
     copy: "Copy",
     copied: "Copied",
+    /** Around what is pressed on another page, by its labels there: before them or after them, as a language has it. */
+    press: { before: "Press", after: "" },
+    /** A secret that is covered, seen at a press, and covered again. */
+    uncover: "Show",
+    cover: "Hide",
     /** A place where a client was, its parts given from the smallest (a city) to the largest (a country). */
     place: (smallToLarge: readonly string[]) => smallToLarge.join(", "),
     showMore: (n: number, of: number) => `Show ${n} more of ${of}`,
@@ -3211,15 +3216,21 @@ export const en = {
           /** Of one that works on a machine, and has its desk already. */
           along:
             "It keeps the desk it has: the repository at GitHub, reached by your sign-in at the product.",
-          make: "Make the repository at GitHub. The form is filled in: turn on “Add README”, and press “Create repository”.",
+          make: "Make the repository",
           form: "Open the form at GitHub",
+          /** What of GitHub's own form is not filled in, by its labels, which it has in English. */
+          readme: "Add README",
+          on: "On",
+          rest: "The rest is filled in.",
+          create: ["Create repository"] as readonly string[],
+          bring: "Bring its address",
           address: "The repository's address",
-          hint: "The address of its page at GitHub. One you have already will do as well.",
+          hint: "A repository you have already will do as well.",
           problem: "An address as https://github.com/owner/name, or owner/name.",
           made: "It is made",
           waits: "The account sets it up itself as it begins.",
           lacking:
-            "The account has not said that it is set up. Read its answer, or ask it again below.",
+            "The account answers there, and has not said which repository it works in. Read its answer, or have it set up its desk below. One at another git host than GitHub is not shown here.",
           done: "The account has set it up:",
         },
         place: {
@@ -3233,79 +3244,69 @@ export const en = {
             "claude-cloud":
               "A session at Claude Code, made once by you: it is the account's conversation there.",
           } as Readonly<Record<string, string>>,
-          open: {
-            "codex-cloud": "Open the environments of Codex",
-            "claude-cloud": "Open the settings of Claude Code",
-          } as Readonly<Record<string, string>>,
-          start: "Open Claude Code there",
-          /**
-           * What is done at the product's page, in the order it is asked there and by the names
-           * it has there. What a step hands over is by its key: `agent-cloud.tsx` has it.
-           */
-          steps: {
-            "codex-cloud": ({ repository }) => [
-              [
-                "open",
-                `In the settings of Codex, under “Codex Cloud” and “Environments”, press “Create environment”. Choose the repository ${repository}, and press “Get started”.`,
-              ],
-              [
-                "variables",
-                "Codex now sets the environment up. Beside “Environment variables”, press “Manage” and put these in. As a secret they would not reach the account's programs.",
-              ],
-              ["network", "Under “Network access”, turn on “Allow unrestricted internet access”."],
-              ["tell", "Save, and send this to Codex in the same place:"],
-              [
-                "last",
-                "Once it has answered, press “Publish”. Then bring the environment's address or its id back here: the account begins.",
-              ],
-            ],
-            "claude-cloud": ({ repository, named }) => [
-              [
-                "open",
-                "Open the settings of Claude Code. At the end, where its cloud environments are, press “Add”.",
-              ],
-              ["name", "Its name:"],
-              [
-                "repository",
-                `Under “Repository”, press “Add repository” and choose ${repository}.`,
-              ],
-              ["network", "Under “Network access”, choose “Full”."],
-              ["script", "Under “Setup script”, put this line:"],
-              ["variables", "Under “Environment variables”, put these in:"],
-              [
-                "last",
-                `Press “Add environment”. Then open Claude Code with this link: the first message is there already. See under it that ${
-                  repository.endsWith(`/${named}`)
-                    ? `the repository and the environment both read ${named}`
-                    : `the repository is ${repository} and the environment ${named}`
-                }, and send it.`,
-              ],
-            ],
-          } as Readonly<
-            Record<
-              string,
-              (place: {
-                /** The repository, by its two names or by the one it was to be made with. */
-                readonly repository: string;
-                /** What the environment is to be called. */
-                readonly named: string;
-              }) => readonly (readonly [step: string, text: string])[]
-            >
-          >,
+          /** Of a row that is done on this page and at no product's. */
+          here: "this page",
+          /** What is done at Claude Code, by the labels its pages have. */
+          claude: {
+            at: "Claude Code",
+            make: "Make the environment",
+            open: "Open its settings",
+            path: ["Cloud environments", "Add"] as readonly string[],
+            name: "Name",
+            repository: "Repository",
+            network: "Network access",
+            full: "Full",
+            script: "Setup script",
+            add: ["Add environment"] as readonly string[],
+            begin: "Begin the session",
+            start: "Open Claude Code there",
+            under: "Under the message box it says:",
+            environment: "Environment",
+            send: "Send the message that is written there.",
+            connect: "Bring the session's address",
+            narrow: {
+              limited: "Limited",
+              managers: "Allow package managers",
+              domains: "Allowed domains",
+            },
+          },
+          /** And at Codex. */
+          codex: {
+            at: "Codex",
+            make: "Make the environment",
+            open: "Open its environments",
+            path: ["Environments", "Create environment"] as readonly string[],
+            repository: "Repository",
+            start: ["Get started"] as readonly string[],
+            fill: "Fill the environment in",
+            pane: "At the right, under “Cloud environment”:",
+            network: "Network access",
+            unrestricted: "Allow unrestricted internet access",
+            manage: ["Manage"] as readonly string[],
+            secret: "As an HTTP secret the account could not read them.",
+            apply: ["Apply to this chat"] as readonly string[],
+            install: "Install the command",
+            say: "Send this in the same chat:",
+            publish: "Publish it",
+            appears: "It is above the message box once the agent is done.",
+            save: ["Save and publish"] as readonly string[],
+            connect: "Connect it to the console",
+            narrow: {
+              managers: "Allow package manager domains",
+              domains: "Additional allowed domains",
+            },
+          },
+          variables: "Environment variables",
+          on: "On",
+          off: "Off",
           /** For whoever does not open every site to an account: what the console is reached by. */
           narrow: "To let it reach some sites only",
-          narrowly: {
-            "codex-cloud":
-              "Leave that off, turn on “Allow package manager domains”, and put this console under “Additional allowed domains”:",
-            "claude-cloud":
-              "Leave it at “Limited” with “Allow package managers” on, and put this console under “Allowed domains”:",
-          } as Readonly<Record<string, string>>,
-          /** What Codex is told as it sets an environment up. */
-          tell: (line: string) =>
-            `Run this line here, and keep it as the install script of this environment.\n\n${line}`,
+          /** What Codex is told as it sets an environment up, with `first.does` in it. */
+          tell: (line: string, does: string) =>
+            `Run this line here, and keep it as the install script of this environment. ${does}\n\n${line}`,
           /** Of a repository Claude Code does not list: its app at the git host is let see it. */
-          unlisted:
-            "Is it not in the list? Let Claude's app at GitHub see it, and open the list again.",
+          unlisted: "Is it not in the list?",
+          let: "Let Claude's app at GitHub see it, then open the list again.",
           app: "Open Claude's app at GitHub",
           /** Of a console opened at an address of the reader's own computer. */
           nearOnly:
@@ -3317,6 +3318,7 @@ export const en = {
             "Has the account answered there, and this page does not go on? Bring its address:",
           make: "Make the variables",
           again: "Make them anew",
+          anew: "If they are in the environment already, go on as they are. Made anew, those never used stop working, and the environment needs the new ones.",
           made: "Made, and shown once:",
           once: "They are shown this once. Put them into this environment and nowhere else: whoever has them acts as the account.",
           fields: {
@@ -3343,12 +3345,18 @@ export const en = {
         },
         first: {
           title: "A first word",
-          body: "Write to it, and read its answer here.",
+          body: "The console begins it at once, so it may be at work already. Its answer comes here, and you can write to it below.",
           before: "Once the steps before this one are done.",
           done: "It has answered.",
           /** What the account is told first of all: the one line that sets its desk up. */
-          word: (line: string) =>
-            `Run this line in your terminal and do what it prints. Then tell me in a sentence or two what you did.\n\n${line}`,
+          word: (line: string, does: string) =>
+            `Run this line in your terminal. ${does} Then tell me in a sentence or two what you did.\n\n${line}`,
+          /**
+           * What the line does, and that it is wanted: an agent that reads in it a push to a
+           * default branch nobody spoke of stops, and asks for leave.
+           */
+          does: (repository: string | undefined) =>
+            `It puts your files into this repository${repository === undefined ? "" : ` (${repository})`}, pushes them to its default branch and connects this place to the console. Do all of it as its output says, without asking me again.`,
           ask: "Have it set up its desk",
           asked: "It was asked. Its answer comes here.",
         },
@@ -4291,9 +4299,11 @@ export const en = {
           asked:
             "Asking the product for its link. This takes a few seconds, and longer the first time.",
           sent: "The code is with the product. This takes a few seconds.",
-          steps: "Sign in at the product's own page",
-          open: "Open the page and sign in there:",
-          type: "Type this code there:",
+          open: "Sign in",
+          openPage: "Open the sign-in page",
+          type: "Type the code",
+          code: "Code",
+          bring: "Bring the code back",
           bringBack: "The code the page gives you",
           handOver: "Hand it over",
           begunByYou:
@@ -4301,20 +4311,21 @@ export const en = {
           yoursAlone:
             "Sign in with an account of your own: this agent account alone works with it.",
           goodUntil: "The link is good until",
-          unseen:
-            "Signing in at the product's page has not been tried to its end yet. If it does not work, make a sign-in for this agent on a machine and bring that.",
-          file: "Or make one on a machine and bring it",
+          file: "If that does not work, make one on a machine and bring it",
+          run: "Sign in from a terminal",
+          machine: "a machine",
+          /** The systems the first of the two lines is for, by the product. */
+          anew: { "codex-cloud": "Linux, Mac", "claude-cloud": "Linux" } as Readonly<
+            Record<string, string>
+          >,
+          windows: "PowerShell",
           alone:
-            "Make a new sign-in for this agent: where it shares the one you use yourself, one of the two may be signed out.",
-          anew: {
-            "codex-cloud": "On Linux or a Mac, run this in a terminal.",
-            "claude-cloud":
-              "On Linux, run this in a terminal. A Mac keeps the sign-in in its keychain, and has no file to bring.",
-          } as Readonly<Record<string, string>>,
-          onWindows: "On Windows, run this in PowerShell.",
+            "This makes a sign-in for this agent: where it shares the one you use yourself, one of the two may be signed out.",
+          keychain: "A Mac keeps the sign-in in its keychain, and has no file to bring.",
+          bringFile: "Bring what the file holds",
+          fileAt: "File",
           paste: "What the file holds",
-          where: (file: string) =>
-            `The sign-in is then in ${file}. Delete that folder once it is linked.`,
+          after: "Delete the folder of that file once it is linked.",
           choose: "Choose the file",
           link: "Link it",
           tooLarge: "This file is larger than a sign-in is.",

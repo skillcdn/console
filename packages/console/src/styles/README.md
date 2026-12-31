@@ -43,7 +43,7 @@ A part is a file under `parts/` and a row here, with the classes that are its ow
 | `callout` | `sc-callout*` | `Callout` | A note that must be read: plain, a warning, a danger. `intoView` brings it into view as it appears, for the refusal of a form whose button is far under it. `inRegion` leaves the saying to a region round it that was on the page before it, as what a form did needs. |
 | `empty` | `sc-empty*` | `EmptyState` | Where there is nothing yet: what would be here and the way to make the first. |
 | `spinner` | `sc-spinner*` | `Spinner` | Something is on its way. |
-| `steps` | `sc-steps*`, `sc-step*` | | Steps done in order, each with its mark, the next one pointed out. |
+| `steps` | `sc-steps*`, `sc-step*` | `StepList`, `StepParts`, `StepPress`, `StepForm` | Steps done in order, each with its mark, the next one pointed out. What is done inside one at another page is laid out as "A guide beside another page" below says. |
 | `settings` | `sc-settings*` | | Settings as rows: a label, its control, a hint. |
 | `rows` | `sc-task-row*`, `sc-task-rows*` | `TaskList` | A list as rows, each a link with a title and what is said of it at the end. |
 | `detail` | `sc-task-header`, `sc-task-heading`, `sc-task-parent`, `sc-task-title`, `sc-task-badges`, `sc-task-actions`, `sc-task-main`, `sc-task-body`, `sc-task-aside`, `sc-task-section` | | A page about one thing: its head with the title, the badges and the actions, a main column and an aside. A task, a goal and a document are laid out by it. |
@@ -90,6 +90,17 @@ A plugin's pages are built from these same parts: what this table lists is what 
 
 The charts (`series` to `figures`, [ADR-0123](../../../../docs/adr/look.md)) are parts like the others, with one thing of their own: a bar's length, a column's height and a line's points are measures, and a measure is an attribute of an SVG, a share of the box the part's class gives it (`width="62%"`), never a style.
 The components compute them with `src/charts.ts`, which is `@skillcdn/console/charts` to a plugin's bundle and depends on nothing; the colours, the widths of the strokes and the radii stay in the parts' files.
+
+## A guide beside another page
+
+What a person does at another page, a product's or a git host's, is read with the two pages side by side, so every step of that kind is laid out in one way ([ADR-0393](../../../../docs/adr/agent-accounts.md)):
+
+- **Numbered rows** (`StepParts`), one a thing to do, titled by what it reaches in two to four words, with where it is done quietly beside the title: that page's name, or "this page".
+- **What to press** is a line of its own by the labels that page has, in bold, with `›` between them (`StepPress`).
+  They are drawn as no button of ours: only what is pressed on this page looks like one. The word for pressing stands before or after them, as the pack's language has it.
+- **What to fill in** is a table in the order of that page's form (`StepForm`): the field by its label there, and its value with a button that copies it, the thing to choose in bold, or a text to look for.
+- **A text to send** stands in a box that copies it, after the words that say where it goes.
+- **No prose**: a row says no reason, and what is rare or goes wrong seldom is folded under the row or the field it is about.
 
 ## What the pages still draw
 

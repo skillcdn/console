@@ -2418,6 +2418,62 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
           </li>
         </ol>
       </Specimen>
+      <Specimen label="What is done inside a step, for whoever has another page open beside this one">
+        <ol className="sc-step-parts">
+          <li className="sc-step-part">
+            <span className="sc-step-part-mark" aria-hidden="true">
+              1
+            </span>
+            <div className="sc-step-part-what">
+              <span className="sc-step-part-title">
+                Make the environment
+                <span className="sc-note">Codex</span>
+              </span>
+              <div>
+                <LinkButton href="#steps">Open its environments</LinkButton>
+              </div>
+              <p>
+                Press <strong>Environments</strong>
+                <span className="sc-muted"> › </span>
+                <strong>Create environment</strong>
+              </p>
+              <div className="sc-step-form">
+                <dl>
+                  <div className="sc-step-field">
+                    <dt>Name</dt>
+                    <dd>
+                      <div className="sc-step-value">
+                        <code>desk-acme</code>
+                        <CopyButton text="desk-acme" size="sm" />
+                      </div>
+                    </dd>
+                  </div>
+                  <div className="sc-step-field">
+                    <dt>Network access</dt>
+                    <dd>
+                      <span>
+                        Every site <strong>On</strong>
+                      </span>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          </li>
+          <li className="sc-step-part">
+            <span className="sc-step-part-mark" aria-hidden="true">
+              2
+            </span>
+            <div className="sc-step-part-what">
+              <span className="sc-step-part-title">
+                Bring its address
+                <span className="sc-note">this page</span>
+              </span>
+              <p className="sc-note">What is brought back is asked for here.</p>
+            </div>
+          </li>
+        </ol>
+      </Specimen>
     </Part>
 
     <Part
