@@ -306,38 +306,38 @@ describe("closing a workspace", () => {
   }, 90_000);
 
   it("is what comes before a deletion, thirty days before, unless the words say at once", async () => {
-    const row = await deployment.make("waits");
+    const row = await deployment.make("early");
     const { control } = deployment;
     const first = (state: string) => ({
-      said: `waits is ${state}, and only a closed workspace is deleted: close it with admin workspace close waits, which keeps everything in it, and delete it once nobody misses it`,
+      said: `early is ${state}, and only a closed workspace is deleted: close it with admin workspace close early, which keeps everything in it, and delete it once nobody misses it`,
       refused: true,
     });
     // However it is said: a workspace people are in is deleted by no one word.
     for (const atOnce of [false, true]) {
-      expect(await ask("waits", { atOnce })).toEqual(first("served"));
+      expect(await ask("early", { atOnce })).toEqual(first("served"));
       await setWorkspaceState(control, row.id, "suspended");
-      expect(await ask("waits", { atOnce })).toEqual(first("suspended"));
+      expect(await ask("early", { atOnce })).toEqual(first("suspended"));
       await setWorkspaceState(control, row.id, "active");
     }
     const since = daysAgo(WORKSPACE_CLOSED_DAYS - 1);
     await setWorkspaceState(control, row.id, "closed", since);
-    expect(await ask("waits")).toEqual({
-      said: `waits is closed since ${since.toISOString()}, and may be deleted from ${new Date(since.getTime() + WORKSPACE_CLOSED_DAYS * DAY).toISOString()} on, ${WORKSPACE_CLOSED_DAYS} days after: run the same words again then, or with --now to delete it at once`,
+    expect(await ask("early")).toEqual({
+      said: `early is closed since ${since.toISOString()}, and may be deleted from ${new Date(since.getTime() + WORKSPACE_CLOSED_DAYS * DAY).toISOString()} on, ${WORKSPACE_CLOSED_DAYS} days after: run the same words again then, or with --now to delete it at once`,
       refused: true,
     });
-    expect(await rowOf("waits")).toMatchObject({ state: "closed", closedAt: since });
+    expect(await rowOf("early")).toMatchObject({ state: "closed", closedAt: since });
     expect((await listOperatorActs(control, 1))[0]).toMatchObject({
       act: "workspace delete",
       outcome: "refused",
-      detail: { slug: "waits" },
+      detail: { slug: "early" },
     });
     // The moment it has been closed for as long, and not before.
     const now = new Date();
     const due = new Date(now.getTime() - WORKSPACE_CLOSED_DAYS * DAY);
     await setWorkspaceState(control, row.id, "closed", new Date(due.getTime() + 1));
-    expect(await ask("waits", { now })).toMatchObject({ refused: true });
+    expect(await ask("early", { now })).toMatchObject({ refused: true });
     await setWorkspaceState(control, row.id, "closed", due);
-    expect(await ask("waits", { now })).toMatchObject({ refused: false });
+    expect(await ask("early", { now })).toMatchObject({ refused: false });
     expect(beyondTheRecord(await found(row))).toEqual([]);
 
     const soon = await deployment.make("soon");

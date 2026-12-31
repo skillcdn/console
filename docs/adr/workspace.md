@@ -30,6 +30,19 @@ Why: people from outside come in and ask to be forgotten, and what they wrote is
 Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, an easier mistake than two acts; searching texts for a name, which finds some and promises all; one transaction over all of it, which holds up sign-ins and ends at a timeout; an advisory lock, which any role of the database may take.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/people/<id>/erase`".
 
+## ADR-0406: Taking out keeps everything, and erasing begins seven days after it was asked for
+
+A member goes in two steps.
+Taking out is a flag on their row: it loses nothing, and taken back in they go on where they were, an agent account with its secrets, transcript and desk; a test holds every table of the database to it.
+Erasing (ADR-0352) is asked for of a member who is out, and waits `ERASURE_WAIT_DAYS` on their row: nothing else changes, every administrator sees the day and may call it off, and whatever takes the member back in ends it.
+On the day the worker begins it in the name of whoever asked, though they have left by then and the workspace is suspended or closed.
+It begins at once only where that is said: a flag of the command beside the one that says it is for good, or, on the page, what the member is called by, typed, on the row of one who waits.
+It is the same for a person and an agent account, at the same place.
+A plugin is told as it happens.
+Why: nothing brings an erased member back, and a slip is seen within days, by somebody else as often as not; whoever asks to be forgotten is out at once either way, and waits a week for the rest.
+Rejected: erasing given up for the flag alone, since a person may ask for theirs to go; an archive of the erased to restore from, which keeps what was to go; waiting for a second administrator's word, where many workspaces have one; more days for an agent account than for a person.
+Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md); [cli/workspace-people-and-projects.md](../specs/cli/workspace-people-and-projects.md).
+
 ## ADR-0353: An erased account's handle stays taken by its digest, and a plugin that hears the console is told of every erasure
 
 The anchor of an erased agent account keeps the SHA-256 of its handle and nothing else of it, and no account is made with a handle whose digest stands there.

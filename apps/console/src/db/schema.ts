@@ -294,6 +294,16 @@ export const people = pgTable(
      */
     outOfDirectoryAt: instant(),
     /**
+     * When the erasure an administrator asked for begins (ADR-0406), who asked and through which
+     * agent: of a member who is out and not erased yet. Null where none waits. Whoever is taken
+     * back in is erased no more. `erasePutOff` is whether it was found late and given a day more,
+     * which is done once.
+     */
+    eraseAt: instant(),
+    eraseById: uuid().references((): AnyPgColumn => people.id),
+    eraseAgent: text(),
+    erasePutOff: boolean().notNull().default(false),
+    /**
      * When an administrator erased the member (ADR-0352); null for everyone else. The row stays
      * as what their writing is attributed to and holds nothing that says who they were: no
      * account, no name, no address, no handle, and `ERASED_LOGIN` where a login stood.
@@ -380,6 +390,7 @@ export const people = pgTable(
       .on(table.workspaceId, table.email)
       .where(sql`${table.email} is not null`),
     index("people_manager_idx").on(table.managerId),
+    index("people_erase_at_idx").on(table.eraseAt).where(sql`${table.eraseAt} is not null`),
     check("people_role_check", sql`${table.role} in (${sql.raw(literals(PERSON_ROLES))})`),
     check("people_status_check", sql`${table.status} in (${sql.raw(literals(PERSON_STATUSES))})`),
     check(
@@ -389,6 +400,11 @@ export const people = pgTable(
     check(
       "people_deactivated_check",
       sql`(${table.status} = 'deactivated') = (${table.deactivatedAt} is not null)`,
+    ),
+    // Nobody who is in waits to be erased, and nobody who is erased; and whoever does was asked for by somebody.
+    check(
+      "people_erase_at_check",
+      sql`case when ${table.eraseAt} is null then ${table.eraseById} is null and ${table.eraseAgent} is null and not ${table.erasePutOff} else ${table.eraseById} is not null and ${table.status} = 'deactivated' and ${table.erasedAt} is null end`,
     ),
   ],
 );
@@ -411,6 +427,15 @@ export const ERASURE_STEPS = [
 ] as const;
 export type ErasureStep = (typeof ERASURE_STEPS)[number];
 
+/** What a member went by when they were erased. */
+export interface CalledBy {
+  readonly as: string;
+  /** Whether another member goes by it too, as a login, a handle, a name or an address: then nothing says whose it is. */
+  readonly shared: boolean;
+  /** Whether it is a name as people write one, whose capitals tell it from a word; a login, a handle and an address are the same in any. */
+  readonly written: boolean;
+}
+
 /**
  * An erasure under way (ADR-0352): how far each part of it is, so that whoever goes on with it
  * begins where the last left it. The row is there from the erasure's own transaction until
@@ -431,6 +456,10 @@ export const erasures = pgTable(
     /** Whether another member carried the name when this one was erased: then no text is read by it. */
     loginShared: boolean().notNull(),
     handleShared: boolean().notNull(),
+    /** Everything they went by, their name and their address among it, for the arguments of a plugin's command, which are words. */
+    called: jsonb().$type<readonly CalledBy[]>(),
+    /** The files sent to the account, by the hash of each, until its bytes have gone from the store or something else is found to name them. */
+    files: text().array(),
     /** When they were let go: a line about a login let in since is about that login's next holder. */
     leftAt: instant(),
     /** The number of the line `person.erased`. */
@@ -451,6 +480,7 @@ export const erasures = pgTable(
       "erasures_names_check",
       sql`${table.step} in ('feed', 'signals') or (${table.login} is null and ${table.handle} is null)`,
     ),
+    check("erasures_called_check", sql`${table.step} = 'feed' or ${table.called} is null`),
   ],
 );
 

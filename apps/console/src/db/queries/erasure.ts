@@ -129,6 +129,7 @@ const SIZES: ErasureSizes = { lines: 20_000, rows: 5000, found: 1000, removed: 8
  * rewritten with its lines. A test holds this list to the schema.
  */
 export const AGENT_LABELS: readonly (readonly [PgTable, AnyPgColumn, AnyPgColumn])[] = [
+  [people, people.eraseById, people.eraseAgent],
   [agentSignals, agentSignals.byId, agentSignals.agent],
   [agentInvitations, agentInvitations.createdById, agentInvitations.agent],
   [agentAccounts, agentAccounts.setById, agentAccounts.agent],

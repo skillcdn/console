@@ -206,6 +206,7 @@ async function columnsOfMembers(): Promise<string[]> {
 const STAYS = [
   "public.people.id",
   "public.people.manager_id",
+  "public.people.erase_by_id",
   "public.teams.created_by",
   "public.team_members.added_by",
   "public.listings.listed_by_id",

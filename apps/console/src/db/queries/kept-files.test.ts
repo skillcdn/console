@@ -44,6 +44,7 @@ const NAMES_NONE: Readonly<Record<string, string>> = {
 const DOCUMENTS = new Set<string>([
   "public.workspaces.services",
   "public.workspaces.bounds_near",
+  "public.erasures.called",
   "public.people.avatar_parts",
   "public.people.home",
   "public.people.notifications",
