@@ -1,5 +1,1014 @@
 # @skillcdn/console
 
+## 0.9.0
+
+### Minor Changes
+
+- [`591024b`](https://github.com/skillcdn/console/commit/591024bd2d86223502565fd0f7657105623e5fe0) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The console is built on SkillCDN 0.9, the first beta line of the main repository's packages: `@skillcdn/core`, `@skillcdn/client`, `@skillcdn/reader`, `@skillcdn/indexer`, `@skillcdn/brand` and the `skillcdn` command are taken at `^0.9.0`.
+  
+  A pack the console reads from a directory of its own machine is indexed again the first time it is read after the update, since 0.9 reads a repository by newer rules; nothing is to be done for it.
+  What SkillCDN keeps from one release to the next is said in [its own promise](https://github.com/skillcdn/skillcdn/blob/main/docs/specs/stability.md).
+  
+  An installation moves to it in one sitting, its plugins first: the steps are in the entry of this release that begins `Breaking: a console of 0.9`.
+
+### Patch Changes
+
+- [`c90a40a`](https://github.com/skillcdn/console/commit/c90a40a6dd492a475a2cc23ca27ae6d31dc93802) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Under `codex-cloud` a call whose last words name the step that asks for a turn is never made again by itself where its session is stopped either: whether the agent took the message is not known, and said so.
+  A turn that is over while its call stays, up to ten seconds, is said to be over where the session is stopped then, and the agent is not told that it was cut.
+
+- [`60aecb2`](https://github.com/skillcdn/console/commit/60aecb24c30e5b92828ee42c7e9302bf5164a95f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A message for an account that runs at the console is not lost to a busy hour.
+  A call of its product that waited longer for its place than a call is given to answer was ended before it began, and its message was recorded as one the agent may have read, or as refused.
+  A call's time begins as its process does now, and one that never began sent nothing: its message is handed over next.
+  Of the places of a workspace, turns leave one to the calls that hand a message over.
+
+- [`557eb5d`](https://github.com/skillcdn/console/commit/557eb5dc281332f52abbd6a7f9c660811df08abf) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The `claude-cloud` driver ends a call in its time also where the product's process reads nothing of a message larger than a pipe holds. It waited for the message to be written first, so such a call never ended, and the account's session stood still with it.
+
+- [`3104219`](https://github.com/skillcdn/console/commit/3104219f211a430f6ede768d8e796efe1808f05f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A callout with a button keeps its words readable on a phone: the button goes under them where the two do not fit side by side.
+
+- [`1669350`](https://github.com/skillcdn/console/commit/16693500d0d4464ad50a81a6761e84494f40ab8e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account that is told to change what is its supervisors' to say, who answers for its costs, how often messages reach it or where it runs, is answered by `console agent settings` with an address to send to one of them. It opens the account's settings with the change filled in, says what would change and that nothing is saved yet, and saves that with one press; opening it changes nothing, and to whoever may not change it, it says who may. Each member it names stands there with their login or handle beside the name. Where the settings say so already, the command says that, and gives no address.
+  
+  `wake` and `costs` are changed one by one too: `--set costs=+kim,-@lee` puts one on the list and takes one off, and leaves the rest as it stands, also where somebody else changed it at the same moment.
+  
+  In the package: `agentSettingsHref`, the `change` of the `agent` route, `SettingSaid` and `restCostMemberSchema`.
+
+- [`d57f029`](https://github.com/skillcdn/console/commit/d57f029d978266c93ac30d48ad5e99c75f0251d4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A comment whose first line nests thousands of list items, with thousands of lines under it, is read for the members it names in a few milliseconds, where it could hold a busy console up for close to a second.
+
+- [`fe99b74`](https://github.com/skillcdn/console/commit/fe99b74d8d921fa5209fc4ade6ebac9bb99a7b27) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console login`, a setup and an agent's connection begin whatever others hold at the console: past what it holds at once, an older one that nobody approved makes way, of whoever holds most.
+  A connection its person approved is never let go; approving an eleventh while ten wait for their commands is refused until one is taken up.
+
+- [`ba452bd`](https://github.com/skillcdn/console/commit/ba452bd904ae2331016ae0f0898b25cf8f6e4146) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console login` and `console agent setup` name the third cause of a code that is good no longer: it made way for others, at a console where many asked to connect at once.
+
+- [`4a80ca5`](https://github.com/skillcdn/console/commit/4a80ca5366b353d73505812892d1a320d4cc1054) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skills say how a console is moved to a newer release and how its backup is restored.
+  `trying-a-console` moves a trial that is kept with `deploy/install.sh --update`, which names the release that answers; `deploying-a-console` reads the version back after a deployment, and has the order in which the database is restored from its backups, into a new instance and never over the one that is there.
+  Both stay on the line of versions a console is on, 0.9 say, and cross to a newer line on a person's word alone.
+  
+  For whoever runs an installation, `deploy/upgrading.md` of the repository says what an installation holds, the backup that comes before a move, the way to a newer release and the way back, and how a backup is restored.
+  `deploy/install.sh --update` moves an installation to the newest release of its line and says in its last line where a newer line is out, which `--release <version>` crosses once what the changelog marks `Breaking:` was read; where several are out it names the next one, since lines are crossed one by one.
+  An installation of 0.8.3 is moved by the script of 0.9.0 put beside its own, so that changes committed on the host and the name of its volumes are found there too.
+  No run moves an installation back unasked; a move stops, with nothing changed, over changes made on the host, over commits made there, which it names with the commands that carry them over, and before a release older than 0.9.0 is started.
+  Where the console does not start, the script says that it is stopped, that nothing kept was removed, and the two ways on, the way back with the image that ran before by its name; on a first installation it says that there is nothing to go back to.
+  From 0.9.0 a release is published only from a commit whose checks passed, and every change has first moved an installation of the release before, with work in it, to the image it builds, where every row the database held must still be there with its values, and the release before must still write, change and delete there as it did.
+  From 0.9.0 an installation runs any release of the line it is on, and any release of the line before, on the database as it is: within a line a migration only adds, and the first release of a line takes away only what no release of the line before uses.
+  A backup is restored with `deploy/restore.sh <the folder of the backup>`: beside the board that is live, which it puts aside under a name with the moment and never removes, `--undo` putting it back and never going on to an earlier restore; stopped at any moment, it leaves one of the two boards live and is run again.
+  The backup the guide takes is written under `umask 077`, and its three files are ignored by git and left out of an image built in the checkout.
+
+- [`bb36f79`](https://github.com/skillcdn/console/commit/bb36f79ecab879771d26550cb2fbf5d7e017c741) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skill `deploying-a-console` says what a console that takes in people from outside its organization needs on its first day: a GitHub App that is public, since GitHub answers `404` at a private one to whoever is not of the account that owns it, or the sign-in with Google; and the line and the link its sign-in page shows to whoever is not in yet, set with `console workspace public`.
+  
+  The script that registers the GitHub App, `github-app.mjs`, which `deploy/install.sh --github-app` runs too, registers a person's own app public: GitHub lets nobody but its owner sign in with a private app of a person's own, so nobody an administrator let in could sign in before.
+  For an organization's app it takes `--public`, and the skill asks for it wherever anyone signs in whose GitHub account is not a member of the organization, a person an administrator lists or an agent account with a GitHub account of its own.
+  An app registered before stays as it is until it is made public on its page at GitHub (Advanced, Make public).
+
+- [`446731b`](https://github.com/skillcdn/console/commit/446731b3886cb2a9a1104ace841c4d1794cd6631) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A desk for an agent whose product works on its provider's machines: `awayDeskFiles` in `@skillcdn/console/runner` is the template of a desk away, and `console agent setup --driver claude-cloud` (or `codex-cloud`) writes it where no desk is there. It is the desk's five files in the words that hold on a machine that may be a new one at any turn (commit and push before every turn ends, memory in the desk, a secret read each time it is needed and kept nowhere), with a sixth file, `.claude/settings.json`, whose `Stop` hook runs `console agent record` for Claude Code (a second session the agent starts there is given no `CLAUDE_CODE_REMOTE_SESSION_ID`, as its `AGENTS.md` says, so that its turns are not reported as the account's own), and in its `README.md` how the place it works at is made: the line of its script, and `CONSOLE_URL` and `CONSOLE_TOKEN`, which the command reads at every call. A desk that is there is left as it is. Like the drivers it is for, this ships outside what a version of 0.9 promises to keep.
+
+- [`3deb82b`](https://github.com/skillcdn/console/commit/3deb82b24d7e3065995db5d7ad1f465150164278) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What a review of the `codex-cloud` driver and of a desk away found, mended; both ship outside what a version of 0.9 promises to keep.
+  A desk whose agent is to work under `codex-cloud` names its environment in the account's settings (`cloud.environment`): with none the product chooses one, where the one real turn that was run could write no file. The `console` command is needed where the agent works, installed and signed in as the account, and `console agent setup --driver codex-cloud` now says both in a note; nothing is refused for either.
+  A message the product took, and whose turn is over, is sent no second time where the message after it was refused or held for too long.
+  What a turn began with and did not end well is said to the agent whole no second time in that conversation, and not left undone either: after a usage limit, a sign-in that failed in the turn or any other failure of it, whatever the agent had said by then, the message that brings it back names those signals as standing above, says that the turn ended before the agent was done with them and that part of it may be done.
+  It does so in the same session, in the one after it, after another signal was tried ahead of a limit's reset, and under a runner started after, however the one before ended; a new day or week whose first turn failed begins no second conversation. In a conversation begun since, at a reset say, each is said whole once more, with the word that a turn had begun with it.
+  The runner's state file keeps how each signal stands (`told`).
+  On a runner's own machine too, a signal the usage limit cut is named and not said whole again where a supervisor's word was tried ahead of the reset and its turn completed first.
+  A `cloud.session` of the account's settings is where the account's conversation begins, gone on with while the runner keeps none: a reset, a supervisor's or the account's own, and a new day or week under `conversation`, now begin a new thread in the same environment, where each went on in the thread named and told the agent that it was a new conversation.
+  The first signal of an account goes to the session named also where it is the day's or the week's.
+  The record says, once for each conversation, where the runner goes on with another than the one named, with the one in use and since when.
+  Signals of which nothing tells whether the product took them are kept and named as ranges, `[#2](https://github.com/skillcdn/console/issues/2)-[#61](https://github.com/skillcdn/console/issues/61)` for sixty that went in one call, where all past the latest fifty were counted delivered and named to nobody; the command the line names reads them a page of the record at a time where they lie wider than one, and what the runner can name no more is counted, to the agent and on the record.
+  Such a signal is no longer said to stand above in the conversation where the agent had been cut with it, nor handed over again by a runner started after; and it is named with each message until a turn that began with its name ended well.
+  Every picture of a message is handed to the product, where a call took eight and the message said of each one past them that it was shown; a picture whose file could not be written is named as not shown with the command that writes it where the agent works, and marked so on the record.
+  A picture the product refuses holds up no message: what the call carried goes again at once without its pictures, each named as not shown in the same way, where the call was made again as it was after every cool-down, and with it every signal behind it. A refusal in words the driver does not know is tried once so too.
+  A call runs in the driver's own folder and names a picture by its file's name alone, so that a temporary folder with a comma in its path, at which the command splits what it is named, loses no picture.
+  A call that names no thread within ten minutes is ended and its message handed over again after the cool-down, where it held every signal after it for as long as the runner ran; an interrupt ends such a call too, and what it carried is handed over again at once in the same session, with what else waits and a supervisor's words first.
+  A call that stays after its turn is asked to end before it is ended by force, so that the command installed as a script in front of the program, as `npm install -g` leaves it, does not keep the next message waiting for the program behind it.
+  A refusal of the product's is read as one whatever else the command printed before it: only the thread it names makes a message one of which nothing tells.
+  The model a thread was begun with is kept with the conversation: the record says that a model chosen is kept for the next conversation where it was chosen while the thread opened, or before a session that goes on with a thread begun with another, and no longer says so of the very model the thread runs; a session, and the runner's heartbeat to the console, say the thread's model where that is known, and none where it is not: the list of accounts showed the model chosen for a thread that runs another.
+  For whoever writes a driver: a session may take `keep(picture)`, asked ahead of a message for a picture it hands its product as a file, and is then handed the message in other words too (`unshown`), for a call it makes without its pictures, which it says with the event of the same name; `start` is told `fresh` where the conversation before was let go and none named since, `begunWith`, the model a driver said with the conversation it named, and `begunAt`, when that conversation was begun; a driver's host may hand it a `clock`, the moment and a wait, for a test that holds the driver's own waits.
+
+- [`1dbae79`](https://github.com/skillcdn/console/commit/1dbae794ffdd4585cf234269df2edf41ec1676e9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent setup` under a driver whose product works on its provider's machines says what that driver works in: a session under `claude-cloud`, an environment under `codex-cloud`, on the terminal and in the new desk's README. It named a session under both. A desk for `codex-cloud` is no longer given `.claude/settings.json`, which is Claude Code's. Where the folder has a `.claude/settings.json` of its own, the setup leaves it and says what to add to it for a turn to be reported.
+
+- [`ce70173`](https://github.com/skillcdn/console/commit/ce701731665c8a4333204258218156b96d87519c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A driver may say that its product works on a machine the runner cannot reach (`desk: "away"`), and the runner then writes and runs nothing for it on its own: a signal's files are named with the command that writes them where the agent works, `console agent signals me --files <number>`, which is new.
+  A driver that loses the call that handed a message over says `outcome_unknown`: the runner counts the signals delivered, never sends them again by itself, and names them to the agent with its next message.
+  A turn whose product counted nothing is recorded with no count of tokens, never with zero.
+  The count is the one thing here that changes a runner under the `claude`, `codex` or `acp` driver: a completed turn that read nothing was recorded with zeros and is recorded with no counts, so a sum over a session's turns that expects a number of each finds none there.
+  What a driver says of a desk away is outside what a version of 0.9 promises to keep.
+
+- [`9414a18`](https://github.com/skillcdn/console/commit/9414a186902022ab8e62ee36d38f26bdd187e6ea) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A text somebody reads takes an emoji joined from several, a family, a profession or the rainbow flag: a body, a comment, a note, a report, a document, the words of an answer or of a signal.
+  The console refused the whole text for one before, with `must not contain control characters`.
+  In what a messenger brings an agent account such an emoji stays one picture too, where its parts stood side by side.
+  A title, a name, a key and whatever else is one line and compared with others takes it no more than before.
+  
+  A comment or a report whose first words, as the feed keeps them, ended in the middle of an emoji failed with an internal error and was not kept; it is kept now.
+  
+  A text refused for a character that does not show says which it is and where it stands, as a reader counts: `body: holds a character that does not show, U+200B, at character 4 of line 2`.
+  The refusal carries the same as `error.character`, `{ codePoint, line, at }`, `ApiError.character` in the client, and the pages say it in their reader's language.
+  `@skillcdn/console/api` exports the rule: `textProblem`, `textProblemWords`, `takenText`, a check for a schema, and `firstOf`, which cuts a text at a whole character.
+  
+  Breaking: a text is refused for characters it was taken with before, none of which is shown: tags (U+E0000 to U+E007F) but for those of a region's flag, a variation selector after anything Unicode names no form of with it, and more than one, a soft hyphen that follows no character one sees, U+034F, U+061C, U+17B4, U+17B5, U+180E outside a word of Mongolian, U+206A to U+206F, U+FFF9 to U+FFFB and the characters Unicode keeps to be left out.
+  The public lines of a workspace are held to the same rule of selectors.
+  Such characters spell words that an agent reads and a person does not see. Take them out of what is sent; what was kept with them is answered as before, and is asked to be without them when it is written again.
+  In a desk's records an entry that holds one is left out of the page, and `console desk check` names it.
+
+- [`e9d88ef`](https://github.com/skillcdn/console/commit/e9d88ef2e5689c78cbe7a7a8b00bed7a0527a7d9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skill keeping-the-pack names in the steps of a round what a pack's agreement may ask of its keeper: a fault that came from another pack is told there as it is mended here, and the round's report says which were told, or that there was none.
+
+- [`7948c80`](https://github.com/skillcdn/console/commit/7948c802e26051a52d16052183588502f2484f04) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A command that is given a file that is not there says so in a sentence: `report`, `comment`, `doc write` and the rest that take `--file` ended in the lines of a fault of the program.
+  `--run`, `--project`, `--url` and `--account` with nothing after them, as an empty variable leaves them, are refused by name.
+
+- [`93a5a40`](https://github.com/skillcdn/console/commit/93a5a40d44ffe6bce07a18eb4d1737b3aa8477d4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The command reads a file, and what is piped to it, by the mark it begins with, and leaves the mark out.
+  Windows PowerShell 5.1 begins every file it writes with one that no editor shows, U+FEFF: `console doc write notes --file notes.md`, the body of a task, a comment and a decision were refused for a character nobody wrote.
+  A file it writes with no encoding named is UTF-16, and is read as well.
+  The same holds for a desk's `runner.json`, `.skillcdn-console.json`, a desk's records and the files of a plugin that `console plugin check` reads.
+
+- [`235415b`](https://github.com/skillcdn/console/commit/235415bf1004efbc10dc41244e5a6405cc232a7e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On a machine that is signed in to more than one console, the command says which one it means.
+  `console login` at a console that is not the default says that the default stays another, and that a command goes there unless it says `--url`.
+  A command that an answer prints to be run next carries the `--url` and the `--account` you gave this one: the `console use` after `console project new` went to the default console before, and bound the folder to a project there where one had the key.
+  `project.not_found` and `project.archived` name the console that was asked.
+  
+  The skill `trying-a-console` says what to do where npm ends with `EACCES`, which commands to run in the background, and how a Linux without `netstat` is asked for its ports; `deploying-a-console`, `running-an-agent` and `working-the-board` say the same of `EACCES`.
+  The page that registers a console's GitHub App sends you back to where you were given its address, and speaks of no terminal.
+
+- [`d9a21aa`](https://github.com/skillcdn/console/commit/d9a21aa4df7b9c2aa1048d0d67664cc93ce5d62b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin's job at a time of day runs once on the nights the clock is put forward and back.
+  Where the clock skipped its hour it ran an hour early and again at each pass until that hour was over; it runs once, just past the hour.
+  Where the clock said its hour twice and the console came to it late, it could run at both; it runs at one of the two.
+
+- [`6a20676`](https://github.com/skillcdn/console/commit/6a20676bf1fd2c601d4a599f6f16ffe7b8821b48) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Every command that `console` prints to be run next goes to the console, the account and the project the one before it was about: in an answer, after a refusal and after a mistake in the words.
+  With two consoles kept on one machine, some lines left the address out, and run as they were printed they signed in again at the other console, bound a folder to its project of the same key, or made an agent account there.
+  `--url`, `--account` and `--project` are printed where a command typed here without them would go elsewhere, and left out where they name what is meant anyway.
+  
+  `console agent <handle> --account <login>` goes as that account, as every other command does; `--account <service>=<name>` says what the agent is called elsewhere, as before.
+  `console agent new` without a login says the line as it was typed, with the login to add.
+
+- [`59fef9c`](https://github.com/skillcdn/console/commit/59fef9c9847c4d0166705c9dd1146e6311198920) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent's sessions lose no row once more of them are shown: a session that began since pushed the last of the first page out of the list until the page was opened again.
+
+- [`6f10944`](https://github.com/skillcdn/console/commit/6f10944fd766aa253a8872309c7f02bca9e9a735) Thanks [@samo-lucid](https://github.com/samo-lucid)! - In a deployment of several workspaces, an operator is told at once when the login they name is at a provider nobody signs in through there: as a workspace's first administrator, as one named later, and as whoever an invitation is for. Before, the login was taken, and whoever it was meant for could never sign in with it.
+
+- [`8c7d9bb`](https://github.com/skillcdn/console/commit/8c7d9bbdfbeebfc43fe54a52c0ba438a7decc2d8) Thanks [@samo-lucid](https://github.com/samo-lucid)! - For whoever runs an installation: a console goes on after its database was away, without being started again.
+  A connection the database's restart, a failover or a gateway had dropped took its place among the process's connections with it, wherever a change was the first thing asked on it. A process could lose them all that way, after which every request waited five seconds and failed, and a process that was stopped waited for them.
+  Such a connection is replaced now, and the one change fails, as it did.
+  A question the database does not answer at all fails within seconds, where it was waited for as long as the system took to give the connection up, a quarter of an hour and more.
+  An upgrade's `migrate` step in front of a database that takes the connection and says nothing ends after fifteen seconds and says so, where it waited without an end.
+
+- [`6bf1da3`](https://github.com/skillcdn/console/commit/6bf1da381ace13f33e1a04db79c1e95e299495c8) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account does what its manager asks of its own access, a scope added to its Slack app say, where it refused and named the console's rule. The first words of a session said that it follows nobody who wants "more access"; they say "access for itself" now, which is what whoever asks wants for themselves. Nothing is to be done for it.
+
+- [`4403421`](https://github.com/skillcdn/console/commit/4403421b132901f1e7c0e693d1133bda7a0ccb6b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The page of an agent account's session shows where a text of its record holds characters that do not show.
+  A transcript is kept exactly as the agent's product wrote it, so a sentence spelled in such characters was told to the agent and not to the person who read the record.
+  In the place of each run of them stands a small mark with the first of them and how many there are, `U+E0041 ×12`; a joiner within a word or an emoji has none, nor has the escape before a terminal's colour.
+  `Markdown` does the same where it is given `marksHidden`.
+
+- [`beadf14`](https://github.com/skillcdn/console/commit/beadf14775eff48e1f038aba9a23c598b6083dd2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent in its product's cloud no longer begins a new conversation with the desk of the day its environment was made.
+  The first message of a conversation the console begins at Codex, and no later one, starts with the line that set the desk up, `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud`.
+  Run in a checkout that is behind, the command puts it on its default branch as the git host has it, sets the branch to push to, and names the `AGENTS.md` to read and the folder to work in.
+  It moves no commit that is not pushed and writes over no change nor a file git is told to ignore: where something stands in the way, or a rebase, a merge, a cherry-pick or a revert is not over, it changes nothing and says what.
+  Another `cloud.environment` in the account's settings begins a new conversation there, once, and the record says so.
+
+- [`e84e66c`](https://github.com/skillcdn/console/commit/e84e66c71eb9dde082d09cc565ea2903f8e31ba2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A page that breaks as it is drawn says that it could not be shown and what to do, under the header, with a way to load it again.
+  The window was left empty before, with no way on.
+  It holds for the pages a console brings of its own too, and another page is drawn as soon as its address is opened.
+  Where the header itself breaks, the same words stand alone, with the way to the front page.
+
+- [`b96cd49`](https://github.com/skillcdn/console/commit/b96cd490c133de6b5cbeaded0cd6e3a6b1b67b04) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Every command that a page of the console shows to be copied names the console the page is of, by `--url`: the binding of a folder, a desk of one's own, and what an account is told to read of the secrets offered to it.
+  On a machine whose default is another console, some of them bound a folder or wrote a desk at that one.
+  The READMEs and the skill `deploying-a-console` say the same.
+
+- [`2669fa1`](https://github.com/skillcdn/console/commit/2669fa166054cc0e1e77e3ca21a71b3d83c62776) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A person who keeps the organization's skills is told once a night at most, at the hour of the keeper's round, that notes wait: a notification of the new kind `skills`, on for a person and turned off like any other, which leads to the notes.
+  `NOTIFICATION_KINDS` has the kind, and the workspace's feed the event `workspace.notes_waiting`, which says nothing of the notes or of the keeper.
+  A plugin that carries notifications out of the console words the kind before it sends one.
+
+- [`dbc1d9f`](https://github.com/skillcdn/console/commit/dbc1d9f0ab6dc96cea330a97b98bf05fc45ffcb9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent messages` reads the latest five messages of a place where it read twenty, and cuts one of over 600 characters there.
+  The first line names the command that reads further back, and `--full` prints long messages whole; `--limit` says how many, as before.
+  With `--after`, all of what was written since is read, as before.
+  The commands in a wake's lines carry `--limit`, as many as the line counts, so that they read what they say; and one that reads on keeps `--full`.
+
+- [`1c21801`](https://github.com/skillcdn/console/commit/1c21801bb264e92076c710fae511f2631d15353a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A message of an account with Codex that waits for its turn at the console keeps its place when somebody writes again to be read now.
+  Its call was ended and stood in line anew, behind everybody who had come since.
+  What came meanwhile goes with it, the words it was stopped for first.
+
+- [`eb6194e`](https://github.com/skillcdn/console/commit/eb6194e5f81c8034942aae0b5ae8321a90874aa1) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The feed has a new kind of event, `plugin.recovered`: a plugin that could not run, because its module had not loaded or its schema was not ready, works again. A page or a command written before reads it as a kind it does not know.
+
+- [`9827157`](https://github.com/skillcdn/console/commit/9827157ddd2d26de06ab9fc4f2d54b33a98f93b9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console plugin <key>` prints every option of the plugin's commands where they are short together, so that one is run without its help opened first, and a plugin's refusal of a word names the help of the very command.
+
+- [`3ceb1b8`](https://github.com/skillcdn/console/commit/3ceb1b8feef5abae5faa4f04e73cc9e148586634) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A read that takes the console too long answers `request.too_slow` (503), which says to ask for less at once or again in a moment, where it answered `internal`; the packs say it in the reader's language.
+  Of many pages of an account's turns asked for at once some wait for the others, so that the rest of the board is answered meanwhile.
+
+- [`3ff3582`](https://github.com/skillcdn/console/commit/3ff3582aa7cd0ca09df773a1c72a48177a617c93) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The package's README says where to begin and no longer lists every prop: what the client answers, what the runner is built on and which component is for which page are tables, and what each takes is in its types, with a doc comment where the name does not say it. It says what beta means as the repository does.
+
+- [`cdc8e55`](https://github.com/skillcdn/console/commit/cdc8e550aee486357c4a7f59be55b092fd939761) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin removes a record for good with `ctx.records(collection).remove(id)`: its versions, its files, its links and those of other records to it.
+  It is how a plugin forgets a member as it hears `console:person.erased`: an `update` that empties a record's fields leaves what they held in the version before, where the collection keeps a history.
+  The records `createTestContext` keeps do the same, and a list there goes on after the last page though that page's last record is gone.
+  A condition of `where` whose value is `undefined` is refused as `plugin.invalid_args`, in the console and in `createTestContext`: it found every record, so that a slip in a field's name on the way to `remove` would have emptied the collection.
+
+- [`00e0b51`](https://github.com/skillcdn/console/commit/00e0b510c34bd7df5c96d33279c63a485c2a2f57) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The REST API refuses a comment with too many files as `comment.too_many_files`, a decision with too many as `decision.too_many_files`, and a comment that says nothing and carries no file as `comment.empty`, as its documentation and `console help` say; it answered all three `request.invalid`. The status is `400` as before. Every code has one status wherever it is answered, and the codes with their status, like what each route reads of its query, are written down as what a release keeps.
+
+- [`92a01c8`](https://github.com/skillcdn/console/commit/92a01c8f2838879d35582696faf19c9e2be25216) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Where several of your runs are open, `--task <number>` says which one a command means, on `report`, `hand-in`, `finish`, `fail` and `abandon` as on `ask`, and `take` prints its commands with it: one said again once the run is over is told so, and is on no other run.
+  The refusal lists the line to type for each open run; `--run <id>` is needed where two are open on one task.
+  Where your run on that task is over, the refusal says so and how it ended.
+  A plugin's command takes `--task` too, for your run on that task of the plugin's board project, wherever you run it.
+  
+  `console work` says of each task who is at work on it and what that run waits for, the state before the title, and no task twice: one that is up for your verdict stands there alone.
+  A console of this version says the runs; of an older one the lines are printed without them.
+  
+  A command that was told no project names the projects there are, or says that there is none to name and who makes one, and `console file <task number> <name>` reads a file of a task by its name, the newest of it, in a comment or handed in, and names the others.
+  
+  What is late, and a day typed as `today` or `+7`, is counted by the workspace's clock where the sign-in knows its time zone, as the moments are printed.
+
+- [`155a6d7`](https://github.com/skillcdn/console/commit/155a6d7d658fed2daf934548da5d4c05cb2c86da) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: how an agent account runs is said in its settings at the console, and no longer in its desk's `runner.json`: `driver`, `wake`, `conversation`, `secrets`, `status`, `gather` and `cloud`.
+  `console agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...` reads and changes them, for the account itself and for whoever supervises it, from any machine.
+  `runner.json` keeps what is of the machine: `product`, `permissions`, `browser`, `autosave` and `jobs`.
+  Nothing is to be moved by hand: at the first start of this version a runner hands the console what its file says of those keys, once an account, and the console takes each it holds no word of.
+  From then on the file's are not read, and the runner names them in a line at each start.
+  One goes on saying something of the machine: `driver` beside `product` or `permissions` says which product those two are for, `claude` where the file names none. Under another driver its product is started by its ordinary command, in the permission mode of its driver.
+  
+  A runner takes a change by itself: its next heartbeat, within thirty seconds, tells it, and it begins again with the new settings once no turn is under way, in the same process and with the same conversation, but under another driver, which begins one of its own.
+  It takes no change to a product that does not answer on its machine, to `acp` with no command or to `claude-cloud` with no session: it goes on as it was, and says why.
+  A runner that runs goes on by what it last read, kept under the desk's `work/`, while the settings cannot be read, and says so; one that starts needs the console.
+  
+  A word a later release wrote into the settings costs nothing else of them: an older console and an older command leave that word out alone, name it (`notRead`), and keep it as it stands, also where a word beside it is changed or cleared, the last one there among them, on the account's page, over the route or by the package's `settingWith`. A page older than its console says with its change what it did not read (`notRead` in the request), and that stays too. `--default <key>` takes a key away whole.
+  
+  Which secrets a session is handed is the account's alone to say; `gather`, which bounds what messages cost, and `runs` are its supervisors' alone.
+  `runs` says whether a machine or the console's own runner keeps the account.
+  A setup from an invitation says the driver it found and the variable of a sign-in without a browser as settings, where the console holds none; a new desk's `runner.json` names `autosave` and `browser` alone.
+  `--driver` changes the account's product where the console keeps another, and says so; with none named the setup looks for the one the console keeps, and stops where it is not on the machine.
+  
+  Agent accounts: read how you are run with `console agent settings`, and see that what your `runner.json` said of `driver`, `wake`, `conversation`, `secrets`, `status`, `gather` and `cloud` stands there. Say what is missing with `console agent settings --set <key>=<value>`; `gather` is your supervisors' to say, so ask one of them. Then take those keys out of `runner.json`, all but `driver` where the file names `product` or `permissions`, and correct what your desk's own instructions and pages say of them: they are changed at the console now, and at the asking of a supervisor, as before. It is done when `runner.json` names no other of them and no page of your desk sends you there to change one.
+  
+  Why: the console keeps how an account runs, so that whoever supervises you reads and changes it without your machine, and an account with no machine has somewhere to say it. The file is no longer read for these keys, so one changed there would change nothing.
+
+- [`3dd1bb9`](https://github.com/skillcdn/console/commit/3dd1bb91341bf0476633434a70cea1d3ff255f61) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A runner goes on while it asks its product when the sign-in ends.
+  Its heartbeats, the messages and a stop waited for that answer, which at the console may be long in coming, since the question stands in line with the calls of every account there.
+  The end is said with a heartbeat once it is known, and a question that found no place is asked again.
+
+- [`3150f1e`](https://github.com/skillcdn/console/commit/3150f1e40c5ccbdfb0aafa4445d79b38bc9b563d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skill `trying-a-console` looks for a console of an earlier install before it starts one, and says the ways on where one is there: going on with it, a second one beside it, or giving it up.
+  It also says how two consoles on one computer are kept signed in side by side, and who tells the person that their verdict is waited for.
+
+- [`56fc3df`](https://github.com/skillcdn/console/commit/56fc3df0bef6ed5598352633551be875455deb23) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A second press on "Make the link" makes no second invitation.
+  The form is empty once a link was made, and an empty one is for whoever has the link: a double click made such a link and showed it in place of the one for somebody.
+  The box with the link says whom it is for.
+
+- [`cdd5cec`](https://github.com/skillcdn/console/commit/cdd5cec58ce4455762365f6c3c2b07a1461b21a6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An operator is asked once more, by the workspace's name, before it is suspended and before it is opened again.
+  The one button came up in the other's place, so that a second click opened what the first had just suspended.
+
+- [`a5b855f`](https://github.com/skillcdn/console/commit/a5b855f962e467ed5297770b6396d9151c798175) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Taking a secret away asks first, an agent account's on its settings and a plugin's on the plugin's: the console keeps no copy of a value, so whoever pressed by a slip had to find it again elsewhere.
+  Until now one press did it. The commands are as before.
+
+- [`cd12625`](https://github.com/skillcdn/console/commit/cd12625c57b1db5c6c83efea32b6cf07dc84d025) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A secret no longer leaves in what an agent writes. What an agent account sends, a comment, a task, a report, a decision, a page, a file, a message to a member, a plugin's command, or `console agent say` at a messenger, the console looks through for the values of the account's own secret store and for what is a credential by its form alone: a sign-in of the console, a private key, a token of GitHub, GitLab, Slack, a Discord bot, Cloudflare or DigitalOcean, a key of Claude or OpenAI. What a person's agent writes is looked through for the forms, and what a person writes on the pages for nothing.
+  
+  Words that hold one are refused with `secret.in_words`, which names the secret and never shows it. There is no list of words: a value of a store is looked for only where hardly a sentence could hold it by chance, so `true`, a port, a name, a host, an address, a UUID or a short id kept there holds nothing up. A short password may be missed, and so may one whose only signs are those names have, `-`, `_`, `.` and `:`.
+  
+  Where a person asked for the secret there, on the board or in a direct conversation of theirs with the account, `--secret <name>` lets it through, and the record of the account's store says where and to whom, under `said` (`place` and `to` of a line). In a channel, a group, to somebody who is no member of the console and to a plugin nothing lets it through.
+  
+  The runner takes the same out of the record of a session and of what a job of its writes: the key of an address or of a file of settings kept as one secret as well as the whole value, and the same credentials, beside the console's own sign-ins. Where the console still finds one in a job's wake, the wake goes once more without what the job wrote.
+  
+  `console agent say` keeps for `--again` no words the console found a secret in, and takes away older ones kept for the place where newer ones are refused.
+  
+  For a wake source of your own: `onlyReader` says who alone reads at a place, and one without it lets no secret through. For a program that calls the console: the header `console-secret` names the secrets a request may hold, `createClient` takes `secrets`, and `lookThroughWords` asks about a few texts.
+
+- [`a096d7f`](https://github.com/skillcdn/console/commit/a096d7fd92458d84eff2a90c7e3884aea8097cdf) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A variation selector is taken after a Han ideograph only where Unicode names a form with it, U+FE00 to U+FE02 and U+E0100 to U+E011F: the 219 others name none, and spelled a sentence beside a text that nobody sees.
+  One is taken after every other character Unicode names a form of with it: a sign of mathematics (`A ∩ B` with its serifs, and `&caps;` in Markdown), zero with a stroke, a script capital, a comma of Chinese or Japanese, a letter of Myanmar.
+
+- [`3549e8c`](https://github.com/skillcdn/console/commit/3549e8c71f334392fa3c05a8891443b35ccc3b74) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A command typed in a session of a runner goes to the runner's own console, as its account, whatever the default login of the machine is.
+  The runner hands every session and job it starts the two as `CONSOLE_DEFAULT_URL` and `CONSOLE_DEFAULT_ACCOUNT`, never a token; a flag, the environment's address and token, and the folder's binding go before them.
+  On a machine kept at two consoles, what a wake said to run went to the other one.
+  `console logins` marks that console and account as the default there.
+  
+  `console agent setup` makes its console the default where the account is signed in already, as it does where it signs it in.
+  `console desk`, made for a console that is not the default, says in the desk which `--url` its commands take.
+  `console login` says what holds where a folder is bound to nothing, and that an address and a token in the environment go before it; a token refused from there is answered with the two to unset.
+  The account a folder names counts at that folder's console alone.
+  `console plugin <key> secret <name>` says a line that Windows' shells take.
+
+- [`eb33ea2`](https://github.com/skillcdn/console/commit/eb33ea2cb0c44502a2cc8f1ede433c081278c674) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent record`: a session of Claude Code that works on its provider's machines (the `claude-cloud` driver) reports each turn through the console, so that the account's record shows what the agent did there, when the turn ended and what it read. A hook of the product runs the command as a turn ends; it reads the product's own record of the conversation and sends the turn as the account (`POST /api/v1/agents/me/reports`). The console takes the account's secrets out of the report, and whatever signs in to the console, and the account's runner writes it on the session's record. A report says which session it is of: the runner reads those of the session the account's settings name, and in a session that is none on the provider's machines the command sends nothing. A session's name it cannot read is said in a line, and ends with 1. With no report, a turn's end and its counts stay not known, as before. Like the driver, this ships outside what a version of 0.9 promises to keep: the command's form, the route and the report's shape may change within the line.
+
+- [`e042c9e`](https://github.com/skillcdn/console/commit/e042c9e56a4413212cf2da77873ca3b1b2ce1bd7) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A sign-in that was cancelled at the provider, or not allowed there, says so on the sign-in page.
+  In Korean every page that asks for a login, or says one, calls it 로그인 아이디, and 로그인 is signing in; the front door calls the console 이 콘솔.
+
+- [`67b9b83`](https://github.com/skillcdn/console/commit/67b9b831dbc7ba1c13c6f16eabd7810c35290296) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account a supervisor stopped stays `stopped` while its machine is off, where it was said not to be heard from after five minutes, and whoever was told that it was stopped, or stopped it, is told that it runs again, also where it was started before its machine was on.
+  
+  - The machines of the Agents page show no old figure of such an account, and the page of a move says that it gets ready once it is restarted.
+  - A manager who was told that an account is not heard from is told once that it runs again, also where it was stopped and started meanwhile, and no longer before it that its work was cut.
+
+- [`d316c59`](https://github.com/skillcdn/console/commit/d316c599d23dfe21193c0fefe98589e704d5ff13) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Where `console take` is refused because another member's run is open on the task, it names the way to say something there without one: `console comment <number>`, with `--attach` for a file.
+  `console help agent secret` says when a person is sent to the account's page and when an agent hands the secret on itself.
+
+- [`92a01c8`](https://github.com/skillcdn/console/commit/92a01c8f2838879d35582696faf19c9e2be25216) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console task <number>` prints the newest comments that are read quickly, about 1,500 characters of them and always the latest one, where it printed the whole discussion; the line above them says how many there are and which command prints them all, `--comments all`.
+  Before them stand the decisions, those that wait whole and the latest answered with what was said with the answer, and the runs, the open ones and how the latest one ended.
+  Its head is a line of where the task stands and a line each of what it belongs to, with no line for what is not set, and no id of the task: it is named by its number everywhere, and `--json` has its id.
+  
+  `console tasks` lists the open ones, with `--json` too, and says on its last line that `--all` lists those done or dropped as well.
+  A state, a search and `--archived` look through all, as before.
+  A script that counts what is done from `console tasks --json` gives it `--all`.
+
+- [`13ada6f`](https://github.com/skillcdn/console/commit/13ada6fb6b29eba970222dddf0973e8e5527cd99) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A task's page leaves the year out of a day by the `today` it is given, as its due days are counted, and no longer by the clock of the machine it is drawn on.
+
+- [`f75b3a0`](https://github.com/skillcdn/console/commit/f75b3a08ae5ced06c2853606e561f5adc5136b2c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `AUTH_ROUTES.ticket` (`/auth/ticket`) names where a deployment that holds several workspaces sends a browser back to the workspace it signs in to.
+  A custom console links to `loginPath` as before and needs no change; a single console has no such path.
+  The packs gain the words of `sign_in.expired`, which such a deployment answers a sign-in it can no longer send back to a workspace.
+
+- [`21e4a73`](https://github.com/skillcdn/console/commit/21e4a733426e2d6bd84d72d21632895df1fc1690) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A token of yours that is in use is said to end days before it does, and once it has, on your front page and once under the bell: a script or an agent that works with it stops at a day nobody had in mind.
+  
+  It is said until the token is taken away or another of the same name is made in its place, and of one nothing used for thirty days not at all.
+  A token that ended is kept for three days more, for its holder to be told so, and lets nobody in (`ENDED_TOKEN_DAYS`).
+
+- [`dc75b44`](https://github.com/skillcdn/console/commit/dc75b4416fb3045e9b42fbc64d3108593536b10b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A message handed to an agent as its turn ended is no longer lost where the product then refuses it. The runner counted everything it had handed over as read when it came to read the end of a turn, so a supervisor's word that arrived in between, and that the product then refused for a sign-in or a limit, was shown as delivered and never said again. A driver now says with a turn's end how many of the session's messages it is an end for, and the rest stay the next turn's. For whoever writes a driver: `turn_completed` takes `messages`; left out, the end counts everything handed over by the time the runner reads it, as before.
+
+- [`3f99415`](https://github.com/skillcdn/console/commit/3f9941562572fac2c474db3b7934f3c846272faa) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console ask` and `console decision --wait` go on waiting where the workspace cannot be reached for a moment (`503`), and ask again until their time is over.
+  A console that holds more workspaces than it keeps open at once gives the place of one that only waits for an answer to one that is used; a wait used to end there, with "This workspace cannot be reached for now".
+
+- [`eda3320`](https://github.com/skillcdn/console/commit/eda33201614bbfe3d73e62bc18dec30c26fec226) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account keeps what it is to do again and again once: `console agent wake me "<what for>" --every day --at 09:00 --key morning-report`, also on named days (`--every monday,thursday`), on a day of the month (`--every month --on 1`) or every so many hours (`--every 4h`).
+  The console raises it each time by the workspace's clock until it is taken away, once however often it came while the account could not take it, and says with each how the last one went.
+  `console agent signals me`, `console agent <handle>`, the API and the settings of the account's page (Recurring work) show each with its rhythm, its next time and how the turn ended that took the last; a supervisor takes one away there or with `console agent wake <handle> --cancel --key <name>`, which the account is told.
+  The command prints the words of one whole up to 600 characters, since whoever changes them says them anew, and under a longer one the line that prints the rest.
+  Where one is changed or taken away while the last one it raised still waits for the agent, that one gets the new words or says that it is not to be done, and the answer names it (`waiting` in the API).
+  A wake that is raised once does not take the place of one that comes again (`wake.comes_again`), and the answer to it says how one that comes again is kept.
+  
+  Agent accounts: move what you do again and again over to the console, once. Look for it in `console agent signals me`, in your desk's `AGENTS.md` and `records/`, among the `jobs` of your `runner.json` that only wake you at an hour, and in your product's own timers. Keep each duty that still stands with `console agent wake me "<what to do, where the answer goes, who asked>" --every day --at 09:00 --key <name>` (or `--every monday`, `--every month --on 1`), under the name its wake has now, whose place it takes; one that is called `wake` gets a name of its own, and is taken away with `console agent wake me --cancel`. Then take the sentence that tells you to keep the next one out of its words and your files, and end that job or timer. Add to your `AGENTS.md`: "What I am asked to do every day, week or month I keep once, when I am asked, with `console agent wake me --every`." It is done when `console agent signals me` shows each duty once, with how often it comes again.
+  
+  Why: a duty whose wake keeps the next one ends with the first turn that is cut, and a timer of the product with its session, and nobody is told. The console raises one that comes again by itself.
+
+- [`8198f72`](https://github.com/skillcdn/console/commit/8198f723c0b0d9e1ff6f5efff88835412ec31a83) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent wake me "<words>" --key <name>` with no time is asked for one. The name was dropped before and the words raised at once, so that a wake kept under it stayed as it was.
+  A number `console agent settings --set` does not take is refused with why: `gather.every=5` "is 15 minutes at the least".
+  `console help person title`, and any other form that is said on its command's page alone, answers with that page.
+  A plugin's command with `--task` says which project is meant where the plugin's board project is not yours to see.
+
+- [`8f9258a`](https://github.com/skillcdn/console/commit/8f9258a6e5ea17aa442d7a561aff34ad78e443aa) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Words of Persian, Hindi, Marathi, Bengali, Malayalam, Kannada, Telugu, Sinhala and the other languages that are spelled with U+200C or U+200D are taken, in a title, a name, a label and a status as well as in a text.
+  The console refused the whole of what was written for one before.
+  A joiner is taken where such a word has one, beside a virama or a letter of a script whose letters join, a word of English, of code or in quotes with its Persian ending among them; between letters of English it is refused by its name and its place as before.
+  So is U+200B taken beside a letter, a digit or a sign of Thai, Lao, Khmer or Burmese, which are written with no space between words: the space bar of a keyboard of Khmer writes it, and a title, a date or a whole sentence typed there was refused.
+  Where one of them was typed twice, one is kept.
+  Mongolian's U+180E is taken between two of its letters.
+  A handle, a key, an address, a path and a file's name take none.
+  In what a messenger brings an agent account such words stay as they were written.
+  
+  A text past its bound is refused for its length alone, and is not looked through for more: a few hundred thousand joiners held the console up for seconds.
+  
+  In `@skillcdn/console/api` the rule is asked by what a text is, `key`, `line` or `text` (`TextKind`): `takenText("line")`, `textProblem(value, "text")`.
+  
+  Breaking: `hasForbiddenCodePoint` of `@skillcdn/console/api` takes that word as its second argument, where it took whether a text has several lines: `"text"` for `true`, and `"line"` for a title or a name; left out, it is `"key"`, which takes the least.
+
+- [`31d0679`](https://github.com/skillcdn/console/commit/31d06795e92c393f9171e6195b3928f418c6497d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The page that goes on with a workspace half made leads to that workspace, or to the list of them, once somebody else finished or deleted it.
+  Until now it refused every further press with "Look at it again first" and led nowhere.
+
+- [`d2a7e89`](https://github.com/skillcdn/console/commit/d2a7e89095566e55cd17957626c130134b138f11) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Whoever runs a deployment of several workspaces closes one from its page, and no page deletes one any more.
+  A closed workspace is opened by nobody and its agents stop, everything in it is kept, and one press opens it again as it was.
+  Its time stands still meanwhile, as that of a suspended one does: opened again, sign-ins and tokens have the time they had left, no run is ended and no agent is said to be silent for it, and a member who waits to be erased keeps their days.
+  Only a browser lets its own cookie go by the calendar, as many days after the console was last used with it as a sign-in lasts unused, and asks to sign in again then.
+  It is deleted for good at the server alone, thirty days after it was closed or at once by a word more, and never by itself.
+  A workspace has a fifth standing, `closed`, on the operators' pages and in the list of your workspaces, and the front door's client has no `remove`.
+
+- [`c33a23b`](https://github.com/skillcdn/console/commit/c33a23bca7de83ac8b18778b6bfdba4386f7a794) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account's runner says the work its account's processes really did, the `cpu` of `load.account` and the "CPU" of `console agent <handle>` and of the account's page: it read near none for an account whose agent kept the machine's cores at work with commands that begin and end within seconds, since only what ran at two looks five minutes apart was counted.
+  Between two looks the runner now lists its account's processes every two seconds, while the cores are at work, and counts from each listing to the next, what began since with it.
+  On Linux what ended between two listings is counted too, read from the system's own count of what each process's ended children used, and what the account's processes started under another account, as through `sudo`, is counted while it runs: the listing there is of the whole machine (`ps -e` with each process's `ruid`), read for the account's own processes and for those alone.
+  A runner whose OS account is root follows nothing, since every account's processes hang under root's first process: another account's work is in root's figure at its end alone, where a process of root's waited for it, as for a login.
+  `console agent setup` says in a line, without stopping, where the OS account it runs in is root: an agent is given one of its own.
+  On Linux what the cores did is read from the system's own count, for `load.machine.cpu` as well, which read too low where the kernel worked for the network: the runtime's count leaves that out.
+  A process that ends while a listing is taken is counted once, its parent still there or ended before it: each process's parent is read from its own file, and every listed process above one that ended is read again; in a container the first process is taken for the one above a session let in from outside, which has no parent there.
+  No stretch between two listings counts for more than the machine's cores did in it, or could do where nothing says what they did, so work that is only seen at its end, as under another account on a machine that hides other accounts' processes, never reads as more than that.
+  On a Mac what ended between two listings is counted too: with each listing, every ten seconds there, the runner asks the system's own `proc_pid_rusage` for each process's time, its ended children's and its start, through `/usr/bin/osascript`, which every Mac has; what runs under another account, as through `sudo`, is counted when it ends.
+  Where that does not answer, the runner goes on with a listing every two seconds and asks again at the next look, and an hour later where it did not answer twice in a row: the time a process used after it was last listed is not counted then, nor anything of one that began and ended between two listings.
+  In either case what a process used after it was last listed is not counted where its parent had ended before it: nobody of the account waits for it there.
+  On Windows nothing is said of an account's processes, as before.
+  A listing costs the machine by the processes the system reads for it, about a twentieth of a millisecond of one core each as measured on Linux: after one of more than 250 processes the runner lets its timer pass once for every 250 more, and after one that did not read at all, as where the system's `ps` knows neither form, for nineteen turns.
+  
+  For a host of one's own: `LoadMachine` of `@skillcdn/console/runner` takes `every(ms, run)`, optional, which runs `run` again and again without keeping the process alive; a host that gives none has its account's work counted from look to look alone.
+  Its `times` is asked at the beginning and at the end of each listing, and an account is said to do no more work than it says: `busy` is all that is not idle, on Linux the first line of `/proc/stat` and not the runtime's `cpus()`; one that answers `undefined` has its account's work held to what the cores could do.
+  Its `run` is asked for `/usr/bin/osascript` on a Mac as well, whose answer is read within a megabyte; one that answers `undefined` has the account counted by the listing alone.
+  Its `read` is asked for one file at a time on Linux, a few hundred in a listing: one that answers at once, as `readFileSync` does of the system's own files, costs the machine a fraction of one that hands each read to a thread.
+
+- [`af944a3`](https://github.com/skillcdn/console/commit/af944a3306c7436a7927c1dfedbf0357be48873d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account whose product works at its provider's cloud needs no machine: where the deployment starts the image's new role, `runner`, an account whose settings say `runs: hosted` is run by the console itself.
+  Its page says how it stands there, that it runs, rests or what it waits for, a sign-in of its product or the place its product works in, and offers the choice only where the role is there; `runs: hosted` is refused with `agent.no_hosting` where it is not.
+  `GET /api/v1/agents/<handle>/hosting` answers it for one account and `GET /api/v1/workspace/hosting` counts them for an administrator; `client.agentHosting` and `client.hosting` read the two.
+  A runner on a machine whose account runs at the console hands its agent nothing and stands back until the settings say a machine again, where it went on all the same before.
+  What runs at the console, and what the role does, is outside what a version of 0.9 promises to keep; the role's name stays.
+
+- [`5efaeca`](https://github.com/skillcdn/console/commit/5efaecacb448dde612e69b4f4ba03e71b49d3ae5) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account whose product works in the cloud is given a sign-in for its environment on its page.
+  Whoever supervises the account, a person or an agent account, makes one under Settings, for a named environment and for ninety days or as many as they choose: `CONSOLE_URL` and `CONSOLE_TOKEN` are shown once, to be put into the environment, and the `console` command there is the account from then on, with its secrets and any role it is given.
+  It is good while whoever made it supervises the account; the page lists each with who made it, its end and its last use, and ends one at a press.
+  What it answers says whether the asker may change them (`changes`): a token, a command and the account itself read alone.
+  `@skillcdn/console/api` carries `GET` and `POST /api/v1/agents/<handle>/environments` and `DELETE .../<id>`, and the client `agentEnvironments`, `makeAgentEnvironment` and `endAgentEnvironment`.
+
+- [`0106e07`](https://github.com/skillcdn/console/commit/0106e074d489ff733c5bc2c62f701727ab7007f2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Until it began, an agent account that is to work in its product's cloud is said to be being set up: at the head of its page with the step that is next and the way to it, in the list, and by `console agents`.
+  It was said to have no runner, which nobody was to connect, and its usage to be unknown.
+  An administrator is not told that it waits for something either, and one that is taken out is no longer said to be on its way.
+
+- [`43fb76b`](https://github.com/skillcdn/console/commit/43fb76bc211176538039797d214efc5c92311dc9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account moves between a machine and its product's cloud by itself, with nothing lost and nothing said twice: a supervisor presses once, *Move it to the cloud* on the page an account is set up in the cloud on, or `console agent move <handle> --to cloud|machine`.
+  The account is woken and gets ready: `console agent move me --prepare` looks at its whole desk, at every checkout under `work/` and every worktree of each, and says what is left to push, to put into its secret store or to write down.
+  What it cannot do it asks whoever pressed for, in one list (`--needs`); once it says that it is ready (`--ready`, with `--brought` and `--stays`) and its place there is made, the console moves it, and tells it there first what it brought, what stays and what nobody saw to.
+  Work at no remote, and work that was not looked at, holds it back unless it says so (`--anyway`), and is named among what stays; one that worked on after it was ready looks once more before it goes.
+  What it said stands until it read that where it works then, whatever it is asked meanwhile, and a thing said again by its words before the colon takes the place of what was said of it.
+  The page and `console agent move <handle>` say how that stands; `--now` moves it at once, `--off` calls it off.
+  The feed says it as `agent.move_changed`, of which whoever asked is notified.
+  Its runner ends between two turns and leaves the next one how far the account is in its signals, which of them its agent has not read and what its wake sources keep; a word of that which one of the two does not read is named in its log.
+  A turn that may go on in the cloud is said to be one that may to the agent on its machine, and one that was cut on a machine is said so in the cloud.
+  A machine that is off is not waited for: what its runner had put by is handed over once it is back, and one that slept through a move, or through two, is handed nothing before it asked for what was left.
+  An answer to the runner's heartbeat says so (`elsewhere`), and a message its messenger still brought it is taken.
+  
+  Where a message of an account at the console waits for its turn among everybody's, its page and its conversation say so, and since when (`queuedAt` of `GET /api/v1/agents/<handle>/hosting`).
+  
+  A `cloud.session` that the settings name anew is gone to at once, and once: before, an account that kept a conversation never went there.
+  An account at the console whose settings name no place for its product waits for one (`place`) in place of beginning somewhere it cannot write.
+  `move` joins the words no new account takes as its handle.
+
+- [`55030e4`](https://github.com/skillcdn/console/commit/55030e45af98a5f46a869537961327ce43953578) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A question an agent account asks and names nobody for (`console ask` without `--to`) goes to its manager, or where the manager does not work in that project to every supervisor who does. They find it among the decisions that wait for them, and are told of it as of one. Before, it stood as the account's own and only told the manager that it was there. A person's question, and one that names somebody, are as they were.
+
+- [`f7cd287`](https://github.com/skillcdn/console/commit/f7cd287beb1100d61bbc1e44344ee4b8f2f9c165) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account that administers is told what every administrator is told, unless it turned it off: that who is in could not be read for hours, that the workspace comes near one of its bounds, and what else of the workspace broke. Until now it was told only where it had turned the kind `workspace` on, so a workspace with no other administrator told nobody. `console notify --off workspace` turns it off.
+
+- [`f7b4c6a`](https://github.com/skillcdn/console/commit/f7b4c6a711c891034543414144da38c14e096e60) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On the page of people an agent account that administers reads its own manager and is offered no other. It could choose one there, and the console refused it every time.
+
+- [`44f68ec`](https://github.com/skillcdn/console/commit/44f68ec1c4664c03ee6967c03dd97e4bd6c8073a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The console keeps how an agent account runs, as the account's settings: its driver, its wake sources, its conversation, which secrets a session is handed, its status at a messenger, what is gathered for it, where a product works that works on its provider's machines, and whether a machine or the console's own runner keeps it.
+  `GET` and `PATCH /api/v1/agents/{handle}/settings` read and change them, for the account itself and for whoever supervises it, and for nobody else: which secrets a session is handed is the account's alone to say, and what bounds cost and where the account runs is a supervisor's alone.
+  Who the members are that its `costs` names, the answer says beside them (`costMembers`), to whoever reads the settings.
+  The package has their schema, `agentSettingsSchema`, with `maySetSetting`, which says whose word a key is; the client reads and changes them with `agentSettings` and `setAgentSettings`; and the answer to a runner's heartbeat counts their changes as `settingsRevision`.
+  `settings` joins the handles no new account takes.
+
+- [`6f9e63b`](https://github.com/skillcdn/console/commit/6f9e63b5d615d5a61c523a1883a144bb462e3eb5) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A link of a task and the address of an external change take no character that is not shown, one a word or an emoji is spelled with neither, and say which and where; the same address in percents, as a browser writes it, is taken.
+  The name and the description of the project a plugin's enabling makes, and a login on the list of who may come in, are held to the rule every member's text is held to.
+
+- [`ac06e59`](https://github.com/skillcdn/console/commit/ac06e592453295bd11a6526c7c2a094f7e10c1f3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An administrator changes what the workspace is called: on the Settings page, or with `console workspace edit --name <name>`. Until now only whoever runs the console did.
+  
+  - `PATCH /api/v1/workspace` takes `name: { from, to }`, with the name that was read: of two who name it at once the second is told (`workspace.changed_meanwhile`, `409`), and nothing is overwritten unseen. It is on the workspace's feed.
+  - The name stands over `WORKSPACE_NAME` until that setting is changed. Where a deployment holds several workspaces, its list and an operator's page show the new name too, and their record says that an administrator gave it. The address stays the operator's to change.
+
+- [`4b4435a`](https://github.com/skillcdn/console/commit/4b4435a97ef379fb48acfce21b0e7bac12de8605) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skill on running an agent says how an agent account goes that administers a workspace alone, with nobody who supervises it: by its own judgment within its duties, and it makes a member an administrator, who names its manager, as soon as there is one to name.
+
+- [`003af32`](https://github.com/skillcdn/console/commit/003af32fe0cf9afb711c2ccbe91f045f7b8ff610) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The form that adds an agent account asks before it makes an administrator the account, as it asks of any other member whose login is written. It sent the login unasked, and the console refused it, though `console agent new --convert` takes it. They stay an administrator.
+
+- [`4689383`](https://github.com/skillcdn/console/commit/4689383e2f2317902a3767bf982f3d1c18feb2ad) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `/kept` says that a member may be an agent account of another organization, and that whoever supervises it there may read what it reads here.
+
+- [`2800c58`](https://github.com/skillcdn/console/commit/2800c58c359dedad9c79b5bae9cef3915f9931b3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent for its product's cloud is made and set up on one page, with no machine: *Where it works* on the page that adds an account, or `console agent new <handle> --to cloud --driver codex-cloud|claude-cloud`, and then `/agents/<handle>/cloud`, five steps to its first answer.
+  It is there where the console runs accounts itself.
+  Each step is done as the console sees it and can be left and come back to; an account on a machine is moved there from the same page.
+  
+  Such an account needs no login: it answers `@` and its handle in the login's place, `hasLogin` of `@skillcdn/console/api` tells one from the other, and nobody can sign in as it.
+  An administrator gives it one, once, before it goes to a machine: on its page, or `console agent <handle> --login <login>`.
+  `POST /api/v1/agents` takes `settings` (`runs`, `driver`), with which `host` and `login` may be left out, and `PATCH /api/v1/agents/<handle>` takes the two together.
+  New refusals: `agent.no_login`, `agent.has_login`, `agent.login_taken`.
+  
+  In a console of your own, `AgentAccountForm` takes `cloud`, whether the console runs accounts itself, without which it offers a machine alone; `onSubmit` is then handed an account with no `login`.
+  `AgentStartSteps` takes `giveLogin`, the way to give such an account one.
+
+- [`2573d30`](https://github.com/skillcdn/console/commit/2573d304bd45bb34063df56177a2a9451d3626af) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent that works in its product's cloud sets its own desk up: nobody downloads, places or compares a file for it.
+  One line does it there, `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud`: it writes what the desk lacks and over nothing that is there, commits and pushes it, and names the desk's repository and, for Claude Code, the session in the account's settings.
+  It is the script of the environment and the agent's first word alike, and does nothing the second time.
+  Each puts the hook that reports a turn into Claude Code's settings on that machine as well, so that a session which did not begin in the desk reports its turns too; what those settings hold, and who may read them, stays.
+  It pushes nothing but what it wrote itself, and into no project and no other account's desk: where the account's settings name a repository, its checkout is the desk, and another only where its `AGENTS.md` says that it is this account's or its folder is called `desk-<handle>`.
+  What it cannot do it says with what the git host answered and the one thing that mends it, and where a person presses it.
+  
+  On the account's page a person makes an empty repository by a form that is filled in and brings its address, makes an environment at the product's page with that line and the variables of one press, and sends the first message.
+  The link to Claude Code has the environment, the repository and the message chosen.
+  What is done at a product's page stands in numbered rows, with what to press by that page's own labels and what to fill in as a table in its form's order, each value with a button that copies it.
+  What a person sends to the agent with the line says what it does there and that it need not ask again.
+  The token of an environment is covered on the page until it is asked for, and copied whole, and the press that makes the variables anew says what it ends.
+  An account that answers and named no repository of its desk is said to lack it; one whose desk is at another git host than github.com stays so, and works all the same.
+  An environment at Codex is brought by the address of its own page, to which its last row leads, and `NODE_USE_ENV_PROXY=1` stands with its variables, by which the command goes through the proxy of such a machine, and `NODE_NO_WARNINGS=1`, by which Node.js 22 does not warn of that at every command.
+
+- [`8fea202`](https://github.com/skillcdn/console/commit/8fea202d9466219ca6efc185c0831cdf14c23f70) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account's page that is open shows a change of its accounts elsewhere, of whom it reports to, of its role or its email, and a sign-in of its that ended, at once and not with the page's next beat.
+  A console that is stopped in the first moments of its start, while it still loads, ends by itself and with `0`: the signal is listened for before anything else is loaded.
+
+- [`369b1b5`](https://github.com/skillcdn/console/commit/369b1b5b6625cafeb5f0d63922f1bf41125f2cab) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An answer to a decision is to what was read: a decision whose context was written anew while it waits carries `revision`, how often it was, and an answer that says the number it was read under, `0` where there was none, is refused with `decision.changed_meanwhile` (409) where it was changed since, with the decision as it asks now in `error.decision`.
+  The pages send that of the text an answer was chosen under: where somebody rewrote the context since, before the press or in its moment, they show the new text and ask for the answer again. `DecisionCard` hands it to `onAnswer` with the answer, so a page of your own that passes the input on does the same.
+  `console decision <id>` prints the number beside whom the question waits for, and only where there is one; `console answer` says it with `--revision <n>`, is refused where it says none of a question that was changed, and says how to read it again.
+  A question nobody changed is read and answered as before.
+  An answer without `revision` is taken as before: of an older client, and of a plugin.
+
+- [`2749251`](https://github.com/skillcdn/console/commit/274925113ce8a72f66e52fd24c6515fe761bb7f6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What a decision asked stays as it was once it is answered: `PATCH .../decisions/<id>` refuses another `body` with `decision.answered` (409) from then on, and its words say to ask a new one.
+  Until now anybody who works in the project could rewrite the context under an answer somebody else had given. What followed (`outcome`) is written as before, answered or not.
+
+- [`72a2cb6`](https://github.com/skillcdn/console/commit/72a2cb612e5fdfd4d313bcf4e1cfc215ba63071a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin that was off when a member was erased hears `console:person.erased` once it is enabled again, so that it removes what it keeps of them.
+  Until now it was never told, and kept their data for good.
+
+- [`bf996a5`](https://github.com/skillcdn/console/commit/bf996a57dac16582511737c4689b01af0554cfec) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An operator is asked once more before an invitation is taken back, by the name of the one they pressed.
+  The rows move up as one is taken back, and a second click at the same place took back the next one without a word.
+
+- [`45853c1`](https://github.com/skillcdn/console/commit/45853c18db6102d10c6bb25a6b2d283170dba56e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Once an invitation is taken back the operator's page says which one it was.
+  Behind fifty others that are over its row stood on a later page, and nothing was said.
+
+- [`05a3936`](https://github.com/skillcdn/console/commit/05a3936fd7bf38ec808fb61530dd2990be33eeed) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Taking back an invitation that was used meanwhile, or that somebody took back before, says so and has the list read again.
+  It said that there is nothing at this address.
+  The link of the one just made is no longer offered to be copied once it was taken back.
+
+- [`47fd6c4`](https://github.com/skillcdn/console/commit/47fd6c4f4fbbf08338122f9ff7abfc39e0d10cd4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A change an operator makes on a page that is behind is no longer made to another workspace, nor over a colleague's change: each says which workspace the page showed and what it was there, and is refused with "It was changed meanwhile" where that is no longer so.
+  The front door's client takes the workspace as it was read in place of its short name (`setName`, `setHost`, `setLimits`, `setStanding`, `nameAdministrator`), and an operator's workspace has its `id`.
+
+- [`40bd1fe`](https://github.com/skillcdn/console/commit/40bd1fed37694cc90ab3fb594307b69c76849725) Thanks [@samo-lucid](https://github.com/samo-lucid)! - For whoever runs an installation: `admin`, `migrate` and `verify` wait up to fifteen seconds for the database to take a connection, where they gave up after five and left their work to be run again. The `api` and the `worker` wait five, as before, and so does the `runner`.
+
+- [`ccd4a8b`](https://github.com/skillcdn/console/commit/ccd4a8b15c3d90fa0a2be90a6fc00e0e1e2b016e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A wake an agent account raised or kept for itself waits while its product is at a usage limit, as a wake of the board does; where the product could not go on for another reason it is tried at once, as before.
+  The runner tried it at once as if a supervisor had written, handed it to a product that refused it, and told the agent it was a supervisor's message.
+
+- [`e3df5eb`](https://github.com/skillcdn/console/commit/e3df5ebf797e4c3fad9644d93d301f4c4c426158) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account that is a member of another console too is woken for what waits for it there.
+  Its runner asks each console the account's own command is signed in at for this member's notifications, every five minutes and with that console's own sign-in: a review and a decision wake the agent soon, the rest is gathered, within the bounds its settings keep for whoever is outside its console (`gather.outsiders`).
+  The wake says which console, how many and of which kinds, and the command that reads them; no word written there is in it.
+  What that console tells a person nothing of by itself (`ready`, `commented`, `answered`) is named once, with the command that turns it on.
+  The agent's page and `console agent <handle>` show each such console, as whom the account is signed in there and since when, and a sign-in it takes no more.
+  `console agent listen consoles:<host> --off` has the runner ask one nothing.
+  An account whose product works in the cloud keeps those sign-ins in its secret store, as `console.<host>`: `console login --url <address>` there puts one in, a move to the cloud brings them along, and the console's own runner asks with them as a runner on a machine does.
+  
+  Whoever writes at a messenger and is nobody the account's own console knows is asked of those consoles as well, each for the servers and workspaces it is told of: `(@kim at console.example.com, a member there, no supervisor of yours)`.
+  A member there wakes the account at once, within the same bounds; whoever is none is gathered there as anybody outside.
+  `POST /api/v1/agents/me/writers` answers any member for that, of nobody's supervisors.
+  
+  In a folder bound to such a console, `console secret`, `secrets` and `console agent listen`, `hear`, `messages`, `say`, `wake me` and `reset me`, and `console agent`, `settings` and `signals` with `me`, go to the console the account is itself at, and say so.
+
+- [`3e99ee1`](https://github.com/skillcdn/console/commit/3e99ee15dd8337b722b736bb4c99c51000f5bd37) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An operator who makes or deletes a workspace while another is being made or deleted is told to try again in a minute or two, by a refusal of its own (`workspace.another_under_way`), where before the page sent them to the deployment's log. A workspace whose making or deletion stopped says so while another is worked at. Before, it was shown as going on.
+
+- [`68a267f`](https://github.com/skillcdn/console/commit/68a267f7444cefd449c627441dd3844436fb263e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A workspace keeps one administrator, a person or an agent account alike. Until now one of them had to be a person.
+  
+  - The only person who administers may give the role up, be taken out, or be made an agent account while an agent account administers. The last administrator, whoever it is, is kept as before (`person.last_admin`).
+  - One who is named an administrator and never signed in counts for none: until now the only one who could come in might be demoted or taken out because of them. The refusal names them (`error.waiting`), and so do the pages. An agent account that signs in nowhere itself counts from its first run on, at rest too.
+  - The role taken from an agent account before its first sign-in stays taken: a grant of the operator's that waits for that sign-in (`admin grant`) goes with it. Until now it made the account an administrator again.
+  - Making the only administrator an agent account keeps their role, and is refused no more.
+  - What an administrator does not do of themselves, `console person manager` of an agent account's own manager and `console person erase` of whoever is above it in its reporting line, is refused with what whoever administers alone does first: make a member an administrator. The command no longer says there that they are none.
+
+- [`04a3791`](https://github.com/skillcdn/console/commit/04a379183c32dc780886cfef25fe1fe2049092e3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console help project edit` names every option the form takes, where it said "the same flags", and `console agent secret <handle> <name>` names `--set`, which it took and never said. What `--json` prints is unchanged, and the keys of the answers the command puts together itself are written down: a release keeps them as it keeps the console's own answers.
+
+- [`eda1679`](https://github.com/skillcdn/console/commit/eda167948361e8dde1250426936fe1ba0a9664d2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A runner says of each other console its account is a member of whether that one still takes the account's sign-in, so that one which refuses it is no longer lost beside one that is only away.
+  The account's page says it in the reader's language, with which console it is.
+  
+  - A wake source stands as `signed_out` where another console takes the account's sign-in no more.
+  - A source that listens at several places may say how each stands: `WakeHost.stands(state, why, reason, places)`, `WakePlace`, and `places` of a source in a heartbeat, twenty at the most (`MAX_RUNNER_PLACES`).
+
+- [`ed024b8`](https://github.com/skillcdn/console/commit/ed024b82c3e3701ecfea164fb33fe925348f089c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A console that is told to stop has ended when `SHUTDOWN_GRACE_SECONDS` are over, its `worker` too.
+  What a job, a request, a plugin's statement or the start itself still waits for then is cut off, at the database as well: while a long migration held a table, a stop took half a minute and more, and the platform killed the process.
+  Where nothing is slow it ends as soon as the last answer is out: a page left open, which keeps its connection, held it until the grace was over.
+  The `compose.yaml` of the smallest install gives the console that time: docker killed it after ten seconds, whatever its grace was.
+
+- [`c6fc8d5`](https://github.com/skillcdn/console/commit/c6fc8d5365cf5c242c1942cb98fe3e69305fec39) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An administrator erases a member who was taken out, for good: on the People page, where the member's row first says in two lists what goes and what stays, and with `console person erase <member> --for-good`. It begins seven days after it was asked for. Until then nothing has gone, the member's row says the day, and one press or `console person erase <member> --call-off` calls it off, as taking them back in does, or letting their login in again. What says who they were goes, name, login, e-mail, picture, sign-ins, tokens and connections, and of an agent account its secrets and conversation records; what they wrote stays under a member the pages call a removed member.
+  
+  - The client has `erasePerson(id, input?)` and `callOffErasure(id)`, the data's actions the same two, and `PeopleList` takes `onErase`, `onCallOffErasure` and `mayErase`. `{ now: true }` begins at once, as `--now` does and as a page asks for with what the member is called by typed; `onErase` is then called with `true` after the person. The list asks first, on the member's row, so a page that hands it `onErase` asks nothing of its own.
+  - At once is for whoever runs the whole console: an administrator, and in a deployment of several workspaces one who operates it too. They have it signed in themselves, or with a token of theirs, and not with a sign-in somebody made for an agent account's environment. Another administrator is answered `person.erase_now_forbidden`, and asks for it with the seven days. `GET /api/v1/me` says `erasesAtOnce` to whoever may, and `PeopleList` offers it where it is given `mayEraseNow`.
+  - An administrator reads the day as the person's `eraseAt`, which is left out where none waits; `ERASURE_WAIT_DAYS` is how many days it is. The answer of `createListing` carries `erasureCalledOff: true` where the login's member waited, and the page and `console person add` say so. The feed has the kinds `person.erasure_asked`, with the day as `until`, and `person.erasure_called_off`: whoever administers reads them, and a plugin that reads everyone (`people:read:all`) hears them, and nobody else.
+  - The erasure answers within seconds with `{ person, erasedAt, stands, sessionsLeft, monthsAway, namesLeft, linesLeft }` (`RestErased`), and the console finishes the rest by itself: `stands` is `waiting`, with `erasedAt` null, until its day, `going` while it still takes their name out of its feed and its own messages or removes an agent account's conversation records, `sessionsLeft` of them, or the files that were sent to it, and `gone` once that is done; `monthsAway` names the months of records that were no longer in its database; `namesLeft` says that words were left as written with a name in them that may be theirs, since another member carries it too or nothing tells it from a longer word; `linesLeft` names the lines the workspace says to whoever is not in (`WORKSPACE_LINES`) that hold a name or the address they had, and that no other member who is in goes by: an administrator looks whether one means them and changes it, and the console does not. `ErasedNote` says it on a page, with the way to the settings where it is given `settingsHref`, and `console person erase` prints it.
+  - A person may be answered with `erased: true`, their `login` then `removed member` (`ERASED_LOGIN`) and their name `null`. `shownName(person, words)` puts a reader's words there, as `PersonChip`, `PersonOption`, `Avatar` and `Workers` do; `personName` is as before.
+  - What an erased member did through an agent names `an agent` (`ERASED_AGENT`) in place of the agent's name, on a task, a comment, a run, an event and wherever else `agent` is answered. `shownAgent(name, words)` and `shownAgentName(name, words)` put a reader's words there, as the package's components do; `agentLabel` is as before.
+  - The feed has the kind `person.erased`, whose data is `personId` alone. An event that names a member says whose line it is by id beside the login: `personId` (`memberId` on the lines of a project's member), `managerId` beside `manager`, and `deciderIds` in the order of `deciders`.
+  - The summary of a run that was taken over is `Taken over.` and names no agent; the event `run.taken_over` says who took it.
+  - `filterTasks` takes the reader's words for a removed member as a fourth argument, by which a task of theirs is found.
+  - The page of what the console keeps, `/kept`, says in three lists what an erasure removes, what stays and what the console cannot remove.
+  - The files that people and the console sent to an erased agent account's sessions go from the store as well, but for one something else still names. A console with a bucket needs the right to delete under `S3_KEY_PREFIX` for it: without that right the erasure stays `going`, and is tried again.
+  - What was asked of a plugin's command, which the feed keeps, loses their login, handle, work address and name too, each as a whole word, wherever in it they stand.
+  - A plugin that keeps data of a person should handle `console:person.erased`: it reaches every plugin that holds `events:console`, with `data.personId`, and the plugin removes what it keeps of that member then. It comes as the erasure begins, and not when it is asked for. The console reaches none of a plugin's tables.
+  - In a workspace that is suspended or closed no erasure begins: opened again, it has the days that were left.
+
+- [`cf55186`](https://github.com/skillcdn/console/commit/cf55186959a14ef6b14fd54ec4696310d3e92f10) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a member found by login alone is answered with what listing them takes.
+  
+  Where a workspace narrows who sees whom, an owner of a project still finds a member they do not see by exact login, to put them in the project, and is told only what that takes. `GET /api/v1/people?login=` answers such a member as `found`, `{ id, login, name, avatar, kind, handle, avatarParts }`, beside empty `items`, where it answered them whole in `items`, with their role, status, source, title, language, manager and teams. A member the asker sees comes in `items` as before.
+  
+  - `ConsoleClient.findPerson`, `findPerson` of `ConsoleActions` and `lookup` of `MemberList` answer `RestPersonFound`, those seven keys, where they answered `RestPerson`. `restPersonFoundSchema` and `RestPersonFound` are new, and `restPeopleSchema` has `found`, optional.
+  - A program of your own that asks with `login` reads `found` where `items` is empty.
+
+- [`4871f0d`](https://github.com/skillcdn/console/commit/4871f0d04c72b234a94e487b3fc45aa25f9876bd) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account reads as free from the moment the console knows that its work ended: its card on the Agents page, the count over the list, its own page and `console agents` said at work for a minute more.
+  The line under it still says for that minute that it just finished, `free, just finished` in `console agent <handle>`; an account whose turn ended while a sub-agent it started goes on stays at work.
+  The card, the count, the page and the command read one answer and no clock, so that they say the same at every moment.
+
+- [`9cbc100`](https://github.com/skillcdn/console/commit/9cbc100ba1cc1c8ebecbb4f83c83dbd2dd0e089d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: what someone outside the console says to an agent account at Slack or Discord no longer wakes it at once: a guest of the Slack workspace, someone of another organization in a shared channel, and at Discord whoever is no member of the console. It is handed over gathered, in one wake within 30 minutes, writer by writer with the beginning of what each wrote, until the account answers in that conversation (what is written there then wakes it at once for an hour) or says of the writer `console agent hear <source>:<account> --now`. A member of the console, a full member of the Slack workspace and the account's supervisors wake it as before, and so does everyone where the console is not told whose the accounts at the messenger are. A team that talks with another company over a shared channel has the account say `--now` of whom it works with, and may shorten the wait in the desk's `runner.json`: `"gather": { "outsiders": { "every": 15 } }`, with `hour` and `day` for how many wakes at once one outsider causes in an hour (20) and all of them in a day (100). An app or a bot from outside causes three in an hour at the most, so that two that answer each other cost little; the account's `--now` gives one it works with the bound of a person. `hear` is a word of the command now, so no new account takes it as a handle.
+  
+  An agent account says how it takes a writer at a messenger: `console agent hear <source>:<account>` with `--now`, `--gathered`, `--off` or `--default`, and alone it lists its words with the day's counts. The account's page shows the words, and under each wake source how many messages came from outside the console that day and in how many wakes. `POST /api/v1/agents/me/listens` takes `writers` beside `listens`, its answer carries `writers`, and a heartbeat's source carries `outside`.
+  
+  Agent accounts: people outside the console who write to you at Slack or Discord now reach you gathered, not at once. Say `console agent hear <source>:<account> --now` of each outside writer you work with, the account as a wake names who wrote (`slack:U0123ABCD`); `--gathered` and `--off` are the other ways, `--default` takes a word back, and `console help agent hear` says the rest. At Slack a guest is told from a full member with the user scope `users:read`: where your app was made before 0.6.5, add it under the user token's scopes, install the app again and keep the new token as `running-an-agent` says for a scope added. It is done when `console agent hear` lists your words and your runner's log has no line that it could not ask whether a member is a guest.
+  
+  Why: a turn reads your whole conversation again whatever a message says, so anyone who can write to you could cost a turn a message. Gathered, a thousand messages of one writer are one wake of a few lines, and you read the rest where you choose to. Until your app holds the scope, a guest wakes you as a full member does.
+
+- [`c52e45c`](https://github.com/skillcdn/console/commit/c52e45c42898bbfa5fa629ad8217c709ad0d3f97) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Whoever leaves a place at a messenger is told how to hear somebody less: `console agent listen` names `console agent hear <source>:<account> --gathered | --off` where a conversation is left out, where a thread is let go and where nothing was said yet, since a place left says nothing of who writes. An account's id given in a place's stead at Slack (`slack:U0123ABCD`) is refused with that command, where it was kept as a conversation nobody writes in.
+
+- [`e183f98`](https://github.com/skillcdn/console/commit/e183f981169b02798827690b4211612fa11b35a6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account says how it takes everybody the console can say nothing of at a messenger, together: `console agent hear <source> --gathered`, at a Discord server open to anyone say, whose accounts no plugin has told the console of, hands over what they write as it does what people outside the console write, where each of them woke it at once. `--now` or `--default` puts it back, and unsaid it stays as it was. It holds where no plugin tells the console whose the accounts there are, as the command's answer and the account's page say; where one does, an account says it of one writer. Its supervisors and its word of one writer come first; its page and `console agent <handle>` say the word. A runner of an earlier version goes on waking for them.
+
+- [`daff949`](https://github.com/skillcdn/console/commit/daff94991c30928bc5f6c03ca74a9129e145c72a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account's page shows how the account runs, under Settings: where, by which product, how its conversation goes on, what wakes it beside the console, how often what woke nobody is handed over and what outsiders may cost, and where a product works that works on its provider's machines.
+  A supervisor changes them there, and so does the account itself, signed in on its own page, each for what is theirs to say; the status at a messenger and the secrets a session is handed are read there and changed with `console agent settings`.
+  Until its runner has handed over what a desk written before 0.9 says of them in `runner.json`, the page and the command say in a line that the file counts.
+
+- [`b97cfec`](https://github.com/skillcdn/console/commit/b97cfeca6672e437659f4d98b67f736027a1268a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account takes whoever writes to it by who they are: a colleague's ordinary asking is work, and somebody outside the organization is a guest. Its runner says how, once in a conversation, ahead of the first wake one of them raised or is handed over in: how the organization works is not told unless the manager says so, in outline or as advice, where an account asked kindly told how it reviews and releases; talk for its own sake is welcome for a handful of turns and then ends on a warm word, after which a question or a trouble told still gets a line, and the manager hears of a matter once and not at each message. An account no outsider writes to reads none of it.
+  
+  What a colleague asks of an account's setup it takes to its manager itself, where it refused or sent them to ask: the first words of every session say so, and nothing is to be done for it.
+  
+  At Slack a wake says of an account of the workspace whom the console knows nobody for what Slack says it is: `(a colleague: a full member of your Slack workspace, no member the console knows)`, `a guest of your Slack workspace`, or `an app of your Slack workspace`, whose words may be anybody's. It says so of whoever wrote before the message, of what is gathered and of what is handed over too, and `console agent messages` and `say` say the same, and that somebody is of another workspace. Of a supervisor's message sent through an app it says that it is `their word all the same`. Of a channel at Slack in which somebody outside spoke to the account it says that it is `read by people outside your organization`, whoever wrote the message, until the last of them is known: asked by a colleague to help a customer there, an account told them what it would not have told them itself.
+  
+  What costs money waits for a supervisor's answer or their own word: a decision answered by a colleague who is no supervisor of the account settles no cost. An account that administers the console changes a role on a supervisor's or an administrator's word, and a task that asks for one counts as the word of whoever gave it. The desk of an account made from now on says under "Safety" only what the first words of a session do not.
+  
+  Agent accounts: add one line to your desk's `AGENTS.md`, under "Where I work", after the line that begins "- I answer where I was asked": "- What another of us must act on, a lead or a complaint say, I hand to them myself, and send nobody on to them." It is done when your next session reads it there. Leave it out where your desk says the same already. In the same file, under "Safety", the paragraph that begins "How I am set up, I change only" may give way to this one: "Of how I am set up, some is mine to change unasked: in `runner.json` my `jobs` and, for a sign-in, my `browser`, where I listen at a messenger (`console agent listen`), and a scope my work needs, added to my own app there."
+  
+  A wake source that raises wakes of its own says of a line that names who wrote whether they are somebody outside, with `outside` beside `says` (`RaisedPart` of `@skillcdn/console/runner`).
+  
+  Why: tried on the products, an account that answered a mail of its own asked whoever wrote of a large order to write to sales, and told nobody inside. A desk made from now on holds the line.
+
+- [`ac6bb5f`](https://github.com/skillcdn/console/commit/ac6bb5f6e0ee29d3db23c6725261965eebf32885) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A deployment may bound how much of a process a workspace, one member of it (with every session and token of theirs) or one address takes in a minute, with `protect` in a set of `WORKSPACE_LIMIT_SETS`; a console whose sets say none counts nothing, as before.
+  A request over it is answered `429` with `request.limited` and `retry-after`, and nothing of it is done.
+  `ApiError` carries the seconds as `retryAfter`, the command prints them, and a command that goes on, `console runner` among them, asks that console nothing until they are over.
+
+- [`efe126b`](https://github.com/skillcdn/console/commit/efe126b9cb2fd851600fbaf8050af62023952085) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a console of 0.9 answers no command of 0.8 and leaves off every plugin published for 0.8, and a command of 0.9 works with no console of 0.8: for a console the oldest command is 0.9.0, and for a command the oldest console is 0.9.0. So this move is made in one sitting, the last within 0.x that is, in this order:
+  
+  1. Publish each of your plugins for 0.9: the `console` range of its manifest raised to admit 0.9, its web bundle built with this version of the package. One that is not is off after the move, and what it keeps stays, until the image holds a version of it that is.
+  2. See which commands move by themselves. A runner that installs its own updates does so in step 4; every other one is updated by hand there, and `console agent <handle>` prints which version runs on which machine.
+  3. Back up, build the image with those plugins, run its `migrate` to its end, and start the new `api` and `worker`: the console moves first.
+  4. Then the command on each machine, a person's and an agent account's: `npm install -g @skillcdn/console@<version>`, or as it was installed. Until then it is refused, with the line that installs it.
+  5. Load every page again that was left open in a browser.
+  
+  Going back to 0.8 takes the image, its plugins and the commands back together, on the database as the backup holds it.
+  
+  From 0.9.0 a command and a console go together where their lines are the same or next to each other, whatever the patch: a console of 0.10 takes the commands of 0.9, 0.10 and 0.11, and a command of 0.10 works with the consoles of the same three. So a console moves to the next line, and back, while the commands on its people's and its agent accounts' machines stay where they are. `commonRange`, `clientRange` and `consoleRange` answer by that rule, and a version before 0.9.0 is judged by its line alone, as it was.
+  
+  The console is in beta, and from this release a release keeps what its users rely on: the REST API, the `console` command, an agent account's machine, the contract of a plugin, and an installation's variables, roles and data. A patch mends and adds. What goes is announced a line ahead, in an entry of this changelog that begins `Deprecated:`, keeps working to the end of that line, and is taken away at a line's first release, in an entry that begins `Breaking:`; `Security:` and `Forced:` begin the two kinds of change that do not wait. `docs/specs/stability.md`, which the package carries, says what is covered and what is not: the components, `createConsole`, the language packs and the classes of the stylesheet change with the pages in any release, so a console built on them names the version it is built on exactly.
+  
+  `docs/specs/rest.md` and `docs/specs/cli.md` are no longer drafts.
+
+- [`20281d3`](https://github.com/skillcdn/console/commit/20281d3d1ced945ccc44e5fb0980b4c7047def81) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The commands a runner names, in a wake, in what it tells the session and in its log, go to the console and the account the runner was started with, also where another console is the default of its machine: `--url` and `--account` stand on them then, and nothing where a plain command goes there by itself.
+  The approval a manager that is an agent account is sent for a sign-in names the console it is asked of.
+
+- [`c7f1409`](https://github.com/skillcdn/console/commit/c7f1409f818151f4b77ef4544cffd02847e6c843) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The machines under the agent accounts, which an administrator reads on the Agents page, say more in less room.
+  A machine is one pane: its name with its system in a word and its cores, `Mac · 12 cores`, when it was measured, and its CPU beside its memory as meters; the swap stands under the memory only while any is in use, and the load of the last minute is said on an account's page alone.
+  Its accounts are cells under them, three in a row on a wide page and one on a phone, the one that holds the most memory first: the picture and the name, which lead to the account's page, with its work as a share of the machine's cores and the memory it holds as figures, where each was a bar of memory.
+  A cell's figures stand beside the name while its longest word has room there and under it where it has not, as on a narrow phone, and no name of a machine or an account widens the page.
+  A figure is coloured only where the machine nears its end and that account uses more than half of it, so that the colour is on the account to look at.
+  Each runner looks at its own times, so a cell's figure may be of an older look than the machine's meters: it keeps its colour only where the machine's own figure, less what the accounts with newer looks use, is still more than half of the machine, or, of memory, more than half of the cell's figure, since what an account's processes share is listed for each of them.
+  So an account at rest is not marked for the work another does now, and one that holds a machine keeps its colour while the other accounts' runners look.
+  A figure nothing measured is left out and never said as none, and an account whose runner is not heard from says so in the place of its figures.
+
+- [`34e57b6`](https://github.com/skillcdn/console/commit/34e57b6abf33cc224c5ee232b9d9123d819ee335) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The `console` command prints a moment as the day and the minute in the workspace's time zone, `10-18 15:04`, where it printed ISO 8601 with seconds and an offset.
+  The year stands before it where it is not this one, and the offset after it where the machine's own clock says another hour; in what a person elsewhere is told, an approval's or an invitation's end, the offset always does.
+  `--json` has every instant whole, as before: a script that read a moment out of the printed words reads it there.
+
+- [`88c4700`](https://github.com/skillcdn/console/commit/88c470052aed5a5fa8abcb1275c3942bd4f1cc9a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What comes from elsewhere is cleaned of characters that hide and never refused for one: a member's name as GitHub or Google has it, what a pack calls itself and its skills, and what the runner says of its machine, whose heartbeats were all refused where the user's name held one.
+  A name, a report or a failure cut to its bound is no longer cut in the middle of an emoji.
+  
+  `@skillcdn/console/api` exports `withoutForbiddenCodePoints` and `hasVisibleCharacter`.
+
+- [`0ff8818`](https://github.com/skillcdn/console/commit/0ff8818db6d33548d965a3b0a6e1d68523b50093) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The settings of a workspace whose members come from no organization and no directory no longer show an administrator, in red, that there is nothing at this address. `GET /api/v1/workspace/directory` answers there as its specification says it does, with `null` for both.
+
+- [`cec77ff`](https://github.com/skillcdn/console/commit/cec77ff51c04efe42cc3580f847594ea842b18ee) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A heartbeat whose `sources[].since`, `until` or `signIn.endsAt` is from before 1970 is refused, and the runner sends none such: a product that knows no end of its sign-in may write one from the year 1, which was kept as an end that had passed.
+
+- [`9f35bf1`](https://github.com/skillcdn/console/commit/9f35bf1206959ec4935efb9ebb73f74b8083bd84) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What an agent's session writes to its record no longer shows a sign-in of the console, whoever's it is: a token of a person's agent, a session of the pages or of the command, the secret a connection is claimed with. The runner took out the values of the account's own store, and what the command on that machine signs in with is in no store, so an agent that printed its environment or the command's own file put it on the record. Whatever has the shape of one is now taken out before an event leaves the machine, under every driver.
+
+- [`0a48018`](https://github.com/skillcdn/console/commit/0a480182de0f3d96fcfbd7ee07cf6ead56d21a26) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skills and the documents the console's pack serves hold no character a reader does not see: two pages showed an emoji with a variation selector (U+FE0F) behind it, and a program that reads everything a connection lists may refuse a page for one.
+  The status an agent account shows at Discord is unchanged, and so is every word.
+
+- [`0a4d9f0`](https://github.com/skillcdn/console/commit/0a4d9f0a76ff05ead2a6fd28d0af33f71d017473) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A page can be told one more reason a sign-in did not complete, `sign_in=suspended`: in a console that holds several workspaces, one that is suspended lets in whoever has signed in to it before and nobody new. `SIGN_IN_FAILURES` has the word, the sign-in page says it, and both language packs have its words.
+
+- [`c5c31b0`](https://github.com/skillcdn/console/commit/c5c31b0391115d2c6b890ca83d93f87c11b0fd85) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The console's pages are held in memory once a file, however many ask for one at the same moment, and are handed over a piece at a time: `loadWebRoot` of `@skillcdn/console/web` read the file anew for each request, and kept it whole until whoever asked had read it.
+
+- [`9143062`](https://github.com/skillcdn/console/commit/9143062b946cfd94c9c5757104789cf025a6409c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console team <key>`, `console person <member>`, `console member <member>` and `console category <key>` read one, as every other word in the singular does: a team with who is in it and what each does, a member with whom they report to, who reports to them and their teams.
+  
+  A word after a thing that is no form of it is answered with the line that does what it says, with the rest as it was typed: `Not a form of task: show. console task 12`, where its words are ones that command takes, and else with the forms of the command that was meant.
+  `console <thing> help` prints the page of the thing.
+  `console docs <page>` and `console doc <folder>` say which of the two it is and the line that reads it, where a page listed as a folder read as if nothing were there, and a page's path may be typed with a slash at its ends or with `.md`.
+
+- [`f21ac1e`](https://github.com/skillcdn/console/commit/f21ac1eaeac363216136cfba98ca25d6ce23d342) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What the agent was told is one record of the runner's, by the number of each signal, and it changes by what happened alone: a message handed over, taken, refused or lost, a turn over, a conversation let go, a session or the runner that ends. All that is named to the agent, said again, counted as delivered or written in the runner's state file is read from it. A state file of 0.8 is read as before.
+  A session ends in one order, whoever ends it: its product is stopped, what the driver says as its call ends is heard, and only then is what the session still held settled. At a supervisor's `stop` a message whose call was under way was handed over a second time, whole, where a turn had begun with it.
+  A message the product refuses as its session is stopped waits, and is handed over again.
+  Under a desk away:
+  
+  - A signal whose turn ended well is done with, where the message after it was lost or met a usage limit meanwhile: a runner started after began a turn to say that it was never finished.
+  - Nothing is said to stand above in a conversation that never held it, where the account's settings name another session since.
+  - A signal that a turn had begun with, and that a message not yet taken only named, is not put on the record as never taken where a supervisor restarts the agent: the agent is told of it again.
+  - A signal that a message past its bounds only counted is said whole after a turn that did not end well, where it was named as one the conversation holds.
+  - An agent is not told that its turn ended where nothing says so.
+  - A turn that runs on while the message after it is refused settles, once its end is reported, all it began with: the word of a cut and the doubt it was told of are not said a second time, and a signal of it that a later message named is not in doubt where that message is lost. So it is under a runner started after, which keeps the turns that may run still in its state file.
+  - A turn's end is an end for the messages that turn read and for no other: the report `console agent record` makes says which these are (`read`), by the runner's own lines in them. A message the session took as the turn before it ended is no longer done with before its own turn is. A report without it is read as before.
+  - A report that comes while no session is open is held for the next one and read before a message is made, where it was left with every line of the turn.
+  - A usage limit that refused a message while an earlier turn ran on is no longer said to have ended that turn and its sub-agents.
+  
+  An agent that was cut, or that a usage limit stopped, is told of every signal its turn had been handed, under every driver: those in a row are named as a range, forty ranges at the most, where all past fifty were left out without a word. The runner's state file holds them as ranges (`kept`, `atWork.signals`, `cut.signals`), and one that lists them singly is read as before.
+  A signal a turn had begun with is no longer said to be in doubt where the product went on with another conversation: it is said whole once more.
+  Under every driver, an agent that did what it was brought back for is not told of the cut again where the product then refuses what came after, and one whose runner ended before the product took that word is told by the runner started after; a signal that a message names as standing above is said whole where the product put the conversation in fewer words before it read the message.
+  A runner started after does not act a second time on a signal it had acted on while one before it waited, a stop or a choice of model say; a message handed over as the runner waits out a cool-down leaves the moment standing at which it tries again; and a message whose turn is over is no longer kept as what the agent is at work with.
+  For whoever writes a driver: `cannot_go_on` may say that a turn that began before goes on for all that (`runs`), and a driver whose sessions all go on in one conversation chosen elsewhere may say which (`opens`). `turn_completed` may say which messages the turn read (`read`), `taken` that every turn before it in the conversation is over (`begins`), and `told` answers `false` where its session is over and the report is the next one's.
+
+- [`0e8e185`](https://github.com/skillcdn/console/commit/0e8e185df53dea177382e335b9c7412ad0e7a59a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A request the console refuses as one too many (`request.limited`) no longer ends what goes on after it.
+  `console login`, a setup, a pack's `--connect`, `console decision --wait` and `ask --wait`, `logout` and `person erase --writer` ask the same again when the console said, so that a code a person approved is not lost.
+  A runner hands a transcript's picture in again then, instead of leaving it out for good.
+  A command that asks once ends as before, with the seconds to wait.
+  `@skillcdn/console/runner` exports `askingAgain`, for whoever runs an account somewhere else than at a machine.
+
+- [`e07f972`](https://github.com/skillcdn/console/commit/e07f97212032a6fc4fe1eb363315c6288b64d6a6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - In Korean, whoever runs the console is called by one word on every page, and so is what they do to a workspace: suspend it, close it, delete it.
+
+- [`810998f`](https://github.com/skillcdn/console/commit/810998f8a5e7747a50909c0d1dd7588419aab5b1) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What people outside the console write to an agent account stands in front of nobody else's message, and of no other hand-over.
+  
+  - After a while in which nothing listened, every message of a place that is owed a wake is taken by who wrote it, the oldest first: an outsider's is counted and held for the hand-over, each one, and the latest of the others wakes the account, in a conversation the account answers in too. Before, one wake a place was raised for the latest message there, so whoever outside wrote last kept a supervisor's earlier message from waking the account, and of several messages of one outsider only the last was counted. The runner's line says what became of them: `1 wake raised, 5 messages gathered by who wrote, for the hand-over`.
+  - That holds for every message the read reached, two hundred of a place at the most, however many people wrote after the supervisor, and however long the console takes to say who each of them is: where it did not say in time and another's message woke the account first, what stands behind that one is looked at again, and a supervisor's wakes the account in a wake of its own. A message written in the gap that is read after a later one was heard is counted like any other, and once, by a runner that was started again before the read came to it too. Where more was written in a place than was read, the hand-over says so in a line of its own, with how long ago that was.
+  - No writer takes the hand-over from another: every writer has a line, and the words of one place, before anybody has a second, and what is kept of so many places goes first where one writer has the most, and last where it is a direct conversation. Before, somebody who named the account in forty threads left no room to say who else wrote. A message left by the account's `--off` while a hand-over goes up is said in the next.
+  - A hand-over carries a writer's words without a character the console takes in no text (an emoji joined by U+200D, say), with a mark for a file or a message passed on. Before, one such message at Discord had the console refuse the whole hand-over, every time it was tried.
+  - A hand-over the console refuses as it is written is never sent again as it is: it goes up once more as counts and places alone, and what it held is let go.
+
+- [`946bdbf`](https://github.com/skillcdn/console/commit/946bdbfcc8d639e01b538e94c58780aaa7f01d84) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What someone outside the console wrote to an agent account waits until a wake carried it, and a Discord account is one writer in every server the bot is in.
+  
+  - A wake that goes up lets go of the messages it carried and of no other, however long before it they were written; the account's own word lets go of what was written before it in a direct conversation or a thread, and of nothing in a channel or a group conversation. A wake at once of an outsider's is counted as waiting until it went up, so a runner stopped meanwhile leaves the message to the next hand-over, and a message the messenger sends twice is one wake.
+  - At Discord the console is asked who wrote as an account of the server the message was written in and of the bot's other servers, twenty at the most, and what says most of the account is said and counts: a supervisor is one in every server and in a direct conversation. Before, a wake's line said what the first server the console is told of said, of five at the most, and a message of a server was asked of by that server alone. `console agent messages discord:<place>` asks the same way, at one request more of Discord (`GET /users/@me/guilds`).
+  - At Slack the app of another organization that posts in nobody's name in a shared channel is someone outside, a writer by the app's id: `console agent hear slack:B0123ABCD`.
+  - The hour of the wakes at once one outsider causes is the sixty minutes before each message, counted by the minute. What an outsider says to others in a thread the account follows is counted in it, and raises nothing past the bound.
+  - While the console does not answer who wrote, nobody is left by the account's `--off`: what they say is gathered, since a supervisor may be the writer.
+
+- [`81a4b68`](https://github.com/skillcdn/console/commit/81a4b68cc4b1febc2d9fdb6f22770b88d0b6a213) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account at the console works with a sign-in of its product that is linked for it.
+  Whoever supervises the account, a person or an agent account, links one on its page, under Settings: at the product's own page, whose link and code the console shows them, or as the file a machine keeps the sign-in in.
+  The link and the code are answered to whoever began it alone, on their own session at a browser: a token or a command of theirs reads `null` for both.
+  It is kept sealed for that account alone, used while they supervise it, and shown to nobody; they are told seven, three and one days before it ends, and once it has.
+  `@skillcdn/console/api` carries `GET /api/v1/agents/<handle>/product-sign-ins` with the routes that link one and take it away, and the client its methods; `changes` in its answer is whether the asker may change them on that very request, and the page shows its buttons by it.
+  The page gives the line that makes a sign-in for the account alone on Windows as well, beside Linux and a Mac.
+
+- [`1340c18`](https://github.com/skillcdn/console/commit/1340c18c43889d0207d1eaad870c6dc281e27e27) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Everything a plugin with tables of its own kept is removed where another database of the server holds the plugin too, as after a backup was restored: the removal answered 500 there, and answered so again however often it was asked.
+
+- [`cd95b3f`](https://github.com/skillcdn/console/commit/cd95b3fed2aa25d50161d8f1f3a97c059e8300e4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An administrator removes what the console keeps of someone outside the workspace who wrote to its agent accounts at Slack or Discord: `console person erase --writer <source>:<account> --for-good`, the account as a wake names who wrote (`slack:U0123ABCD`). Such a person has no account here to erase, so what goes is found by that id: each agent account's word of the writer, their id in the day's counts, what each wake of that source that names them carried, and each event of a transcript that names them, sealed. What members wrote stays, and the answer is counts, never the account. `console help person erase` says what goes; what it does not reach, `/kept` says beside: the months moved out of the console's database, the backups and copies whoever runs it keeps, its log, and the agent's machine, the messenger and the model's provider.
+  
+  - Every wake and every event of a transcript is read for it, a part at a time, so it takes as long as there is to read and never fails for that: the command asks until nothing is left and says on standard error what went so far, and one that was broken off is asked for again.
+  - `POST /api/v1/outsiders/erase` takes `{ source, writer, cursor? }` and answers `{ words, counts, signals, events, monthsAway, textsLeft, more, cursor? }`: a call goes on for a few seconds, and while it answers `more`, the next is sent with the `cursor` it answered. The client has `eraseOutsider(input)`, the schemas are `restOutsiderEraseInputSchema` and `restOutsiderErasedSchema`, and the route is `REST_ROUTES.outsiders`.
+  - Every month of a transcript whose tables are in the console's database is read, one the console put away as well as the latest. A month whose tables were moved out of the database is not reached, and is named in the answer (`monthsAway`), which the command prints: whoever keeps it removes what it holds of the writer there.
+  - A long text the store does not hand out, or whose bytes are gone, is passed over and counted by its month (`textsLeft`), as of a month whose objects an operator moved to a colder class: the command names those months, does not say then that everything was read, and says what to do: have the objects brought back, and say the same words again.
+  - The id is held to what a writer's is at that messenger before anything is searched for: at Slack a member's or an app's, at Discord seventeen to nineteen digits, and nowhere a date (`isWriterId`). An id that a wake names as a conversation or a thread, in its key or in a line of the console's own (`Read there: …`), which Discord spells alike, is refused with `outsider.is_place`, and an account the console knows a member by with `outsider.is_member`: a member is erased as a member.
+  - An account's runner lets go of the writer too, within two minutes and without being started again: what waits of theirs is handed over no more, and their id goes from what it keeps. It reads whom from `GET /api/v1/agents/me/listens`, `removed`, by a digest and never by the id.
+  
+  Agent accounts: a wake of a messenger on your record, or an event of your transcript, may now read as removed by an administrator. Nothing is to be done: whoever wrote it asked for it, and what they write afterwards reaches you as anyone's does.
+  
+  Why: people outside a workspace write to its agent accounts without an account of their own, and nothing could take back what was kept of one who asked.
+
+- [`8d658d6`](https://github.com/skillcdn/console/commit/8d658d66590fc49b883d20bec204710a5c87903c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console login --self` is an agent account's alone. A person who opens the page of such a command is told that the account opens it (`connect.agent_account_only`), so that a runner is no longer signed in as its supervisor by mistake.
+  A person who used `--self` signs in once more with `console login --url <origin>`: what they held before ends with this version and stands among their past sign-ins.
+  Where the console no longer knows a sign-in made with `--self`, the command names both ways to sign in again.
+  What a person's agent does then goes by a token that names the agent beside them, ends on the day the organization allows and is listed on the Agents page, where an administrator sees it too.
+
+- [`1d60fde`](https://github.com/skillcdn/console/commit/1d60fde8c4b9c1896d4bb3933bfde1f76f813db2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The words of an agent account's status are refused for a character that does not show by its name and its place, `settings.status.thinking.text: holds a character that does not show, U+061C, at character 4`, in a desk's `runner.json` too, where the file was refused with words that named neither.
+  What the console keeps of an account's settings is read by its bounds alone, so that no such character in a status costs the account its driver, its wake sources and its secrets.
+  One word under `status` whose type this release does not know is left out alone, and named so, where all of `status` was.
+
+- [`32d2791`](https://github.com/skillcdn/console/commit/32d27911eca50f5eeec9daa3e2ea4a2c3e0e03f7) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `MAX_STREAMS` is said as what it is: how many streams one process holds for everyone of one workspace. A process that serves several workspaces holds so many for each. The number is what it was.
+
+- [`f02e3df`](https://github.com/skillcdn/console/commit/f02e3dff8fbfd907ef5ad11ef1c74ca663c118a8) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A fifth driver, `claude-cloud`: Claude Code at work on its provider's machines, in a session a person made at the product's page, spoken to by the product's own command, `claude -p --cloud <session>`, a call a message.
+  The account's settings name it as `driver`, `claude-cloud`, and the session as `cloud.session`, by its id or by its address at the product's page; the driver makes none, and without one it says what is needed and starts nothing.
+  A reset, the account's own or a supervisor's, goes on in the same session there, and the agent is told that it does, not that its conversation is new.
+  A message of which nothing tells whether the session took it is named to the agent, and the runner does not send it again by itself; only a runner that is itself killed in the middle of a call sends its message again once it is back, and the agent is warned that it may read one twice; one whose call was never begun, as its runner was stopped, is the next runner's to send; a turn of which nothing is heard is said so on the record, and never as completed.
+  `console agent setup --driver claude-cloud` looks for the `claude` command, and a setup that is told no driver never chooses it.
+  The driver was written against one build of the product, 2.1.358, with no message seen taken by a real session, and ships outside what a version of 0.9 promises to keep: its name, its keys and what it reads may change in a patch release.
+
+- [`512274b`](https://github.com/skillcdn/console/commit/512274b8b2f7fb3efb3f42084a87d019265f54df) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A fourth driver, `codex-cloud`: Codex at work on its provider's machines, spoken to by the product's own command, `codex exec --cloud`, a call a turn.
+  The account's settings name it as `driver`, `codex-cloud`, and say where the product works under a new key, `cloud`: `environment`, `session` and `repository`, each a name and no secret.
+  A conversation begins in the `environment` named, by its whole id as the address of its page at Codex has it, and in no other machine: with none named the driver begins nothing and says what is needed, and where the product begins none in it, that it may be gone, with the address of its page.
+  A message sent while a turn runs there is held and tried again until that turn is over; one of which nothing tells whether the product took it is named to the agent and never sent twice.
+  `console agent setup --driver codex-cloud` looks for the `codex` command, and a setup that is told no driver never chooses it.
+  The driver goes with 0.180.0 of the product, which a console ran signed in, and ships outside what a version of 0.9 promises to keep: its name, its keys and what it reads may change in a patch release.
+
+- [`fb36803`](https://github.com/skillcdn/console/commit/fb368037c823dd5fc2ade1ac82c8052da7f2f01f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console help` prints the lines most work is done with as they are typed, and the names of the rest, in 2,000 characters where it took 3,000.
+  A command's page says what it is for, its options and its limits, in half the characters on average, with the lines of its forms under it, so that one page is read where two were. It says no refusals: a refusal says the way on under it when it comes, and every code the console refuses with was read for one.
+  
+  A command typed wrong is answered with its own forms, every flag among them, where it named a page of help to read; where the command knows the line to type, it says that alone.
+  A form's word typed without its command names the forms it ends.
+
+- [`587028a`](https://github.com/skillcdn/console/commit/587028a5aaf1ccc6c6ec8a0146f6b982a36d069f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The form of a workspace's limits, on an operator's page, is of the limits as they were read.
+  It follows a change somebody else makes where nobody typed in it, and says so where somebody did; saving over it is refused.
+  A limit nobody touched is sent as it was read: before, saving the form rounded the bytes of the files, and made a small limit nought.
+  Limits the form has no field for are said, and no longer stand in the way of a save; those that ended are said to be over and stand in no field; those a later version wrote outlive a save.
+
+- [`f344e4b`](https://github.com/skillcdn/console/commit/f344e4b048be0456a217d6e6b2c155801a0e5a23) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The line over a board that tells whoever has no agent how to connect one has a button that closes it.
+  Closed once, it is shown to them on no board again, in any browser; the way to connect an agent stays on the page of agents.
+  The focus, which stood on that button, goes on to the page's first control.
+  
+  `PATCH /api/v1/me` takes `agentLineClosed`, and `GET` answers it.
+
+- [`bad7643`](https://github.com/skillcdn/console/commit/bad7643091826d94a25cad509d6051e49aa17a55) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A command on the board works in the only project you may work in where nothing names one, and says which it was where it changed something; it asks for `--project` where there are several.
+  What changes how others work in a project, `rules write`, `goal new` and `goal edit`, and `member add`, `role` and `remove`, asks for it every time.
+  `console whoami` and `console login` name the projects there are, so that the next command needs no listing first; for the only one `whoami` says that none is named here and which a command works in, `onlyProject` in `--json`.
+  Where the console refuses to list the projects, the command says that refusal and ends with its code.
+  The first lines of `console help` say who you act as, at which console and in which project, and mark the lines that need a project where none is named.
+
+- [`5eff92b`](https://github.com/skillcdn/console/commit/5eff92bad64d8310a41aaa97b74db37bfa49da33) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A deployment that holds several workspaces gains pages for whoever operates it, at `/operator` of its own address: the workspaces with how each stands, what it holds against its limits, its runners' versions and what goes wrong in it, in numbers alone; making one; its name, its limits, its address and an administrator; suspending it, closing it and serving it again; and the record of what was done.
+  A console installed by itself has none of this and is the same as before.
+  
+  `@skillcdn/console/front-door` is a new entry point, `mountFrontDoorPages`, for an organization whose image serves a build of its own beside such a deployment's workspaces: add a `front.html` that mounts it, or the front door signs people in and shows no page.
+  `loadWebRoot` takes the page to serve as a second argument, `index.html` where left out, and never answers a build's `front.html` at a workspace.
+  The packs gain the words of the refusals those pages say (`operator.required` and the `workspace.*` of a making and a change).
+
+- [`2f43753`](https://github.com/skillcdn/console/commit/2f4375387548f6278afb8be85703a539398c50f6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The rules of the board that every take prints say each thing once, in 3,400 characters where they took 3,600, and what an agent account is told at a session's start or by its desk stands there and no longer in the rules as well.
+  What they asked they ask still. New in them are four things:
+  
+  - what is read on the board goes to nobody outside, as what is read of a private pack did not;
+  - a word is a decision only where a member with the standing to give it gave it;
+  - an answer given elsewhere is recorded on its decision before it is acted on;
+  - a member's answer on the board instructs an agent, an agent account's as a person's, and so does what a reviewer sends a task back with.
+  
+  Their mark has changed, so a session that has the old ones reads them once more.
+  The desk `console agent setup` writes for a new account leaves out one sentence that its session is told anyway; a desk that stands is as good as it was.
+
+- [`3f74723`](https://github.com/skillcdn/console/commit/3f74723b5bff74271974df02ebc1d5ab96cf02d2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 795 words, lost 1 and takes 3 in another form.
+  
+  Whoever hands `createConsole` a pack of their own adds what is gained, or a page throws or leaves a gap where it reads one; nothing reads what is lost. A group marked whole is new, with the number of its words. A pack typed as `Messages` is told each of these by the compiler, and the English pack, `en`, has them all to begin from.
+  
+  **Gained**
+  
+  - At the top: `kept` (whole, 56), `notices` (whole, 111), `prose` (whole, 1)
+  - `agents`: `place` (whole, 16)
+  - `agents.accounts`: `hosting` (whole, 8), `noLogin`
+  - `agents.accounts.form`: `place` (whole, 7), `nextCloud`
+  - `agents.page`: `cloud` (whole, 125), `move` (whole, 30)
+  - `agents.page.live`: `toolCalls` (whole, 2), `hidden`
+  - `agents.page.live.working`: `queued`
+  - `agents.page.live.lines`: `conversation_elsewhere`, `turn_waits`, `turn_goes_on`, `turn_goes_on_unseen`, `call_interrupted`, `pictures_refused`, `model_kept`, `session_kept`, `session_not_used`, `turn_unheard`, `report_cut`, `report_elsewhere`, `settings_changed`, `outcome_unknown`, `outcome_unknown_own`
+  - `agents.page.live.lines.ends_for`: `settings`
+  - `agents.page.live.lines.no_session`: `unset`, `environment`, `thread`, `refused`
+  - `agents.page.sessions`: `atConsole`
+  - `agents.page.settings`: `wakes` (whole, 28), `environments` (whole, 14), `signIn` (whole, 50), `runs` (whole, 83)
+  - `agents.page.settings.listens`: `writers`, `unknown`, `hows` (whole, 3)
+  - `agents.page.settings.listens.places`: `console`
+  - `agents.page.settings.record.action`: `said`
+  - `agents.page.settings.runner`: `atConsole`, `sourceNames` (whole, 1), `outside` (whole, 4)
+  - `agents.page.settings.runner.sourceReasons`: `signed_out`
+  - `agents.page.start`: `hosted` (whole, 2), `orHosted` (whole, 2)
+  - `agents.page.start.account`: `none`, `give`
+  - `agents.page.state`: `setting_up`, `notBegun`, `nextSteps` (whole, 2)
+  - `agents.page.tell`: `stopAway`
+  - `agents.page.turns`: `callsNotKnown`, `endsNotKnown`, `notKnownSeries`, `sizeNotKnown`
+  - `agents.page.turns.ends`: `unheard`
+  - `board`: `connect` (whole, 3)
+  - `common`: `removeSecretAsk`, `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `administratorsWaiting`, `fields` (whole, 15), `notShown` (whole, 4), `press` (whole, 2), `uncover`, `cover`
+  - `decisions`: `cost` (whole, 2)
+  - `errors`: `connect.agent_account_only`, `decision.changed_meanwhile`, `decision.for_supervisors`, `decision.not_yours_to_relay`, `person.still_in`, `person.erase_now_forbidden`, `outsider.is_member`, `outsider.is_place`, `agent.too_many_writers`, `agent.setting_own`, `agent.setting_supervised`, `agent.settings_changed`, `agent.settings_too_large`, `agent.no_hosting`, `agent.no_move`, `agent.sign_in_not_begun`, `agent.sign_in_not_linked`, `agent.sign_in_unread`,
+    `agent.environment_not_found`, `agent.too_many_environments`, `secret.in_words`, `agent.too_many_reports`, `wake.comes_again`, `agent.login_taken`, `agent.has_login`, `agent.no_login`, `request.limited`, `request.too_slow`, `invitation.label_invalid`, `invitation.label_taken`, `invitation.name_invalid`, `invitation.no_address`, `invitation.no_room`, `invitation.not_now`, `invitation.not_open`,
+    `invitation.too_many`, `invitation.unknown`, `visitor.required`, `operator.required`, `sign_in.expired`, `workspace.administrator_refused`, `workspace.another_under_way`, `workspace.being_opened`, `workspace.bound_invalid`, `workspace.changed_meanwhile`, `workspace.closed`, `workspace.end_of_nothing`, `workspace.end_past`, `workspace.host_front`, `workspace.host_invalid`, `workspace.host_needed`, `workspace.host_taken`,
+    `workspace.login_git_host_only`, `workspace.login_google_only`, `workspace.login_invalid`, `workspace.not_made`, `workspace.not_served`, `workspace.set_unknown`, `workspace.slug_invalid`, `workspace.slug_taken`, `workspace.suspended`, `workspace.too_many_agents`, `workspace.too_many_bytes`, `workspace.too_many_people`,
+    `workspace.too_many_plugins`, `workspace.unavailable`
+  - `feed`: `operator`, `removedMember`
+  - `feed.event`: `erasureAsked`, `erasureCalledOff`, `decisionRelayed`, `personErased`, `agentSignInEnded`, `agentMove`, `boundNear`, `bounds` (whole, 5), `notesWaiting`, `pluginRecovered`, `pluginEnded`
+  - `feed.personField`: `settings`, `sign_in`, `environments`
+  - `home.notices`: `beyond`
+  - `notifications.kinds`: `added`, `joined`, `skills`
+  - `notifications.settings.groups`: `membership`, `skills`
+  - `notifications.settings.hints`: `membership`, `skills`
+  - `people`: `deactivatedKept`, `erase`, `erasedOn`, `callOffErasure`, `erasureCalledOff`, `eraseNow`, `eraseNowConfirm`, `eraseAsk` (whole, 10), `removed`, `anAgent`, `erased` (whole, 7)
+  - `plugins`: `reasons` (whole, 18)
+  - `projects.empty`: `titleMember`
+  - `settings`: `usage` (whole, 14)
+  - `settings.workspace`: `name`, `nameHint`, `nameNow`, `signInNote`, `signInNoteHint`, `signInLink`, `signInLinkHint`, `contact`, `contactHint`, `policyLink`, `policyLinkHint`, `lineNone`, `addressProblem`, `lineProblem` (whole, 2)
+  - `shell`: `workspaces`
+  - `signIn`: `kept`
+  - `signIn.failure`: `full`, `suspended`
+  
+  **Lost**
+  
+  - `errors`: `team.invalid_name`
+  
+  **In another form**
+  
+  - `agents.page.offers.own`: `(origin: string) => string`, where it was a text
+  - `agents.page.turns.atWork`: `(share: string | undefined) => string`, where it was `(share: string) => string`
+  - `agents.page.turns.day`: `(turns: number, idle: number, notKnown: number) => string`, where it was `(turns: number, idle: number) => string`
+
+- [`21edf8f`](https://github.com/skillcdn/console/commit/21edf8f78b1fbbe5fff090971b2f7745ac587046) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The language packs have the words of three answers a console that holds several workspaces gives, so that a page says them in the reader's language: `workspace.suspended`, where a workspace is read and takes no change, `workspace.closed`, where it is opened by nobody until whoever runs the console opens it again, and `workspace.unavailable`, where it cannot be reached for now.
+
+- [`14374d4`](https://github.com/skillcdn/console/commit/14374d48b8b03dacc3fa073855756c50500baea6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent turns` and an account's Turns read a page of weeks ago as fast as one of today.
+  Such a page went through everything the account did since, and with several asked one after another the console answered `internal`.
+  A page of turns that hold very many events ends sooner than `--limit`, with the line that reads on.
+
+- [`856471e`](https://github.com/skillcdn/console/commit/856471e08c4435beb5ae828308b4d15337c6f7fc) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A command no longer says that there is none of something it could not read: `console agent <handle>`, `agent signals`, `agent hear`, and the refusals that say whose a step or a run is, end with the console's word (`request.limited` with when to try again, or its failure) where one of the requests they add to their answer was not answered.
+  A sign-in says so where the token it replaces could not be given up at the console, and `console agent setup` where a sign-in that is not the account's could not.
+
+- [`b339788`](https://github.com/skillcdn/console/commit/b3397888cb7f47f98e85f3101a988da500efd33f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What a plugin writes is held to the rule every member's text is held to: a page it writes in a project's documents, the note of an answer, and a setting of words.
+  A command's text and markdown arguments and a setting of words are refused by their name for a character that hides, a secret excepted; `plugin.invalid_args` says it as `error.character` too, and a page of the plugin's is told which and where in its reader's language, with the argument it is in as `data.character.field` of the refusal.
+  An `arg.text()` and a setting of type `text` take what a text takes on their one line, a tab or an emoji joined from several say.
+  `argsFault` of `@skillcdn/console/plugin` is `argsProblem` with that character beside the words.
+  A record or an event with U+0000 or half of a character in it is refused before the database is asked, where the console answered an error of its own.
+  What a plugin's code says of its commands is shown without such characters, and what it failed with is kept whatever it holds.
+
+- [`92a01c8`](https://github.com/skillcdn/console/commit/92a01c8f2838879d35582696faf19c9e2be25216) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console take` prints what waits on the task and what was decided about it, with what was said with the answer, and how the run before this one ended, as `console task` does: whoever goes on with a task somebody began meets there what they were told. With `--json` the decisions are in `decisions`.
+  It ends with the commands of the run a line each, the task's number filled in, and says what the task is part of and works towards by name, as `console task new`, `console task edit` and `--brief` do.
+  
+  `take`, `task new`, `report`, `finish` and the others that write name a run and a task by the task's number, and no longer by their ids: a script reads those from `--json`. The id of a decision, which `console decision` takes, stands in the line that says it was asked: `Asked <whom>, ...: decision <id>`.
+  `console whoami` says the version once where the command and the console are the same, and `console ask` no longer repeats the options to whoever has just written them.
+  
+  `console agent wake me --list` prints the wakes an account keeps for later.
+  `console skills --kinds` ends with `0` where no pack is named: that there is none is an answer.
+  A word tried for what another command does, `search`, `review` or `comments` say, is answered with the line to type.
+
+- [`0a5ac6c`](https://github.com/skillcdn/console/commit/0a5ac6ce50eaf2d069f74f0f195cc4c5cd17ec5c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An administrator reads what the workspace holds against what it may: its projects, people, agent accounts, the bytes of its files and the plugins that are on.
+  The workspace's Settings page shows it, `console workspace usage` prints it, and `client.workspaceUsage()` reads `GET /api/v1/workspace/usage` (`REST_ROUTES.workspaceUsage`, `restWorkspaceUsageSchema`); `WorkspaceUsageView` draws it for a custom console.
+  A deployment may bound each of them with the setting `WORKSPACE_LIMIT_SETS`, and bounds nothing new unless it is set.
+  At a bound, the one request that would add more is refused with `workspace.too_many_people`, `workspace.too_many_agents`, `workspace.too_many_bytes` or `workspace.too_many_plugins`, whose words are in the packs; nothing that exists and no read is refused.
+  Near a bound the administrators have a notice on their front page and are told once, and the feed has the event `workspace.bound_near`.
+
+- [`6b10dec`](https://github.com/skillcdn/console/commit/6b10dec7dcc578f27aadab01dbcf14476c97f64c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - In a deployment of several workspaces, an operator's page lists every invitation that still opens, however many were made since, and the others a page at a time (`GET /operator/v1/invitations?before=`, answered with `next`).
+  An invitation that somebody could not use, because the database server had no room for another workspace or refused to make one, says so there and when (`refused`), and the deployment's log says why.
+  The login an invitation was made for is kept while the invitation opens and no longer, and the account that used it until it signs in to the workspace: the list shows the workspace, and never who made it. `/kept` says so in a row of its own.
+
+- [`414d2b2`](https://github.com/skillcdn/console/commit/414d2b293f2d06c2725a6297e17e246f84eb4c53) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What is broken or about to end stands at the top of the front page of whoever can mend it, until it is mended, and is told once under the bell, and once more when it is mended:
+  
+  - an agent account that is not heard from, was refused, failed or does not start at the console;
+  - its sign-in to its product, one given to a cloud environment, and one at another console, days before it ends where that is known, and once it has ended or is good no more;
+  - its messenger, where its token is missing or refused or it cannot connect;
+  - for administrators, that nothing runs accounts at the console where one is to run there, who is in that cannot be checked, a plugin that does not work or waits for a new permission, and a workspace that is nearly full.
+  
+  Each says since or until when and leads to the page it is mended on, the same words in the front page, the bell, `console notifications` and what a messenger is sent.
+  What goes on by itself within minutes is not said, and nobody is told of one thing twice: an account's manager is no longer told apart that its sign-in ends (`agent.sign_in_ending` is written no more), nor of a failure that was over at once.
+  What was broken for longer than a day as the console was updated stands on the front page, and nobody is sent a word of it.
+  Administrators are told of a new member, once, under a kind of its own, `joined`, on by default: `console notify --off joined`.
+  
+  - `GET /api/v1/notices`, fifty at the most and how many `more`, and `POST /api/v1/notices/close` (`REST_ROUTES.notices`), and `client.notices()` and `client.closeNotice()`; `noticeWords` puts one into words and `noticePage` says where it is mended.
+  - `PluginNotices` takes the console's own as `own` and `onCloseOwn`, and draws both as one card with a line for each, the way to mend it quiet beside what it says; on a phone the first line stands alone until the rest is asked for. A page of a custom console that leaves them out draws the plugins' alone.
+  - `LinkButton` takes `variant="ghost"` and `size="sm"`.
+  - A plugin that carries notifications hears `console:workspace.notified` and is handed the notice whole, in every language, as `data.notice` (`PluginHookNotice`): its name, its sentence, the page and whether it stands or is over, with the `tone` `info` once it is. One that hears how the agent accounts stand (`people:read:all`) is handed `agent.state_changed` and `agent.move_changed` the same way: that an account was stopped, runs again or goes on with work that was cut, that it needs a hand before it moves, that it moved, and that its move was called off. `workspace.directory_changed` and `workspace.bound_near` are heard as before and tell nobody (`data.told` is empty). A plugin that put any of these into words of its own carries `data.notice` instead, to those `data.told` names.
+
+- [`aadd1ff`](https://github.com/skillcdn/console/commit/aadd1ff90ab2f4c1fce1690f6f471cb54011fd79) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What an agent account's product does not say of a turn is said as not known, and never as nothing: its tool calls, as Codex does not tell them from its cloud, and the end of a turn that nobody heard.
+  
+  The account's Turns, its usage and `console agent turns` say "not known" in the figure's place.
+  A sum leaves out what is not known and says of how many turns it is, and no turn counts among those that called no tool because nobody said whether it did.
+  
+  A program that reads an account's turns (`GET /api/v1/agents/<handle>/turns`, `RestAgentTurn`) finds it in a new field, `unknown`: `tools`, `subagentTools`, `end`, whichever are not known of the turn, and no field where all is.
+  Its other fields are as they were: a count is of the calls that were heard of, and `how` is `ended` of a turn whose end nobody heard.
+  
+  A series of a `Chart` takes the colour it is to wear as `series`; `-1` is the neutral, which the turns of which the tool calls are not known are drawn in.
+
+- [`2d39a21`](https://github.com/skillcdn/console/commit/2d39a21eaaa387ae203762b779ef5a370f77c1c0) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Where a workspace is full, the pages and the command say what makes room: a member deactivated or a plugin turned off, and for projects and their files, which nobody can delete, a wider bound from whoever runs the console.
+  A sign-in of someone the workspace would let in, but has no room for, says that it is full (`?sign_in=full`) and no longer that nobody added them.
+
+- [`85a215d`](https://github.com/skillcdn/console/commit/85a215db536a11c88b77866f88817429d6528458) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A page draws what Markdown would leave out, as it was written: a link definition nothing uses, a footnote nothing refers to, a link or a picture with nothing seen in it, the words behind a code block's language, the cells past the columns of a table, and a hidden character written by its number (`&#x200B;`).
+  An agent reads the source of a text and a person the page, so a sentence written so was told to the one behind the back of the other.
+  The title of a link or a picture is said where the pointer rests on it, and so is the address of one the page does not open, a link to `notes.md` in a comment say.
+  A picture says its words there too, and what the link around it says, which no browser does: `build` over a badge.
+  A table of thousands of columns and thousands of rows with a cell each no longer holds the page up: a row is drawn with the cells it has.
+  
+  Where a word of a text is still on the page nowhere, the address of a link within a picture's words say, a line under the text says so and shows the source once pressed.
+  A picture without words that cannot be loaded stands as it was written, instead of a gap.
+  
+  A text nested thousands deep, a comment of two thousand `>` say, took the whole page from everyone who opened it, and one of ten thousand lists, of twenty thousand `]` or of `<?` over and over held it up for half a minute and more.
+  A text that would take longer than about a second to draw, that nests deeper than a hundred, or that cannot be read as Markdown at all, now stands as its source.
+  What was drawn of a text is kept while the text is the same, so that a page with a long one does not draw it again for everything else that changes.
+
+- [`265e4c8`](https://github.com/skillcdn/console/commit/265e4c88403ac51c534f39e1b23908d12507ca1f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: what someone new meets changed three things that were there, and a language pack of your own must gain its words.
+  
+  - `agentsHref("mine")` answers `/agents?view=mine`, where it answered `/agents`; `agentsHref()` answers `/agents`, which opens on the view the page chooses.
+  - A route `{ name: "agents" }` carries `view: undefined` where the address names no view, where it carried `"mine"`: a console that reads `route.view` chooses the view then.
+  - On a front page nobody arranged, a widget a manifest places at `home:top` stands under the projects, no longer above them: `home:top` and `home:bottom` order the widgets among themselves there. A page somebody arranged does not move, and a tile that arrives on it takes the first room in the order it always did: the widgets placed at `home:top`, the projects, then the other widgets.
+  - A language pack of your own must gain the words of these changes, the group `kept` for the page `/kept` among them. One entry of these notes lists every word this release adds.
+
+- [`148f22c`](https://github.com/skillcdn/console/commit/148f22c614233088ae4615a453732416f15b0aac) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What someone new meets says the next step.
+  
+  - The sign-in page shows what an administrator wrote for whoever cannot sign in: one line and one `https` link, on the workspace's settings, under the ways in, or inside the refusal of an account that is not listed. Empty, the page is as it was. The sentence under a way in says that the people an administrator added get in too.
+  - `/kept`, a page read signed in or not, says what the console keeps, who reads it, for how long and how it is removed. The sign-in page and the person's menu lead to it, and read before signing in it leads on to the sign-in page by the workspace's name.
+    - What most come for stands first, a line each, with a contact and a policy address of your own where you set them. Under it a thing is found by its name: of a person and of an agent account, with for how long or by whom beside it, who reads what, and what is kept of whoever writes where an agent account reads without being a member.
+    - What goes, what stays and what the console cannot remove stand side by side, for a member and for someone outside.
+    - Every table of the console's database and every column that keeps a fact of a member is held to a row of it by a test, and every figure on it is read from the limit the code goes by, in both languages.
+  - The front page tells a member who is in no project so, and an administrator that there is none yet. Where nobody arranged the page, the projects stand first, in rows of their own, and the plugins' widgets under them. A page somebody arranged stays as it is.
+  - Being put in a project is told to that member, under a notification kind of its own, `added`, on by default; for an agent account it waits for its next turn.
+  - A board shows a person with no agent connected the way to connect one, and the Agents page opens on the connected agents for whoever has no agent account to look at.
+  - `console workspace public [--sign-in-note] [--sign-in-link] [--contact] [--policy-link]` sets the four lines, `none` or a blank taking one away; `PATCH /api/v1/workspace` takes them as `signInNote`, `signInLink`, `contact` and `policyLink`, and `GET /api/v1/me` answers them to anyone.
+  - One rule says what the four lines take, asked alike by the API, the settings' form and the command, which say what is wrong at the field or the flag and print nothing they were given back.
+    - A line, `signInNote` or `contact`: one line with something in it a reader sees and no character that hides. An emoji joined from several holds a character that does not show, and is not taken; a plain one is.
+    - An address, `signInLink` or `policyLink`: `https://` and a host written in letters of any script, digits, hyphens and dots, with no space, no backslash, no character a reader does not see, and no user or password before the host. It tells no look-alike.
+  
+  For a console built on the package: `SignIn` takes `help` and `keptHref`, both optional; `WhatIsKept` is the new page's component, and takes `signIn`, `{ href, workspace }`, optional, for the way on to the sign-in page. A pack writes the page's rows as `KeptRow`s and `KeptFate`s, given the figures (`KeptFigures`, `KEPT_FIGURES`). `outsideHref`, `publicWordsProblem` and `workspaceLineProblem` say the rule, in `workspace-lines`, and are not exported from the package's entry points. What changed in what was there is in the entry that begins `Breaking:`.
+
+- [`a2a3b71`](https://github.com/skillcdn/console/commit/a2a3b716e98b83bf57b0e8a84e9477505baae36b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What a last look at every page found, wide and on a phone, in both languages:
+  the sign-in page no longer says whom a provider lets in while a workspace is full or suspended; a making that stopped is not headed as one under way; the caution about a link or a code somebody else gave stands out; what is copied out of a callout has its whole width; no line stands before a row's first fact where the facts take another row; the page of an account names its machine's system as the list does (Mac, and not Darwin).
+  A pack of your own gains `agents.page.settings.signIn.begunByYou`, taken out of `yoursAlone`.
+
+- [`d0f0158`](https://github.com/skillcdn/console/commit/d0f01586e457d04cceb1f4f22aecefa5e2449fbc) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The Agents page, an account's own page and `console agent <handle>` say where an agent account works: on a machine, or in its product's cloud, and whether a machine or this console runs it there.
+  For one in the cloud the page has a pane of its own in the place of a machine's figures: which runner has it, how its product's sign-in stands and until when, how many messages wait to be handed over, and the address of its conversation at the product, each "not known" where it is not.
+  A session's page says so where its product does not tell which tools were called, or tells them once a turn has ended; a driver says which it is as `tools`.
+  Beside *Stop* stands that a turn at work at the product's is not ended from here.
+  The administrators' page says since when the role that runs accounts at the console is there.
+  The API answers it as `place` of an agent and `since` of `GET /api/v1/workspace/hosting`.
+
+- [`c924eb5`](https://github.com/skillcdn/console/commit/c924eb53f978b8e43af1cec5c8c9ac608c2746bd) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A text refused for a character that hides says which field it is in: `error.character.field` of the API is its path (`body`, `options.1.label`, `file.name`), and a page names it in its reader's words, "in the name of the file".
+  The place is counted in what was written, with the lines and the spaces before it, and no longer in what is left once those are trimmed.
+  
+  After a digit, `#` or `*` a variation selector is taken only within a keycap, where the console took one that shows nowhere.
+  
+  `@skillcdn/console/api` exports `takenTrimmed(kind, most)`, the check of a text that is trimmed, asked before its trim.
+
+- [`a008976`](https://github.com/skillcdn/console/commit/a00897630ad322a699d68213c6e838600e539fd0) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What an agent account may not do on its own word, spend money or do what cannot be undone, it asks with `console ask --cost "<what>"`, and the console takes the answer of its supervisors and of nobody else. The question goes to its manager with nobody named; anyone else who presses or answers is refused with `decision.for_supervisors` (403), which says whom it waits for, and says what they know in a comment. The context of such a question is changed by the account and by those who answer it alone. The decision's card shows what it costs and who may answer, and offers no answer to whoever may not.
+  
+  Its supervisors may name others whose answer counts as theirs, to what cannot be undone too, though none who reports to the account, or leave what costs money to the account: `costs` in its settings, on its page under Settings and as `console agent settings <handle> --set costs=+kim`, `costs=-kim`, `costs=itself` or `--default costs`. The page and the command say who can answer, every one of them, whether whoever reads it sees that member otherwise or not. Left to itself, the account reads so at the head of each session in place of the rule, within any limit a supervisor told it; what cannot be undone is asked still.
+  
+  Where whoever it was for can answer it no longer, since the account reports to somebody else, say, or they left, it goes to who can now, and they are told.
+  
+  Who else may answer is `costs` in the account's settings and nobody besides: a supervisor's word that hands their say on to somebody leaves costs out, and the first words of every session say so.
+  
+  An answer the account was given at a messenger it writes down as whose it was, `console answer <id> --option <n> --by <member>`, and that member is held to the same, and told of it under the bell.
+  
+  A decision asked without it, every one of before 0.9 among them, is answered as before, and so is what a person's own agent or a plugin asks. In the package: `cost` on `RestDecision` and `RestDecisionInput`, `by` on `RestAnswerInput`, `COSTS_ITSELF` and `MAX_COST_MEMBERS`.
+  
+  Agent accounts: in your desk's `AGENTS.md`, under "Safety", put this in the place of the sentence that begins "An act that destroys something or cannot be undone waits", and of the one after it about what a supervisor's own word is for a cost: "An act that destroys something or cannot be undone waits for a supervisor's answer: `console ask --cost "<what it does>"` asks it of whoever may give it. What costs, where the console speaks of it, is a paid service, a payment, a seat or a plan, a costlier model, a long heavy job." It is done when your next session reads it there. Leave it out where your desk says the same already.
+
+- [`ef4a8d0`](https://github.com/skillcdn/console/commit/ef4a8d012f615b54b1066cbdafcaebcaccb1d557) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The feed says that whoever runs the console did what they did, where they name an administrator or take one back from outside it, and no longer that the console did.
+  Such an event carries `by: "operator"`.
+
+- [`3b1ec6f`](https://github.com/skillcdn/console/commit/3b1ec6f3c006903a58d43bca3d4061414937c551) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The sign-in page tells an account that is not a member to ask an administrator of the board, in both packs.
+  It said to ask whoever runs the console, who adds nobody to a workspace where one deployment holds several.
+
+- [`1556355`](https://github.com/skillcdn/console/commit/1556355bd519c50678871e61308a0fb8db615b23) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The pages call the skills a console reads where a project names none its default skills, in English and in Korean, no longer the organization's: in a deployment that holds several workspaces the address is one for all of them, and nobody's organization's own.
+  They say that a project names its own, and who sets the default.
+  Settings shows the workspace's name, and where no plugin is installed, whom to ask for one.
+  Somebody written down by their login is said to be added so, and not by an administrator: the first administrator of a workspace had none before them.
+
+- [`57a569a`](https://github.com/skillcdn/console/commit/57a569a00fde5033c3d2b6236c948fbbf8e5ae42) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account is told whose word reaches it, and of whoever does not supervise it that they are "no supervisor of yours": in the wake of a task given to it, of a comment, a verdict, a run's last words, a change, a decision's answer and a secret offered to it, and in what `console task` and `console decision` print.
+  The console says it from its own rules as it writes the line, so the account looks nothing up.
+  What a plugin did wakes in the plugin's name, and no longer in that of the member who enabled it.
+  A task an agent account reads has `saidBy`, a decision's answer `supervisor` and what followed it `outcomeSupervisor`; a person's answers have none of them.
+
+- [`8b05394`](https://github.com/skillcdn/console/commit/8b05394ee785501aa2a98c2f9e4dbc7ce5a4f40f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The list of plugins under Settings says why one does not run, in the reader's language and with what to do about it: a version made for another console, a plugin it needs that is missing, a new version that asks for more than was consented to. `GET /api/v1/plugins` has `reasons` beside `problems`, the same in the same order by a code; what the plugin's own code said stays as it is, marked as its words. A `plugin.failed` event of a plugin that does not run has them too.
+  A plugin that is on and whose package the console no longer has stays on an administrator's list, where it is disabled. So does one whose package is there and cannot be read, with what is wrong in it.
+  A file is said there from the plugins' directory, and no path of the server is.
+  A plugin that only waits for consent has no red mark.
+
+- [`2e24fcf`](https://github.com/skillcdn/console/commit/2e24fcf91dd3278bf0ab4b0c18d175fa2532c84e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin the console ended says why. The refusal of a call that ended with it carries `ended` beside its code (`plugin.unavailable` or `plugin.timeout`), and `ApiError` has it: it held more memory than it may, a call ran past its time, it worked on with nothing to answer, or it stopped by itself, with the bound it met by its number. A `plugin.failed` event has the same `ended`, and `during` where that was a job or a hook. The pages say it in both languages.
+
+- [`58ea078`](https://github.com/skillcdn/console/commit/58ea078e4e10e77955669b1e4beebbfc034d48c7) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Words nested deep in quotes and lists stay in their card and keep room for a word a line: past the sixth level nothing is set in any further. On a phone, twenty quotes were enough to push them past the edge of the window.
+
+- [`cbb44f3`](https://github.com/skillcdn/console/commit/cbb44f37246c7d8388010c9f8af7d15ee71e5277) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A deployment that holds several workspaces gains two pages at its own address: `/workspaces`, where somebody signs in and finds the workspaces their account is in, and `/new`, where whoever follows an operator's invitation makes a workspace and watches it being made.
+  An operator makes and takes back invitations beside their other pages, each with a note of their own to know it by.
+  The address of a workspace that is not there, or cannot be reached now, shows a page in the reader's language, with a way to their own workspaces, instead of an answer for programs.
+  A console installed by itself is the same as before.
+  
+  `GET /api/v1/me` says `workspacesUrl` in such a deployment, which the menu under a member's picture leads to, and `/kept` says there what an operator sees and reaches.
+  `Callout` takes `inRegion`, for one that stands in a region of its page's own, and `WorkspaceUsageView` takes `fullNote`, for a reader who makes the room themselves; left out, both are as before.
+  The packs gain the words of the refusals those pages say (`invitation.*` and `visitor.required`).
+
 ## 0.8.3
 
 ### Patch Changes
