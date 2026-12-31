@@ -168,6 +168,7 @@ export const REFUSALS = {
   "wake.too_many": 409,
   "secret.not_found": 404,
   "secret.exists": 409,
+  "secret.in_words": 409,
   "secret.own_session": 403,
   "secret.too_large": 400,
   "secret.too_many": 409,

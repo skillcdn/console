@@ -78,6 +78,8 @@
   a line and an address for whoever cannot sign in ([ADR-0346](../adr/pages.md)), and whom to ask about what the console keeps, a line and an address too ([ADR-0347](../adr/pages.md)).
   The four are taken as data and by one rule, which the API, the settings' form and the command ask alike: a line holds something a reader sees and no character that hides;
   an address is over `https` with two slashes and a host written in letters, digits, hyphens and dots, without a user or a password. Letters of any script are taken, one that looks like a slash or like another letter among them: the rule tells no look-alike.
+  what it writes, on the board, to a plugin or at a messenger, the console looks through for a secret of its store and for a credential's certain forms before it goes out, and what a person's agent writes for the forms:
+  one is let through by its name where members alone read, and is on the record then; a program of the account's own that calls a messenger itself passes no such check ([ADR-0398](../adr/agent-secrets.md)).
   A secret of its store reaches a page's field without passing the agent:
   the relay before its browser types it, takes it out of what the browser answers afterwards, and types it only at the host it was first used at, which the console keeps and the page is asked for by the browser's own word, into a page that came by https or is on the agent's own machine,
   and into a frame only where every page around it is at the frame's host or at a domain that host is under, is beside it and named to it alone by the frame's own service, or was approved by a supervisor for that secret and those two hosts ([ADR-0331](../adr/agent-browser.md));

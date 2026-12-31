@@ -141,6 +141,7 @@ run.too_many_reports 400
 secret.approval_elsewhere 409
 secret.approval_not_found 404
 secret.exists 409
+secret.in_words 409
 secret.not_found 404
 secret.offer_not_found 404
 secret.offer_own 409

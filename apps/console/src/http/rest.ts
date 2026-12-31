@@ -354,7 +354,7 @@ import {
   signInRequired,
 } from "./auth.js";
 import { feedUnsettled, tooManyStreams } from "./feed-refusals.js";
-import { carriesForm, type SentForm, takesForm } from "./form.js";
+import { carriesForm, jsonOfPart, type SentForm, takesForm } from "./form.js";
 import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import type { PictureCache } from "./pictures.js";
@@ -1137,10 +1137,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (form === undefined) {
       return invalid(c, "The request body is not a form.");
     }
-    const part = form.get("decision");
     let json: unknown;
     try {
-      json = JSON.parse(typeof part === "string" ? part : "");
+      json = jsonOfPart(form.get("decision"));
     } catch {
       return invalid(c, "decision: the form needs a part called decision, the decision as JSON.");
     }

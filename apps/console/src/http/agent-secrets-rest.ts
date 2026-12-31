@@ -28,11 +28,13 @@ import {
   type RestAgentSecretOffers,
   type RestAgentSecrets,
   type RestAgentSecretValue,
+  type RestAgentWords,
   restAgentSecretApprovalInputSchema,
   restAgentSecretHostInputSchema,
   restAgentSecretInputSchema,
   restAgentSecretOfferInputSchema,
   restAgentSecretOfferTakeInputSchema,
+  restAgentWordsInputSchema,
   SECRET_OFFER_DAYS,
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
@@ -63,10 +65,12 @@ import {
   bindSecret,
   listSecretAccesses,
   listSecrets,
+  noteSaid,
   readSecret,
   removeSecret,
   SecretError,
   type SecretRecord,
+  secretValuesOf,
   seedSecret,
   setSecret,
 } from "../db/queries/agent-secrets.js";
@@ -81,6 +85,7 @@ import { type Access, type AccessCaller, foreignOrigin, signInRequired } from ".
 import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
+import { secretsAmong } from "./words-held.js";
 
 export interface AgentSecretsRestDependencies {
   readonly database: Database;
@@ -92,6 +97,8 @@ export interface AgentSecretsRestDependencies {
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** What the words of a message may weigh: more than any messenger takes of them. */
+const MAX_WORDS_BYTES = 256 * 1024;
 /** How many lines of the record one page carries when none is asked for, and the most it may. */
 const ACCESSES_PAGE = 50;
 const MAX_ACCESSES_PAGE = 200;
@@ -156,6 +163,10 @@ export function registerAgentSecretsRest(
 
   const tooLarge = bodyLimit({
     maxSize: MAX_BODY_BYTES,
+    onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
+  });
+  const wordsTooLarge = bodyLimit({
+    maxSize: MAX_WORDS_BYTES,
     onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
   });
   const invalid = (c: Context<AppEnv>, message: string): Response =>
@@ -869,6 +880,46 @@ export function registerAgentSecretsRest(
       now,
     );
     return c.body(null, 204);
+  });
+
+  // Words the account is about to say at a messenger, which the console does not carry
+  // (ADR-0398): its command asks before it sends them. What they hold is answered by its name,
+  // and what the account lets through is noted before it is said.
+  app.post(`${REST_ROUTES.agents}/me/words`, wordsTooLarge, async (c) => {
+    const own = await owning(c, true);
+    if (own instanceof Response) {
+      return own;
+    }
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return invalid(c, "The request body is not readable JSON.");
+    }
+    const parsed = restAgentWordsInputSchema.safeParse(json);
+    if (!parsed.success) {
+      // Never the words back: only what of them does not read.
+      return invalid(
+        c,
+        "texts: a few texts; said: the names of secrets, the place, a messenger's name, and to, a member's login.",
+      );
+    }
+    const { texts, said } = parsed.data;
+    const accountId = own.caller.person.id;
+    const found = secretsAmong(texts, await secretValuesOf(database, own.secrets, accountId));
+    const held = found.filter(({ name }) => !(said?.secrets ?? []).includes(name));
+    if (said !== undefined && held.length === 0) {
+      await noteSaid(database, {
+        account: own.caller.person,
+        names: found.map(({ name }) => name),
+        actor: actorOf(own.caller),
+        place: said.place,
+        to: said.to === undefined ? undefined : { login: said.to },
+        now: clock.now(),
+      });
+    }
+    const body: RestAgentWords = { held: held.map(({ name, what }) => ({ name, what })) };
+    return c.json(body);
   });
 
   app.get(`${REST_ROUTES.agents}/:handle/secret-accesses`, takes(accessesQuery), async (c) => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseRunnerConfig, type RunnerJob } from "./config.js";
 import {
   createJobs,
@@ -12,6 +12,8 @@ import {
   shownPlain,
 } from "./jobs.js";
 import { redactorOf } from "./redact.js";
+import { secretsIn } from "./secret-forms.js";
+import { charsDrawn, LETTERS_AND_DIGITS } from "./testing/secrets-drawn.js";
 import type { CommandEnd, RunCommand } from "./types.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
@@ -39,11 +41,19 @@ function harness(
     /** Whether a command cannot even be tried: the run throws. */
     unrunnable?: boolean;
     secrets?: string[];
+    /** What the console keeps of the account's, where it is other than the runner's copy: it refuses a wake with one in it. */
+    atConsole?: string[];
     env?: Record<string, string>;
   } = {},
 ) {
   const clock = { now: START };
-  const says: { takes: boolean | Error; paused: boolean; full: boolean } = {
+  const says: {
+    takes: boolean | Error;
+    paused: boolean;
+    full: boolean;
+    /** When the console answers a wake; at once where nothing is said. */
+    answers?: Promise<void>;
+  } = {
     takes: true,
     paused: false,
     full: false,
@@ -87,13 +97,18 @@ function harness(
     redact: () => redactorOf(over.secrets ?? []),
     raise: async (key, text) => {
       asked.push(key);
+      await says.answers;
       if (says.takes instanceof Error) {
         throw says.takes;
+      }
+      const store = (over.atConsole ?? over.secrets ?? []).map((value) => ({ name: "it", value }));
+      if (secretsIn(text, store).length > 0) {
+        return "refused";
       }
       if (says.takes) {
         raised.push({ key, text });
       }
-      return says.takes;
+      return says.takes ? "taken" : "later";
     },
     paused: () => says.paused,
     now: () => clock.now,
@@ -387,6 +402,127 @@ describe("the jobs of a runner", () => {
       expect(over.raised).toEqual([]);
     },
   );
+
+  describe("of an account that keeps a secret the job writes a part of", () => {
+    const key = charsDrawn(24, LETTERS_AND_DIGITS, 1);
+    const refusedFor = { code: 1, output: `login refused for app with ${key}\n` };
+    const bare = [
+      "Your job probe, of this desk's runner.json, failed: exit code 1 after 0 s.",
+      "It runs every 5 min; you are not woken for this again while it lasts. How it stands now: console agent <your handle>.",
+      "What it wrote is left out here: the console found a secret of yours in it.",
+    ].join("\n");
+    /** A day of the runner's clock, a minute at a time, every run ending the same way. */
+    const day = async (at: ReturnType<typeof harness>, end: Partial<CommandEnd>): Promise<void> => {
+      await at.begin();
+      for (let minute = 0, ended = 0; minute < 24 * 60; minute += 1) {
+        if (ended < at.runs.length) {
+          ended += 1;
+          await at.end(ended, end);
+        }
+        await at.jobs.settled();
+        await at.pass(1);
+      }
+      expect(at.runs.length).toBeGreaterThan(280);
+    };
+
+    it.each([
+      ["an address", `postgres://app:${key}@db.internal:5432/board`],
+      ["a file of settings", `PORT=8080\nAPI_KEY="${key}"\nREGION=ap-northeast-2\n`],
+      ["the key itself", key],
+    ])("wakes the agent once in a day of failures where it is kept in %s", async (_what, value) => {
+      const at = harness({ secrets: [value] });
+      await day(at, refusedFor);
+      expect(at.asked).toHaveLength(1);
+      expect(at.raised).toHaveLength(1);
+      expect(at.raised[0]?.text).toContain("login refused for app with [withheld]");
+    });
+
+    it("is woken once more without what the job wrote, where the console finds a secret the runner has not read yet", async () => {
+      const at = harness({ secrets: [], atConsole: [`postgres://app:${key}@db.internal/board`] });
+      await day(at, refusedFor);
+      expect(at.asked).toHaveLength(2);
+      expect(at.raised.map(({ text }) => text)).toEqual([bare]);
+      expect(at.log).toContain(
+        "the job probe: the console found a secret in what it wrote; the agent is woken without it",
+      );
+      expect(at.log.join("\n")).not.toContain(key);
+
+      const unstarted = harness({ atConsole: [key] });
+      await unstarted.begin();
+      await unstarted.end(1, { code: null, error: `spawn ${key} ENOENT` });
+      expect(unstarted.raised[0]?.text.split("\n")).toEqual([
+        "Your job probe, of this desk's runner.json, could not be started.",
+        bare.split("\n")[1],
+        "Why is left out here: the console found a secret of yours in it.",
+      ]);
+    });
+
+    it("is woken so a little later where the console takes no wake just then, and not at all once it is over", async () => {
+      const at = harness({ atConsole: [key] });
+      at.says.takes = false;
+      await at.begin();
+      await at.end(1, refusedFor);
+      expect(at.asked).toHaveLength(2);
+      expect(at.raised).toEqual([]);
+      at.says.takes = true;
+      await at.pass(1);
+      await at.jobs.settled();
+      expect(at.asked).toHaveLength(3);
+      expect(at.raised.map(({ text }) => text)).toEqual([bare]);
+
+      // Over while the console's refusal was on its way: there is nothing left to be woken for.
+      const over = harness({ atConsole: [key] });
+      let answered = (): void => {};
+      over.says.answers = new Promise((resolve) => {
+        answered = resolve;
+      });
+      await over.begin();
+      over.runs[0]?.end(refusedFor);
+      await vi.waitFor(() => expect(over.asked).toHaveLength(1));
+      await over.pass(5);
+      over.runs[1]?.end();
+      await vi.waitFor(() => expect(over.jobs.said()[0]?.since).toBeNull());
+      answered();
+      await over.jobs.settled();
+      expect(over.asked).toHaveLength(1);
+      expect(over.raised).toEqual([]);
+      expect(over.log.filter((line) => line.includes("console"))).toEqual([]);
+    });
+
+    it("is woken for the run that ended while the console was asked, with what that one wrote", async () => {
+      const at = harness({ atConsole: [key] });
+      at.says.takes = false;
+      let answered = (): void => {};
+      at.says.answers = new Promise((resolve) => {
+        answered = resolve;
+      });
+      await at.begin();
+      at.runs[0]?.end(refusedFor);
+      await vi.waitFor(() => expect(at.asked).toHaveLength(1));
+      await at.pass(5);
+      at.runs[1]?.end(FAILED);
+      await vi.waitFor(() => expect(at.jobs.said()[0]?.code).toBe(FAILED.code));
+      answered();
+      await at.jobs.settled();
+      expect(at.raised).toEqual([]);
+      at.says.takes = true;
+      await at.pass(1);
+      await at.jobs.settled();
+      expect(at.raised).toHaveLength(1);
+      expect(at.raised[0]?.text).toContain("curl: (7) Failed to connect");
+    });
+
+    it("is asked for no more in the day where its own name holds one, and the log says so", async () => {
+      const name = `probe-${charsDrawn(24, "abcdefghijklmnopqrstuvwxyz0123456789", 2)}`;
+      const at = harness({ jobs: jobsOf({ ...PROBE, name }), atConsole: [name] });
+      await day(at, refusedFor);
+      expect(at.asked).toHaveLength(2);
+      expect(at.raised).toEqual([]);
+      expect(at.log).toContain(
+        `the job ${name}: the console takes no wake for it, for a secret in its name; the agent is not woken`,
+      );
+    });
+  });
 
   it("starts no run while the agent is stopped, and one when it is not any more", async () => {
     const at = harness();

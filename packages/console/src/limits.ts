@@ -113,6 +113,8 @@ export const MAX_SECRET_HOST_LENGTH = 260;
  * before it is gone; and how many the account's record of them keeps once they no longer wait.
  */
 export const MAX_SECRET_OFFER_NOTE_LENGTH = 200;
+/** How many texts an account asks about at once before it says them at a messenger (ADR-0398): the words, and a thread's name. */
+export const MAX_AGENT_WORDS = 10;
 export const MAX_SECRET_OFFERS_WAITING = 20;
 export const MAX_SECRET_OFFERS_BY_ONE = 5;
 export const SECRET_OFFER_DAYS = 7;

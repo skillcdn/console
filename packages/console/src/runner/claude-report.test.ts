@@ -118,7 +118,7 @@ describe("a sign-in of the console in what a turn did", () => {
           {
             type: "tool_result",
             tool_use_id: "toolu_01A",
-            content: `${"x".repeat(MAX_REPORT_TEXT_LENGTH - 30)}${signIn}`,
+            content: `${"x".repeat(MAX_REPORT_TEXT_LENGTH - 31)} ${signIn}`,
           },
         ]),
       ],

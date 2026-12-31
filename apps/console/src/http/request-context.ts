@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory";
 import type { ZodObject } from "zod";
 import type { AccessRefusal } from "../auth/membership.js";
 import type { Logger } from "../logger.js";
+import type { AccessCaller } from "./auth.js";
 import { acceptRequestId, type ClientAddressResolver } from "./client-address.js";
 import { type ClientPlace, type PlaceHeaders, readPlace } from "./client-place.js";
 import type { FormParts } from "./form.js";
@@ -20,6 +21,8 @@ export interface AppEnv {
      * (ADR-0044), or the page asking is shown to another than who is signed in (ADR-0334).
      */
     refusal: AccessRefusal | undefined;
+    /** Who asks, once a route asked, and `null` where that is nobody: whose words are looked through (ADR-0398). */
+    asker: AccessCaller | null | undefined;
     /** What the route declares it reads of the query (`query.ts`); nothing where it reads none. */
     takes: ZodObject | undefined;
     /** The parts the route declares it reads of a form (`form.ts`); nothing where it takes none. */

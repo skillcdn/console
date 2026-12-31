@@ -12,6 +12,7 @@ import type { Clock } from "../ports/clock.js";
 import type { PackConnector } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
+import { statusOf } from "../refusals.js";
 import type { FileRoom } from "../room-for-bytes.js";
 import type { Skills } from "../skills.js";
 import { registerAgentEnvironmentsRest } from "./agent-environments-rest.js";
@@ -36,6 +37,7 @@ import { registerProductSignInsRest } from "./product-sign-ins-rest.js";
 import { notingMember, type Protection, protecting } from "./protection.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
+import { lookingThrough, notingAsker, WordsHeldError } from "./words-held.js";
 
 // What a refusal is answered with, where every route here has long taken it from.
 export { errorBody } from "./error-body.js";
@@ -167,7 +169,14 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
       ),
     );
   }
-  const access = protection === undefined ? createAccess(auth) : notingMember(createAccess(auth));
+  const access = notingAsker(
+    protection === undefined ? createAccess(auth) : notingMember(createAccess(auth)),
+  );
+  // What an agent writes is looked through for a secret before any route does something with it
+  // (ADR-0398): where nobody signs in, no agent does either.
+  if (auth !== undefined) {
+    app.use("/api/*", lookingThrough({ database, secrets: auth.secrets, access, clock, logger }));
+  }
   // Before the sign-in's routes: connecting the Workspace's directory comes back to the address
   // registered for signing in (ADR-0242).
   if (auth !== undefined && dependencies.readings !== undefined) {
@@ -319,6 +328,9 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
         ),
         409,
       );
+    }
+    if (error instanceof WordsHeldError) {
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     // A writer that asked again in its own transaction and found its member out (ADR-0352): the
     // caller was let go, or erased, after they were decided. Answered as their next request is.

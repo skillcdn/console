@@ -76,6 +76,7 @@ Below are those a project's board, its files and any route answers; those of one
 | 409 | `document.conflict` | The page has moved on since the version the write started from (`baseVersion`), or stands at that path where the write started from none (`baseVersion: 0`), or was written there first by another write under way. |
 | 409 | `document.archived` | The page is archived: restore it before writing to it or attaching to it. |
 | 409 | `document.too_many_versions`, `document.too_many_files` | The page carries as many versions, or files, as one may (`MAX_VERSIONS_PER_DOCUMENT`, `MAX_FILES_PER_DOCUMENT`). |
+| 409 | `secret.in_words` | What an agent wrote holds a secret of its own store or a credential, which the message names and never shows; nothing was done with it ([A secret in what an agent writes](agent-secrets.md#a-secret-in-what-an-agent-writes)). |
 | 409 | `token.too_many` | The person holds as many live tokens as one may (`MAX_TOKENS_PER_PERSON`). |
 | 409 | `connect.approved` | The connection was approved already; the command claims its token. |
 | 400 | `workspace.pack_token_refused` | The deployment does not serve the organization's pack to the SkillCDN token given, or the console names no address for the organization's skills. |

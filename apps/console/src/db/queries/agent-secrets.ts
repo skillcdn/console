@@ -6,7 +6,7 @@ import { DomainError, MemberOutError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSecretAccesses, agentSecrets, people } from "../schema.js";
 import type { Actor } from "./events.js";
-import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, sameLogin, stillIn, toPerson } from "./people.js";
 
 // An agent account's secret store (ADR-0087): named values, sealed with the console's key, which
 // the account alone reads back. A supervisor seeds one, write-only, and removes one. Every time
@@ -174,22 +174,87 @@ export async function listSecrets(database: Database, accountId: string): Promis
   return rows.map(toRecord);
 }
 
+/** A value of an account's store, opened, under its name. */
+export interface OpenedSecret {
+  readonly name: string;
+  readonly value: string;
+}
+
 /**
  * The values of the account's secrets, opened to be taken out of what the account's own session
- * sent the console (ADR-0383): answered to nobody and kept nowhere, so nothing is noted on the
- * account's record, which is of values set, read and removed. One this deployment's key does
- * not open is passed over.
+ * sent the console (ADR-0383), or looked for in what the account writes (ADR-0398): answered to
+ * nobody and kept nowhere, so nothing is noted on the account's record, which is of values set,
+ * read, removed and said. One this deployment's key does not open is passed over.
  */
 export async function secretValuesOf(
   database: Database,
   secrets: Secrets,
   accountId: string,
-): Promise<string[]> {
+): Promise<OpenedSecret[]> {
   const rows = await drizzleOf(database)
     .select({ name: agentSecrets.name, sealed: agentSecrets.sealed })
     .from(agentSecrets)
     .where(eq(agentSecrets.personId, accountId));
-  return rows.flatMap((row) => opened(secrets, accountId, row.name, row.sealed) ?? []);
+  return rows.flatMap(({ name, sealed }) => {
+    const value = opened(secrets, accountId, name, sealed);
+    return value === undefined ? [] : [{ name, value }];
+  });
+}
+
+/** Whom a member is named by where a secret is said to them: an agent account's handle, or a login. */
+export type SaidTo = { readonly handle: string } | { readonly login: string };
+
+/** The one member of the workspace so named; nobody where two of different providers go by the login. */
+async function memberNamed(
+  tx: Transaction,
+  workspaceId: string,
+  to: SaidTo,
+): Promise<string | undefined> {
+  const rows = await tx
+    .select({ id: people.id })
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        isNull(people.erasedAt),
+        "handle" in to ? eq(people.handle, to.handle) : sameLogin(people.login, to.login),
+      ),
+    )
+    .limit(2);
+  return rows.length === 1 ? rows[0]?.id : undefined;
+}
+
+/**
+ * Notes that the account let secrets through in words of its own (ADR-0398): each by its name, or
+ * by what its form says it is where the store keeps none such, and where and to whom it said them.
+ */
+export async function noteSaid(
+  database: Database,
+  said: {
+    readonly account: Pick<PersonRecord, "id" | "workspaceId">;
+    readonly names: readonly string[];
+    readonly actor: Actor;
+    readonly place: string;
+    readonly to?: SaidTo | undefined;
+    readonly now: Date;
+  },
+): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
+    const toId =
+      said.to === undefined ? undefined : await memberNamed(tx, said.account.workspaceId, said.to);
+    for (const name of said.names) {
+      await note(tx, {
+        accountId: said.account.id,
+        name,
+        action: "said",
+        actor: said.actor,
+        seeded: false,
+        place: said.place,
+        toId,
+        now: said.now,
+      });
+    }
+  });
 }
 
 /**

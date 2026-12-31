@@ -96,6 +96,7 @@ export {
   type RunnerState,
   SUBAGENTS_MS,
 } from "./runner/runner.js";
+export { type SecretFound, secretFlags, secretsIn, secretsSaid } from "./runner/secret-forms.js";
 export {
   SLACK_APP_TOKEN,
   SLACK_USER_TOKEN,

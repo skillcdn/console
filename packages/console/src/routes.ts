@@ -10,6 +10,13 @@ import type { ProviderKey } from "./vocabulary.js";
  */
 export const PERSON_HEADER = "console-person";
 
+/**
+ * The header in which an agent names the secrets it writes on purpose (ADR-0398), by name and
+ * with commas between: what is written with one of them in it is taken, where only members read
+ * it, and noted on the account's record. The command's `--secret`.
+ */
+export const SECRET_HEADER = "console-secret";
+
 /** One prefix per resource of the workspace; an id follows where one is needed. */
 export const REST_ROUTES = {
   /** Who is signed in, what the workspace is called, and whether anyone can sign in. */

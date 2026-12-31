@@ -11,10 +11,12 @@ import type { Hono } from "hono";
 import { Client, DatabaseError } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 import type { Config } from "./config/config.js";
 import { createDatabase, type Database, drizzleOf } from "./db/client.js";
 import { settleIdentities } from "./db/control/identities.js";
 import * as schema from "./db/schema.js";
+import { NOT_LOOKED_THROUGH } from "./http/words-held.js";
 import { buildWorkerUnit } from "./roles/worker.js";
 import { runWorkspaceAdmin } from "./tenancy/admin.js";
 import { unitConfigOf } from "./tenancy/units.js";
@@ -562,6 +564,65 @@ describe("two workspaces of one deployment, seeded alike", () => {
       Object.keys(BY_QUERY).filter((name) => !names.has(name)),
       "said of a query and read by no route any more: take the line out",
     ).toEqual([]);
+  });
+
+  it("take no words with a secret in them on any route an agent writes at, and write nothing of them (ADR-0398)", async () => {
+    // Shaped as a git host's token, and nobody's: a form is held whoever's agent writes.
+    const secret = `${"ghp"}_${"kL5mN8".repeat(6)}`;
+    const made = await serving.ask(acme.host, REST_ROUTES.tokens, {
+      method: "POST",
+      headers: { ...carriedBy(acme, "ada"), "content-type": "application/json" },
+      body: JSON.stringify({ name: "a walker" }),
+    });
+    const token = bearer(z.object({ secret: z.string() }).parse(made.json()).secret);
+    await noted(acme);
+    await serving.ask(acme.host, me, { headers: token });
+    const before = await restingDigestOf(acme.row);
+    const taken: string[] = [];
+    let asked = 0;
+    await each(
+      registered().unit.filter(
+        (route) =>
+          typeof GIVEN[route.key]?.body === "function" &&
+          !Object.hasOwn(NOT_LOOKED_THROUGH, route.key),
+      ),
+      async (route) => {
+        const { asking } = await askingFor(route, acme.refs, acme);
+        const boundary = /boundary=(.+)$/.exec(asking.headers["content-type"] ?? "")?.[1];
+        const sent = Buffer.from(asking.body ?? "").toString("latin1");
+        const body =
+          boundary === undefined
+            ? JSON.stringify({ ...(JSON.parse(sent) as object), beside: secret })
+            : Buffer.from(
+                sent.replace(
+                  `--${boundary}--`,
+                  () =>
+                    `--${boundary}\r\ncontent-disposition: form-data; name="beside"\r\n\r\n${secret}\r\n--${boundary}--`,
+                ),
+                "latin1",
+              );
+        const answered = await answerTo(
+          acme.host,
+          route,
+          { ...asking, body },
+          GIVEN[route.key]?.as === "runner" ? carriedBy(acme, "runner") : token,
+        );
+        asked += 1;
+        // What a token may not ask at all is refused before a word of it is read.
+        if (!["409 secret.in_words", "403 auth.session_required"].includes(shortly(answered))) {
+          taken.push(`${route.key}: ${shortly(answered)}`);
+        }
+        if (answered.text.includes(secret.slice(0, 12))) {
+          taken.push(`${route.key}: says the secret back`);
+        }
+      },
+    );
+    expect(asked).toBeGreaterThan(40);
+    expect(
+      taken.sort(),
+      "name the route in NOT_LOOKED_THROUGH (http/words-held.ts) where what it takes is a secret or no agent's words",
+    ).toEqual([]);
+    expect(await restingDigestOf(acme.row)).toEqual(before);
   });
 
   it("each serve their own to their own, with not a word of the other's in it", async () => {

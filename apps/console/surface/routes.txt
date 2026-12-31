@@ -745,6 +745,7 @@ POST /api/v1/agents/me/sessions/:id/files form.file (required)
 POST /api/v1/agents/me/settings/moved
 POST /api/v1/agents/me/signals
 POST /api/v1/agents/me/wakes
+POST /api/v1/agents/me/words
 POST /api/v1/agents/me/writers
 POST /api/v1/categories
 POST /api/v1/connect

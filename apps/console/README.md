@@ -110,7 +110,8 @@ src/
                  ADR-0084), agent-runner-rest.ts (what a runner asks and reports,
                  docs/specs/runner.md), agent-transcript-rest.ts (the sessions and their
                  transcript), agent-secrets-rest.ts (the secret store, ADR-0087,
-                 with what is offered to it and the sign-ins approved, ADR-0331),
+                 with what is offered to it and the sign-ins approved, ADR-0331), words-held.ts
+                 (what an agent writes looked through for a secret before its route, ADR-0398),
                  agent-invitations-rest.ts (the invitation and the setup it opens, ADR-0088) and
                  agent-guards.ts (who may ask what of a runner, its signals and its transcript);
                  pack-notes-rest.ts (the notes on the pack: left by anyone, read and closed by
@@ -365,7 +366,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   the onboarding, the console's first message to an account, ADR-0181), `src/agent-runner.int.test.ts`, `src/runner.int.test.ts` and `src/runner-bounds.int.test.ts` (the runner's routes, a runner and the console together,
   and what a runner writes within an hour, ADR-0085 and ADR-0132), `src/agent-writers.int.test.ts` (who wrote at a messenger, ADR-0164), `src/agent-transcript.int.test.ts` (the sessions and their transcript, ADR-0086),
   `src/agent-work.int.test.ts` (what an account is at, ADR-0332), `src/costs.int.test.ts` (who answers for what an account may not do on its own word, member by member, ADR-0374),
-  `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087), `src/agent-secret-approvals.int.test.ts` (the sign-ins approved, ADR-0331),
+  `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087),
+  `src/words-held.int.test.ts` (a secret in what an agent writes, ADR-0398, each route walked in `src/workspaces-isolation.int.test.ts`), `src/agent-secret-approvals.int.test.ts` (the sign-ins approved, ADR-0331),
   `src/board-wakes.int.test.ts` and `src/briefings.int.test.ts` (whom the board wakes, and the briefings), and `src/workspace-services.int.test.ts` (the services a workspace's agents work with, ADR-0089).
 - The plugins: `src/plugins/*.int.test.ts` cover the host, the record store, the dispatcher, the scheduler and a plugin's schema of its own, as the console's own user and as one that is no superuser;
   `src/http/plugins.int.test.ts` and the `src/http/plugin-*.int.test.ts` beside it cover the plugins' routes: installs with their consent, a command by its words, records, events, the board through a plugin, a secret kept per key, and the headers of the frame;

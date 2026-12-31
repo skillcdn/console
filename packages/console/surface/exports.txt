@@ -82,6 +82,7 @@ entry ./api
 ./api MAX_AGENT_SESSIONS_PER_HOUR
 ./api MAX_AGENT_SETTINGS_LENGTH
 ./api MAX_AGENT_STATE_CHANGES_PER_HOUR
+./api MAX_AGENT_WORDS
 ./api MAX_AGENT_WRITERS
 ./api MAX_ARTIFACTS_PER_RUN
 ./api MAX_AVATAR_PIXELS
@@ -286,6 +287,7 @@ entry ./api
 ./api RUN_STATUSES
 ./api SECONDS_AWAY_AT_MOST
 ./api SECRET_ACCESSES
+./api SECRET_HEADER
 ./api SECRET_OFFER_DAYS
 ./api SECRET_OFFER_STATES
 ./api SERVICE_KINDS
@@ -504,6 +506,8 @@ entry ./api
 ./api restAgentTurnSchema
 ./api restAgentTurnsSchema
 ./api restAgentUsageWindowSchema
+./api restAgentWordsInputSchema
+./api restAgentWordsSchema
 ./api restAgentWorkSchema
 ./api restAgentsSchema
 ./api restAnswerInputSchema
@@ -761,6 +765,7 @@ entry ./api
 ./api taskFollowToKeep
 ./api taskTold
 ./api taskToldByDefault
+./api textOfFile
 ./api textProblem
 ./api textProblemWords
 ./api type AgentReport
@@ -900,6 +905,8 @@ entry ./api
 ./api type RestAgentTurn
 ./api type RestAgentTurns
 ./api type RestAgentUsageWindow
+./api type RestAgentWords
+./api type RestAgentWordsInput
 ./api type RestAgentWork
 ./api type RestAgents
 ./api type RestAnswerInput

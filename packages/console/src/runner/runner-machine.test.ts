@@ -669,6 +669,29 @@ describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
     expect(log).toContain("the console takes the wakes of the runner's jobs again");
   });
 
+  it("raises a job's wake once more without what the run wrote where the console refuses it for a secret, and never again", async ({
+    setup,
+  }) => {
+    const said = "login refused for app with what the store got a moment ago";
+    const job = runs(() => ({ code: 1, output: `${said}\n` }));
+    const { console, log } = setup({
+      account: MIRA.id,
+      config: { jobs: [PROBE] },
+      before: (at) => {
+        at.says.holdsBack = said;
+      },
+      jobs: { run: job.run },
+    });
+    await until("the wake", () => console.ownWakes.length === 1);
+    expect(console.ownWakes[0]?.text).toMatch(
+      /^Your job probe, .* failed: exit code 1 after \d+ s\.\n.*\nWhat it wrote is left out here: the console found a secret of yours in it\.$/,
+    );
+    const beats = console.beats.length;
+    await until("heartbeats", () => console.beats.length >= beats + 4);
+    expect(console.says.asked.ownWakes).toBe(2);
+    expect(log.filter((line) => line.includes("it is raised again"))).toEqual([]);
+  });
+
   it("says nothing of jobs, and runs none, where the desk names none or the machine has nothing to run one with", async ({
     setup,
   }) => {

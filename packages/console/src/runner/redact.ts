@@ -2,16 +2,22 @@
 // value of the account's store, as it is and in the encodings a value is commonly carried in,
 // whether the runner handed it to the session or the agent read it itself. The forms are those
 // the console takes out of a plugin's answers (ADR-0079): spelled as JSON, a URL's part or a
-// form spell it, and in base64, whole or inside a longer run of it. With them goes whatever has
-// the shape of a sign-in of the console: the one the machine's command signs in with is in no
-// store, and stands in a file or a variable that an agent may print. So does a code of the
-// console's own that is shown once, where it is written as one.
+// form spell it, and in base64, whole or inside a longer run of it. With them goes everything the
+// console holds an agent's words back for, by the same look (`secret-forms.ts`): the parts of a
+// value that tell, the key of an address say, and whatever is a credential by its form alone,
+// since the sign-in the machine's command signs in with is in no store, and stands in a file or a
+// variable that an agent may print. So does a code of the console's own that is shown once,
+// where it is written as one.
+
+import { CREDENTIAL_BEGUN, CREDENTIAL_KNOWN_BY, lookOver, withoutHeld } from "./secret-forms.js";
 
 /** What stands in an event where a secret was. */
 export const WITHHELD = "[withheld]";
 
 /** The fewest characters a value is looked for by: a shorter one is in any text by chance. */
 const MIN_LENGTH = 4;
+/** The characters a form has at the least that is taken out before the parts of a value are: a shorter one may be in the middle of one. */
+const MIN_FIRST = 12;
 /** The fewest bytes a value is looked for in base64 by: a shorter one's letters turn up in any base64 by chance. */
 const MIN_BASE64_BYTES = 8;
 
@@ -59,17 +65,6 @@ function base64Forms(text: string): readonly string[] {
 
 /** What a driver ends a text with that it cut: a tool's input is shown to a length, and no further. */
 const CUT_MARK = "\u2026";
-
-/**
- * A sign-in of the console: a token of a person's agent, a session of its pages or of a command,
- * the secret a connection is claimed with. Each is `cns_`, a letter for what it is, and 32 random
- * bytes in the base64 of a URL, as the console makes every one (a test of the app holds the two
- * to each other).
- */
-const SIGN_IN = /cns_[a-z]_[A-Za-z0-9_-]{43}/g;
-/** What one of them ends as where a text was cut inside it. */
-const SIGN_IN_BEGUN = /cns_[a-z]_[A-Za-z0-9_-]{1,42}$/;
-const SIGN_IN_LENGTH = "cns_a_".length + 43;
 
 /**
  * The code of an agent account's invitation (ADR-0088), or of a sign-in that waits to be
@@ -128,7 +123,7 @@ export function formsOf(value: string): readonly string[] {
 /** What takes the values out of a text, and how long the longest form it looks for is. */
 export interface Redactor {
   (text: string): string;
-  /** The characters of the longest form looked for: a sign-in of the console's at the least. */
+  /** The characters of the longest form looked for: those a credential is known by at the least. */
   readonly longest: number;
 }
 
@@ -136,12 +131,16 @@ export interface Redactor {
  * What takes the values out of a text: each form of each value replaced by `[withheld]`. A value
  * of several lines is looked for whole and a line at a time, since a tool prints a key a line at
  * a time. A text cut by anything else than `cutShown` may end inside a value: the beginning of
- * one that it ends in, of four characters or more, is taken out as well. A sign-in of the console
- * is taken out by its shape, before the values, whatever they are and where there is none.
+ * one that it ends in, of four characters or more, is taken out as well. What is a credential by
+ * its form is taken out before the values, whatever they are and where there is none. What is
+ * left holds nothing the console holds words back for (`secretsIn`), with the same store.
  */
 export function redactorOf(values: Iterable<string>): Redactor {
-  const forms = new Set<string>();
-  for (const value of values) {
+  const kept = [...values];
+  const look = lookOver(kept.map((value) => ({ name: "", value })));
+  const lookOfForms = lookOver([]);
+  const forms = new Set<string>(look.parts);
+  for (const value of kept) {
     const whole = value.trim();
     for (const form of formsOf(whole)) {
       forms.add(form);
@@ -160,18 +159,23 @@ export function redactorOf(values: Iterable<string>): Redactor {
   }
   const ordered = [...forms].sort((a, b) => b.length - a.length);
   const borders = ordered.map(bordersOf);
+  const short = ordered.findIndex((form) => form.length < MIN_FIRST);
+  const [long, rest] = short < 0 ? [ordered, []] : [ordered.slice(0, short), ordered.slice(short)];
+  const without = (text: string, those: readonly string[]): string =>
+    those.reduce((out, form) => (out.includes(form) ? out.replaceAll(form, WITHHELD) : out), text);
   const redact = (text: string): string => {
-    // First, so that a short value never tears one and leaves the rest of it standing.
-    let out = text.replace(SIGN_IN, WITHHELD).replace(CODE, `$1${WITHHELD}`);
-    for (const form of ordered) {
-      if (out.includes(form)) {
-        out = out.replaceAll(form, WITHHELD);
-      }
+    // First, over the text as it came, so that a short value never tears one and leaves the
+    // rest of it standing, nor the line it begins on the lines it goes on with.
+    const known = withoutHeld(lookOfForms, text, WITHHELD).replace(CODE, `$1${WITHHELD}`);
+    const looked = withoutHeld(look, without(known, long), WITHHELD);
+    let out = without(looked, rest);
+    if (out !== looked) {
+      out = withoutHeld(look, out, WITHHELD);
     }
     if (out.endsWith(CUT_MARK)) {
       const body = out.slice(0, -CUT_MARK.length);
       const code = CODE_BEGUN.exec(body);
-      let most = SIGN_IN_BEGUN.exec(body)?.[0].length ?? 0;
+      let most = CREDENTIAL_BEGUN.exec(body)?.[0].length ?? 0;
       if (code !== null) {
         most = code[0].length - (code[1]?.length ?? 0);
       }
@@ -187,7 +191,7 @@ export function redactorOf(values: Iterable<string>): Redactor {
     }
     return out;
   };
-  return Object.assign(redact, { longest: Math.max(SIGN_IN_LENGTH, ordered[0]?.length ?? 0) });
+  return Object.assign(redact, { longest: Math.max(CREDENTIAL_KNOWN_BY, ordered[0]?.length ?? 0) });
 }
 
 /**

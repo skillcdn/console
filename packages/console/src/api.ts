@@ -176,6 +176,7 @@ export {
   isFolderPath,
   nameOf,
 } from "./documents.js";
+export { textOfFile } from "./file-text.js";
 export {
   findIcons,
   GLYPHS,
@@ -215,6 +216,7 @@ export {
   MAX_AGENT_SECRETS,
   MAX_AGENT_SESSIONS_PER_HOUR,
   MAX_AGENT_STATE_CHANGES_PER_HOUR,
+  MAX_AGENT_WORDS,
   MAX_AGENT_WRITERS,
   MAX_ARTIFACTS_PER_RUN,
   MAX_BODY_DIFF_LENGTH,
@@ -493,6 +495,7 @@ export {
   RETURN_TO_PARAM,
   restPath,
   rulesPath,
+  SECRET_HEADER,
   SIGN_IN_FAILURES,
   SIGN_IN_PARAM,
   type SignInFailure,
@@ -569,6 +572,8 @@ export {
   type RestAgentTurn,
   type RestAgentTurns,
   type RestAgentUsageWindow,
+  type RestAgentWords,
+  type RestAgentWordsInput,
   type RestAgentWork,
   type RestAnswerInput,
   type RestArchivedTasks,
@@ -791,6 +796,8 @@ export {
   restAgentTurnSchema,
   restAgentTurnsSchema,
   restAgentUsageWindowSchema,
+  restAgentWordsInputSchema,
+  restAgentWordsSchema,
   restAgentWorkSchema,
   restAnswerInputSchema,
   restArchivedTasksSchema,

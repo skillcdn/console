@@ -111,7 +111,7 @@ import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
 import { tooManyStreams } from "./feed-refusals.js";
-import { carriesForm, type SentForm, takesForm } from "./form.js";
+import { carriesForm, jsonOfPart, type SentForm, takesForm } from "./form.js";
 import {
   downloadResponse,
   type KeptPictureType,
@@ -573,7 +573,7 @@ export function registerAgentRunnerRest(
       const report = reportWithheld(
         parsed.data,
         redactorOf([
-          ...(await secretValuesOf(database, secrets, accountId)),
+          ...(await secretValuesOf(database, secrets, accountId)).map(({ value }) => value),
           ...(presented === undefined ? [] : [presented]),
         ]),
       );
@@ -1068,9 +1068,7 @@ export function registerAgentRunnerRest(
           if (form === undefined) {
             return invalid(c, "The request body is not readable.");
           }
-          const part = form.get("signal");
-          json =
-            typeof part === "string" && part.length <= MAX_BODY_BYTES ? JSON.parse(part) : null;
+          json = jsonOfPart(form.get("signal"), MAX_BODY_BYTES);
         } else {
           const raw = await c.req.text();
           if (raw.length > MAX_BODY_BYTES) {

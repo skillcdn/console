@@ -46,6 +46,21 @@ export function takesForm<const Parts extends FormParts>(
   };
 }
 
+/** What a part of a form that is JSON may weigh, in characters: as much as a body that is JSON. */
+export const MAX_JSON_PART = 256 * 1024;
+
+/**
+ * What a part of a form that is JSON says. It throws where it says nothing: it is none, or is
+ * longer than any route takes. Read by this alone, so that what looks a form through for a
+ * secret (`words-held.ts`) reads a part as its route does.
+ */
+export function jsonOfPart(part: ReturnType<FormData["get"]>, most = MAX_JSON_PART): unknown {
+  if (typeof part !== "string" || part.length > most) {
+    throw new SyntaxError("The part is no JSON a route takes.");
+  }
+  return JSON.parse(part);
+}
+
 /** Whether a request says its body is a form of parts, by its content type. */
 export const carriesForm = (contentType: string | undefined): boolean =>
   (contentType ?? "").toLowerCase().startsWith("multipart/form-data");

@@ -360,6 +360,8 @@ export const en = {
       "The secret store is read by the account itself, signed in, not with a token it made.",
     "secret.exists":
       "The account keeps a secret of that name already. It takes the offer under another name, or in its place where it says so.",
+    "secret.in_words":
+      "This holds a secret of the agent's or a sign-in, so nothing was saved or sent. Take it out and try again.",
     "secret.offer_not_found": "No such offer waits for the account.",
     "secret.too_many_offers":
       "As many offers wait for the account as may. One is taken, left or runs out first.",

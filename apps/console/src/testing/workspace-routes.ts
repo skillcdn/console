@@ -548,6 +548,11 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     as: "runner",
     body: () => ({ listens: [{ source: "messenger", place: "C1" }] }),
   },
+  "POST /api/v1/agents/me/words": {
+    as: "runner",
+    body: () => ({ texts: ["Good morning."] }),
+    anyones: "what words hold of the account's own secrets, by name: none here",
+  },
   "POST /api/v1/agents/me/settings/moved": {
     as: "runner",
     body: () => ({ settings: { driver: "claude" } }),

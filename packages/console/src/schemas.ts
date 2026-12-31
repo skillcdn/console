@@ -23,6 +23,7 @@ import {
   MAX_AGENT_LENGTH,
   MAX_AGENT_LISTENED,
   MAX_AGENT_SECRET_BYTES,
+  MAX_AGENT_WORDS,
   MAX_AGENT_WRITERS,
   MAX_BODY_LENGTH,
   MAX_CATEGORY_KEY_LENGTH,
@@ -2734,6 +2735,35 @@ export const restAgentSecretAccessesSchema = z.object({
   total: count,
 });
 export type RestAgentSecretAccesses = z.infer<typeof restAgentSecretAccessesSchema>;
+
+/**
+ * What `POST /api/v1/agents/me/words` is sent (ADR-0398): words the account is about to say
+ * where the console does not carry them, at a messenger; and, where it lets secrets of its own
+ * through in them, which, by name, where it says them, and the login of the member it says them to.
+ */
+export const restAgentWordsInputSchema = z.object({
+  /** Each looked through for itself: the words, and the name of the thread they open. */
+  texts: z.array(z.string()).check(z.minLength(1), z.maxLength(MAX_AGENT_WORDS)),
+  said: z.optional(
+    z.object({
+      secrets: z.array(z.string().check(z.refine(isSecretName))).check(z.minLength(1)),
+      /** The messenger, by its wake source's name. */
+      place: listenSource,
+      to: z.optional(plainLine(MAX_LOGIN_LENGTH)),
+    }),
+  ),
+});
+export type RestAgentWordsInput = z.infer<typeof restAgentWordsInputSchema>;
+
+/**
+ * What is held in such words: each secret they hold that was not named, by its name in the
+ * account's store or by what its form says it is (`github-token`), and as a sentence calls it;
+ * never a value. None, and they may be said.
+ */
+export const restAgentWordsSchema = z.object({
+  held: z.array(z.object({ name: z.string(), what: z.string() })),
+});
+export type RestAgentWords = z.infer<typeof restAgentWordsSchema>;
 
 /**
  * What `POST /api/v1/agents/<handle>/secret-offers` is sent (ADR-0169): the name the offerer

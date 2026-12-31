@@ -1,4 +1,4 @@
-import { PERSON_HEADER } from "@skillcdn/console/api";
+import { PERSON_HEADER, SECRET_HEADER } from "@skillcdn/console/api";
 import type { Kind } from "./workspace-seed.js";
 
 // Test support: the ways in a request has beside its path and its body (ADR-0371): the query a
@@ -57,6 +57,8 @@ export const QUERIES_READ_BY_THEMSELVES: Readonly<Record<string, string>> = {
 export const BY_HEADER: Readonly<Record<string, Kind | null>> = {
   // The person a page is shown to, which a page says of itself (ADR-0334).
   [PERSON_HEADER]: "admin",
+  // The secrets whoever writes lets through in their own words (ADR-0398): looked for in their own store alone.
+  [SECRET_HEADER]: null,
   accept: null,
   authorization: null,
   "content-type": null,

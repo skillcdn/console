@@ -1,4 +1,4 @@
-import { PERSON_HEADER } from "@skillcdn/console/api";
+import { PERSON_HEADER, SECRET_HEADER } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
 import { callsOf, type Source, type SourceNode, sourceOf, sourcesIn } from "../testing/sources.js";
 import {
@@ -18,7 +18,7 @@ const sources = sourcesIn("");
 /** A request, by the names the sources give one. */
 const REQUEST = /(?:^|[.\s(])(?:req|request|raw|incoming)$/;
 /** The names of headers the sources write as a word of their own. */
-const NAMED: Readonly<Record<string, string>> = { PERSON_HEADER };
+const NAMED: Readonly<Record<string, string>> = { PERSON_HEADER, SECRET_HEADER };
 
 interface Member extends SourceNode {
   readonly object?: SourceNode;

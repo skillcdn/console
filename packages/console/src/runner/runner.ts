@@ -5657,16 +5657,20 @@ export function createRunner(options: RunnerOptions): Runner {
           raise: async (key, text) => {
             if (client.raiseOwnWake === undefined) {
               sayOnce("job wakes", "this runner's client raises no wake for a job");
-              return false;
+              return "later";
             }
             if (jobWakesHeld !== undefined && options.now() < jobWakesHeld.until) {
-              return false;
+              return "later";
             }
             try {
               await client.raiseOwnWake({ key, text });
             } catch (error) {
               if (stopped) {
-                return false;
+                return "later";
+              }
+              // Refused however often it is raised: the job raises it without what the run wrote.
+              if (codeOf(error) === "secret.in_words") {
+                return "refused";
               }
               if (codeOf(error) === "signal.too_many") {
                 const pause = heldFor(jobWakesHeld);
@@ -5681,11 +5685,11 @@ export function createRunner(options: RunnerOptions): Runner {
                   `the console did not take the wake of a job (${codeOf(error)}); it is raised again`,
                 );
               }
-              return false;
+              return "later";
             }
             jobWakesHeld = undefined;
             sayOver("job wakes", "the console takes the wakes of the runner's jobs again");
-            return true;
+            return "taken";
           },
           paused: () => held,
           now: options.now,

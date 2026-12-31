@@ -51,6 +51,9 @@ The agent is woken only where a run failed or wrote something, as the entry says
 - **The wake.**
   The account's own ([An account's own wakes](an-accounts-own-wakes.md)), raised by the runner under the name `job-<name>`, so the agent reads it under `wake · yourself`, and it counts among the thirty an hour an account raises for itself.
   Where the console refuses it or is away, the runner raises it again a minute later, longer where the hour was full, with what the job says by then, and lets it go where it is over.
+  Where it refuses it for a secret in it (`secret.in_words`), which it does however often it is raised, the runner's copy of the store being the older one say, the wake goes once more at once without what the run wrote or why it could not be started:
+  `What it wrote is left out here: the console found a secret of yours in it.`
+  Where that is refused too, for a secret in the job's name, the agent is not woken for it, and the runner's log says so.
   It says:
 
   ````

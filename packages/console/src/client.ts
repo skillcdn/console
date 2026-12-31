@@ -30,6 +30,7 @@ import {
   REST_ROUTES,
   restPath,
   rulesPath,
+  SECRET_HEADER,
 } from "./routes.js";
 import {
   type RestAgent,
@@ -65,6 +66,8 @@ import {
   type RestAgentSignIns,
   type RestAgents,
   type RestAgentTurns,
+  type RestAgentWords,
+  type RestAgentWordsInput,
   type RestAnswerInput,
   type RestArchivedTasks,
   type RestArtifactInput,
@@ -235,6 +238,7 @@ import {
   restAgentSignInsSchema,
   restAgentsSchema,
   restAgentTurnsSchema,
+  restAgentWordsSchema,
   restArchivedTasksSchema,
   restCategoriesSchema,
   restCategorySchema,
@@ -403,6 +407,8 @@ export interface ClientOptions {
    * holds it to the versions it takes (ADR-0025).
    */
   readonly userAgent?: string;
+  /** The secrets whoever writes with this client lets through in what is written, by name (ADR-0398): the command's `--secret`. */
+  readonly secrets?: readonly string[];
 }
 
 /** A request of a client that changed something: any other than a read, and than a claim that still waits. */
@@ -1100,6 +1106,11 @@ export interface ConsoleClient {
   revokeAgentSecret(handle: string, id: string): Promise<void>;
   /** The sign-ins approved for the account itself, on a session of its own. */
   secretApprovals(signal?: AbortSignal): Promise<RestAgentSecretApprovals>;
+  /**
+   * Has the console look words through for a secret before the account says them where the
+   * console does not carry them (ADR-0398), on a session of its own: what they hold, by name.
+   */
+  lookThroughWords(input: RestAgentWordsInput, signal?: AbortSignal): Promise<RestAgentWords>;
   /** The account's record of its store, the newest first, for a supervisor. */
   agentSecretAccesses(
     handle: string,
@@ -1468,7 +1479,12 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   const base = (options.baseUrl ?? "").replace(/\/+$/, "");
   const send = options.fetch ?? ((input, init) => fetch(input, init));
   const { token, userAgent } = options;
-  const named: Record<string, string> = userAgent === undefined ? {} : { "user-agent": userAgent };
+  const named: Record<string, string> = {
+    ...(userAgent === undefined ? {} : { "user-agent": userAgent }),
+    ...(options.secrets === undefined || options.secrets.length === 0
+      ? {}
+      : { [SECRET_HEADER]: options.secrets.join(", ") }),
+  };
   /** Whom the pages are shown to, which a request says that a session lets in: nobody until it is told. */
   let person: string | undefined;
   /** Whether a request asks who is signed in, which it does as whoever it is. */
@@ -2444,6 +2460,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         restAgentSecretApprovalsSchema,
         signal,
       ),
+    lookThroughWords: (input, signal) =>
+      request("POST", `${base}${agentPath("me", "words")}`, input, restAgentWordsSchema, signal),
     leavePackNote: (input) =>
       request("POST", `${base}${REST_ROUTES.packNotes}`, input, restPackNoteLeftSchema),
     packNotes: (query, signal) =>

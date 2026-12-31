@@ -412,6 +412,13 @@ const begin = async (secret: string, name: string, user: string): Promise<string
     })
   ).id;
 
+/** Words an agent account lets a token through in, by its form, to the member of a login (ADR-0398). */
+const letsThrough = (secret: string, to: string) =>
+  pass(bearer(secret), "POST", agentPath("me", "words"), {
+    texts: [`${"ghp"}_${"kL5mN8".repeat(6)}`],
+    said: { secrets: ["github-token"], place: "slack", to },
+  });
+
 /** The board, as a member works on it through their agent: every route of a project. */
 async function worksOnTheBoard(who: Member): Promise<void> {
   const act = (method: string, path: string, body?: unknown) =>
@@ -760,6 +767,7 @@ async function runsItself(who: Member): Promise<void> {
   });
   const asked = { messenger: "slack", accounts: [{ workspace: "T0001", account: "U0GUEST123" }] };
   await act("POST", mine("writers"), asked);
+  expect(await letsThrough(who.secret, "bob")).toEqual({ held: [] });
   await act("PUT", mine("secrets", "own.key"), { value: "v" });
   await act("PUT", mine("secrets", "own.key", "host"), { host: "accounts.example" });
   expect((await get(bearer(who.secret), mine("secrets", "own.key"))).status).toBe(200);
@@ -792,6 +800,7 @@ async function isGoverned(who: Member): Promise<void> {
     await act("PATCH", them, { email: PERSON.email });
   }
   await act("PATCH", them, { managerId: bobId });
+  await letsThrough(nell.secret, who.login);
   await act("PATCH", `${REST_ROUTES.people}/${nell.id}`, { managerId: who.id });
   const team = `${REST_ROUTES.teams}/of-${who.label}`;
   await act("POST", REST_ROUTES.teams, { key: `of-${who.label}`, name: `Of ${who.label}` });

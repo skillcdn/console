@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { connectHref, setupHref } from "../router.js";
 import { setupCommandOf } from "../setup-guide.js";
 import { cutShown, cutShownEnd, formsOf, MAX_CUT_WINDOW, redactorOf, WITHHELD } from "./redact.js";
+import { CREDENTIAL_KNOWN_BY } from "./secret-forms.js";
+import { charsDrawn, LETTERS_AND_DIGITS } from "./testing/secrets-drawn.js";
 
 // Invented values, shaped like nothing real: a token, a password with characters that encode.
 const TOKEN = "not-a-real-token-4f9a2c71";
 const PASSWORD = "p@ss word/with+signs&more";
 
-/** Shaped like a sign-in of the console, and none: put together here, so that no file holds one whole. */
-const signIn = (kind: string): string => `cns_${kind}_${"Ab3-_xYz9".repeat(5).slice(0, 43)}`;
+/** Shaped like a sign-in of the console, and none: drawn here, so that no file holds one whole. */
+const signIn = (kind: string): string =>
+  `cns_${kind}_${charsDrawn(43, `${LETTERS_AND_DIGITS}-_`, kind.charCodeAt(0))}`;
 
 describe("a sign-in of the console, whatever the values are", () => {
   it("is taken out by its shape: a token's, a page's, a command's and what a connection is claimed with", () => {
@@ -20,15 +23,18 @@ describe("a sign-in of the console, whatever the values are", () => {
         );
       }
       // What only speaks of one stays: its beginning, and a placeholder.
-      expect(redact("A token begins with cns_t_, as cns_t_example.")).toBe(
-        "A token begins with cns_t_, as cns_t_example.",
-      );
+      const spoken = `A token begins with cns_t_, as cns_t_${"x".repeat(43)}, and none is cns_t_not-a-token-the-console-knows-0000000000000000.`;
+      expect(redact(spoken)).toBe(spoken);
     }
   });
 
-  it("is taken out whole where a short value stands inside it", () => {
+  it("is taken out whole where a value stands inside it, and with what it stands inside of", () => {
     const secret = signIn("a");
-    expect(redactorOf([secret.slice(20, 26)])(`it is ${secret}.`)).toBe(`it is ${WITHHELD}.`);
+    for (const value of [secret.slice(20, 26), secret.slice(16, 36)]) {
+      expect(redactorOf([value])(`it is ${secret}.`), value).toBe(`it is ${WITHHELD}.`);
+    }
+    const around = `${"ghs"}_${charsDrawn(40, LETTERS_AND_DIGITS, 1)}.${secret}.${charsDrawn(9, LETTERS_AND_DIGITS, 2)}`;
+    expect(redactorOf([])(`it is "${around}"`)).toBe(`it is "${WITHHELD}"`);
   });
 
   it("leaves no part of it at a cut, by whoever cut the text", () => {
@@ -38,7 +44,7 @@ describe("a sign-in of the console, whatever the values are", () => {
       expect(redact(`Bearer ${secret.slice(0, part)}\u2026`), String(part)).toBe(
         `Bearer ${WITHHELD}\u2026`,
       );
-      const shown = cutShown(redact, `${"a".repeat(100 - part)}${secret} and more`, 100);
+      const shown = cutShown(redact, `${"a".repeat(99 - part)} ${secret} and more`, 100);
       expect(shown, String(part)).not.toContain("cns_a_");
       const end = cutShownEnd(redact, `more and ${secret}${"b".repeat(100 - part)}`, 100);
       expect(end, String(part)).not.toContain(secret.slice(-6));
@@ -278,7 +284,7 @@ describe("taking the secrets out of an event", () => {
     expect(cutShownEnd(redact, handed, 64, true)).not.toContain(value.slice(-4));
     expect(cutShownEnd(redact, handed, 200, true).startsWith(mark)).toBe(true);
     // Nor are they with no value to look for: they may be the end of a sign-in of the console.
-    const ended = `${signIn("a").slice(-48)}6789`;
+    const ended = `${signIn("a").slice(-48)}${" ".repeat(CREDENTIAL_KNOWN_BY - 1 - 48)}6789`;
     expect(cutShownEnd(redactorOf([]), ended, 200, true)).toBe(`${mark}6789`);
     expect(cutShownEnd(redact, handed, 200)).toBe(handed);
   });

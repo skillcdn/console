@@ -287,7 +287,9 @@ export function fakeConsole() {
     /** What the console refuses as more than an hour takes (ADR-0132), while it says so. */
     full: { events: false, sessions: false, wakes: false, ownWakes: false },
     /** How many times each was asked of the console, refused or not. */
-    asked: { events: 0, sessions: 0, wakes: 0 },
+    asked: { events: 0, sessions: 0, wakes: 0, ownWakes: 0 },
+    /** Words the console refuses a wake of the account's own for, as a secret of its (ADR-0398). */
+    holdsBack: undefined as string | undefined,
     /** Where the account listens by its own word (ADR-0190). */
     listens: { revision: 0, items: [] } as RestListens,
   };
@@ -371,6 +373,10 @@ export function fakeConsole() {
     // As the console does: a wake the account raises for itself is recorded as its own, under
     // its name, and sent back in order (ADR-0145); so is the wake of a job (ADR-0295).
     raiseOwnWake: async (input) => {
+      says.asked.ownWakes += 1;
+      if (says.holdsBack !== undefined && input.text?.includes(says.holdsBack)) {
+        throw new ApiError(409, "secret.in_words", "What was written holds your secret env.");
+      }
       if (says.full.ownWakes) {
         throw new ApiError(429, "signal.too_many", "As many wakes as an hour takes.");
       }
