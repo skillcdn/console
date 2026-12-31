@@ -16,7 +16,7 @@ skillcdn:
 
 An organization's pack is the skills its people and agents work with, a repository the console reads for them ([the-pack.md](/skills/working-the-board/references/the-pack.md)).
 Whoever works with a skill finds what it lacks and says so in a note, and the notes wait for the pack's keeper.
-`console help skill note`, `console help skills notes` and `console help workspace pack-keeper` have every flag and refusal.
+`console help skill note`, `console help skills notes` and `console help workspace pack-keeper` have every flag.
 
 ## Keep the skills as you keep a memory
 

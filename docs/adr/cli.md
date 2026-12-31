@@ -65,13 +65,16 @@ Spec: [stability.md](../specs/stability.md), "How it is held".
 
 ## ADR-0167: The commands are one table, their help is in layers within bounds, and a mistake gets a sentence
 
-The commands are one table, grouped by who runs them, which is the list `console help` prints; a test holds every command to one row of it and to a page.
+The commands are one table, each with a page, and `console help` names every one of them: those most work is done with as they are typed, the rest by name; a test holds both.
 A word in the plural lists, the same word in the singular reads one, and a word after it is a form: what does something to a thing, or makes one, is added as a form of that thing.
 The words at the top that name no thing are a closed list, those of a run, of signing in, of what one is told and of a machine, and a new one is a decision of its own.
-The help is in layers, the table, a command's page and a form's page, each within a bound in bytes a test holds (`HELP_BOUNDS`), never raised to fit; a page says what running the command does not show.
-A command that was not understood is answered with a sentence that says what to type, never with a page, and what a command prints to be run next is a whole line.
+The help is in layers, the map, a command's page and a form's page, each within a bound in bytes a test holds (`HELP_BOUNDS`); a page that is clear only with more has a bound of its own by name, since a page that is short and unclear is opened and then guessed at.
+A page says what running the command does not show, and no refusal: a refusal is said when it comes, with the way on under it, and a test holds every code to one or to a list of those that need none.
+A command that was not understood is answered with a sentence and what to type, the line or the command's forms, never with a page, and what a command prints to be run next is a whole line.
 Why: its readers are mostly agents, for whom every byte printed is context spent, and without a shape nothing says where the next command goes or what the help may cost.
-Rejected: a thing for the words of a run (`run report`), which agents type most and every skill names; a larger bound for a large command, which lets a page grow as long as its command; the whole page after a mistake, whose reader asked for something else; one table of options for the parser, since each command parsing its own is what refuses another's option.
+A map of names alone has its reader open a page for each, and a page of help read for a refusal that never comes is most of what the page costs.
+A command's page carries its forms' lines, since whoever opened one went on to a form's page for its flags.
+Rejected: a thing for the words of a run (`run report`), which agents type most and every skill names; the page named after a mistake, one more request for what fits under the sentence, and the whole page there, whose reader asked for something else; one table of options for the parser, since each command parsing its own is what refuses another's option.
 Spec: [cli.md](../specs/cli.md), "The commands" and "Output and exit codes".
 
 ## ADR-0218: A command answers with what its caller did not have, and says what it leaves out

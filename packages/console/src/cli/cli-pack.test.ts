@@ -2021,7 +2021,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ["skill", "note", "--done", "fine"],
     ]) {
       const refused = await cli(words, { exit: EXIT.usage });
-      expect(refused.err(), words.join(" ")).toContain("console help skill note");
+      expect(refused.err(), words.join(" ")).toMatch(/console skills? /);
     }
     expect(calls).toEqual([]);
   });

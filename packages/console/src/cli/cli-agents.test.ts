@@ -1207,7 +1207,7 @@ describe("configuring, as the person", () => {
       ]) {
         const dayAlone = await cli(args, { ...at, exit: EXIT.usage });
         expect(dayAlone.err()).toBe(
-          'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>\nIts forms and flags: console help agent wake\n',
+          'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>\n',
         );
       }
       // --key is read before the console is asked who is asking; the rest before the wake is sent.
@@ -1560,20 +1560,56 @@ describe("configuring, as the person", () => {
           },
         },
         { body: { ...mira, runner } },
+        {
+          body: {
+            ...mira,
+            runner: {
+              ...runner,
+              signIn: { endsAt: WHEN, by: "product" },
+              sources: [
+                { name: "slack", state: "failing", since: WHEN, why: "token_revoked" },
+                { name: "discord", state: "connected", since: WHEN },
+              ],
+            },
+          },
+        },
       ],
     });
     const some = await cli("agent mira", { now: () => Date.parse(WHEN) });
+    // What does not work stands under the state, before how the account runs, and not again below.
+    expect(some.out()).toContain(
+      [
+        `state: running since ${SAME_YEAR}; why: started; its runner was last heard from ${SAME_YEAR}`,
+        "does not work:",
+        `  job probe: every 5 min, curl -fsS https://service.example/health; last ran ${SAME_YEAR}, failed (exit code 7); wakes for a failure, which holds since ${SAME_YEAR}`,
+        "runner: 0.7.4 on mac-mini (macOS 15.1), as mira",
+      ].join("\n"),
+    );
+    expect(some.out().match(/probe/g)).toHaveLength(1);
     expect(some.out()).toContain(
       [
         "signals: 8 of 10 delivered",
         "jobs its runner runs by itself:",
-        `  probe: every 5 min, curl -fsS https://service.example/health; last ran ${SAME_YEAR}, failed (exit code 7); wakes for a failure, which holds since ${SAME_YEAR}`,
         "  disk: every 60 min, node jobs/disk.mjs; has not run yet; wakes for what it writes; 2 runs skipped",
       ].join("\n"),
     );
     const none = await cli("agent mira", { now: () => Date.parse(WHEN) });
     expect(none.out()).toContain("signals: 8 of 10 delivered");
     expect(none.out()).not.toContain("jobs");
+    expect(none.out()).not.toContain("does not work");
+    const cut = await cli("agent mira", { now: () => Date.parse(WHEN) });
+    expect(cut.out()).toContain(
+      [
+        "does not work:",
+        `  slack failing (token_revoked) since ${SAME_YEAR}`,
+        `  its product's sign-in ended ${SAME_YEAR}`,
+        "",
+      ].join("\n"),
+    );
+    expect(cut.out()).toContain(
+      `wake sources beside the console: discord connected since ${SAME_YEAR}\n`,
+    );
+    expect(cut.out()).not.toContain("sign-in: ends");
   });
 
   it("records the accounts an agent holds elsewhere, and takes one away (ADR-0089)", async () => {
@@ -1781,7 +1817,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     });
     const near = await cli("member add carl", { exit: EXIT.usage });
     expect(near.err()).toBe(
-      "Nobody of the workspace is called carl by login, by @handle or by a handle alone, or they are not yours to see: console people lists whom you see.\nNear it: carla\nIts forms and flags: console help member\n",
+      "Nobody of the workspace is called carl by login, by @handle or by a handle alone, or they are not yours to see: console people lists whom you see.\nNear it: carla\n",
     );
     // An agent account is offered by its handle, a letter away as at a common start.
     const account = await cli("ask Which? --option a --option b --to mirra", { exit: EXIT.usage });

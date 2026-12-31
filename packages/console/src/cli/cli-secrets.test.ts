@@ -618,7 +618,7 @@ describe("configuring, as the person", () => {
     ] as const) {
       const wrong = await cli([...args], { exit: EXIT.usage });
       expect(wrong.err()).toContain(says);
-      expect(wrong.err()).toContain("console help agent secret");
+      expect(wrong.err()).toContain("agent secret <handle> <name> --offer ");
     }
     expect(calls).toHaveLength(asked);
   });

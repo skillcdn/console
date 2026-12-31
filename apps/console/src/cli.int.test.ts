@@ -488,7 +488,7 @@ describe("the command line", () => {
     const bare = await console_(["restore", "guides/onboarding"]);
     expect(bare.code).toBe(EXIT.usage);
     expect(bare.err).toBe(
-      "Not a command: restore. It is a form: doc restore, project restore, task restore. console help lists the commands.\n",
+      "Not a command: restore. It is a form: doc restore, project restore, task restore.\n",
     );
     expect((await console_(["docs", "guides"])).out).toBe("No pages here.\n");
     expect((await console_(["doc", "restore", "guides/onboarding"])).out).toBe(

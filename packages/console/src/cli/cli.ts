@@ -355,6 +355,7 @@ import {
 } from "./format.js";
 import {
   formsEndingIn,
+  formsOf,
   formTyped,
   held,
   helpFor,
@@ -381,6 +382,7 @@ import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
+import { type Refused, wayOn } from "./refusals.js";
 import { askingAgain, keepingRetryAfter, wasOneTooMany, wasUnanswered } from "./retry-after.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
@@ -709,7 +711,7 @@ function parsedOf(args: readonly string[], options: OptionSpec, allowPositionals
       tokens: true,
     });
   } catch (error) {
-    throw misuse(refusedByParser(error, options));
+    throw misuse(refusedByParser(error));
   }
 }
 
@@ -737,10 +739,10 @@ function searchTyped(parsed: ReturnType<typeof parse>): string | undefined {
 
 /**
  * What the parser refused, in the command's own words (ADR-0167): an option that is none of
- * the command's is answered with those it takes, so that the next try needs no page of help;
+ * the command's is said as that, before the forms of the command, which name those it takes;
  * what the parser says of a value is said as it says it, without its advice on other things.
  */
-function refusedByParser(error: unknown, options: OptionSpec): string {
+function refusedByParser(error: unknown): string {
   if (!(error instanceof Error)) {
     return "The arguments were not understood.";
   }
@@ -756,15 +758,13 @@ function refusedByParser(error: unknown, options: OptionSpec): string {
     /'([^']*)'/.exec(error.message)?.[1] ??
     "";
   if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
-    const own = Object.keys(options).map((name) => `--${name}`);
-    const takes = own.length === 0 ? "It takes none of its own" : `Its own are ${own.join(", ")}`;
     // A word of a report or a title may begin with a dash, and is then no option at all:
     // said where the command takes a word, and what was typed does not read as an option.
     const dashed =
       !error.message.includes(ADVICE) || /^--[a-z][a-z0-9-]*$/.test(named)
         ? ""
         : " A word that begins with - and is no option goes after --.";
-    return `Not an option of this command: ${named}. ${takes}; --json, --project, --url and --account go with every command.${dashed}`;
+    return `Not an option of this command: ${named}.${dashed} Every command takes --json, --project, --url and --account; this one:`;
   }
   if (code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") {
     return `This command takes no word beside its options: ${named}.`;
@@ -4838,16 +4838,14 @@ function formAfterTask(args: readonly string[]): string | undefined {
   if (ref === undefined || ref.startsWith("-")) {
     return undefined;
   }
-  // The page of the form that was meant, which the line after a mistake cannot tell from here.
-  const page = (form: string): string => `\nIts forms and flags: console help task ${form}`;
   if (second !== undefined && formTyped("task", [second]) === second) {
     if (second === "new") {
       // A task is written by its title, and no number goes with it.
       const line = rest.length === 0 ? undefined : typedAgain("console task new", rest);
-      return `A task is written by its title, and the console gives it its number: ${line ?? lineToRun('console task new "<title>"')}${page(second)}`;
+      return `A task is written by its title, and the console gives it its number: ${line ?? lineToRun('console task new "<title>"')}`;
     }
     const line = typedAgain(`console task ${second}`, [ref, ...rest]);
-    return `The form goes before the task: ${line ?? `console task ${second} <number|id>, and the rest as it was typed`}${page(second)}`;
+    return `The form goes before the task: ${line ?? `console task ${second} <number|id>, and the rest as it was typed`}`;
   }
   // A flag that changes a task, on the form that reads one.
   const changes = (word: string): boolean => {
@@ -4859,7 +4857,7 @@ function formAfterTask(args: readonly string[]): string | undefined {
   };
   if (args.slice(1).some(changes)) {
     const line = typedAgain("console task edit", args);
-    return `console task <number|id> reads a task and changes nothing. To change one, say edit before it: ${line ?? "console task edit <number|id>, and the rest as it was typed"}${page("edit")}`;
+    return `console task <number|id> reads a task and changes nothing. To change one, say edit before it: ${line ?? "console task edit <number|id>, and the rest as it was typed"}`;
   }
   return undefined;
 }
@@ -8194,7 +8192,7 @@ async function approvedSecret(
   const besides = ["note", "file", "expires"].some((flag) => text(values, flag) !== undefined);
   if (approving === revoking || others || besides) {
     throw misuse(
-      "--host and --within go with one of --approve and --revoke, and with nothing else: console help agent secrets",
+      "--host and --within go with one of --approve and --revoke, and with nothing else.",
     );
   }
   const [host, within] = ["host", "within"].map((flag) => {
@@ -8203,7 +8201,7 @@ async function approvedSecret(
   });
   if (host === undefined || within === undefined || host === within) {
     throw misuse(
-      "--host takes the host of the sign-in and --within the host of the page that shows it, another one, each as an address has it, id.example.com say: console help agent secrets",
+      "--host takes the host of the sign-in and --within the host of the page that shows it, another one, each as an address has it, id.example.com say.",
     );
   }
   const at = { host, within };
@@ -13281,7 +13279,7 @@ export const COMMAND_WORDS: readonly string[] = Object.keys(COMMANDS);
 /**
  * What a word that is no command is answered with (ADR-0167): the forms it is the last word
  * of, `doc write` for `write`, so that a form typed without its command is typed again whole;
- * else the nearest commands there are; and where all are listed.
+ * else the nearest commands there are, and where all are listed.
  */
 function notCommand(
   word: string,
@@ -13294,13 +13292,11 @@ function notCommand(
       `Not a command: ${word}. ${instead.map((line) => lineToRun(line)).join("  or  ")}`,
     );
   }
-  const meant =
-    forms.length > 0
-      ? ` It is a form: ${forms.join(", ")}.`
-      : near.length > 0
-        ? ` Nearest: ${near.join(", ")}.`
-        : "";
-  return misuse(`Not a command: ${word}.${meant} console help lists the commands.`);
+  if (forms.length > 0) {
+    return misuse(`Not a command: ${word}. It is a form: ${forms.join(", ")}.`);
+  }
+  const nearest = near.length > 0 ? ` Nearest: ${near.join(", ")}.` : "";
+  return misuse(`Not a command: ${word}.${nearest} console help lists the commands.`);
 }
 
 /**
@@ -13311,7 +13307,7 @@ function help(io: CliIo, words: readonly string[]): number {
   const named = words.filter((word) => !word.startsWith("-"));
   // Help asked of help is the table too.
   if (named.length === 0 || (named.length === 1 && named[0] === "help")) {
-    io.stdout(usage(io.version, io.skillsDir));
+    io.stdout(usage(io.version));
     return EXIT.ok;
   }
   const found = helpFor(named, io.skillsDir);
@@ -13327,16 +13323,21 @@ function help(io: CliIo, words: readonly string[]): number {
   );
 }
 
+/** Whether a sentence names a line of this command to type: `the console says` is none. */
+const namesALine = (said: string): boolean =>
+  [
+    ...said.matchAll(
+      /(?<!\b(?:the|a|an|this|that|your|other|which|each|every) )\bconsole ([a-z-]+)/gi,
+    ),
+  ].some(([, word = ""]) => word === "help" || held(COMMANDS, word) !== undefined);
+
 /**
- * The line after a command that was not understood (ADR-0167): where its forms and flags are,
- * the page of the form that was tried where it has one. Nothing where the words say it already.
+ * What follows a mistake (ADR-0167): the forms of what was typed, each a line with every flag,
+ * so that the next try needs no page of help. Nothing where the sentence names the line to type.
  */
-function helpPointer(name: string, rest: readonly string[], said: string): string {
-  if (said.includes("console help")) {
-    return "";
-  }
-  const form = formTyped(name, rest);
-  return `Its forms and flags: console help ${name}${form === undefined ? "" : ` ${form}`}\n`;
+function formsAfter(name: string, rest: readonly string[], said: string): string {
+  const lines = namesALine(said) ? [] : formsOf(name, formTyped(name, rest));
+  return lines.map((line) => `${lineToRun(line)}\n`).join("");
 }
 
 /**
@@ -13546,136 +13547,14 @@ function consoleRefusal(io: CliIo, seen: ConsoleSeen): Response | undefined {
   );
 }
 
-/** What a refusal of the console is followed by, when there is something to do about it. */
-function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
-  switch (error.code) {
-    case "client.outdated":
-      return `Update the command: ${updateWords(io, seen.version)}\n`;
-    case "console.outdated":
-      return `Install the console's version: ${updateWords(io, seen.version)}; or ask the console's operator to update the console.\n`;
-    case "client.too_new":
-      return `Install the console's version: ${updateWords(io, seen.version)}; or ask the console's operator to update the console.\n`;
-    case "auth.required":
-      // The environment's pair goes before a login, which would change nothing while it is set.
-      return atHand()?.going?.via === "environment"
-        ? `The token in CONSOLE_TOKEN is not one the console knows, any more or at all. Set one it knows; or unset CONSOLE_URL and CONSOLE_TOKEN, and a person signs the command in: ${lineToRun(`console login --url ${seen.refusedAt}`)}\n`
-        : `The token is not one the console knows, any more or at all. A person signs the command in again: ${signInAgain()}\n`;
-    case "auth.deactivated":
-      return `Tell the person: they are taken back in on the People page, by an administrator or by their organization, and this token works again then. ${lineToRun("console logout")} forgets it here meanwhile.\n`;
-    case "auth.not_admitted":
-      return `Tell the person: they are back in when what let them in is named again, or when an administrator lists their login and they sign in again, and this token works again then. ${lineToRun("console logout")} forgets it here meanwhile.\n`;
-    case "project.not_found":
-      // Which console was asked is said: a command typed without `--url` goes to the machine's
-      // default one, where a project made at another is not.
-      return `No project has this key at ${seen.refusedAt}, or it is not yours to see. ${lineToRun("console projects")} lists the projects you may work in there.\n`;
-    case "document.not_found":
-      return `No page has this path, in this project. ${lineToRun("console docs")} lists the pages of a folder; ${lineToRun("console doc write <path>")} writes one.\n`;
-    case "document.conflict":
-      return "The page has moved on since the version you started from, or stands there where --base 0 said none does. Read it again, and write from there.\n";
-    case "document.archived":
-      return `The page is archived. ${lineToRun("console doc restore <path>")} brings it back first.\n`;
-    case "project.archived":
-      // The line is one to run: with the key of the project the refused address named, and
-      // with the listing that names it where the address named none, at the console that refused.
-      return seen.refusedIn === undefined
-        ? `Its record is read as before. An administrator brings it back first, by its key, which this lists: ${lineForAnother("console projects --archived")}\n`
-        : `Its record is read as before. An administrator brings it back first: ${lineForAnother(`console project restore ${seen.refusedIn}`)}\n`;
-    case "task.invalid_category":
-      return `No category has that key. ${lineToRun("console categories")} lists them.\n`;
-    case "task.invalid_goal":
-      return `No goal of this project has that id. ${lineToRun("console goals")} lists them.\n`;
-    case "task.invalid_dates":
-      return "The due day is before the start. Say a due day on or after it.\n";
-    case "task.invalid_reviewer":
-      return `Who judges a task is a member who may work in its project. ${lineToRun("console members")} lists them.\n`;
-    case "task.not_in_review":
-      return `A verdict is on a task that is up for review, and nothing was written. ${lineToRun("console task <number|id> --brief")} says where it stands; ${lineToRun("console task edit <number|id> --state <state>")} moves it.\n`;
-    case "goal.not_found":
-      return `No goal of this project has that id. ${lineToRun("console goals")} lists them.\n`;
-    case "goal.invalid_category":
-      return `No category has that key. ${lineToRun("console categories")} lists them.\n`;
-    case "goal.invalid_dates":
-      return "The target day is before the start. Say a target day on or after it.\n";
-    case "auth.forbidden":
-      return "What was asked is an administrator's, or an owner's of the project, and the person this token acts as is not one here. Hand the step to them.\n";
-    case "project.key_taken":
-      return `A project has that key already. ${lineToRun("console projects")} lists them.\n`;
-    case "project.too_many":
-      return "The workspace holds as many projects as one may. Work goes on in a project there is.\n";
-    case "project.too_many_bytes":
-      return "The project's files hold as many bytes together as this console allows. Hand in a link to where the file is instead, and say so in the report.\n";
-    case "workspace.too_many_bytes":
-      return "The workspace's files hold as many bytes together as this console allows. Hand in a link to where the file is instead, and say so in the report.\n";
-    case "task.too_many":
-      return "The project holds as many tasks as one may, those put away counted. The work goes on in another project; ask the person which.\n";
-    case "goal.too_many":
-      return `The project holds as many goals as one may. ${lineToRun("console goals")} lists them; one done or dropped is still a goal.\n`;
-    case "decision.changed_meanwhile":
-      return `Nothing was answered. Read it again, then answer what it asks now: ${lineToRun("console decision <id>")}\n`;
-    case "decision.for_supervisors":
-      return error.decision === undefined
-        ? "Name nobody with --to: the console asks whoever may answer. Where nobody was named, none of them works in this project: have your manager added to it.\n"
-        : `It waits for ${deciderLogins(error.decision)}. What you know of it, say in a comment on its task. An answer one of them gave elsewhere is written down by the account that asked, with --by <member>.\n`;
-    case "decision.too_many":
-      return "The project holds as many decisions as one may. Ask the person in the report instead.\n";
-    case "document.too_many":
-      return `The project holds as many pages as one may. Write on a page there is: ${lineToRun("console docs")} lists them.\n`;
-    case "run.too_many":
-      return "The task has been taken as many times as one may. Write a new task for what is left, and take that.\n";
-    case "project.invalid_address":
-      return "The skills address is not one as SkillCDN spells it; none makes the organization's skills the project's.\n";
-    case "project.invalid_icon":
-      return "The image must be a PNG, a JPEG, a GIF or a WebP, known by its bytes.\n";
-    case "file.unreadable_picture":
-      return "A file begins as a picture and cannot be read to its end, so nothing was kept. Save the picture again with a program that opens it, and send that.\n";
-    case "member.exists":
-      return `The person is listed already. ${lineToRun("console member role <member> <owner|member>")} changes what they are.\n`;
-    case "member.not_found":
-      return `The person is not listed in the project. ${lineToRun("console members")} lists those who are.\n`;
-    case "member.open_project":
-      return `The project is open to the workspace, so everyone of it is a member already. ${lineToRun("console member add <member> --role owner")} lists an owner; ${lineToRun("console member role <member> member")} takes one back to member.\n`;
-    case "category.key_taken":
-      return `A category has that key already. ${lineToRun("console categories")} lists them.\n`;
-    case "category.not_found":
-      return `No category has that key. ${lineToRun("console categories")} lists them.\n`;
-    case "category.in_use":
-      return `Tasks are sorted into the category. Move them out first: ${lineToRun("console task edit <number> --category <other|none>")}\n`;
-    case "person.last_admin":
-      return "The board keeps at least one administrator who has signed in, a person or an agent account. Make another member one first.\n";
-    case "person.still_in":
-      return `The member is in, and only one taken out is erased: ${lineToRun("console person deactivate <member>")}, then erase.\n`;
-    case "outsider.is_place":
-      return `Name whoever wrote as a wake does, by the account and never by where they wrote: ${lineToRun("console person erase --writer <source>:<account> --for-good")}\n`;
-    case "agent.too_many_writers":
-      return `Take one back: ${lineToRun("console agent hear <source>:<account> --default")}\n`;
-    case "secret.offer_own":
-      return `Set it so: ${lineToRun("console secret <name> --set")}\n`;
-    case "outsider.is_member":
-      return `That account is a member's at the messenger, and a member is erased as a member: ${lineToRun("console person deactivate <member>")}, then ${lineToRun("console person erase <member> --for-good")}.\n`;
-    case "person.of_organization":
-      return "The organization says who is in: a person it let in comes and goes with it, and is listed by login to stay.\n";
-    case "agent.login_is_member":
-      return "A member carries that login already, and nothing was changed. Name the login of the agent's own account with --login; or, to make that member the agent account for good, with everything they did, say so with --convert.\n";
-    case "listing.exists":
-      return `The login is let in already, or is a person's who is in. ${lineToRun("console people")} lists both.\n`;
-    case "listing.not_found":
-      return `No login let in and not signed in yet has that id. ${lineToRun("console people")} lists them.\n`;
-    case "listing.unknown_host":
-      return `Nobody signs in through that provider here. ${lineToRun("console whoami --json")} names the ways in.\n`;
-    case "connect.too_many":
-      // A console before 0.9 refuses the one that begins; from 0.9 on, whoever approves too many.
-      return "Too many connections wait at the console. Try again in a few minutes.\n";
-    case "request.limited":
-      // One too many in a short time (ADR-0366): the console said when, where it named a time.
-      return error.retryAfter === undefined
-        ? "The console lets only so many requests through in a minute. Try again in a moment.\n"
-        : `The console lets only so many requests through in a minute. Try again in ${error.retryAfter} ${error.retryAfter === 1 ? "second" : "seconds"}.\n`;
-    case "network":
-      return `Is the console's address right? ${lineToRun("console whoami --url <origin>")} says what the command uses.\n`;
-    default:
-      return "";
-  }
-}
+/** What the way on after a refusal is told of it (`refusals.ts`). */
+const refusedOf = (error: ApiError, io: CliIo, seen: ConsoleSeen): Refused => ({
+  retryAfter: error.retryAfter,
+  at: seen.refusedAt,
+  project: seen.refusedIn,
+  decision: error.decision,
+  update: () => updateWords(io, seen.version),
+});
 
 /** An address as an origin, where it reads as one: what is typed wrong is the command's own to refuse. */
 function readsAsOrigin(value: string | undefined): string | undefined {
@@ -13890,12 +13769,12 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
     return exit;
   } catch (error) {
     if (error instanceof CliExit) {
-      // A command that was not understood says where its forms and flags are, in a line.
-      const pointer =
+      // A command that was not understood says what it takes, where the sentence did not.
+      const forms =
         error.exit === EXIT.usage && name !== undefined && held(COMMANDS, name) !== undefined
-          ? helpPointer(name, rest, error.message)
+          ? formsAfter(name, rest, error.message)
           : "";
-      io.stderr(`${error.message}\n${pointer}`);
+      io.stderr(`${error.message}\n${forms}`);
       return error.exit;
     }
     if (error instanceof UnseenProject) {
@@ -13908,7 +13787,9 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
       if (seen.refusedAt !== undefined && seen.refusedAt !== atHand()?.going?.url) {
         goingTo(seen.refusedAt);
       }
-      io.stderr(`${error.code}: ${error.message}\n${hintFor(error, io, seen)}`);
+      io.stderr(
+        `${error.code}: ${error.message}\n${wayOn(error.code, refusedOf(error, io, seen))}`,
+      );
       return error.code === "client.outdated" ||
         error.code === "client.too_new" ||
         error.code === "console.outdated"

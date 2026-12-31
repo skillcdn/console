@@ -345,7 +345,7 @@ describe("the console command", () => {
     // A form whose path was forgotten says so in its own words, and asks the console nothing.
     const forgotten = await cli("doc write --body Plainly.", { exit: EXIT.usage });
     expect(forgotten.err()).toBe(
-      'Say which page: console doc write <path> --title "<title>" --body <markdown>|--file <path>\nIts forms and flags: console help doc write\n',
+      'Say which page: console doc write <path> --title "<title>" --body <markdown>|--file <path>\n',
     );
     expect(calls).toHaveLength(before + 2);
   });

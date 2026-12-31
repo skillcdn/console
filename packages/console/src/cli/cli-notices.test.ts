@@ -405,15 +405,11 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         ["task", word, "7", "8"],
       ]) {
         const h = await cli(args, { exit: EXIT.usage });
-        expect(h.err()).toBe(
-          `Say which task: console task ${word} <number|id>\nIts forms and flags: console help task ${word}\n`,
-        );
+        expect(h.err()).toBe(`Say which task: console task ${word} <number|id>\n`);
       }
       // The word with no task before it is no command, and the answer names the form.
       const bare = await cli(`"${word}" 7`, { exit: EXIT.usage });
-      expect(bare.err()).toBe(
-        `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
-      );
+      expect(bare.err()).toBe(`Not a command: ${word}. It is a form: task ${word}.\n`);
       // Turning one back is the other word: there is no flag for it.
       await refuses(`task "${word}" 7 --off`, "Not an option of this command: --off");
     }

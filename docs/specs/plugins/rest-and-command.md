@@ -75,5 +75,5 @@ The rules an agent reads carry the plugins:
 `GET /api/v1/rules` and `GET /api/v1/projects/<key>/rules` answer `plugins`, each with its `key`, `name`, `agentNote` and `description` by language and the caller's `roles` in it, and `console take` and `console rules` print, after what the project adds to the rules and before the rest,
 a section `## Plugins` with a line per plugin bound to the project (as its board project, or on it) that the caller holds a role in, `- <key> (<name>): <agentNote> Start with console plugin <key>.`, the note in the caller's language where the manifest has it, the description where it has no note; `console rules` at the workspace lists every plugin the caller may use.
 Nothing else of a plugin reaches an agent unasked.
-`console help` names the two commands in a section of their own, and `console skills` ends with where a plugin's skills are.
+`console help` names the two commands beside the skills and the pages, and `console skills` ends with where a plugin's skills are.
 The skill `working-the-board` says: when the rules name a plugin, read `console plugin <key>` and its skills before its first command.

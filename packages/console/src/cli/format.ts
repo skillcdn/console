@@ -552,6 +552,23 @@ function formatAgentPlace(agent: Pick<RestAgent, "place" | "runner">): string[] 
 const OWN_CHOICE = "the product's own";
 
 /**
+ * What of an account does not work as its runner last said, which its reader looks for before how
+ * it runs: the wake sources that fail, the jobs that did not end well, a product's sign-in that
+ * ended. The rest of the account's lines say none of it again.
+ */
+function brokenOf(runner: RestAgentRunner, now: number): string[] {
+  return [
+    ...(runner.sources ?? []).filter((one) => one.state === "failing").map(formatWakeSource),
+    ...(runner.jobs ?? []).filter(jobFailed).map((job) => `job ${formatRunnerJob(job)}`),
+    ...(runner.signIn !== undefined && Date.parse(runner.signIn.endsAt) <= now
+      ? [`its product's sign-in ended ${moment(runner.signIn.endsAt)}`]
+      : []),
+  ];
+}
+const jobFailed = (job: NonNullable<RestAgentRunner["jobs"]>[number]): boolean =>
+  job.ended === "failed" || job.ended === "timeout" || job.ended === "unstarted";
+
+/**
  * One agent account in full: its line, how it stands, what its runner last said of itself and
  * what was chosen for it, where the asker is answered that, and whether they supervise it.
  */
@@ -568,9 +585,13 @@ export function formatAgent(
   wakes: readonly RestOwnWake[] = [],
 ): string {
   const { runner } = agent;
+  const broken = runner === null ? [] : brokenOf(runner, now);
+  const sources = (runner?.sources ?? []).filter((one) => one.state !== "failing");
+  const jobs = (runner?.jobs ?? []).filter((job) => !jobFailed(job));
   return [
     formatAgentLine(agent),
     `state: ${formatAgentState(agent, now)}`,
+    ...(broken.length === 0 ? [] : ["does not work:", ...broken.map((line) => `  ${line}`)]),
     ...formatAgentPlace(agent),
     ...formatAgentUsage(agent.usage, now, agent.place?.works === "cloud"),
     ...(conversation === undefined ? [] : [`conversation: ${formatConversation(conversation)}`]),
@@ -596,7 +617,7 @@ export function formatAgent(
                 `product: ${runner.product.name} ${runner.product.version ?? "of a version it did not say"}`,
               ]),
           // When its product's sign-in ends, where its runner knows (ADR-0261), and by whose word.
-          ...(runner.signIn === undefined
+          ...(runner.signIn === undefined || Date.parse(runner.signIn.endsAt) <= now
             ? []
             : [
                 `sign-in: ends ${moment(runner.signIn.endsAt)} (${
@@ -614,17 +635,15 @@ export function formatAgent(
                 `runs with: model ${runner.running.model ?? OWN_CHOICE}, effort ${runner.running.effort ?? OWN_CHOICE}`,
               ]),
           `signals: ${runner.delivered} of ${runner.latest} delivered`,
-          ...(runner.sources === undefined || runner.sources.length === 0
+          ...(sources.length === 0
             ? []
-            : [
-                `wake sources beside the console: ${runner.sources.map(formatWakeSource).join("; ")}`,
-              ]),
+            : [`wake sources beside the console: ${sources.map(formatWakeSource).join("; ")}`]),
           // The jobs its runner runs by itself (ADR-0295), a line each.
-          ...(runner.jobs === undefined || runner.jobs.length === 0
+          ...(jobs.length === 0
             ? []
             : [
                 "jobs its runner runs by itself:",
-                ...runner.jobs.map((job) => `  ${formatRunnerJob(job)}`),
+                ...jobs.map((job) => `  ${formatRunnerJob(job)}`),
               ]),
         ]),
     ...(wakes.length === 0

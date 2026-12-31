@@ -454,7 +454,7 @@ describe("configuring, as the person", () => {
         exit: EXIT.usage,
       });
       expect(both.err()).toBe(
-        `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: console agent say slack:G0TEAM --seen ${at(30)} --again\nNew words, on standard input: console agent say slack:G0TEAM --seen ${at(30)}\nIts forms and flags: console help agent say\n`,
+        `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: console agent say slack:G0TEAM --seen ${at(30)} --again\nNew words, on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
       );
       expect(calls).toEqual([]);
       expect(unsent.kept.get(PLACE)?.words).toBe("I do.\n");

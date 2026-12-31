@@ -99,7 +99,7 @@ console serve dist                                # a console of your own, built
 
 - **`console`** is a thin client of the REST API with no logic of its own ([docs/specs/cli.md](https://github.com/skillcdn/console/blob/main/docs/specs/cli.md) says each command, its options, its exit codes and what `--json` answers).
   The package states Node.js 24 as its floor and is tested on it; 22 runs the command today, checked by hand on each release.
-  `console help` lists the commands by who runs them, and `console help <command>` says one in full.
+  `console help` prints the commands as they are typed, and `console help <command>` says one in full.
 - **A person signs it in once per console:** `login` keeps the token with the console's address and the account in `$XDG_CONFIG_HOME/skillcdn-console/credentials.json` (`~/.config` when unset), and sends it only to the console that issued it.
   `CONSOLE_URL` and `CONSOLE_TOKEN` in the environment, together, stand in for a login, for a hook or a job.
   A token is never taken on the command line.

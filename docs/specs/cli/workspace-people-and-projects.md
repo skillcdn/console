@@ -89,7 +89,7 @@ Two rows need more than they hold:
 ## Configuring, as the person
 
 What an administrator or an owner does on the pages, their agent does with `people`, `person`, `project`, `members`, `member`, `category` and `rules write` ([ADR-0021](../../adr/sign-in.md)): the console decides on every request with the same roles, so a member's agent is refused what a member is (`auth.forbidden`), and the event names the agent beside the person.
-The page of each (`console help <command>`) says its limits and its refusals by code:
+The page of each (`console help <command>`) says its limits, and a refusal says the way on when it comes. These are the codes:
 `project.key_taken`, `project.invalid_address`, `project.invalid_icon`, `member.invalid_person`, `member.exists`, `member.not_found`, `category.key_taken`, `category.in_use`, `category.too_many`, `person.last_admin`, `person.of_organization`, `listing.exists`, `listing.unknown_host`.
 A member is named as wherever a command takes one, by login, by `@handle` or by the handle alone ([The commands](../cli.md#the-commands)); `console people` lists the logins and the handles.
 The tokens themselves have no command but `logout`, which gives the command's own up: they are made and removed on the Agents page, signed in, so that a token which leaks cannot outlive its removal.

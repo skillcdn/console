@@ -32,8 +32,11 @@ What holds for every command is below; read it, then the page of the command at 
 The command's shape ([ADR-0167](../adr/cli.md)).
 A word in the plural lists (`tasks`, `docs`, `agents`); the same word in the singular reads one by what it is called by (`task 7`, `doc guides/onboarding`, `agent mira`), and with a word after it does something to one or makes one (`task new`, `doc write`, `agent tell`): a form.
 The words at the top that name no thing are those of a run, which act on the one open run (`take`, `report`, `hand-in`, `ask`, `answer`, `comment`, `file`, `finish`, `fail`, `abandon`), of signing in (`login`, `logins`, `logout`, `whoami`, `use`), of what one is told (`work`, `notify`, `manager`, `rules`) and of a machine (`serve`, `desk`, `runner`); nothing else is added there.
-`console help` lists the commands in one table, grouped by who runs them, within 3,000 bytes; `console help <command>` is a command's page, its forms a line each with every flag, what must be known before it is run, its limits and its refusals, within 2,600 bytes;
-a command of several forms says the first on its page and names the others, each with a page of its own, `console help <command> <form>`, which `<command> <form> --help` opens too; `console help everywhere` says what holds for every command.
+`console help` prints the lines most work is done with, each to be typed after `console` as it stands, and the names of the rest, grouped by what they are for, within 2,000 bytes; `console help <command>` is a command's page: its forms a line each with every flag, what must be known before it is run, a line an option that is not plain from its name, and its limits, within 1,500 bytes;
+a command of several forms says the first on its page and, under it, the lines of the others, each with what it is for; what an option of one means is on that form's own page, `console help <command> <form>`, which `<command> <form> --help` opens too.
+`agent` and `plugin` have too many for that and name theirs. A command that lists things (`teams`) ends with the lines about one of them (`team`). `console help everywhere` says what holds for every command.
+A page that is clear only with more has a bound of its own, by name (`HELP_BOUNDS.longer`).
+No page says what the console may refuse: a refusal says it when it comes, with the way on under it ([Output and exit codes](#output-and-exit-codes)).
 
 A table a group, each row a command: what it asks the console, and what it says.
 `...` is `/api/v1/projects/<key>`, the project the command works in.
@@ -59,7 +62,8 @@ What stays a login: one let in (`person add`, `person remove`), the one an accou
 
 Plain text on standard output: one line per thing in a list, a few lines for one thing in full, with ids given, since the commands take them, and the vocabulary's own words (`in_progress`, `waiting`), since the options take them.
 A line that names a member, the owner and the workers of a task, whom a decision is for, who wrote a comment, calls a person by their login and an agent account by its handle (`workers alice, @mira`), which the commands take wherever they take a login ([ADR-0084](../adr/agent-accounts.md)): a line tells the two apart.
-What went wrong goes to standard error as the console's stable code and its words (`run.task_closed: the task is done or dropped`), with a hint when there is something to do about it.
+What went wrong goes to standard error as the console's stable code and its words (`run.task_closed: the task is done or dropped`), and under it the way on where there is one, most often a line to run.
+The ways on stand in one table of the command (`src/cli/refusals.ts`), and a test holds every code the REST API refuses with to a way on there or to a list of those whose own words are all there is to say.
 A request the console refuses as one too many in a short time (`request.limited`, [ADR-0366](../adr/workspaces.md)) ends the command with the seconds to wait in the hint: nothing of that request was done.
 A command that had changed nothing before it is right again then as it was typed; one of several writes says which of them stand and the line that goes on from there (`Task #7 is written and was not taken`), and typed again it would write those a second time.
 What a command reads beside its answer it leaves out where the console refuses it to who asks, and never where the console could not be asked: it ends on that then, rather than say that there is none.
@@ -74,16 +78,16 @@ Standard output and standard error are judged each alone, and through a pipe or 
 The rule is the `skillcdn` command's own, which the command takes from that command's library, so the two show a pack's text alike.
 
 A command that was not understood is answered with a sentence, never with a page ([ADR-0167](../adr/cli.md)):
-what was wrong, with the form to type where one was left out, and a second line that names the page, of the form that was tried where it has one (`Its forms and flags: console help task edit`).
-An option that is none of the command's is answered with those it takes (`Not an option of this command: --bogus. Its own are --state, --open, ...; --json, --project, --url and --account go with every command.`), so that the next try needs no page; a word where the command takes none, and an option without its value, are said as that.
+what was wrong, with the line to type where the command can say it (`Say which task: console take <number|id>`), and else the forms of what was typed under it, a line each with every flag, so that the next try needs no page of help.
+An option that is none of the command's is said as that, before those forms (`Not an option of this command: --bogus. Every command takes --json, --project, --url and --account; this one:`), and so are a word where the command takes none and an option without its value.
 A number below zero after an option that takes a value is that value (`--since -7`, as `--due +3`), and whether the option takes it is the command's to say; after one that takes none it is no value, and is said as no option.
 A form of `task` typed after the task it is of (`console task 12 edit --state done`) is answered with the line to type, whole, with the rest as it was typed (`The form goes before the task: console task edit 12 --state done`), and so is a flag that changes a task on the form that reads one (`console task 12 --state done`);
 where a word of the line has no spelling every shell takes, a sentence says it in place of the line ([ADR-0218](../adr/cli.md)).
-A word that is no command and is the last word of a form names the forms that end in it, each as it is typed after `console`, by their command's name (`Not a command: write. It is a form: doc write, rules write. console help lists the commands.`), so that a form typed without its command is typed again whole.
+A word that is no command and is the last word of a form names the forms that end in it, each as it is typed after `console`, by their command's name (`Not a command: write. It is a form: doc write, rules write.`), so that a form typed without its command is typed again whole.
 A form is the word a usage has directly after its command's name, with a page of its own or without one; a form typed as a flag (`skills --search`) or after a key (`plugin <key> records`) ends in no word typed at the top, and is not among them.
 A word that is tried for what another command does, `search`, `review` or `comments` say, is answered with the line to type (`Not a command: search. console tasks --search "<words>"  or  console docs --search "<words>"`).
 Any other word that is no command names the nearest commands there are, three at the most (`Not a command: taks. Nearest: take, tasks, task. console help lists the commands.`).
-`console help <word>` and `<word> --help` answer such a word the same.
+`console help <word>` and `<word> --help` answer such a word the same, except where one form alone ends in it: that form's page is printed.
 All of these end with `2`, and ask the console nothing.
 
 | Exit code | Meaning |

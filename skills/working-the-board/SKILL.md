@@ -20,7 +20,7 @@ The task's body is the work order and the one instruction the board gives; what 
 A run is worked from what `console take <number>` prints: the task with its discussion, the board's rules, which hold over this skill's defaults, and the commands of a run ([ADR-0217](/docs/adr/agent-instructions.md)).
 This page says what a take does not make plain.
 What serves one case has a page of its own, named where the case comes up and read then.
-`console help <command>` has every flag, limit and refusal of a command, and `console help <command> <form>` those of one form of a command that has several (`task new`, `doc write`); [SKILLCDN.md](/SKILLCDN.md), the file beside the `skills` folder in the package, holds the rules every skill of the console shares.
+`console help <command>` has a command's forms, flags and limits, and `console help <command> <form>` those of one form of a command that has several (`task new`, `doc write`); a command typed wrong is answered with its forms, so no page need be read first; [SKILLCDN.md](/SKILLCDN.md), the file beside the `skills` folder in the package, holds the rules every skill of the console shares.
 
 ## How the person is involved
 
@@ -130,7 +130,7 @@ Either way the task goes up for review, and the command's answer says whose verd
   Their exact words are quoted only where the wording itself matters, briefly.
 - A number or an id is read from what the command printed, never assumed: several agents write on one board ([terms.md](references/terms.md)).
   A task written to be taken later is taken by the number its `task new` printed; one written with `--take` is taken already.
-- A refusal is read by its code, which `console help <command>` lists, and never worked around.
+- A refusal is read by its code and by the line under it, which says the way on, and is never worked around.
   One ending in `too_many` says the project, the task or the run holds as many as one may: what is left goes in a new task, a new page or the hand-in.
   `project.too_many_bytes` says the project's files are full, and `workspace.too_many_bytes` the workspace's: the result stays where the work lives, and a link to it is handed in, the report saying so.
 

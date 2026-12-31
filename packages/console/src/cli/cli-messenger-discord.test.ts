@@ -1524,7 +1524,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         exit: EXIT.usage,
       });
       expect(refused.err()).toBe(
-        `The words kept under ${place} are what a reply left: they go to discord:${CHANNEL} itself as plain messages, so --again takes neither --thread nor --private with them. As they are: console agent say ${place} --seen ${first} --again\nIts forms and flags: console help agent say\n`,
+        `The words kept under ${place} are what a reply left: they go to discord:${CHANNEL} itself as plain messages, so --again takes neither --thread nor --private with them. As they are: console agent say ${place} --seen ${first} --again\n`,
       );
       expect(refused.out()).toBe("");
     }
@@ -1598,7 +1598,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       exit: EXIT.usage,
     });
     expect(none.err()).toBe(
-      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${first}\nIts forms and flags: console help agent say\n`,
+      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${first}\n`,
     );
     // What is kept for another conversation stays, and what is kept for a thread of this one.
     expect(unsent.kept.get(under(elsewhere))).toMatchObject({ to: ELSEWHERE });
@@ -1728,14 +1728,14 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       exit: EXIT.usage,
     });
     expect(none.err()).toBe(
-      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${sent}\nIts forms and flags: console help agent say\n`,
+      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${sent}\n`,
     );
     // At a place of a conversation alone, there is one place whose words take them away.
     const alone = await run(["agent", "say", channel, "--seen", sent, "--again"], "", {
       exit: EXIT.usage,
     });
     expect(alone.err()).toBe(
-      `Nothing is kept to send to ${channel}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there, or another sending there is refused. With your words on standard input: console agent say ${channel} --seen ${sent}\nIts forms and flags: console help agent say\n`,
+      `Nothing is kept to send to ${channel}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there, or another sending there is refused. With your words on standard input: console agent say ${channel} --seen ${sent}\n`,
     );
   });
 
@@ -1768,7 +1768,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       exit: EXIT.usage,
     });
     expect(none.err()).toBe(
-      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${sent}\nIts forms and flags: console help agent say\n`,
+      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${sent}\n`,
     );
     // A program is told the place, as `taken`.
     await run(["agent", "say", place], LONG, { exit: EXIT.failed });
@@ -1819,7 +1819,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       exit: EXIT.usage,
     });
     expect(none.err()).toBe(
-      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${inside}\nIts forms and flags: console help agent say\n`,
+      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself, or another sending there is refused. With your words on standard input: console agent say ${place} --seen ${inside}\n`,
     );
     // A program is told the place, as `taken`.
     await run(["agent", "say", other], LONG, { exit: EXIT.failed });

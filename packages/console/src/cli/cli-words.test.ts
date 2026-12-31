@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { COMMAND_WORDS, EXIT } from "./cli.js";
-import { COMMAND_HELP, HELP_BOUNDS, helpFor, MEANT_BY } from "./help.js";
+import { COMMAND_HELP, formsOf, HELP_BOUNDS, helpFor, MEANT_BY } from "./help.js";
 import type { Install } from "./install.js";
+import { WAYS_ON } from "./refusals.js";
 import { ME, PROJECT, TASK } from "./testing/board.js";
 import { cliAt, fakeConsole, IN, memoryNotices, ORIGIN, pageOf, refusalOf } from "./testing/cli.js";
 
@@ -29,31 +29,17 @@ describe("the console command", () => {
   it("says how it is used, and refuses what it does not understand", async () => {
     const { cli } = fakeConsole({});
     const whole = await cli("", { env: {} });
-    // The overview is the table of the commands (ADR-0167): a row for the commands that go
-    // together, a few words on them, no flag; what holds everywhere is a page of its own. The
-    // table itself and its bound are held by help.test.ts.
-    expect(whole.out()).toContain(
-      "\nWorking a task\n  whoami                      who you act as, at which console, in which project\n",
-    );
-    expect(whole.out()).toContain("\n  take                        takes a task: a run begins");
-    expect(whole.out()).toContain("\n  tasks  task                 the tasks; one, or new, edit");
+    // The overview is the lines of a run as they are typed, then the names of the rest
+    // (ADR-0167); what holds everywhere is a page of its own. That every command is in it, and
+    // its bound, are held by help.test.ts.
+    expect(whole.out()).toMatch(/\n {2}take <n> {2,}begins your run on a task/);
+    expect(whole.out()).toMatch(/\n {2}finish --summary "<text>" {2,}done: up for review/);
     expect(whole.out()).not.toContain("--agent");
-    expect(whole.out()).not.toContain("Exit codes");
-    expect(whole.out()).toContain("console help <command> [<form>]");
+    expect(whole.out()).toContain("Exit codes, which console a command talks to");
+    expect(whole.out()).toContain("console help <command>");
     expect(new TextEncoder().encode(whole.out()).length).toBeLessThanOrEqual(HELP_BOUNDS.overview);
-    // Where the skill is, when the command knows; else where to ask.
-    expect(whole.out()).toContain(
-      "What a take does not make plain is in the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it).",
-    );
-    const located = await cli("", {
-      skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
-      env: {},
-    });
-    expect(located.out()).toContain(
-      "What a take does not make plain is in the skill working-the-board:\n/usr/lib/node_modules/@skillcdn/console/skills/working-the-board/SKILL.md",
-    );
-    // A command's page: its forms a line each, with every flag, then what to know, its limits
-    // and its refusals. What each page says is held by help.test.ts.
+    // A command's page: its forms a line each, with every flag, then what to know and its
+    // limits. What each page says is held by help.test.ts.
     const report = await cli("help report", { env: {} });
     expect(
       report
@@ -99,7 +85,7 @@ describe("the console command", () => {
     expect(flagged.out()).toBe(report.out());
   });
 
-  it("answers a mistake with a sentence and where the rest is, never with a page (ADR-0167)", async () => {
+  it("answers a mistake with a sentence and what is typed instead, never with a page (ADR-0167)", async () => {
     const { calls, cli } = fakeConsole({});
     const said = async (...args: string[]): Promise<string> => {
       const ran = await cli(args, { exit: EXIT.usage });
@@ -116,34 +102,37 @@ describe("the console command", () => {
     expect(await said("help", "nonsense")).toBe(
       "Not a command: nonsense. console help lists the commands.\n",
     );
-    // An option that is none of the command's: those it takes, so that the next try needs no
-    // page, and the page for the rest. The parser's own advice on other things is not said.
+    // An option that is none of the command's: the command's forms, with every option it takes,
+    // so that the next try needs no page. The parser's own advice on other things is not said.
+    const TAKES = "Every command takes --json, --project, --url and --account; this one:\n";
+    const lines = (name: string, form?: string): string =>
+      formsOf(name, form)
+        .map((line) => `${line}\n`)
+        .join("");
     expect(await said("tasks", "--bogus")).toBe(
-      "Not an option of this command: --bogus. Its own are --state, --open, --all, --mine, --unassigned, --category, --goal, --due, --search, --archived, --limit, --offset; --json, --project, --url and --account go with every command.\nIts forms and flags: console help tasks\n",
+      `Not an option of this command: --bogus. ${TAKES}${lines("tasks")}`,
     );
     expect(await said("categories", "--bogus")).toBe(
-      "Not an option of this command: --bogus. It takes none of its own; --json, --project, --url and --account go with every command.\nIts forms and flags: console help categories\n",
+      `Not an option of this command: --bogus. ${TAKES}console categories\n`,
     );
     // A word that begins with a dash and was meant as a word is told how it is given.
     expect(await said("report", "-5 degrees")).toContain(
       "A word that begins with - and is no option goes after --.",
     );
     expect(await said("categories", "extra")).toBe(
-      "This command takes no word beside its options: extra.\nIts forms and flags: console help categories\n",
+      "This command takes no word beside its options: extra.\nconsole categories\n",
     );
     expect(await said("tasks", "--state")).toBe(
-      "Option '--state <value>' argument missing\nIts forms and flags: console help tasks\n",
+      `Option '--state <value>' argument missing\n${lines("tasks")}`,
     );
-    // What a command asks for is said with the form to type, and the page of the form tried.
-    expect(await said("take")).toBe(
-      "Say which task: console take <number|id> [--rules <mark>]\nIts forms and flags: console help take\n",
-    );
-    expect(await said("task", "edit")).toContain("\nIts forms and flags: console help task edit\n");
-    expect(await said("plugin", "hello", "revoke")).toContain(
-      "\nIts forms and flags: console help plugin revoke\n",
+    // What a command asks for is said with the form to type, and that is all there is to say.
+    expect(await said("take")).toBe("Say which task: console take <number|id> [--rules <mark>]\n");
+    expect(await said("task", "edit")).toMatch(/^[^\n]*console task edit <[^\n]*\n$/);
+    expect(await said("plugin", "hello", "revoke")).toMatch(
+      /^[^\n]*console plugin hello revoke <grant id>\n$/,
     );
     expect(await said("agent")).toBe(
-      "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|move|signals|record|messages|secrets|secret|invite|setup ...\nIts forms and flags: console help agent\n",
+      "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|move|signals|record|messages|secrets|secret|invite|setup ...\n",
     );
     // A form's word with no command before it is no command: the answer names the forms that
     // end in it, each as it is typed, and that is all it takes to type the line again.
@@ -155,24 +144,32 @@ describe("the console command", () => {
       mute: "task mute",
     };
     for (const [word, named] of Object.entries(forms)) {
-      const answer = `Not a command: ${word}. It is a form: ${named}. console help lists the commands.\n`;
+      const answer = `Not a command: ${word}. It is a form: ${named}.\n`;
       expect(await said(word, "guides/onboarding")).toBe(answer);
       expect(await said(word)).toBe(answer);
-      // Asked of the help, or with --help, the word is answered the same.
-      expect(await said("help", word)).toBe(answer);
-      expect(await said(word, "--help")).toBe(answer);
+      // Asked of the help, or with --help, the word is answered the same where several forms
+      // end in it, and with the page of the one where one does.
+      for (const words of [
+        ["help", word],
+        [word, "--help"],
+      ]) {
+        const asked = await cli(words, { exit: named.includes(",") ? EXIT.usage : EXIT.ok });
+        expect(`${asked.out()}${asked.err()}`).toBe(
+          named.includes(",") ? answer : (await cli(["help", ...named.split(" ")])).out(),
+        );
+      }
     }
     // The forms are said in place of the nearest commands: the word was typed whole.
-    expect(await said("wake", "me")).toBe(
-      "Not a command: wake. It is a form: agent wake. console help lists the commands.\n",
-    );
+    expect(await said("wake", "me")).toBe("Not a command: wake. It is a form: agent wake.\n");
     // Nothing of this asks the console anything.
     expect(calls).toEqual([]);
-    // A refusal of the console is no misuse, and names no page.
+    // A refusal of the console is no misuse: its own words, then the way on.
     const refused = await fakeConsole({
       [`GET ${IN}/tasks/99`]: refusalOf(404, "task.not_found", "The task was not found."),
     }).cli("task 99", { exit: EXIT.failed });
-    expect(refused.err()).toBe("task.not_found: The task was not found.\n");
+    expect(refused.err()).toBe(
+      'task.not_found: The task was not found.\nconsole tasks --search "<words>" finds one by its title; one of another project is named with --project <key>.\n',
+    );
   });
 
   it("runs every command that has a page, and no other word (ADR-0167)", () => {
@@ -190,25 +187,28 @@ describe("the console command", () => {
       const ran = await cli(args);
       return ran.out();
     };
-    // An account's own wake that was mistyped is answered with the options of its own form,
-    // wherever `me` stands among them, and never with a supervisor's.
-    const ownWake =
-      "Its own are --file, --in, --at, --on, --every, --key, --cancel, --list; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n";
-    expect(await said("agent", "wake", "me", "--bogus")).toBe(
-      `Not an option of this command: --bogus. ${ownWake}`,
-    );
-    expect(await said("agent", "wake", "--at", "09:00", "me", "--bogus")).toBe(
-      `Not an option of this command: --bogus. ${ownWake}`,
-    );
+    // An account's own wake that was mistyped is answered with the lines of that form, its own
+    // and a supervisor's each with what it takes, wherever `me` stands among the options.
+    const wakes = `${formsOf("agent", "wake").join("\n")}\n`;
+    expect(wakes).toContain("console agent wake me ");
+    for (const typed of [
+      ["me", "--bogus"],
+      ["--at", "09:00", "me", "--bogus"],
+      ["mira", "--bogus"],
+    ]) {
+      expect(await said("agent", "wake", ...typed)).toBe(
+        `Not an option of this command: --bogus. Every command takes --json, --project, --url and --account; this one:\n${wakes}`,
+      );
+    }
     expect(await said("agent", "wake", "me", "--cancel", "--key")).toBe(
-      "Option '--key <value>' argument missing\nIts forms and flags: console help agent wake\n",
+      `Option '--key <value>' argument missing\n${wakes}`,
     );
-    // A supervisor's is answered with its own.
-    expect(await said("agent", "wake", "mira", "--in", "5")).toBe(
-      "Not an option of this command: --in. Its own are --file, --cancel, --key; --json, --project, --url and --account go with every command.\nIts forms and flags: console help agent wake\n",
+    // What only an account's own wake takes is refused of another's.
+    expect(await said("agent", "wake", "mira", "--in", "5")).toContain(
+      "Not an option of this command: --in.",
     );
-    // A form that is typed as a flag has its page from --help and from the line after a
-    // mistake, and a folder or a name that reads as its word does not.
+    // A form that is typed as a flag has its page from --help and its lines after a mistake,
+    // and a folder or a name that reads as its word does not.
     expect(await page("skills", "--search", "deploy", "--help")).toBe(
       await page("help", "skills", "search"),
     );
@@ -217,15 +217,15 @@ describe("the console command", () => {
     );
     expect(await page("secret", "--accept", "--help")).toBe(await page("help", "secret", "accept"));
     expect(await said("skills", "--search")).toBe(
-      "Option '--search <value>' argument missing\nIts forms and flags: console help skills search\n",
+      `Option '--search <value>' argument missing\n${formsOf("skills", "search").join("\n")}\n`,
     );
     expect(await said("skills", "rows", "--bogus")).toContain(
-      "\nIts forms and flags: console help skills\n",
+      `; this one:\n${formsOf("skills").join("\n")}\n`,
     );
     expect(await page("skills", "rows", "--help")).toBe(await page("help", "skills"));
     // The word of a form is read where a form stands: first, or after a plugin's key.
     expect(await said("agent", "mira", "wake", "--bogus")).toContain(
-      "\nIts forms and flags: console help agent\n",
+      `; this one:\n${formsOf("agent").join("\n")}\n`,
     );
     expect(await page("agent", "mira", "wake", "--help")).toBe(await page("help", "agent"));
     expect(await page("plugin", "hello", "records", "--help")).toBe(
@@ -261,19 +261,20 @@ describe("the console command", () => {
       expect(await said("help", "task", word)).toContain(`Not a form of console task: ${word}.`);
       expect(await page("task", word, "--help")).toBe(await page("help", "task"));
       expect(await said("doc", word, "extra")).toBe(
-        "Say which page: console doc <path> [--version <n>|--versions]\nIts forms and flags: console help doc\n",
+        "Say which page: console doc <path> [--version <n>|--versions]\n",
       );
     }
     // A word with an apostrophe is said whole.
     expect(await said("categories", "it's")).toBe(
-      "This command takes no word beside its options: it's.\nIts forms and flags: console help categories\n",
+      "This command takes no word beside its options: it's.\nconsole categories\n",
     );
     expect(await said("categories", "--don't do that")).toBe(
-      "Not an option of this command: --don't do that. It takes none of its own; --json, --project, --url and --account go with every command.\nIts forms and flags: console help categories\n",
+      "Not an option of this command: --don't do that. Every command takes --json, --project, --url and --account; this one:\nconsole categories\n",
     );
     const dashed = await said("report", "--don't do that");
-    expect(dashed).toContain("Not an option of this command: --don't do that. Its own are ");
-    expect(dashed).toContain(" A word that begins with - and is no option goes after --.\n");
+    expect(dashed).toContain(
+      "Not an option of this command: --don't do that. A word that begins with - and is no option goes after --. Every",
+    );
     expect(calls).toEqual([]);
   });
 
@@ -289,7 +290,9 @@ describe("the console command", () => {
       [`POST ${IN}/runs`]: refusalOf(409, "run.task_closed", "the task is done or dropped"),
     });
     const h = await cli("take 7", { exit: EXIT.failed });
-    expect(h.err()).toBe("run.task_closed: the task is done or dropped\n");
+    expect(h.err()).toBe(
+      "run.task_closed: the task is done or dropped\nWhere it is to be worked again, it is opened first: console task edit <number> --state ready\n",
+    );
     const out = fakeConsole({
       [`GET ${IN}/tasks?open=true&limit=50&offset=0&brief=true`]: refusalOf(
         401,
@@ -315,12 +318,10 @@ describe("the console command", () => {
   });
 
   it("sends whoever was refused on to commands there are, in forms and with flags they take", async () => {
-    const source = readFileSync(new URL("./cli.ts", import.meta.url), "utf8");
-    const hints = source.slice(source.indexOf("function hintFor("));
-    const codes = [...hints.slice(0, hints.indexOf("default:")).matchAll(/case "([a-z._]+)":/g)];
+    const codes = Object.keys(WAYS_ON);
     const everywhere = JSON.stringify(helpFor(["everywhere"]));
     const sentTo: string[] = [];
-    for (const [, code = ""] of codes) {
+    for (const code of codes) {
       const { cli } = fakeConsole({ "GET /api/v1/me": refusalOf(409, code, "Refused.") });
       const { err } = await cli("whoami", {
         exit: /^(?:client|console)\./.test(code) ? EXIT.incompatible : EXIT.failed,
@@ -341,7 +342,6 @@ describe("the console command", () => {
         sentTo.push(command);
       }
     }
-    // Were the source spelled another way, nothing would be read of it and all of it would pass.
     expect(codes.length).toBeGreaterThan(40);
     expect(new Set(sentTo).size).toBeGreaterThan(10);
   });
@@ -414,7 +414,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(second).toContain('console task new "<title>" --take');
     const overview = await cli("help", { env: {} });
     expect(overview.out()).toContain(
-      'Work given with no task is written and taken in one command: console task new "<title>" --take.',
+      'task new "<title>" --take               the same for work that has no task yet',
     );
     const version = await cli("--version", { version: "0.1.18", install: GLOBAL, env: {} });
     expect(version.out()).toBe(

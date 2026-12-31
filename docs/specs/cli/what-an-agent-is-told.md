@@ -3,11 +3,12 @@
 A page of [the command line's specification](../cli.md), which says what holds for every command.
 
 The command's help is in layers ([The commands](../cli.md#the-commands)).
-`console help` is the map: what the board is and that the agent acts as the person whose token it holds, where a command's page and what holds everywhere are read, and that a task is worked by taking it;
-then the commands, a row a line with a few words on them, in groups by who runs them: working a task, the board, skills, documents and plugins, people and agent accounts, signing in and setting up, a machine's own.
-`console help <command>` is the reference, read when the command is about to be used: its forms and flags, a form of a many-formed command (`task`, `goal`, `project`) on a page of its own,
-the limits the console holds it to (how long a report, a summary, a question or an option may be; how many options, reports and links) and the refusals it may meet, by code, so that an agent learns them before it runs into them.
-`console help everywhere` says what holds for every command: the options, the exit codes, the refusals any command may meet and which console a command talks to.
+`console help` is the map: what the board is and that the agent acts as the person whose token it holds, how a line is typed, and where a command's page and what holds everywhere are read;
+then the commands: those of a run as they are typed, in the order a run goes, and the names of the others by what they are for, the board, skills with pages and plugins, people with agent accounts, setting up.
+`console help <command>` is the reference, read when the command is about to be used and its line in the map is not enough: its forms and flags, a form of a many-formed command (`task`, `goal`, `project`) on a page of its own,
+what is not plain from an option's name, and the limits the console holds it to (how long a report, a summary, a question or an option may be; how many options, reports and links).
+It names no refusal: one is read by the agent it happened to, with the way on under it, and by nobody else.
+`console help everywhere` says what holds for every command: the options, the exit codes and which console a command talks to.
 The help says what the command does; how the work goes and what the organization asks are the skill's and the rules', and are not repeated in it.
 The skill `working-the-board` ([skills/working-the-board/SKILL.md](../../../skills/working-the-board/SKILL.md), [ADR-0015](../../adr/skills.md)) says how the work goes: reading, taking, reporting at the milestones, asking and waiting, handing in, writing down, finishing.
 It is opened for what a take does not make plain and read before no task: a run is worked from what a take prints, and work given with no task is written and taken in one command, `console task new "<title>" --take`, as `whoami` and the map say ([ADR-0217](../../adr/agent-instructions.md)).

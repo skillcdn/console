@@ -1,6 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import util from "node:util";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { KEEPER_VARIABLE } from "../runner/types.js";
 import { expectRecorded } from "../testing/surface.js";
 import { COMPOSED_ANSWERS } from "./answers.js";
@@ -90,7 +92,14 @@ const OF_THE_PLUGIN = [
   "plugin <key> help [<command>]",
   "plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--task <number|id>|--run <id>]",
 ];
-/** What a form takes beside the options of every command, as it says when it is given one it has not. */
+/** The parser of the options, watched: it is asked what a form takes, which no answer says whole. */
+const parser = vi.spyOn(util, "parseArgs");
+syncBuiltinESMExports();
+afterAll(() => {
+  parser.mockRestore();
+  syncBuiltinESMExports();
+});
+/** What a form takes beside the options of every command, where it reads them before it asks the console. */
 async function takenBy(form: string): Promise<string[] | undefined> {
   const at = harness({
     env: { CONSOLE_URL: "https://console.example.com", CONSOLE_TOKEN: "cst_invented" },
@@ -99,11 +108,11 @@ async function takenBy(form: string): Promise<string[] | undefined> {
     },
   });
   await runCli([...typedOf(form), "--no-such-option"], at.io);
-  const own = /Its own are ([^;]*);/.exec(at.err())?.[1];
-  if (own === undefined) {
-    return at.err().includes("It takes none of its own") ? [] : undefined;
-  }
-  return flagsIn(own);
+  return at.err().includes("Not an option of this command: --no-such-option.")
+    ? Object.keys(parser.mock.lastCall?.[0]?.options ?? {}).filter(
+        (option) => !Object.hasOwn(GLOBAL_OPTIONS, option),
+      )
+    : undefined;
 }
 /** What each form takes, once for the tests that read it. */
 let asked: Promise<Map<string, readonly string[] | undefined>> | undefined;

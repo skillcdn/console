@@ -844,14 +844,14 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       expect(ran.out()).toBe("");
       return ran.err();
     };
-    // The whole line, with the rest as it was typed, and the page of the form that was meant.
+    // The whole line, with the rest as it was typed.
     expect(await said("task", "12", "edit", "--state", "done")).toBe(
-      "The form goes before the task: console task edit 12 --state done\nIts forms and flags: console help task edit\n",
+      "The form goes before the task: console task edit 12 --state done\n",
     );
     expect(
       await said("task", "12", "edit", "--body", "Two words", "--project", "web", "--json"),
     ).toBe(
-      "The form goes before the task: console task edit 12 --body 'Two words' --project web --json\nIts forms and flags: console help task edit\n",
+      "The form goes before the task: console task edit 12 --body 'Two words' --project web --json\n",
     );
     // Every form the help has a page for under `task`, one added there too.
     const listed = await said("help", "task", "nonsense");
@@ -861,24 +861,24 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     );
     for (const form of forms.filter((word) => word !== "new")) {
       expect(await said("task", "12", form), form).toBe(
-        `The form goes before the task: console task ${form} 12\nIts forms and flags: console help task ${form}\n`,
+        `The form goes before the task: console task ${form} 12\n`,
       );
     }
     // A task is written by its title: no number goes with the line.
     expect(await said("task", "12", "new", "Fix the build", "--priority", "high")).toBe(
-      "A task is written by its title, and the console gives it its number: console task new 'Fix the build' --priority high\nIts forms and flags: console help task new\n",
+      "A task is written by its title, and the console gives it its number: console task new 'Fix the build' --priority high\n",
     );
     expect(await said("task", "12", "new")).toBe(
-      'A task is written by its title, and the console gives it its number: console task new "<title>"\nIts forms and flags: console help task new\n',
+      'A task is written by its title, and the console gives it its number: console task new "<title>"\n',
     );
     // A word with no spelling every shell takes: a sentence, and no line that one of them
     // would read as something else.
     expect(await said("task", "12", "edit", "--title", 'Say "hi"')).toBe(
-      "The form goes before the task: console task edit <number|id>, and the rest as it was typed\nIts forms and flags: console help task edit\n",
+      "The form goes before the task: console task edit <number|id>, and the rest as it was typed\n",
     );
     // A flag that changes a task, on the form that reads one.
     expect(await said("task", "12", "--state", "done")).toBe(
-      "console task <number|id> reads a task and changes nothing. To change one, say edit before it: console task edit 12 --state done\nIts forms and flags: console help task edit\n",
+      "console task <number|id> reads a task and changes nothing. To change one, say edit before it: console task edit 12 --state done\n",
     );
     expect(await said("task", "12", "--title=Renamed")).toContain(
       "say edit before it: console task edit 12 --title=Renamed\n",
@@ -890,7 +890,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     // Nothing was asked of the console, and what is neither is answered as before.
     expect(calls).toEqual([]);
     expect(await said("task", "12", "--bogus")).toContain(
-      "Not an option of this command: --bogus. Its own are --brief, --comments;",
+      "; this one:\nconsole task <number|id> [--comments <n|all>|--brief]\n",
     );
     expect(await said("task", "12", "13")).toContain(
       "Say which task: console task <number|id> [--comments <n|all>|--brief]",
