@@ -194,6 +194,7 @@ console ask "<question>" --task
 console ask "<question>" --to
 console ask "<question>" --wait
 console categories
+console category <key>
 console category edit <key>
 console category edit <key> --color
 console category edit <key> --name
@@ -290,6 +291,7 @@ console logout
 console logout --account
 console logout --url
 console manager
+console member <member>
 console member add <member>
 console member add <member> --project
 console member add <member> --role
@@ -310,6 +312,7 @@ console notify --project-off
 console notify --project-on
 console notify --reset
 console people
+console person <member>
 console person add <login>
 console person add <login> --host
 console person deactivate <member>
@@ -546,6 +549,7 @@ console tasks --open
 console tasks --search
 console tasks --state
 console tasks --unassigned
+console team <key>
 console team add <key> <member>
 console team drop <key> <member>
 console team new <key> "<name>"

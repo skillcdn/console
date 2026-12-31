@@ -179,6 +179,38 @@ describe("the console command", () => {
       expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
     });
 
+    it("say of a page listed as a folder, and of a folder read as a page, which it is and the line that reads it", async () => {
+      const empty = (folder: string) => ({ body: { folder, folders: [], items: [] } });
+      const { cli, refuses } = fakeConsole({
+        [`GET ${IN}/docs?folder=guides`]: {
+          body: { folder: "guides", folders: [], items: [page] },
+        },
+        [`GET ${IN}/docs?folder=guides%2Fonboarding`]: empty("guides/onboarding"),
+        [`GET ${IN}/docs?folder=plans`]: empty("plans"),
+        [`GET ${IN}/docs/guides%2Fonboarding`]: { body: page },
+        [`GET ${IN}/docs/guides`]: refusalOf(404, "document.not_found", "Not found."),
+        [`GET ${IN}/docs/plans`]: refusalOf(404, "document.not_found", "Not found."),
+      });
+      expect((await cli("docs guides/onboarding")).out()).toBe(
+        "guides/onboarding is a page and no folder: console doc guides/onboarding\n",
+      );
+      expect((await cli("docs plans")).out()).toBe(
+        "Nothing is at plans, no folder and no page. console docs lists what there is.\n",
+      );
+      await refuses(
+        "doc guides",
+        "document.not_found: guides is a folder and no page: console docs guides",
+        { exit: EXIT.failed },
+      );
+      await refuses("doc plans", "document.not_found: Not found.", { exit: EXIT.failed });
+      // A path as a file's is typed is the page's: none can hold a slash at its ends, or a dot.
+      for (const typed of ["/guides/onboarding", "guides/onboarding/", "guides/onboarding.md"]) {
+        expect((await cli(["doc", typed])).out(), typed).toContain("guides/onboarding: Onboarding");
+      }
+      // For a script the answer stays the console's own.
+      expect(JSON.parse((await cli("docs plans --json")).out())).toEqual(empty("plans").body);
+    });
+
     it("are searched whole, every bare word of the search, and what was looked for is said where nothing is found (ADR-0179)", async () => {
       const { calls, cli, refuses } = asked();
       await cli("docs --search welcome --archived");
@@ -249,13 +281,13 @@ describe("the console command", () => {
 
     it("take a file, and are archived and restored", async () => {
       const { cli } = asked();
-      let h = await cli('doc attach guides/onboarding ./report.md --label "the report"', {
+      let h = await cli('doc attach guides/onboarding.md ./report.md --label "the report"', {
         readBytes: async () => new TextEncoder().encode("# The report"),
       });
       expect(h.out()).toContain(
         "Attached report.md (12 bytes) to guides/onboarding: 1 file on the page.",
       );
-      h = await cli("doc archive guides/onboarding");
+      h = await cli("doc archive guides/onboarding/");
       expect(h.out()).toContain("Archived guides/onboarding (Onboarding)");
       h = await cli("doc restore guides/onboarding");
       expect(h.out()).toContain("Restored guides/onboarding (Onboarding).");

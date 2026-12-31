@@ -474,7 +474,9 @@ describe("the command line", () => {
     expect((await console_(["doc", "archive", "guides/onboarding"])).out).toContain(
       "Archived guides/onboarding",
     );
-    expect((await console_(["docs", "guides"])).out).toBe("No pages here.\n");
+    expect((await console_(["docs", "guides"])).out).toBe(
+      "Nothing is at guides, no folder and no page. console docs lists what there is.\n",
+    );
     const archived = await console_([
       "doc",
       "write",
@@ -490,7 +492,9 @@ describe("the command line", () => {
     expect(bare.err).toBe(
       "Not a command: restore. It is a form: doc restore, project restore, task restore.\n",
     );
-    expect((await console_(["docs", "guides"])).out).toBe("No pages here.\n");
+    expect((await console_(["docs", "guides"])).out).toBe(
+      "Nothing is at guides, no folder and no page. console docs lists what there is.\n",
+    );
     expect((await console_(["doc", "restore", "guides/onboarding"])).out).toBe(
       "Restored guides/onboarding (Onboarding).\n",
     );

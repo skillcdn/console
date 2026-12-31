@@ -151,7 +151,18 @@ describe("the plan on the command line", () => {
     expect(calls.at(-2)?.body).toEqual({ personId: BOB.id });
     expect(added.out()).toContain("platform  Platform  1 member: bob");
     await refuses("team remove nobody", "team.not_found", { exit: EXIT.failed });
-    await refuses("team", "Say what to do: console team new");
+    await refuses("team", "Say which team, or what to do: console team <key>  |  team new");
+    // One team by the singular: who is in it, each with what they do.
+    const one = await cli("team platform");
+    expect(one.out()).toMatch(
+      /^platform {2}Platform {2}1 member\n {2}bob {2}Bob Example {2}\(member\)\n$/,
+    );
+    expect(JSON.parse((await cli("team platform --json")).out())).toEqual(TEAM);
+    await refuses(
+      "team design",
+      "team.not_found: no team has the key design. console teams lists them.",
+      { exit: EXIT.failed },
+    );
     await refuses("team new ops", "Say the key and the name: console team new");
   });
 

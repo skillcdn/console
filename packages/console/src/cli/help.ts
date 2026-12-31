@@ -1168,9 +1168,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   person: {
     usage:
-      'person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none',
-    synopsis: "What a member is in the workspace, for an administrator.",
-    about: "What a member of the workspace is, for an administrator.",
+      'person <member>  |  person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none',
+    synopsis: "One member of the workspace; or what they are, changed by an administrator.",
+    about:
+      "One member of the workspace: what they do, what they are, whom they report to and who reports to them, and their teams. The rest is for an administrator.",
     options: [
       "role: admin, who configures the workspace, or member. The last administrator who has signed in stays one.",
       "manager: whom they report to: whom an agent account turns to, and what a plugin begins with, as who approves a leave. An agent account always has one.",
@@ -1188,10 +1189,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   team: {
     usage:
-      'team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <member>  |  team drop <key> <member>',
+      'team <key>  |  team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <member>  |  team drop <key> <member>',
     synopsis: "Makes a team, and says who is in it, for an administrator.",
     about:
-      "A team is a key, a name and its members: what people and plugins call a group by, and what a plugin's role can be given to. add puts a member in, drop takes them out; remove takes the team away with the roles it was given. For an administrator.",
+      "One team, with who is in it and what each does. A team is what people and plugins call a group by, and what a plugin's role can be given to. For an administrator: new, rename; add puts a member in, drop takes them out; remove takes the team away with the roles it was given.",
     limits: `A key is ${KEY}, for good, and no project's; a name is one line.`,
   },
   project: {
@@ -1222,17 +1223,17 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   },
   member: {
     usage:
-      "member add <member> [--role owner|member] [--project <key>[,<key>...]]  |  member role <member> <owner|member>  |  member remove <member>",
+      "member <member>  |  member add <member> [--role owner|member] [--project <key>[,<key>...]]  |  member role <member> <owner|member>  |  member remove <member>",
     synopsis: "Who is in the project, for an owner.",
     about:
-      "Who is in the project, for an owner of it. add lists a member of the workspace in it, as a member unless --role says owner; role changes what they are; remove takes them off. In a project open to the workspace everyone is a member already, so only its owners are listed. --project <key>,<key>: adds them to each.",
+      "What a member is in the project. For an owner of it: add lists a member of the workspace in it, as a member unless --role says owner; role changes what they are; remove takes them off. In a project open to the workspace everyone is a member already, so only its owners are listed. --project <key>,<key>: adds them to each.",
   },
   category: {
     usage:
-      'category new <key> "<name>" [--color <name>]  |  category edit <key> [--name "<name>"] [--color <name>]  |  category remove <key>',
+      'category <key>  |  category new <key> "<name>" [--color <name>]  |  category edit <key> [--name "<name>"] [--color <name>]  |  category remove <key>',
     synopsis: "Makes, changes or removes a category, for an administrator.",
     about:
-      "What tasks and goals are sorted into, the same in every project. remove takes away one that nothing is sorted into. For an administrator.",
+      "One of what tasks and goals are sorted into, the same in every project. For an administrator: new, edit; remove takes away one that nothing is sorted into.",
     options: [`--color: ${COLORS}; gray unless said.`],
     limits: `A key is ${KEY}, up to ${MAX_CATEGORY_KEY_LENGTH}, for good; a name has ${MAX_CATEGORY_NAME_LENGTH} characters at most, and there are ${MAX_CATEGORIES} categories at most.`,
   },
@@ -1563,7 +1564,122 @@ export const MEANT_BY: Readonly<Record<string, readonly string[]>> = {
     'console finish --summary "<what was done, and what is left>"',
   ],
   assign: ["console task edit <number> --worker <member>"],
+  start: ["console take <number>"],
+  begin: ["console take <number>"],
+  claim: ["console take <number>"],
+  complete: ['console finish --summary "<what was done, and what is left>"'],
+  upload: ["console hand-in <path>", 'console comment <number> "<words>" --attach <path>'],
+  submit: ["console hand-in <path>"],
+  artifact: ["console hand-in <path>"],
+  files: ["console file <number> <name>", "console task <number>"],
+  decide: [
+    'console ask "<question>" --option "<a>" --option "<b>"',
+    "console answer <id> --option <n>",
+  ],
+  message: ['console comment <number> "<words>"', 'console agent tell <handle> "<words>"'],
+  send: ['console comment <number> "<words>"', 'console agent tell <handle> "<words>"'],
+  reply: ['console comment <number> "<words>"'],
+  list: ["console tasks", "console work"],
+  board: ["console tasks", "console work"],
+  show: ["console task <number>"],
+  get: ["console task <number>"],
+  status: ["console work", "console whoami"],
+  inbox: ["console work", "console notifications"],
+  me: ["console whoami"],
+  user: ["console person <member>", "console people"],
 };
+
+/** The words of the things, each with the command that lists them: what a form stands after. */
+const LISTED_BY: Readonly<Record<string, string>> = {
+  task: "tasks",
+  run: "runs",
+  decision: "decisions",
+  goal: "goals",
+  doc: "docs",
+  skill: "skills",
+  project: "projects",
+  category: "categories",
+  person: "people",
+  team: "teams",
+  member: "members",
+  agent: "agents",
+  secret: "secrets",
+};
+
+/** What a word after the name of a thing says that the command has another word for: the form, or nothing where the thing is named alone. */
+const FORM_MEANT: Readonly<Record<string, readonly string[]>> = {
+  show: [""],
+  get: [""],
+  view: [""],
+  read: [""],
+  load: [""],
+  create: ["new", "write"],
+  add: ["new", "write"],
+  new: ["write"],
+  update: ["edit", "write"],
+  change: ["edit", "write"],
+  edit: ["write"],
+  delete: ["archive", "remove"],
+};
+
+/** What makes one of the things that no form of theirs makes. */
+const BEGUN_BY: Readonly<Record<string, string>> = { decision: "ask", run: "take" };
+
+/** The things named by a number or an id alone, so that a word after one is never its name. */
+const BY_NUMBER: ReadonlySet<string> = new Set(["task", "run", "decision", "goal"]);
+
+/**
+ * What was meant by a word after the name of a thing that is no form of it: the words of the
+ * line that does it, with the rest as it was typed, or the lines there are to choose from.
+ * Nothing where the command reads what was typed itself, a form or a name, and where nothing
+ * says what was meant.
+ */
+export function meantAfter(
+  name: string,
+  rest: readonly string[],
+):
+  | { readonly word: string; readonly typed: readonly string[] }
+  | { readonly word: string; readonly lines: readonly string[] }
+  | undefined {
+  const plural = held(LISTED_BY, name);
+  if (plural === undefined) {
+    return undefined;
+  }
+  // The number stands first, as in `task 12 comment "..."`, or behind the word.
+  const [first = "", second = ""] = rest;
+  const behind = BY_NUMBER.has(name) && /^(?:#?\d+|[0-9a-f]{8}-[0-9a-f-]{27})$/i.test(first);
+  const word = behind ? second : first;
+  const more = behind ? [first, ...rest.slice(2)] : rest.slice(1);
+  const isForm = (one: string): boolean => formsEndingIn(one).includes(`${name} ${one}`);
+  // A thing that goes by a name may be called by any word: one alone is its name.
+  const named = !BY_NUMBER.has(name) && (more[0] === undefined || more[0].startsWith("-"));
+  if (!/^[a-z][a-z-]*$/.test(word) || isForm(word) || named) {
+    return undefined;
+  }
+  if (word === "list" || word === "search") {
+    return {
+      word,
+      typed: [plural, ...(word === "search" ? ["--search"] : []), ...more],
+    };
+  }
+  const form = held(FORM_MEANT, word)?.find((one) => one === "" || isForm(one));
+  if (form !== undefined) {
+    return { word, typed: [name, ...(form === "" ? [] : [form]), ...more] };
+  }
+  // What is done on a task and its run is a word of its own at the top, and so is binding a folder.
+  if (
+    held(COMMAND_HELP, word) !== undefined &&
+    (name === "task" || name === "run" || word === "use")
+  ) {
+    return { word, typed: [word, ...more] };
+  }
+  const begun = held(BEGUN_BY, name);
+  if (begun !== undefined && ["new", "create", "add"].includes(word)) {
+    return { word, typed: [begun, ...more] };
+  }
+  const lines = held(MEANT_BY, word);
+  return lines === undefined ? undefined : { word, lines };
+}
 
 /** How many single-letter edits turn one word into another, up to `most`; more is `most + 1`. */
 export function editsBetween(one: string, other: string, most: number): number {

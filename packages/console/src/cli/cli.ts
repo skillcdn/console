@@ -181,6 +181,7 @@ import {
   type RestClaim,
   type RestComment,
   type RestDecision,
+  type RestDocument,
   type RestMember,
   type RestNotificationSettings,
   type RestOutsiderErased,
@@ -308,6 +309,7 @@ import {
   formatPackNoteClosed,
   formatPackNoteLeft,
   formatPackNotes,
+  formatPerson,
   formatPersonLine,
   formatPersonWork,
   formatPlugin,
@@ -342,6 +344,7 @@ import {
   formatTaskLine,
   formatTaskNumbered,
   formatTaskWritten,
+  formatTeam,
   formatTeamLine,
   formatTurns,
   formatVerdict,
@@ -376,6 +379,7 @@ import {
   held,
   helpFor,
   MEANT_BY,
+  meantAfter,
   nearestCommands,
   ownSkillPath,
   usage,
@@ -6263,23 +6267,65 @@ const docs: Command = async (args, io) => {
   const session = await open(io, values);
   const project = await session.project();
   // A folder is taken as the listing prints it, `guides/`, and as it is named, `guides`.
-  const folder = search === undefined ? positionals[0]?.replace(/\/+$/, "") : undefined;
+  const folder =
+    search === undefined && positionals[0] !== undefined ? folderTyped(positionals[0]) : undefined;
   const found = await project.documents({
     ...(folder === undefined || folder === "" ? {} : { folder }),
     ...(search === undefined ? {} : { q: search }),
     ...(on(values, "archived") ? { archived: true } : {}),
   });
+  const none = found.folders.length === 0 && found.items.length === 0;
+  // A page's path typed as a folder's: "no pages" would have it written a second time.
+  const page =
+    none && folder !== undefined && folder !== "" && !session.json
+      ? await project.document(folder).catch((error: unknown) => {
+          if (error instanceof ApiError && error.code === "document.not_found") {
+            return undefined;
+          }
+          throw error;
+        })
+      : undefined;
   // A search that finds nothing says what it looked for, as one of the tasks does: a word
   // typed as a folder is a word of the search, and every word must be on a page.
   answer(io, session, found, () =>
-    search !== undefined && found.folders.length === 0 && found.items.length === 0
+    search !== undefined && none
       ? /\s/.test(search.trim())
         ? `No pages: none holds every word of "${search.trim()}". A search is of every page of the project, whatever its folder, and fewer words find more.`
         : `No pages: none holds "${search.trim()}".`
-      : formatDocuments(found),
+      : page !== undefined
+        ? `${page.path} is a page and no folder: ${lineToRun(`console doc ${page.path}`)}`
+        : none && folder !== undefined && folder !== ""
+          ? `Nothing is at ${folder}, no folder and no page. ${lineToRun("console docs")} lists what there is.`
+          : formatDocuments(found),
   );
   return EXIT.ok;
 };
+
+/** A path as it was typed, as the console keeps one: no slash before or behind it, and no `.md`, which none can hold. */
+const folderTyped = (word: string): string => word.replace(/^\/+|\/+$/g, "").replace(/\.md$/, "");
+/** The same of one page: a word that would leave nothing, the root of the folders, stays as it was typed and is refused. */
+const pageTyped = (word: string): string => folderTyped(word) || word;
+
+/**
+ * A page read by its path; where there is none, and the path is a folder's, that is what is said,
+ * with the line that lists it.
+ */
+async function pageAt(project: ProjectClient, path: string): Promise<RestDocument> {
+  try {
+    return await project.document(path);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.code === "document.not_found")) {
+      throw error;
+    }
+    const inside = await project.documents({ folder: path }).catch(() => undefined);
+    if (inside === undefined || inside.folders.length + inside.items.length === 0) {
+      throw error;
+    }
+    throw failed(
+      `document.not_found: ${path} is a folder and no page: ${lineToRun(`console docs ${path}`)}`,
+    );
+  }
+}
 
 /** What a read of one page takes beside its path. */
 const DOC_READ_FLAGS: OptionSpec = {
@@ -6305,9 +6351,11 @@ const doc: Command = async (args, io) => {
     return form(args.slice(1), io);
   }
   const { values, positionals } = parse(args, DOC_READ_FLAGS);
-  const path = theOne(
-    positionals,
-    `Say which page: ${lineToRun("console doc <path> [--version <n>|--versions]")}`,
+  const path = pageTyped(
+    theOne(
+      positionals,
+      `Say which page: ${lineToRun("console doc <path> [--version <n>|--versions]")}`,
+    ),
   );
   const session = await open(io, values);
   const project = await session.project();
@@ -6326,7 +6374,7 @@ const doc: Command = async (args, io) => {
     answer(io, session, found, () => formatVersion(path, found));
     return EXIT.ok;
   }
-  const found = await project.document(path);
+  const found = await pageAt(project, path);
   answer(io, session, found, () =>
     formatDocument(found, (fileId) => project.documentFileUrl(path, fileId)),
   );
@@ -6340,9 +6388,11 @@ const write: Command = async (args, io) => {
     file: { type: "string" },
     base: { type: "string" },
   });
-  const path = theOne(
-    positionals,
-    `Say which page: ${lineToRun('console doc write <path> --title "<title>" --body <markdown>|--file <path>')}`,
+  const path = pageTyped(
+    theOne(
+      positionals,
+      `Say which page: ${lineToRun('console doc write <path> --title "<title>" --body <markdown>|--file <path>')}`,
+    ),
   );
   const body = await bodyOf(io, values, text(values, "body"));
   if (body === undefined) {
@@ -6402,7 +6452,7 @@ const attach: Command = async (args, io) => {
   }
   const name = basename(file);
   const contentType = CONTENT_TYPES[extname(name).toLowerCase()];
-  const written = await project.attachFile(path, {
+  const written = await project.attachFile(pageTyped(path), {
     name,
     bytes,
     ...(contentType === undefined ? {} : { contentType }),
@@ -6420,7 +6470,9 @@ const attach: Command = async (args, io) => {
 
 const archive: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
-  const path = theOne(positionals, `Say which page: ${lineToRun("console doc archive <path>")}`);
+  const path = pageTyped(
+    theOne(positionals, `Say which page: ${lineToRun("console doc archive <path>")}`),
+  );
   const session = await open(io, values);
   const project = await session.project();
   const put = await project.archiveDocument(path);
@@ -6436,7 +6488,9 @@ const archive: Command = async (args, io) => {
 
 const restore: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
-  const path = theOne(positionals, `Say which page: ${lineToRun("console doc restore <path>")}`);
+  const path = pageTyped(
+    theOne(positionals, `Say which page: ${lineToRun("console doc restore <path>")}`),
+  );
   const session = await open(io, values);
   const project = await session.project();
   const back = await project.restoreDocument(path);
@@ -12633,7 +12687,8 @@ const teams: Command = async (args, io) => {
 };
 
 const teamUsage = (): string =>
-  `Say what to do: ${formsToRun(
+  `Say which team, or what to do: ${formsToRun(
+    "console team <key>",
     'console team new <key> "<name>"',
     'console team rename <key> "<new name>"',
     "console team remove <key>",
@@ -12697,7 +12752,19 @@ const team: Command = async (args, io) => {
     );
     return EXIT.ok;
   }
-  throw misuse(teamUsage());
+  // The plural lists, and the singular reads one (ADR-0167), here as everywhere.
+  const { values, positionals } = parse(args, {});
+  const key = theOne(positionals, teamUsage());
+  const session = await open(io, values);
+  const [found, everyone] = await Promise.all([session.client.teams(), session.client.people()]);
+  const one = found.items.find((team) => team.key === key.toLowerCase());
+  if (one === undefined) {
+    throw failed(
+      `team.not_found: no team has the key ${key}. ${lineToRun("console teams")} lists them.`,
+    );
+  }
+  answer(io, session, one, () => formatTeam(one, everyone.items));
+  return EXIT.ok;
 };
 
 // The workspace's settings (ADR-0035): read by everyone, changed by an administrator, themselves
@@ -13020,7 +13087,8 @@ const workspace: Command = async (args, io) => {
 };
 
 const personUsage = (): string =>
-  `Say what to do: ${formsToRun(
+  `Say which member, or what to do: ${formsToRun(
+    "console person <member>",
     "console person role <member> <admin|member>",
     "console person manager <member> <manager|none>",
     "console person email <member> <address|none>",
@@ -13288,7 +13356,23 @@ const person: Command = async (args, io) => {
     answer(io, session, erased, () => formatErased(erased));
     return EXIT.ok;
   }
-  throw misuse(personUsage());
+  const { values, positionals } = parse(args, {});
+  const word = theOne(positionals, personUsage());
+  const session = await open(io, values);
+  const [id, everyone, teams] = await Promise.all([
+    personIdOf(session, word),
+    session.client.people(),
+    session.client.teams(),
+  ]);
+  const one = everyone.items.find((person) => person.id === id);
+  if (one === undefined) {
+    // An owner finds, to list them, whom the listing does not show: no more of them is theirs to read.
+    throw failed(
+      `person.not_found: ${word} is not a member you see. ${lineToRun("console people")} lists those you do.`,
+    );
+  }
+  answer(io, session, one, () => formatPerson(one, everyone.items, teams.items));
+  return EXIT.ok;
 };
 
 /** The flags that set what a project is, shared by making one and changing one. */
@@ -13667,9 +13751,22 @@ const member: Command = async (args, io) => {
     );
     return EXIT.ok;
   }
-  throw misuse(
-    `Say what to do: ${lineToRun("console member add <member> [--role owner|member] [--project <key>[,<key>...]]")}, ${lineToRun("console member role <member> <owner|member>")}, or ${lineToRun("console member remove <member>")}`,
+  const { values, positionals } = parse(args, {});
+  const word = theOne(
+    positionals,
+    `Say which member, or what to do: ${lineToRun("console member <member>")}, ${lineToRun("console member add <member> [--role owner|member] [--project <key>[,<key>...]]")}, ${lineToRun("console member role <member> <owner|member>")}, or ${lineToRun("console member remove <member>")}`,
   );
+  const session = await open(io, values);
+  const project = await session.project();
+  const [id, listed] = await Promise.all([personIdOf(session, word), project.members()]);
+  const one = listed.items.find((item) => item.person.id === id);
+  if (one === undefined) {
+    throw failed(
+      `member.not_found: ${word} is not listed in the project. ${lineToRun("console members")} lists those who are.`,
+    );
+  }
+  answer(io, session, one, () => formatMemberLine(one));
+  return EXIT.ok;
 };
 
 const category: Command = async (args, io) => {
@@ -13729,9 +13826,22 @@ const category: Command = async (args, io) => {
     );
     return EXIT.ok;
   }
-  throw misuse(
-    `Say what to do: ${lineToRun('console category new <key> "<name>" [--color <name>]')}, ${lineToRun("console category edit <key> [--name <name>] [--color <name>]")}, or ${lineToRun("console category remove <key>")}`,
+  const { values, positionals } = parse(args, {});
+  const key = theOne(
+    positionals,
+    `Say which category, or what to do: ${lineToRun("console category <key>")}, ${lineToRun('console category new <key> "<name>" [--color <name>]')}, ${lineToRun("console category edit <key> [--name <name>] [--color <name>]")}, or ${lineToRun("console category remove <key>")}`,
   );
+  const session = await open(io, values);
+  const one = (await session.client.categories()).items.find(
+    (item) => item.key === key.toLowerCase(),
+  );
+  if (one === undefined) {
+    throw failed(
+      `category.not_found: no category has the key ${key}. ${lineToRun("console categories")} lists them.`,
+    );
+  }
+  answer(io, session, one, () => formatCategoryLine(one));
+  return EXIT.ok;
 };
 
 const COMMANDS: Readonly<Record<string, Command>> = {
@@ -13837,6 +13947,24 @@ function help(io: CliIo, words: readonly string[]): number {
   throw misuse(
     `Not a form of console ${found.command}: ${found.notForm}. Its forms with a page: ${found.forms.join(", ")}. console help ${found.command} says each in a line.`,
   );
+}
+
+/**
+ * A word typed after the name of a thing that is no form of it, `task show 12`, `task comment
+ * 12 "..."` (ADR-0167): refused before anything is asked, with the line that does what the word
+ * says, filled in with what was typed. The command by itself could say no more than that it
+ * wants a task, which was named.
+ */
+function notAForm(name: string, rest: readonly string[]): void {
+  const meant = meantAfter(name, rest);
+  if (meant === undefined) {
+    return;
+  }
+  const instead =
+    "typed" in meant
+      ? (typedAgain("console", meant.typed) ?? `console help ${meant.typed[0]}`)
+      : meant.lines.map((one) => lineToRun(one)).join("  or  ");
+  throw misuse(`Not a form of ${name}: ${meant.word}. ${instead}`);
 }
 
 /** Whether a sentence names a line of this command to type: `the console says` is none. */
@@ -14395,6 +14523,7 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
     if (command === undefined) {
       throw notCommand(name);
     }
+    notAForm(name, rest);
     const exit = await command(rest, watched);
     if (name !== "whoami") {
       await noticeVersions(io, seen);

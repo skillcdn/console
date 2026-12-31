@@ -7,6 +7,8 @@ A page of [the command line's specification](../cli.md), which says what holds f
 A project's pages of Markdown ([ADR-0009](../../adr/documents-and-files.md)), by path (`guides/onboarding`):
 `console docs` lists a folder, `console doc` reads a page, `console doc write` writes one, the first version or the next, keeping the title when none is said, `console doc attach` adds a file from the machine, `console doc archive` and `console doc restore` put a page away and bring it back.
 A link in a body whose destination is a page's path refers to that page, and `console doc` says what refers to a page in return.
+A path is taken as a file's is typed too, with a slash before or behind it or with `.md`, none of which a page's path can hold.
+A page's path given to `docs`, or a folder's to `doc`, is said to be that, with the line that reads it (`guides is a folder and no page: console docs guides`), which each asks the other's route for; a folder that holds nothing is said not to be there.
 An agent writes down what it learned where the next agent will read it, and refers to it from its reports and in what it asks.
 
 ## Commands for documents

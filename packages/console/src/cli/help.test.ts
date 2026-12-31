@@ -7,6 +7,7 @@ import {
   formsOf,
   HELP_BOUNDS,
   helpFor,
+  meantAfter,
   nearestCommands,
   usage,
 } from "./help.js";
@@ -338,6 +339,53 @@ describe("the help of the command (ADR-0167)", () => {
     for (const word of ["--file", "<path>", "", "constructor", "zzzzzz"]) {
       expect(formsEndingIn(word), word).toEqual([]);
     }
+  });
+
+  it.each<[typed: string, line: string]>([
+    ["task show 12", "task 12"],
+    ["task 12 show --brief", "task 12 --brief"],
+    ["task get #12", "task #12"],
+    ["task list --mine", "tasks --mine"],
+    ["task search parser", "tasks --search parser"],
+    ["task create Fix", "task new Fix"],
+    ["task update 12 --state done", "task edit 12 --state done"],
+    ["task delete 12", "task archive 12"],
+    ["task take 12", "take 12"],
+    ["task 12 comment Seen", "comment 12 Seen"],
+    ["run show 0199c4d8-0000-7000-8000-000000000020", "run 0199c4d8-0000-7000-8000-000000000020"],
+    ["decision new Which?", "ask Which?"],
+    ["doc read guides/onboarding", "doc guides/onboarding"],
+    ["doc create guides/onboarding --title x", "doc write guides/onboarding --title x"],
+    ["doc list guides", "docs guides"],
+    ["skill search deploy", "skills --search deploy"],
+    ["project use web", "use web"],
+    ["team delete platform", "team remove platform"],
+  ])("answers a word that is no form of a thing with the line that does it: %s", (typed, line) => {
+    const [name = "", ...rest] = typed.split(" ");
+    expect(meantAfter(name, rest)).toMatchObject({ typed: line.split(" ") });
+  });
+
+  it("leaves to the command a form, a name that reads as a word, and what nobody can say the meaning of", () => {
+    for (const typed of [
+      "task new Fix",
+      "task 12",
+      "task 12 edit --state done",
+      "task one",
+      "task --project web show",
+      "doc list",
+      "secret show",
+      "agent wake mira",
+      "agent mira wake",
+      "doc comment guides/onboarding",
+      "tasks show",
+    ]) {
+      const [name = "", ...rest] = typed.split(" ");
+      expect(meantAfter(name, rest), typed).toBeUndefined();
+    }
+    // Several lines may be what was meant: they are said, each as it is typed.
+    expect(meantAfter("task", ["assign", "12"])).toMatchObject({
+      lines: ["console task edit <number> --worker <member>"],
+    });
   });
 
   it("answers a word that is no command, or no form, with what is near and what there is", () => {

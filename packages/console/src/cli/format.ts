@@ -1514,6 +1514,49 @@ export function formatPackNoteClosed(note: RestPackNote): string {
   return `Note ${note.id} is ${note.state}: ${note.outcome ?? ""}`;
 }
 
+/**
+ * One member of the workspace, as `console person <member>` reads one: their line of the listing,
+ * the teams they are in, and who reports to them; for an agent account, what says how it stands.
+ */
+export function formatPerson(
+  person: RestPerson,
+  everyone: readonly RestPerson[],
+  teams: readonly RestTeam[],
+): string {
+  const manager = everyone.find((one) => one.id === person.managerId);
+  const theirs = teams.filter((team) => team.memberIds.includes(person.id));
+  const reports = everyone.filter((one) => one.managerId === person.id);
+  return [
+    formatPersonLine(
+      person,
+      person.managerId === null
+        ? undefined
+        : manager === undefined
+          ? "a member not shown to you"
+          : calledOf(manager),
+    ),
+    ...(theirs.length === 0 ? [] : [`teams: ${theirs.map((team) => team.key).join(", ")}`]),
+    ...(reports.length === 0
+      ? []
+      : [`those who report to them: ${reports.map(calledOf).join(", ")}`]),
+    ...(person.kind === "agent" && typeof person.handle === "string"
+      ? [`how the account stands: ${lineToRun(`console agent ${person.handle}`)}`]
+      : []),
+  ].join("\n");
+}
+
+/** One team, as `console team <key>` reads one: its key and name, and a line for each who is in it, with what they do. */
+export function formatTeam(team: RestTeam, everyone: readonly RestPerson[]): string {
+  const of = new Map(everyone.map((person) => [person.id, person]));
+  return [
+    `${team.key}  ${team.name}  ${plural(team.memberIds.length, "member")}`,
+    ...team.memberIds.map((id) => {
+      const person = of.get(id);
+      return `  ${person === undefined ? "a member not shown to you" : formatPersonLine(person)}`;
+    }),
+  ].join("\n");
+}
+
 /** One member of a project: their login, what they are in it, and since when. */
 export function formatMemberLine(member: RestMember): string {
   return `${calledOf(member.person)}  ${member.role}  (since ${dayOfMoment(member.addedAt)})`;

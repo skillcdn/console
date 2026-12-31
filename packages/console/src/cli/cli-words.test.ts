@@ -163,6 +163,14 @@ describe("the console command", () => {
     expect(await said("wake", "me")).toBe("Not a command: wake. It is a form: agent wake.\n");
     // Nothing of this asks the console anything.
     expect(calls).toEqual([]);
+    // A word after a thing that is no form of it: the line that does it, with what was typed.
+    expect(await said("task", "show", "12", "--project", "web")).toBe(
+      "Not a form of task: show. console task 12 --project web\n",
+    );
+    expect(await said("task", "assign", "12")).toBe(
+      "Not a form of task: assign. console task edit <number> --worker <member>\n",
+    );
+    expect(calls).toEqual([]);
     // A refusal of the console is no misuse: its own words, then the way on.
     const refused = await fakeConsole({
       [`GET ${IN}/tasks/99`]: refusalOf(404, "task.not_found", "The task was not found."),

@@ -7,6 +7,7 @@ import {
   memoryDirectory,
   memoryStore,
   ORIGIN,
+  pageOf,
   peopleOf,
   refusalOf,
   SIGNED_IN,
@@ -105,7 +106,46 @@ describe("configuring, as the person", () => {
     expect(role.out()).toBe("bob  Bob Example  (admin)\n");
     await refuses("person role bob boss", "Not a role in the workspace");
     await refuses("person role carol admin", "console people");
-    await refuses("person", "Say what to do: console person role");
+    await refuses(
+      "person",
+      "Say which member, or what to do: console person <member>  |  person role",
+    );
+  });
+
+  it("reads one member by the singular: what they do, whom they report to and who to them, and their teams", async () => {
+    const mira = {
+      ...PERSON,
+      id: "0199c4d8-0000-7000-8000-000000000079",
+      login: "mira@acme.example",
+      handle: "mira",
+      kind: "agent",
+      title: "Marketing",
+      managerId: BOB.id,
+    };
+    const team = {
+      id: "0199c4d8-0000-7000-8000-000000000071",
+      key: "platform",
+      name: "Platform",
+      memberIds: [BOB.id],
+      createdAt: WHEN,
+    };
+    const { cli, refuses } = fakeConsole({
+      "GET /api/v1/people": peopleOf(PERSON, BOB, mira),
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
+      "GET /api/v1/people?login=%40mira": peopleOf(mira),
+      "GET /api/v1/people?login=carol": peopleOf(),
+      "GET /api/v1/people?login=%40carol": peopleOf(),
+      "GET /api/v1/teams": { body: { items: [team] } },
+    });
+    expect((await cli("person bob")).out()).toBe(
+      "bob  Bob Example  (member)\nteams: platform\nthose who report to them: @mira\n",
+    );
+    const agent = (await cli("person @mira")).out();
+    expect(agent).toBe(
+      "mira@acme.example @mira  Marketing  (agent account, member, reports to bob)\nhow the account stands: console agent mira\n",
+    );
+    expect(JSON.parse((await cli("person bob --json")).out())).toMatchObject({ id: BOB.id });
+    await refuses("person carol", "console people");
   });
 
   it("lets a login in, takes a listing away, and takes a person out and back in", async () => {
@@ -150,7 +190,7 @@ describe("configuring, as the person", () => {
     expect(
       calls.filter((call) => call.key === `PATCH /api/v1/people/${BOB.id}`).at(-1)?.body,
     ).toEqual({ status: "active" });
-    await refuses("person forget bob", "Say what to do: console person role");
+    await refuses("person forget bob", "Say which member, or what to do: console person <member>");
   });
 
   it("says when a member is erased, calls it off, and begins at once only when told so (ADR-0406)", async () => {
@@ -1180,6 +1220,7 @@ describe("configuring, as the person", () => {
   it("lists the members, adds one, changes what they are, and takes them off the list", async () => {
     const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people": peopleOf(PERSON, BOB),
+      "GET /api/v1/people?login=alice": peopleOf(PERSON),
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       "GET /api/v1/people?login=carol": peopleOf(),
       "GET /api/v1/people?login=%40carol": peopleOf(),
@@ -1235,11 +1276,24 @@ describe("configuring, as the person", () => {
     expect(gone.out()).toBe("bob is no longer listed in the project.\n");
     await refuses("member add carol", "Nobody of the workspace is called carol");
     await refuses("member role bob boss", "Not a role in a project: boss");
-    await refuses("member", "Say what to do: console member add");
+    await refuses(
+      "member",
+      "Say which member, or what to do: console member <member>, console member add",
+    );
+    // One of them by the singular, as of everything there is; and who is not listed is said.
+    const one = await cli("member alice");
+    expect(one.out()).toBe("alice  owner  (since 2026-10-09)\n");
+    expect(JSON.parse((await cli("member alice --json")).out())).toMatchObject({ role: "owner" });
+    await refuses(
+      "member bob",
+      "member.not_found: bob is not listed in the project. console members lists those who are.",
+      { exit: EXIT.failed },
+    );
   });
 
   it("makes, changes and removes a category", async () => {
     const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/categories": pageOf(CATEGORY),
       "POST /api/v1/categories": { status: 201, body: CATEGORY },
       "PATCH /api/v1/categories/engineering": { body: { ...CATEGORY, name: "Eng" } },
       "DELETE /api/v1/categories/engineering": { status: 204 },
@@ -1258,7 +1312,16 @@ describe("configuring, as the person", () => {
     expect(changed.out()).toBe("engineering  Eng  (blue)\n");
     const gone = await cli("category remove engineering");
     expect(gone.out()).toBe("Category engineering removed.\n");
-    await refuses("category", "Say what to do: console category new");
+    expect((await cli("category engineering")).out()).toBe("engineering  Engineering  (blue)\n");
+    await refuses(
+      "category ops",
+      "category.not_found: no category has the key ops. console categories lists them.",
+      { exit: EXIT.failed },
+    );
+    await refuses(
+      "category",
+      "Say which category, or what to do: console category <key>, console category new",
+    );
     await refuses("category edit engineering", "Say what to change: --name or --color");
     await refuses("category new ops", "Say the key and the name: console category new");
     await refuses("category new ops Ops --color crimson", "Not a colour: crimson");
