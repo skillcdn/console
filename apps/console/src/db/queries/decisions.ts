@@ -35,7 +35,7 @@ import {
 } from "./people.js";
 import { mayWorkIn, type ProjectRecord, projectIconOf, visibleTo } from "./projects.js";
 import type { FileRecord } from "./runs.js";
-import { askedIn, costAnswerersOf } from "./who-answers.js";
+import { askedIn, costAnswerersOf, holdAnswerers } from "./who-answers.js";
 
 // The questions that need a person. A decision is raised once and answered once; both are
 // one transaction with the event that records them. Every read is scoped to the project, but
@@ -343,6 +343,9 @@ export async function raiseDecision(
     throw new DecisionError("decision.too_many_files");
   }
   return drizzleOf(database).transaction(async (tx) => {
+    if (decision.cost !== undefined) {
+      await holdAnswerers(tx, scope.workspaceId);
+    }
     // Counted under the lock on the project's row, so that two raised at once cannot both be the last one allowed.
     await tx
       .select({ id: projects.id })

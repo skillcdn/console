@@ -45,7 +45,7 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 What costs money, or an act that cannot be undone, an agent account begins on a supervisor's answer to a decision, and for a cost on a supervisor's own word too.
 Its question says that it is for either (`cost`), and the console takes the answer of its supervisors, as they are when it is given, and of whom they named for that in its settings, and of nobody else; every other question is anyone's to answer (ADR-0042).
 Its supervisors may leave its costs to itself, which its first words then say in place of the rule; what cannot be undone is asked still.
-Nobody who reports to the account is named.
+Nobody who reports to the account is named, and once nobody a question is for can answer, it goes to those who can.
 An answer the account is given elsewhere it writes down as whose it was, and that member is told, since the console has its word alone for it.
 An account that administers, with nobody over it who is in, answers for itself.
 An account that administers configures the console on a supervisor's own word or an administrator's, and a task counts as the word of whoever gave it, as a message does (ADR-0180).

@@ -1,12 +1,27 @@
 import { MAX_DECIDERS } from "@skillcdn/console/api";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { answersCostsOf, mayWorkIn, namedForCosts, reportsTo } from "../../auth/policy.js";
+import {
+  answersCostsOf,
+  mayWorkIn,
+  namedForCosts,
+  projectInUse,
+  reportsTo,
+} from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { people } from "../schema.js";
+import { decisions, people, projects, workspaces } from "../schema.js";
+import { tellPeople } from "./changes.js";
+import { recordEvent } from "./events.js";
 
-// Who answers what an agent account may not do on its own word (ADR-0374), and whom of them it is
-// asked of: read where it is asked and where it is answered, as they stand then.
+// Whom a question that waits is addressed to, once who may answer it moves (ADR-0374). What an
+// agent account may not do on its own word is answered by its supervisors and whom they named,
+// as they stand when they answer: whoever it was asked of may be none of these by then, since
+// they left, left the project, no longer administer, or the account reports to somebody else. It
+// would then lie on the plate of somebody who is refused, and reach nobody who is not.
+//
+// So every change that can take that from a member runs in `whereAnswerersMove`, and the
+// questions left with nobody are addressed anew by it. `who-answers.test.ts` reads the sources
+// for a change that does not.
 
 /** The members a question is for: `people` again, under another name. */
 const deciders = alias(people, "deciders");
@@ -62,6 +77,14 @@ export async function costAnswerersOf(
   };
 }
 
+/** On a `decisions` row: whether it waits, and is for what an agent account may not do on its own word. */
+const waitsForCost = (workspaceId: string) =>
+  and(
+    eq(decisions.workspaceId, workspaceId),
+    isNotNull(decisions.cost),
+    isNull(decisions.answeredAt),
+  );
+
 /** A member a question is for, as its event names them. */
 interface Asked {
   readonly id: string;
@@ -97,6 +120,157 @@ export async function askedIn(
   return (first.length > 0 ? first : able)
     .slice(0, MAX_DECIDERS)
     .flatMap((one) => here.get(one.id) ?? []);
+}
+
+/**
+ * Holds the workspace's row for a question that is asked for a cost, before any other row: whom
+ * it is for is read, and the question written, while no change of who answers is under way, so
+ * that none is addressed to somebody who is taken off at that moment and seen by nobody.
+ */
+export async function holdAnswerers(tx: Transaction, workspaceId: string): Promise<void> {
+  await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .for("share");
+}
+
+/**
+ * Addresses anew the questions of a workspace that wait for a cost and are for somebody who
+ * cannot answer them, as they stand in this transaction: such a one is taken off where another
+ * they are for still can, and where none can they go to whoever would be asked now, who are told
+ * as at the asking. Nobody did it but the console, so that whoever made the change is told too
+ * where it is them. In a project that is archived nobody answers, and they stay as they are until
+ * it is restored. All of them at once, however many wait, with what changed or not at all; the
+ * oldest first, as the feed then says them.
+ */
+export async function addressAnew(
+  tx: Transaction,
+  input: { readonly workspaceId: string; readonly now: Date },
+): Promise<void> {
+  const { workspaceId, now } = input;
+  const waiting = await tx
+    .select({
+      id: decisions.id,
+      projectId: decisions.projectId,
+      question: decisions.question,
+      taskId: decisions.taskId,
+      runId: decisions.runId,
+      raisedById: decisions.raisedById,
+      deciderIds: decisions.deciderIds,
+    })
+    .from(decisions)
+    .innerJoin(projects, eq(projects.id, decisions.projectId))
+    .where(and(waitsForCost(workspaceId), projectInUse()))
+    .orderBy(asc(decisions.createdAt), asc(decisions.id))
+    .for("no key update", { of: decisions });
+  if (waiting.length === 0) {
+    return;
+  }
+  const answerersOf = await costAnswerersOf(
+    tx,
+    waiting.map((one) => one.raisedById),
+  );
+  const here = new Map<string, Asked>();
+  for (const row of await tx
+    .select({ decision: decisions.id, id: deciders.id, login: deciders.login })
+    .from(decisions)
+    .innerJoin(deciders, sql`${deciders.id} = any(${decisions.deciderIds})`)
+    .where(and(waitsForCost(workspaceId), mayWorkIn(decisions.projectId, deciders.id)))) {
+    here.set(`${row.decision} ${row.id}`, { id: row.id, login: row.login });
+  }
+  /** Whom each account's questions in a project go to now, looked up once however many wait. */
+  const asked = new Map<string, readonly Asked[]>();
+  /** The questions that go to the same members, which one statement writes. */
+  const together = new Map<string, { readonly deciderIds: string[]; readonly of: string[] }>();
+  const told = new Set<string>();
+  for (const one of waiting) {
+    const answer = answerersOf(one.raisedById);
+    const left = one.deciderIds.flatMap((id) => {
+      const member = answer.some((able) => able.id === id)
+        ? here.get(`${one.id} ${id}`)
+        : undefined;
+      return member ?? [];
+    });
+    if (left.length === one.deciderIds.length) {
+      continue;
+    }
+    let anew = left;
+    if (left.length === 0) {
+      const key = `${one.projectId} ${one.raisedById}`;
+      anew = [...(asked.get(key) ?? (await askedIn(tx, one.projectId, answer)))];
+      asked.set(key, anew);
+    }
+    const deciderIds = anew.map((member) => member.id);
+    if (deciderIds.length === 0) {
+      continue;
+    }
+    const same = together.get(deciderIds.join(" ")) ?? { deciderIds, of: [] };
+    same.of.push(one.id);
+    together.set(deciderIds.join(" "), same);
+    await recordEvent(tx, {
+      workspaceId,
+      projectId: one.projectId,
+      kind: "decision.addressed",
+      actor: undefined,
+      taskId: one.taskId ?? undefined,
+      decisionId: one.id,
+      runId: one.runId ?? undefined,
+      data: {
+        question: one.question,
+        deciders: anew.map((member) => member.login),
+        // Each login's member, in the same order: what an erasure finds the name by (ADR-0352).
+        deciderIds,
+        ...(left.length === 0 ? { decidersAdded: deciderIds } : {}),
+      },
+      now,
+    });
+    for (const id of [one.raisedById, ...one.deciderIds, ...deciderIds]) {
+      told.add(id);
+    }
+  }
+  for (const { deciderIds, of } of together.values()) {
+    await tx
+      .update(decisions)
+      .set({ deciderId: deciderIds[0], deciderIds, updatedAt: now })
+      .where(inArray(decisions.id, of));
+  }
+  await tellPeople(tx, [...told]);
+}
+
+/**
+ * Runs a change that can take from a member what they answer for an agent account: who is in, who
+ * administers, who reports to whom, who is named for an account's costs, who may work in a
+ * project. In its transaction the questions it leaves with nobody are addressed anew
+ * (`addressAnew`), so that nothing is left to be done after it.
+ *
+ * The workspace's row is held first, as every change to the directory takes it, and then the
+ * questions that wait, before `change` holds a project or a member: an answer holds its question
+ * before it writes in the project, and neither then waits for the other. They are held against
+ * an answer and not against a row that only points at them (`no key update`): the worker writes
+ * a notification that holds the project before the question, and each would wait for the other.
+ */
+export async function whereAnswerersMove<T>(
+  database: Database,
+  input: { readonly workspaceId: string; readonly now: Date },
+  change: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return drizzleOf(database).transaction(async (tx) => {
+    await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, input.workspaceId))
+      .for("no key update");
+    await tx
+      .select({ id: decisions.id })
+      .from(decisions)
+      .where(waitsForCost(input.workspaceId))
+      .orderBy(asc(decisions.id))
+      .for("no key update");
+    const done = await change(tx);
+    await addressAnew(tx, input);
+    return done;
+  });
 }
 
 /** Those of some members who report to an agent account, directly or below: nobody it can tell what to answer is named for its costs. */

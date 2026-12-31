@@ -1,8 +1,9 @@
 import type { DirectoryFailure, ProviderKey } from "@skillcdn/console/api";
 import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { memberDirectories, people, workspaces } from "../schema.js";
+import { memberDirectories, people } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
+import { whereAnswerersMove } from "./who-answers.js";
 
 // Where the workspace reads who is in (ADR-0242, ADR-0243): how each directory's readings stand,
 // the grant the Workspace's directory at Google is read with, and the administrators told, once
@@ -364,12 +365,7 @@ export async function syncWorkspaceDirectory(
     // A Workspace has its administrators at least: nobody in is a reading gone wrong.
     return { deactivated: [], reactivated: [] };
   }
-  return drizzleOf(database).transaction(async (tx) => {
-    await tx
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .for("update");
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const ofDomain = and(
       eq(people.workspaceId, workspaceId),
       eq(people.host, "google"),

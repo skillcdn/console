@@ -17,6 +17,7 @@ import { handleDigest } from "./erasure.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { roomForMember } from "./usage.js";
+import { whereAnswerersMove } from "./who-answers.js";
 
 // The agent accounts of the workspace (ADR-0084): members of their own, rows of the directory
 // with `kind = 'agent'`, made by an administrator and bound to their provider's account at
@@ -200,13 +201,8 @@ export async function createAgentAccount(
   const { workspaceId, actor, handle, name, title, avatarSeed, avatarParts, now } = input;
   const { hostAccountId } = input;
   const { host, login } = input.at ?? { host: "gh" as const, login: noLoginOf(handle) };
-  return drizzleOf(database).transaction(async (tx) => {
-    // The workspace's row first, as every change to the directory takes it.
-    await tx
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .for("update");
+  // A member made an agent account leaves the line they stood in for their manager's.
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const [taken] = await tx
       .select({ id: people.id })
       .from(people)

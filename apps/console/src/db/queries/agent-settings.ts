@@ -14,6 +14,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSettings } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
 import { notErased, type PersonRecord } from "./people.js";
+import { whereAnswerersMove } from "./who-answers.js";
 
 // An agent account's settings (ADR-0385, docs/specs/runner/settings.md): what the account is on
 // whichever machine its runner is, and where it has none. Kept as one small document of names,
@@ -206,7 +207,7 @@ export async function changeSettings(
     readonly now: Date;
   },
 ): Promise<SettingsRecord> {
-  return drizzleOf(database).transaction(async (tx) => {
+  const work = async (tx: Transaction): Promise<SettingsRecord> => {
     const before = await locked(tx, input.account.id);
     if (input.revision !== undefined && input.revision !== before.revision) {
       throw new SettingsChangedError();
@@ -219,7 +220,15 @@ export async function changeSettings(
       moved: false,
       now: input.now,
     });
-  });
+  };
+  // Who else answers for the account: a question that waits goes on to who does now.
+  return input.change.costs === undefined
+    ? drizzleOf(database).transaction(work)
+    : whereAnswerersMove(
+        database,
+        { workspaceId: input.account.workspaceId, now: input.now },
+        work,
+      );
 }
 
 /**

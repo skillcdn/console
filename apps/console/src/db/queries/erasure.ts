@@ -81,6 +81,7 @@ import { type Actor, recordEvent } from "./events.js";
 import { forgetDirectoryGrantOf } from "./member-directories.js";
 import { lockedPerson, PersonError, type PersonRecord, personColumns, toPerson } from "./people.js";
 import { TAKEN_OVER } from "./runs.js";
+import { whereAnswerersMove } from "./who-answers.js";
 
 // Erasing a member (ADR-0352, ADR-0353): what says who they were goes, and what they wrote
 // stays, attributed to the row that is left. An erasure is a job of short steps, each a
@@ -1042,7 +1043,8 @@ export async function erasePerson(
     });
     return { person: toPerson(row), erasedAt: now, now: true };
   };
-  const erased = await onceAgain(() => db.transaction(erase));
+  // Whoever is above them in the line stands over nobody below them from here on.
+  const erased = await onceAgain(() => whereAnswerersMove(database, { workspaceId, now }, erase));
   if (heard.length > 0) {
     // As after a word of the account's own. Apart from the erasure, which holds the member's
     // row to its end and so takes no lock a runner's own write may hold while it waits for

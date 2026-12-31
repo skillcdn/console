@@ -821,6 +821,7 @@ How it behaves:
   Raised from a run (`console ask`), the decision is about the run's task and the run waits.
   **Answering** one takes the row for update, refuses a decision already answered (`decision.answered`) or an option not its own (`decision.no_such_option`), tells the board which label was chosen, and lets a run that waited go on, unless another decision of its still waits.
   Who answers one with a `cost` is `answersCostsOf` of the policy alone ([ADR-0374](../../docs/adr/agent-conduct.md)): `costAnswerersOf` (`src/db/queries/who-answers.ts`) reads them, in the transaction that addresses or answers it, and for what a reader is told.
+  Whatever changes who they are runs in `whereAnswerersMove`, beside it, which addresses anew in the same transaction what it leaves with nobody who can answer; `who-answers.test.ts` looks for a change that does not.
 - **A document** is written at its path (`writeDocument`): the first write makes the page at version 1, under the lock on the project's row so that two first writes at one path cannot both succeed;
   the next takes the page's row for update, refuses an archived page (`document.archived`), a write from a version the page has moved on from (`document.conflict`) and one too many (`document.too_many_versions`), and writes nothing for a page that would not change.
   Every version is a row of its own; the links the body makes are recorded in place of the last ones (`recordLinks`, which the tasks and the decisions call for their texts too); the event names the path, the title and the version.

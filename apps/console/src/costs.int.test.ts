@@ -18,14 +18,19 @@ import {
   restTaskSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { drizzleOf } from "./db/client.js";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { drizzleOf, type Transaction } from "./db/client.js";
+import { grantAdministrator, revokeAdministrator } from "./db/queries/admins.js";
 import { answerDecision } from "./db/queries/decisions.js";
+import { makeNotification } from "./db/queries/notifications.js";
+import { savePerson } from "./db/queries/people.js";
+import { whereAnswerersMove } from "./db/queries/who-answers.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { projects } from "./db/schema.js";
+import { decisions, events, people, projects } from "./db/schema.js";
 import type { BoardWakes } from "./jobs/board-wakes.js";
 import { PluginBoard } from "./plugins/board.js";
+import { heardWhile } from "./testing/accounts-told.js";
 import { type As, apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { callersOf } from "./testing/plugin-callers.js";
@@ -592,7 +597,7 @@ describe("whom the supervisors of an account name for its costs (ADR-0374)", () 
     // Below her by one more, who reports to her.
     await patchPerson(alice, ids.bob, { managerId: ids.rho });
     const left = await readAs(restDecisionSchema, bob, at(asked));
-    expect(left.cost?.mayAnswer).toBe(false);
+    expect([named(left), left.cost?.mayAnswer]).toEqual([[ids.kim], false]);
     expect((await answer(bob, asked)).status).toBe(403);
     // Named before, they stay so while who is beside them is said, and count for nothing.
     expect((await costs(kim, [ids.bob, ids.lee])).status).toBe(200);
@@ -616,6 +621,456 @@ describe("whom the supervisors of an account name for its costs (ADR-0374)", () 
     expect((await answer(bob, asked)).status).toBe(403);
     await taken(kim, asked);
     expect((await costs(alice, null)).status).toBe(200);
+  });
+});
+
+describe("what waits as who answers it changes (ADR-0374)", () => {
+  /** Whom a question is for now, whoever comes first. */
+  const forWhom = async (asked: Pick<RestDecision, "id">, project = "ops", as: As = alice) =>
+    named(await readAs(restDecisionSchema, as, projectPath(project, "decisions", asked.id))).sort();
+  const thereAt = (asked: Pick<RestDecision, "id">) => projectPath("vault", "decisions", asked.id);
+  /** How many transactions of this database wait for another to be over. */
+  const atALock = async () => {
+    const { rows } = await drizzleOf(h.database).execute<{ waiting: number }>(
+      sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+    );
+    return rows[0]?.waiting ?? 0;
+  };
+  /** What the feed says of whom it went to, the last first: by whom, for whom, and who was asked anew. */
+  const wentTo = async (asked: Pick<RestDecision, "id">, project = "ops") =>
+    (
+      await readAs(
+        restEventsSchema,
+        alice,
+        `${projectPath(project, "events")}?latest=true&limit=50`,
+      )
+    ).items
+      .filter((event) => event.kind === "decision.addressed" && event.decisionId === asked.id)
+      .map((event) => ({
+        by: event.actor?.id,
+        question: event.data.question,
+        for: event.data.deciderIds,
+        logins: event.data.deciders,
+        anew: event.data.decidersAdded,
+      }));
+  /** The questions on somebody's plate and among their decisions, and how many each counts. */
+  const plateOf = async (as: As) => {
+    const plate = await readAs(restWorkSchema, as, REST_ROUTES.work);
+    const mine = await readAs(restMyDecisionsSchema, as, `${REST_ROUTES.decisions}?open=true`);
+    const onPlate = plate.decisions.map(({ decision }) => decision.id);
+    expect(mine.items.map(({ decision }) => decision.id).sort()).toEqual([...onPlate].sort());
+    expect(mine.total).toBe(onPlate.length);
+    return onPlate;
+  };
+  /** What somebody was told of a question under the bell. */
+  const bellOf = async (as: As, asked: Pick<RestDecision, "id">) => {
+    await wakes.sweep();
+    const { items } = await readAs(
+      restNotificationsSchema,
+      as,
+      `${REST_ROUTES.notifications}?limit=${MAX_NOTIFICATIONS_PAGE}`,
+    );
+    return items.flatMap(({ kind, event }) =>
+      event.decisionId === asked.id ? [`${kind} ${event.kind}`] : [],
+    );
+  };
+
+  it("goes with the account to its next manager, who is told, and leaves the one before", async () => {
+    const asked = await ask();
+    expect(await plateOf(kim)).toContain(asked.id);
+    expect(await bellOf(kim, asked)).toHaveLength(1);
+    const { heard } = await heardWhile(h.testDatabase.connectionString, () =>
+      patchPerson(alice, ids.mira, { managerId: ids.bob }),
+    );
+    // The windows of whom it leaves, whom it goes to and who asked are told.
+    expect(heard).toEqual(
+      expect.arrayContaining([ids.kim, ids.bob, ids.mira].map((id) => `${id} me`)),
+    );
+    expect(await forWhom(asked)).toEqual([ids.bob]);
+    expect(await plateOf(kim)).not.toContain(asked.id);
+    expect(await plateOf(bob)).toContain(asked.id);
+    // Told as at the asking, and by nobody's doing: the change was of the account.
+    const told = await bellOf(bob, asked);
+    expect(told.length).toBeGreaterThan(0);
+    expect(new Set(told.map((one) => one.split(" ")[1]))).toEqual(new Set(["decision.addressed"]));
+    // What the one before was told of it is under their bell no longer.
+    expect(await bellOf(kim, asked)).toEqual([]);
+    expect(await wentTo(asked)).toEqual([
+      {
+        by: undefined,
+        question: "Buy a seat?",
+        for: [ids.bob],
+        logins: ["bob"],
+        anew: [ids.bob],
+      },
+    ]);
+    expect((await answer(kim, asked)).status).toBe(403);
+    // And back, with a second question of hers.
+    const second = await ask();
+    await patchPerson(alice, ids.mira, { managerId: ids.kim });
+    for (const one of [asked, second]) {
+      expect(await forWhom(one)).toEqual([ids.kim]);
+      await taken(kim, one);
+    }
+    // One answered is a record, and stays as it was asked.
+    await patchPerson(alice, ids.mira, { managerId: ids.bob });
+    expect(await forWhom(asked)).toEqual([ids.kim]);
+    await patchPerson(alice, ids.mira, { managerId: ids.kim });
+  });
+
+  it("only loses the one who goes where another can still answer, and tells nobody", async () => {
+    expect((await costs(kim, [ids.bob])).status).toBe(200);
+    const both = await ask();
+    const his = await ask(mira, { deciderIds: [ids.bob] });
+    const before = await bellOf(kim, both);
+    expect((await costs(kim, [ids.lee])).status).toBe(200);
+    // Whoever was named since is not asked: Kim still answers.
+    expect(await forWhom(both)).toEqual([ids.kim]);
+    expect(await wentTo(both)).toEqual([
+      { by: undefined, question: "Buy a seat?", for: [ids.kim], logins: ["kim"], anew: undefined },
+    ]);
+    expect(await bellOf(kim, both)).toEqual(before);
+    // One that was his alone goes to those it would be asked of now.
+    expect(await forWhom(his)).toEqual([ids.kim, ids.lee].sort());
+    expect((await bellOf(lee, his)).length).toBeGreaterThan(0);
+    expect(await plateOf(bob)).not.toContain(both.id);
+    // Named no longer, Lee answers it all the same, who is above her manager.
+    expect((await costs(kim, null)).status).toBe(200);
+    expect(await forWhom(his)).toEqual([ids.kim, ids.lee].sort());
+    expect(await wentTo(his)).toHaveLength(1);
+    await taken(kim, both);
+    await taken(kim, his);
+  });
+
+  it("goes to every supervisor there is once its manager left, and never waits for good", async () => {
+    const asked = await ask();
+    const inTheirPlace = [ids.lee, ids.alice, ids.ada].sort();
+    // Put away with its project it is nobody's to answer, and stays as it is until it is back.
+    expect((await send(alice, "POST", `${projectPath("ops")}/archive`)).ok).toBe(true);
+    await patchPerson(alice, ids.kim, { status: "deactivated" });
+    expect(await forWhom(asked)).toEqual([ids.kim]);
+    expect((await send(alice, "POST", `${projectPath("ops")}/restore`)).ok).toBe(true);
+    expect(await forWhom(asked)).toEqual(inTheirPlace);
+    expect((await bellOf(lee, asked)).length).toBeGreaterThan(0);
+    // One asked now is for the same.
+    expect(named(await ask()).sort()).toEqual(inTheirPlace);
+    const refused = await answer(bob, asked);
+    expect(refused.status).toBe(403);
+    const { error } = restErrorSchema.parse(await refused.json());
+    expect(error.decision?.deciders.map((one) => one.id).sort()).toEqual(inTheirPlace);
+    await patchPerson(alice, ids.kim, { status: "active" });
+    kim = await h.signIn("eli");
+    // Back in, the manager answers, and it is for those it went to.
+    expect(await forWhom(asked)).toEqual(inTheirPlace);
+    await taken(kim, asked);
+    // In use, it goes as they are let go.
+    const next = await ask();
+    await patchPerson(alice, ids.kim, { status: "deactivated" });
+    expect(await forWhom(next)).toEqual(inTheirPlace);
+    await patchPerson(alice, ids.kim, { status: "active" });
+    kim = await h.signIn("eli");
+    await taken(lee, next);
+  });
+
+  it("goes on from an administrator who is one no longer, and from one the operator takes it from", async () => {
+    const asked = await ask(mira, { deciderIds: [ids.ada] });
+    await patchPerson(alice, ids.ada, { role: "member" });
+    expect(await forWhom(asked)).toEqual([ids.kim]);
+    await patchPerson(alice, ids.ada, { role: "admin" });
+    const [row] = await drizzleOf(h.database)
+      .select({ workspaceId: projects.workspaceId })
+      .from(projects)
+      .where(eq(projects.key, "ops"));
+    const operator = { workspaceId: row?.workspaceId ?? "", host: "gh" as const, now };
+    await grantAdministrator(h.database, { ...operator, login: "bob" });
+    const second = await ask(mira, { deciderIds: [ids.bob] });
+    await revokeAdministrator(h.database, { ...operator, login: "bob" });
+    expect(await forWhom(second)).toEqual([ids.kim]);
+    await taken(kim, asked);
+    await taken(kim, second);
+  });
+
+  it("goes on from who may work in its project no longer, and is changed by nobody who joins", async () => {
+    const askThere = (over: Record<string, unknown> = {}) =>
+      sendAs(
+        restDecisionSchema,
+        mira,
+        "POST",
+        projectPath("vault", "decisions"),
+        body({ cost: COST, ...over }),
+        201,
+      );
+    const forWhomThere = (asked: Pick<RestDecision, "id">) => forWhom(asked, "vault");
+    const administrators = [ids.alice, ids.ada].sort();
+    const asked = await askThere();
+    expect(await forWhomThere(asked)).toEqual(administrators);
+    await join("vault", ids.kim);
+    await join("vault", ids.lee);
+    expect(await forWhomThere(asked)).toEqual(administrators);
+    expect(await wentTo(asked, "vault")).toEqual([]);
+    const theirs = await askThere();
+    expect(named(theirs)).toEqual([ids.kim]);
+    const both = await askThere({ deciderIds: [ids.kim, ids.lee] });
+    await leave("vault", ids.kim);
+    expect(await forWhomThere(theirs)).toEqual([ids.lee, ...administrators].sort());
+    expect(await forWhomThere(both)).toEqual([ids.lee]);
+    expect(await wentTo(both, "vault")).toHaveLength(1);
+    expect((await bellOf(lee, theirs)).length).toBeGreaterThan(0);
+    // Open to the workspace it is everyone's to work in, and closed again those listed alone.
+    const visibility = async (value: string) =>
+      expect((await send(alice, "PATCH", projectPath("vault"), { visibility: value })).status).toBe(
+        200,
+      );
+    await visibility("workspace");
+    const open = await askThere();
+    expect(named(open)).toEqual([ids.kim]);
+    await visibility("private");
+    expect(await forWhomThere(open)).toEqual([ids.lee, ...administrators].sort());
+    for (const one of [asked, theirs, both, open]) {
+      await sendAs(
+        restDecisionSchema,
+        alice,
+        "POST",
+        `${projectPath("vault", "decisions", one.id)}/answer`,
+        { option: "1" },
+      );
+    }
+  });
+
+  it("goes on from who was above the account through a member who is erased", async () => {
+    const max = await makeAgent(alice, {
+      login: "acme-ivo",
+      handle: "max",
+      name: "Max",
+      managerId: ids.lee,
+    });
+    await patchPerson(alice, ids.mira, { managerId: max });
+    const asked = await ask(mira, { deciderIds: [ids.lee] });
+    await patchPerson(alice, max, { status: "deactivated" });
+    // Whoever is above the one who left is above the account still.
+    expect(await forWhom(asked)).toEqual([ids.lee]);
+    expect((await send(alice, "POST", `${REST_ROUTES.people}/${max}/erase`)).ok).toBe(true);
+    expect((await answer(lee, asked)).status).toBe(403);
+    expect(await forWhom(asked)).toEqual([ids.alice, ids.ada].sort());
+    await patchPerson(alice, ids.mira, { managerId: ids.kim });
+    await taken(alice, asked);
+  });
+
+  it("wakes an agent account it goes to as the asking would have", async () => {
+    await patchPerson(alice, ids.rho, { managerId: ids.bob });
+    const asked = await ask(rho);
+    await told();
+    await patchPerson(alice, ids.rho, { managerId: ids.mira });
+    const [anew, ...rest] = await told();
+    expect([anew === undefined, rest]).toEqual([false, []]);
+    const second = await ask(rho);
+    expect(named(second)).toEqual([ids.mira]);
+    expect((await told()).map((text) => text.replace(second.id, asked.id))).toEqual([anew]);
+    await taken(mira, asked);
+    await taken(mira, second);
+  });
+
+  it("holds a question that is asked, and an answer, while who answers changes until that is done", async () => {
+    const before = await ask();
+    const { workspaceId } = await place();
+    let asking: Promise<RestDecision> | undefined;
+    let answering: Promise<Response> | undefined;
+    await whereAnswerersMove(h.database, { workspaceId, now }, async (tx) => {
+      await tx.update(people).set({ managerId: ids.bob }).where(eq(people.id, ids.mira));
+      let done = 0;
+      const counted = () => {
+        done += 1;
+      };
+      asking = ask().finally(counted);
+      answering = Promise.resolve(answer(kim, before)).finally(counted);
+      // The one stands at the workspace's row and the other at its question's, which this
+      // change holds, and neither is done meanwhile.
+      await vi.waitFor(async () => {
+        expect([done, await atALock()]).toEqual([0, 2]);
+      });
+    });
+    const asked = await asking;
+    expect(asked === undefined ? undefined : named(asked)).toEqual([ids.bob]);
+    // Kim answered while they still did, and it is asked who answers as the answer is written.
+    expect((await answering)?.status).toBe(403);
+    expect(await forWhom(before)).toEqual([ids.bob]);
+    await patchPerson(alice, ids.mira, { managerId: ids.kim });
+  });
+
+  it("neither waits for the telling of a question nor has it wait, so that both are done", async () => {
+    const asked = await ask();
+    const { workspaceId, projectId } = await place();
+    const [raised] = await drizzleOf(h.database)
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.decisionId, asked.id), eq(events.kind, "decision.raised")));
+    /** Tells somebody of the question as the worker does, whose row points at the project and then at the question. */
+    const tell = (worker: Transaction, personId: string) =>
+      makeNotification(worker, {
+        workspaceId,
+        personId,
+        eventId: raised?.id ?? 0,
+        kind: "decision",
+        followed: false,
+        woken: false,
+        projectId,
+        taskId: undefined,
+        decisionId: asked.id,
+        aboutId: undefined,
+        createdAt: now,
+      });
+    // Begun while a change holds the questions, and the project after them, as a removal does.
+    let telling: Promise<boolean> | undefined;
+    await whereAnswerersMove(h.database, { workspaceId, now }, async (tx) => {
+      let done = false;
+      telling = drizzleOf(h.database)
+        .transaction((worker) => tell(worker, ids.kim))
+        .finally(() => {
+          done = true;
+        });
+      await vi.waitFor(async () => {
+        expect(done || (await atALock()) > 0).toBe(true);
+      });
+      await tx
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .for("update");
+    });
+    expect(await telling).toBe(true);
+    // Under way already, and not over before the change is.
+    await drizzleOf(h.database).transaction(async (worker) => {
+      expect(await tell(worker, ids.lee)).toBe(true);
+      await whereAnswerersMove(h.database, { workspaceId, now }, async (tx) => {
+        // What a wait here ends by, which is nobody's to end.
+        await tx.execute(sql`set local lock_timeout = '2s'`);
+        await tx.update(people).set({ managerId: ids.bob }).where(eq(people.id, ids.mira));
+      });
+    });
+    expect(await forWhom(asked)).toEqual([ids.bob]);
+    await patchPerson(alice, ids.mira, { managerId: ids.kim });
+    await taken(kim, asked);
+  });
+
+  it("goes on however many wait, and beside the answers that come in meanwhile", async () => {
+    const one = await ask();
+    const copies = 300;
+    await drizzleOf(h.database).execute(sql`
+      insert into decisions
+      select (jsonb_populate_record(d, jsonb_build_object('id', gen_random_uuid()))).*
+      from decisions d, generate_series(1, ${copies}::int) where d.id = ${one.id}`);
+    const waiting = (id: string) =>
+      drizzleOf(h.database)
+        .select({ id: decisions.id })
+        .from(decisions)
+        .where(
+          and(
+            eq(decisions.raisedById, ids.mira),
+            isNull(decisions.answeredAt),
+            sql`${decisions.deciderIds} = array[${id}::uuid]`,
+          ),
+        );
+    const waitingFor = async (id: string) => (await waiting(id)).length;
+    const many = await waitingFor(ids.kim);
+    expect(many).toBeGreaterThan(copies);
+    // All of them in the change itself, which leaves nothing to be done after it.
+    const { workspaceId } = await place();
+    await whereAnswerersMove(h.database, { workspaceId, now }, async (tx) => {
+      await tx.update(people).set({ managerId: ids.bob }).where(eq(people.id, ids.mira));
+    });
+    expect([await waitingFor(ids.kim), await waitingFor(ids.bob)]).toEqual([0, many]);
+    // Answers and changes at once: each question is answered or goes on, and nothing fails.
+    const some = (await waiting(ids.bob)).slice(0, 12);
+    const done = await Promise.all([
+      ...some.map(async (decision) => (await answer(alice, decision)).status),
+      patchPerson(alice, ids.mira, { managerId: ids.kim }).then(() => 200),
+    ]);
+    expect(new Set(done)).toEqual(new Set([200]));
+    expect([await waitingFor(ids.bob), await waitingFor(ids.kim)]).toEqual([0, many - some.length]);
+  });
+
+  it("is the account's own where it administers alone and nobody is above it, and not while anybody is", async () => {
+    // Ada administers alone, and Alice, who is above it, has left.
+    const left = await ask(ada);
+    await patchPerson(ada, ids.alice, { status: "deactivated" });
+    const own = await ask(ada);
+    expect(named(own)).toEqual([ids.ada]);
+    expect(own.cost?.mayAnswer).toBe(true);
+    // One she was asked before is its own by now too.
+    expect((await taken(ada, left)).answer?.by.id).toBe(ids.ada);
+    // Whoever is above it decides once they are in again, though they administer nothing.
+    await patchPerson(ada, ids.alice, { status: "active", role: "member" });
+    alice = await h.signIn("alice");
+    expect(named(await readAs(restDecisionSchema, alice, at(own)))).toEqual([ids.alice]);
+    expect((await answer(ada, own)).status).toBe(403);
+    await taken(alice, own);
+    const asked = await ask(ada);
+    expect(named(asked)).toEqual([ids.alice]);
+    expect((await answer(ada, asked)).status).toBe(403);
+    await taken(alice, asked);
+    await patchPerson(ada, ids.alice, { role: "admin" });
+  });
+
+  it("goes to whoever comes to answer it where nobody it is for can: who joins, is let in again, or is made an administrator", async () => {
+    // Ada administers alone, under Alice, who made the project, and Alice is under Lee.
+    await leave("vault", ids.lee);
+    await patchPerson(alice, ids.alice, { managerId: ids.lee });
+    await patchPerson(ada, ids.alice, { role: "member" });
+    const there = await sendAs(
+      restDecisionSchema,
+      ada,
+      "POST",
+      projectPath("vault", "decisions"),
+      body({ cost: COST }),
+      201,
+    );
+    expect(named(there)).toEqual([ids.alice]);
+    await leave("vault", ids.alice, ada);
+    await join("vault", ids.lee, ada);
+    expect(named(await readAs(restDecisionSchema, lee, thereAt(there)))).toEqual([ids.lee]);
+    expect((await bellOf(lee, there)).length).toBeGreaterThan(0);
+    await sendAs(restDecisionSchema, lee, "POST", `${thereAt(there)}/answer`, { option: "1" });
+    await leave("vault", ids.lee, ada);
+
+    // Nobody is above it who is in, until a sign-in lets one in again or grants the role.
+    await patchPerson(ada, ids.alice, { managerId: null });
+    await patchPerson(ada, ids.alice, { status: "deactivated" });
+    const signsIn = async (id: string, role?: "admin") => {
+      const [row] = await drizzleOf(h.database)
+        .select({
+          hostAccountId: people.hostAccountId,
+          login: people.login,
+          name: people.name,
+          avatarUrl: people.avatarUrl,
+        })
+        .from(people)
+        .where(eq(people.id, id));
+      const saved = await savePerson(h.database, {
+        workspaceId: (await place()).workspaceId,
+        host: "gh",
+        account: {
+          hostAccountId: row?.hostAccountId ?? "",
+          login: row?.login ?? "",
+          name: row?.name ?? undefined,
+          avatarUrl: row?.avatarUrl ?? undefined,
+        },
+        role,
+        source: "listed",
+        now,
+      });
+      expect(saved).toMatchObject({ person: { id, status: "active" } });
+    };
+    const own = await ask(ada);
+    expect(named(own)).toEqual([ids.ada]);
+    await signsIn(ids.lee, "admin");
+    expect(await forWhom(own, "ops", ada)).toEqual([ids.lee]);
+    await patchPerson(ada, ids.lee, { role: "member" });
+    expect(await forWhom(own, "ops", ada)).toEqual([ids.ada]);
+    await signsIn(ids.alice);
+    expect(await forWhom(own, "ops", ada)).toEqual([ids.alice]);
+    alice = await h.signIn("alice");
+    await taken(alice, own);
+    await patchPerson(ada, ids.alice, { role: "admin" });
   });
 });
 

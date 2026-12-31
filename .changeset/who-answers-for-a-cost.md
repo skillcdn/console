@@ -6,6 +6,8 @@ What an agent account may not do on its own word, spend money or do what cannot 
 
 Its supervisors may name others whose answer counts as theirs, to what cannot be undone too, though none who reports to the account, or leave what costs money to the account: `costs` in its settings, on its page under Settings and as `console agent settings <handle> --set costs=kim,@lee`, `costs=itself` or `--default costs`. Left to itself, the account reads so at the head of each session in place of the rule, within any limit a supervisor told it; what cannot be undone is asked still.
 
+Where whoever it was for can answer it no longer, since the account reports to somebody else, say, or they left, it goes to who can now, and they are told.
+
 An answer the account was given at a messenger it writes down as whose it was, `console answer <id> --option <n> --by <member>`, and that member is held to the same, and told of it under the bell.
 
 A decision asked without it, every one of before 0.9 among them, is answered as before, and so is what a person's own agent or a plugin asks. In the package: `cost` on `RestDecision` and `RestDecisionInput`, `by` on `RestAnswerInput`, `COSTS_ITSELF` and `MAX_COST_MEMBERS`.

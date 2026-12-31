@@ -23,6 +23,7 @@ import {
 } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { whereAnswerersMove } from "./who-answers.js";
 
 // The projects of the workspace (ADR-0008): the unit of work and of permission. What a person
 // is in a project, and whether they are in it at all, is decided on every request, from the
@@ -489,7 +490,7 @@ export async function updateProject(
 ): Promise<ProjectView> {
   const { projectId, actor, person, patch, now } = input;
   const packRepositoryOf = input.packRepositoryOf ?? repositoryOf;
-  return drizzleOf(database).transaction(async (tx) => {
+  const work = async (tx: Transaction): Promise<ProjectView> => {
     const [current] = await tx
       .select(projectColumns)
       .from(projects)
@@ -546,7 +547,11 @@ export async function updateProject(
       now,
     });
     return readView(tx, projectId, person);
-  });
+  };
+  // One closed to the workspace is nobody's but those listed: who else was asked there is out.
+  return patch.visibility === undefined
+    ? drizzleOf(database).transaction(work)
+    : whereAnswerersMove(database, { workspaceId: person.workspaceId, now }, work);
 }
 
 /** The repository an address names, by its host, owner and name; nothing for no address or one that is none. */
@@ -578,7 +583,8 @@ export async function setProjectArchived(
   },
 ): Promise<ProjectView> {
   const { projectId, actor, person, archived, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
+  // Restored, its questions wait again, for who answers them by now.
+  return whereAnswerersMove(database, { workspaceId: person.workspaceId, now }, async (tx) => {
     const [current] = await tx
       .select({
         workspaceId: projects.workspaceId,
@@ -871,6 +877,7 @@ const memberProjectColumns = {
 /**
  * Lists a person of the workspace in the project, and tells the board. In a project open to the
  * workspace everyone of it is a member already, so only an owner is listed (`member.open_project`).
+ * One who joins may be the first there who can answer what waits for a cost (`whereAnswerersMove`).
  */
 export async function addMember(
   database: Database,
@@ -884,7 +891,7 @@ export async function addMember(
   },
 ): Promise<MemberRecord> {
   const { workspaceId, projectId, actor, personId, role, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const [project] = await tx
       .select(memberProjectColumns)
       .from(projects)
@@ -1020,7 +1027,7 @@ export async function removeMember(
   },
 ): Promise<void> {
   const { workspaceId, projectId, actor, personId, now } = input;
-  await drizzleOf(database).transaction(async (tx) => {
+  await whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const [project] = await tx
       .select({ key: projects.key, name: projects.name })
       .from(projects)

@@ -31,6 +31,7 @@ import { administratorsWaiting, lastAdministrator } from "./administering.js";
 import { tellPeople } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 import { BoundError, roomForMember } from "./usage.js";
+import { addressAnew, whereAnswerersMove } from "./who-answers.js";
 
 // The people of the workspace: everyone who signed in through an identity provider and was let
 // in, and the logins an administrator let in that nobody has signed in with yet (ADR-0022).
@@ -797,6 +798,11 @@ export async function savePerson(
         });
       }
     }
+    // Somebody back in, or an administrator from now on, may stand over an account that answered
+    // for itself while nobody did.
+    if (reactivated || granted !== undefined) {
+      await addressAnew(tx, { workspaceId, now });
+    }
     return { person, joined: first };
   });
 }
@@ -983,7 +989,7 @@ export async function updatePersonRole(
   },
 ): Promise<PersonRecord> {
   const { workspaceId, actor, personId, role, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const person = await lockedPerson(tx, workspaceId, personId);
     const waited = role === "member" && (await takeBackGrant(tx, workspaceId, person));
     if (person.role === role && !waited) {
@@ -1030,7 +1036,7 @@ export async function updatePersonManager(
   },
 ): Promise<PersonRecord> {
   const { workspaceId, actor, personId, managerId, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const person = await lockedPerson(tx, workspaceId, personId);
     if ((person.managerId ?? null) === managerId) {
       return person;
@@ -1284,16 +1290,7 @@ export async function updatePersonStatus(
   },
 ): Promise<PersonRecord> {
   const { workspaceId, actor, personId, status, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
-    // The workspace's row before the person's, as a sign-in takes them: where a bound is set,
-    // taking someone back in is counted against it, one such request after another.
-    if (status === "active" && input.atMost !== undefined) {
-      await tx
-        .select({ id: workspaces.id })
-        .from(workspaces)
-        .where(eq(workspaces.id, workspaceId))
-        .for("no key update");
-    }
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const person = await lockedPerson(tx, workspaceId, personId);
     if (person.source === "organization" && input.organization?.host === person.host) {
       throw new PersonError("person.of_organization");
@@ -1383,12 +1380,7 @@ export async function syncOrganization(
 ): Promise<{ readonly deactivated: string[]; readonly reactivated: string[] }> {
   const { workspaceId, host, members, now } = input;
   const ids = members.map((member) => member.accountId);
-  return drizzleOf(database).transaction(async (tx) => {
-    await tx
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .for("update");
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const ofOrganization = and(
       eq(people.workspaceId, workspaceId),
       eq(people.host, host),

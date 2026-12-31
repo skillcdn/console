@@ -13,6 +13,7 @@ import {
   toListing,
   toPerson,
 } from "./people.js";
+import { whereAnswerersMove } from "./who-answers.js";
 
 // Who administers the workspace, as the operator keeps it from the image (ADR-0244): `admin
 // list`, `admin grant` and `admin revoke`, run where the database is reachable, and the logins
@@ -132,12 +133,7 @@ export async function grantAdministrator(
   },
 ): Promise<GrantOutcome> {
   const { workspaceId, host, login, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
-    await tx
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .for("update");
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const carriers = await carriersOf(tx, workspaceId, host, login);
     const active = carriers.filter((carrier) => carrier.status === "active");
     if (active.length > 1) {
@@ -321,12 +317,7 @@ export async function revokeAdministrator(
   },
 ): Promise<RevokeOutcome> {
   const { workspaceId, host, login, now } = input;
-  return drizzleOf(database).transaction(async (tx) => {
-    await tx
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .for("update");
+  return whereAnswerersMove(database, { workspaceId, now }, async (tx) => {
     const admins = (await carriersOf(tx, workspaceId, host, login)).filter(
       (carrier) => carrier.role === "admin",
     );

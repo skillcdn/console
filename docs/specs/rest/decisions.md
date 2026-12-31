@@ -61,6 +61,12 @@ The one word serves both, since the same members answer both.
   `deciderIds` names among those who answer it, and anyone else is refused as above.
   Where nobody who answers it may work in the project it is refused too, with no `error.decision`: the account's manager is added to the project.
   It is addressed anew by the account that asked and by those who answer it, and its `body` is changed by them alone: anyone else is refused as above, since the account reads that text as what was approved.
+- **Where who answers it changes** while it waits, as the account's manager or its `costs` do, or a member leaves the workspace or the project, is erased or administers no longer, it goes on to somebody who can answer.
+  Whom it is for and who answers it no longer is taken off where another it is for still does.
+  Where none does, it is addressed to those it would be asked of now, who are told of it as at the asking; with nobody of these in the project, to the first who joins it.
+  Whoever is taken off finds it among their decisions no longer and is told nothing; a `decision.addressed` event with no `actor` says whom it is for, and its `decidersAdded` who was asked anew.
+  Somebody who comes to answer it, or joins the project, changes nothing of whom it is for while one of these can answer.
+  The change itself does this, for every question that waits, or is not made; in an archived project they stay as they are until it is restored.
 - **What it says**: `cost` is `for`, the line, and, while it waits and to a member who reads it, `mayAnswer`, whether they answer it.
   On its answer, `supervisor` is what it is on any: a member named for the account's costs is no supervisor of it, and the wake and the command say of them that this was theirs to answer.
 - **An answer given elsewhere**, at a messenger say, the account that asked writes down with `by`, the id of whose it is: somebody who answers it, in the project or not, since a supervisor's word counts where it is given.
