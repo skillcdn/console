@@ -218,6 +218,8 @@ Then go on with that database: the console stays stopped from its backup on, or 
 
 - **Whose it is.** The database is the deployment's and closed to every role but the workspace's own, which owns everything in it.
   Whatever anybody was granted there before, or was to be granted on what is made later, is granted no more, and the address the console signed in with opens nothing.
+- **What it is called.** `--name`, or what its board is called where you give none.
+  The name the console was configured with (`WORKSPACE_NAME`) does not undo another an administrator gave it since: the words then say which stands.
 - **Its secret.** What it keeps sealed is sealed again under a secret drawn for the workspace, and the one it came with is kept no more.
   Nobody is signed out by that, and nothing has to be entered again.
 - **Who is let in.** A workspace reads no `GITHUB_ORG`, no `GOOGLE_WORKSPACE_DOMAIN` and no `ADMINS`: everybody who is in stays in, listed as members are, and whoever the organization or the domain would have let in later is let in by an administrator, on the People page.

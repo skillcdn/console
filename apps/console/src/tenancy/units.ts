@@ -115,8 +115,8 @@ export interface UnitsOptions {
   readonly config: WorkspacesConfig;
   readonly logger: Logger;
   readonly clock?: Clock | undefined;
-  /** What the process made once for every unit: the UI's build, the thread of previews, and when its grace is over. */
-  readonly shared?: Pick<ApiUnitShared, "web" | "previewThread" | "over"> | undefined;
+  /** What is every unit's: the UI's build, the thread of previews and when the grace is over, each once for the process, and whether its role is given a name to call a workspace by. */
+  readonly shared?: Pick<ApiUnitShared, "web" | "previewThread" | "over" | "renames"> | undefined;
   /**
    * What the unit of one workspace is handed for its plugins (ADR-0372): what the process read of
    * them once, and what is that workspace's own. Asked each time a unit is built. Left out, no

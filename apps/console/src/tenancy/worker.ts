@@ -6,7 +6,11 @@ import { type ControlDatabase, createControlDatabase } from "../db/control/clien
 import { settleIdentities } from "../db/control/identities.js";
 import { forgetInvitedOver, sweepInvitations } from "../db/control/invitations.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
-import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
+import {
+  WORKSPACE_AWAKE_CHANNEL,
+  type WorkspaceRow,
+  workspaceNameOf,
+} from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
 import type { Logger } from "../logger.js";
 import { NOTICES_AFTER_START_MS } from "../plugins/notices.js";
@@ -340,6 +344,7 @@ export async function startWorkspacesWorker(
       over,
       plugins: quiet ? undefined : plugins?.of(row),
       withoutPlugins: quiet || plugins === undefined,
+      nameElsewhere: kept === undefined ? undefined : workspaceNameOf(kept, row, () => clock.now()),
       ...accountsOf(row.id),
     });
   };

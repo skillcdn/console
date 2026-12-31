@@ -169,7 +169,9 @@ export async function startWorkspacesRunner(
       web: { root: undefined },
     },
     logger,
-    shared: { over },
+    // As the role of one console does: it calls no workspace by its name. An administrator among
+    // the accounts it runs may give theirs another.
+    shared: { over, renames: false },
     nameElsewhere: (row) => workspaceNameOf(control, row, () => clock.now()),
     ...overrides.units,
   });

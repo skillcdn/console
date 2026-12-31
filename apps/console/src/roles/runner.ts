@@ -105,7 +105,7 @@ export async function startRunner(
         worker: { ...config.worker, inProcess: false },
       },
       logger,
-      { signInElsewhere: true, over },
+      { signInElsewhere: true, renames: false, over },
     );
   } catch (error) {
     host.products.close();
@@ -131,7 +131,8 @@ export async function startRunner(
     logger,
   };
   const accounts = createHostedAccounts({ place, host, signedIn: signIns.linked });
-  const workspace = workspaceResolver(database, host.clock, config.workspace.name);
+  // The contract gives this role no name to call it by (`WORKSPACE_NAME`).
+  const workspace = workspaceResolver(database, host.clock, config.workspace.name, false);
   let under: Promise<void> | undefined;
   const look = (): void => {
     under ??= (async () => {

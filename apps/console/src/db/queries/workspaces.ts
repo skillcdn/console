@@ -8,7 +8,7 @@ import {
   type WeekStart,
   WORKSPACE_LINES,
 } from "@skillcdn/console/api";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { people, workspaces } from "../schema.js";
 import { seedCategories } from "./categories.js";
@@ -260,46 +260,67 @@ export async function setWorkspacePackToken(
   });
 }
 
+/** A workspace's name where a deployment of several keeps it, in the control database (ADR-0367). */
+export interface NameElsewhere {
+  /** What it is called there as this is asked; nothing where it is not there any more. */
+  standing(): Promise<string | undefined>;
+  /** Changes it there, as an administrator changes it here; false where it is another there by now. */
+  change(name: WorkspaceNamed): Promise<boolean>;
+}
+
+/**
+ * Whether a process calls a workspace that is there by the name it was given for it: `true` by
+ * its configuration's, `false` never, as a role that is configured with no name; and where the
+ * name is kept elsewhere, by what it is there as this is written, since what the process read of
+ * it before may have been changed.
+ */
+export type WorkspaceRenames = boolean | NameElsewhere["standing"];
+
 /**
  * The workspace the deployment runs, made at boot by whichever role comes first and renamed by
  * configuration since: where that says another name than it last did, so that the name an
  * administrator gave the workspace stands until whoever runs the console changes theirs. Several
  * replicas starting together all upsert the same row. A workspace made here starts with its
  * categories (ADR-0019); the ones the migration found were seeded then.
- * A role that is configured with no name, as `migrate` is, says `rename: false`: the workspace
- * that is there keeps the name it has, and only one made here takes the name given. One that is
- * there and called so already is read and not written.
+ * One that is there keeps its name where `rename` says so, and only one made here takes the name
+ * given. One that is there and called so already is read and not written.
  */
 export async function ensureWorkspace(
   database: Database,
   workspace: {
     readonly name: string;
     readonly now: Date;
-    readonly rename?: boolean | undefined;
+    readonly rename?: WorkspaceRenames | undefined;
   },
 ): Promise<WorkspaceRecord> {
+  const { name, now, rename = true } = workspace;
   const handle = drizzleOf(database);
   const [there] = await handle
-    .select({
-      id: workspaces.id,
-      configured: sql<string>`coalesce(${workspaces.configuredName}, ${workspaces.name})`,
-    })
+    .select({ id: workspaces.id, name: workspaces.name, configuredName: workspaces.configuredName })
     .from(workspaces)
     .where(eq(workspaces.key, DEFAULT_WORKSPACE_KEY))
     .limit(1);
-  if (there !== undefined && (workspace.rename === false || there.configured === workspace.name)) {
-    return { id: there.id };
+  if (there !== undefined) {
+    if (typeof rename === "function") {
+      if (there.name !== name || there.configuredName !== null) {
+        await takeStandingName(database, rename, now);
+      }
+      return { id: there.id };
+    }
+    if (!rename || (there.configuredName ?? there.name) === name) {
+      return { id: there.id };
+    }
   }
   const [row] = await handle
     .insert(workspaces)
-    .values({ key: DEFAULT_WORKSPACE_KEY, name: workspace.name, updatedAt: workspace.now })
+    .values({ key: DEFAULT_WORKSPACE_KEY, name, updatedAt: now })
     .onConflictDoUpdate({
       target: [workspaces.key],
       // An update that changes nothing still answers the row, which doing nothing would not.
       set:
-        workspace.rename === false
-          ? { key: DEFAULT_WORKSPACE_KEY }
-          : { name: workspace.name, configuredName: null, updatedAt: workspace.now },
+        rename === true
+          ? { name, configuredName: null, updatedAt: now }
+          : { key: DEFAULT_WORKSPACE_KEY },
     })
     .returning({
       id: workspaces.id,
@@ -310,9 +331,34 @@ export async function ensureWorkspace(
     throw new Error("workspace upsert returned no row");
   }
   if (row.inserted) {
-    await seedCategories(handle, row.id, workspace.now);
+    await seedCategories(handle, row.id, now);
   }
   return { id: row.id };
+}
+
+/**
+ * Calls the workspace what it is called where its name is kept, whatever this database has of
+ * it. The row is held first, which an administrator's change holds until the name is the same in
+ * both: what is read there then is never older than what is written over. Where nobody answers
+ * there the name stays as it is, and the next that needs it asks again.
+ */
+async function takeStandingName(
+  database: Database,
+  standing: NameElsewhere["standing"],
+  now: Date,
+): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
+    const called = eq(workspaces.key, DEFAULT_WORKSPACE_KEY);
+    await tx.select({ id: workspaces.id }).from(workspaces).where(called).for("update");
+    const name = await standing().catch(() => undefined);
+    if (name === undefined) {
+      return;
+    }
+    await tx
+      .update(workspaces)
+      .set({ name, configuredName: null, updatedAt: now })
+      .where(and(called, or(ne(workspaces.name, name), isNotNull(workspaces.configuredName))));
+  });
 }
 
 /** When the organization at the git host was last read whole, or nothing (ADR-0022). */
@@ -341,27 +387,43 @@ export async function readWorkspaceSettings(
   return row === undefined ? DEFAULT_WORKSPACE_SETTINGS : settingsOf(row);
 }
 
+interface SettingsChange {
+  readonly workspaceId: string;
+  readonly actor: Actor;
+  readonly patch: WorkspaceSettingsPatch;
+  /** What the workspace is called from now on. */
+  readonly name?: WorkspaceNamed | undefined;
+  /**
+   * Where a deployment of several workspaces keeps the name: it is changed there too, last,
+   * before what is written here stands. Left out, the name is this row's alone.
+   */
+  readonly nameElsewhere?: NameElsewhere | undefined;
+  readonly now: Date;
+}
+
 /**
  * Changes the settings an administrator keeps, and tells the board which; what is already so
  * writes nothing. Throws {@link WorkspaceNamedMeanwhile} where the workspace is asked to be
- * called something else than somebody made of it meanwhile.
+ * called something else than somebody made of it meanwhile: it then has the name it is kept by
+ * elsewhere, so that whoever reads it again and asks again is not refused for the same.
  */
 export async function updateWorkspaceSettings(
   database: Database,
-  input: {
-    readonly workspaceId: string;
-    readonly actor: Actor;
-    readonly patch: WorkspaceSettingsPatch;
-    /** What the workspace is called from now on. */
-    readonly name?: WorkspaceNamed | undefined;
-    /**
-     * Where the name is kept in the control database, of a deployment of several workspaces:
-     * changes it there too, and answers false where it is another there by now. Asked last,
-     * before what is written here stands. Left out, the name is this row's alone.
-     */
-    readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
-    readonly now: Date;
-  },
+  input: SettingsChange,
+): Promise<WorkspaceSettings> {
+  try {
+    return await changeSettings(database, input);
+  } catch (error) {
+    if (error instanceof WorkspaceNamedMeanwhile && input.nameElsewhere !== undefined) {
+      await takeStandingName(database, input.nameElsewhere.standing, input.now);
+    }
+    throw error;
+  }
+}
+
+async function changeSettings(
+  database: Database,
+  input: SettingsChange,
 ): Promise<WorkspaceSettings> {
   const { workspaceId, actor, patch, name, nameElsewhere, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
@@ -429,8 +491,8 @@ export async function updateWorkspaceSettings(
       .update(workspaces)
       .set({
         name: next.name,
-        // Kept elsewhere, the name is the configuration's from the next start on.
-        configuredName: nameElsewhere !== undefined || next.name === configured ? null : configured,
+        // Kept elsewhere, the name is no configuration's.
+        configuredName: nameElsewhere !== undefined ? null : configured,
         peopleVisibility: next.peopleVisibility,
         weekStart: next.weekStart,
         timeZone: next.timeZone,
@@ -478,7 +540,7 @@ export async function updateWorkspaceSettings(
     if (
       next.name !== current.name &&
       nameElsewhere !== undefined &&
-      !(await nameElsewhere({ from: current.name, to: next.name }))
+      !(await nameElsewhere.change({ from: current.name, to: next.name }))
     ) {
       throw new WorkspaceNamedMeanwhile();
     }

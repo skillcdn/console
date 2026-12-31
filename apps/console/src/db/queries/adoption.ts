@@ -20,6 +20,34 @@ export async function boardName(database: Database): Promise<string | undefined>
   return row?.name;
 }
 
+/**
+ * Calls the board `given`, and answers what it is called from here on: where that is the name it
+ * was configured with, the one an administrator gave it since stands. What it was configured
+ * with is left beside it, for a run that does this again, and goes with the first who comes in.
+ */
+export async function settleBoardName(
+  database: Database,
+  given: string,
+  now: Date,
+): Promise<string> {
+  const board = eq(workspaces.key, DEFAULT_WORKSPACE_KEY);
+  return drizzleOf(database).transaction(async (tx) => {
+    const [row] = await tx
+      .select({ name: workspaces.name, configuredName: workspaces.configuredName })
+      .from(workspaces)
+      .where(board)
+      .for("update");
+    if (row === undefined || row.name === given || row.configuredName === given) {
+      return row?.name ?? given;
+    }
+    await tx
+      .update(workspaces)
+      .set({ name: given, configuredName: null, updatedAt: now })
+      .where(board);
+    return given;
+  });
+}
+
 /** Whether a plugin is enabled on the board: it goes on where the deployment's image carries it (ADR-0372). */
 export async function pluginsEnabled(database: Database): Promise<boolean> {
   const [row] = await drizzleOf(database)

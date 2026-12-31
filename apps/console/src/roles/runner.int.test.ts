@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import process from "node:process";
+import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,11 +11,18 @@ import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import type { HostedOverrides } from "../hosting/host.js";
 import { shutdownSignal } from "../stop.js";
+import { buildApiUnit } from "./api.js";
 import { runRunner } from "./runner.js";
 
 // The `runner` role of a console with one workspace (ADR-0380), as the image runs it: over a
 // real database, with nothing listening. That it is there is the workspace's to read while it
 // is, an account at the console is looked at, and nothing is left at the database after it.
+
+// The console's API as the role builds it for itself, for a test to ask it something.
+vi.mock("./api.js", async (original) => {
+  const api = await original<typeof import("./api.js")>();
+  return { ...api, buildApiUnit: vi.fn(api.buildApiUnit) };
+});
 
 let testDatabase: TestDatabase;
 let session: Client;
@@ -136,6 +144,22 @@ describe("the runner role", () => {
     expect(after.up).toBe(false);
     expect(after.heardAt).toBeInstanceOf(Date);
     await vi.waitFor(async () => expect(await atDatabase()).toBe(0), within);
+  });
+
+  it("calls the workspace by no name: the contract gives it none, and it has the image's own", async () => {
+    const named = async () =>
+      (await session.query("select name, configured_name from workspaces")).rows;
+    const stands = [{ name: "Acme Harbor", configured_name: "Acme" }];
+    await session.query("update workspaces set name = 'Acme Harbor', configured_name = 'Acme'");
+    vi.mocked(buildApiUnit).mockClear();
+    begin({ ...config, workspace: { name: "Console" } });
+    await vi.waitFor(async () => expect(await up()).toBe(true), within);
+    expect(await named()).toEqual(stands);
+    // What an account of its asks is answered by an API of its own, which finds the workspace too.
+    const unit = await vi.mocked(buildApiUnit).mock.results[0]?.value;
+    const me = await unit.fetch(new Request(`https://console.example.com${REST_ROUTES.me}`));
+    expect(restMeSchema.parse(await me.json()).workspace.name).toBe("Acme Harbor");
+    expect(await named()).toEqual(stands);
   });
 
   it("works in one process at a time, and goes on in one of them where the lock was cut", async () => {

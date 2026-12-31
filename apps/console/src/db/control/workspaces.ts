@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { NameElsewhere } from "../queries/workspaces.js";
 import { type OperatorAct, writeOperatorAct } from "./audit.js";
 import {
   type ControlDatabase,
@@ -314,20 +315,26 @@ export async function changeWorkspaceName(
 }
 
 /**
- * What a workspace's own administrators change its name with, here where the deployment keeps it
- * (ADR-0367): for that workspace alone, and false where an operator gave it another by then. The
- * record says that an administrator did it, and not which: who that is stays in the workspace.
+ * A workspace's name, here where the deployment keeps it (ADR-0367), for that workspace alone:
+ * what it is, and what its own administrators change it with, false where an operator gave it
+ * another by then. The record says that an administrator did it, and not which: who that is stays
+ * in the workspace.
  */
-export const workspaceNameOf =
-  (control: ControlDatabase, row: Pick<WorkspaceRow, "id" | "slug">, now: () => Date) =>
-  (name: { readonly from: string; readonly to: string }): Promise<boolean> =>
+export const workspaceNameOf = (
+  control: ControlDatabase,
+  row: Pick<WorkspaceRow, "id" | "slug">,
+  now: () => Date,
+): NameElsewhere => ({
+  standing: async () => (await findWorkspaceRow(control, { id: row.id }))?.name,
+  change: (name) =>
     changeWorkspaceName(control, row.id, name, {
       act: "workspace name",
       workspaceId: row.id,
       outcome: "done",
       detail: { slug: row.slug, before: name.from, after: name.to, administrator: true },
       now: now(),
-    });
+    }),
+});
 
 /**
  * Has a workspace answer at another host (ADR-0367), where it still answers at the one the

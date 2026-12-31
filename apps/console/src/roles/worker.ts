@@ -3,6 +3,7 @@ import { createSecrets } from "../auth/secrets.js";
 import { type Config, WORKER_POOL_MAX } from "../config/config.js";
 import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { anyPluginEnabled } from "../db/queries/plugins.js";
+import type { NameElsewhere } from "../db/queries/workspaces.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { BoundsWatch } from "../jobs/bounds-watch.js";
@@ -104,6 +105,8 @@ export interface WorkerUnitShared {
   readonly previewThread?: PreviewThread | undefined;
   /** Told which accounts are in the workspace, whole, at every pass; left out, nobody asks. */
   readonly tellAccounts?: ((accounts: readonly MemberAccount[]) => Promise<void>) | undefined;
+  /** The workspace's name where a deployment of several keeps it. Left out, its configuration says it. */
+  readonly nameElsewhere?: Pick<NameElsewhere, "standing"> | undefined;
   /** Aborted as the process is told to stop: a first pass begins no other sweep then (`stop.ts`). */
   readonly asked?: Stop["asked"] | undefined;
   /** When what still runs over the unit's pool is cut off, where its process is told to stop (`stop.ts`). */
@@ -166,7 +169,12 @@ async function startWorkerUnit(
   database: Database,
   previews: Previews,
 ): Promise<WorkerUnit> {
-  const workspace = workspaceResolver(database, systemClock, config.workspace.name);
+  const workspace = workspaceResolver(
+    database,
+    systemClock,
+    config.workspace.name,
+    shared.nameElsewhere?.standing,
+  );
   // Made when something first needs it, so that a store that is not there yet holds no start
   // back, and asked for again where it could not be made.
   let store: Promise<BlobStore> | undefined;
@@ -246,7 +254,7 @@ async function startWorkerUnit(
   const streams =
     plugins === undefined
       ? undefined
-      : startPluginStreams(plugins, database, config, logger, shared.plugins?.scheduleEveryMs);
+      : startPluginStreams(plugins, database, logger, shared.plugins?.scheduleEveryMs);
   try {
     const found = await workspace();
     logger.info({ workspace: found.id, organization: organization?.name }, "worker running");
@@ -476,7 +484,7 @@ export async function passPlugins(
       shared: shared.plugins,
       over: shared.over,
     });
-    const pass = passPluginStreams(plugins, database, config, logger, shared.tellsNotices);
+    const pass = passPluginStreams(plugins, database, logger, shared.tellsNotices);
     const cut = (): void => void endPlugins(plugins, pass, true);
     shared.ending.addEventListener("abort", cut, { once: true });
     if (shared.ending.aborted) {

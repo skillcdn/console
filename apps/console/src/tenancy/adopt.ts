@@ -52,7 +52,13 @@ import {
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
 import { anybodyAdministers } from "../db/queries/administering.js";
-import { boardName, listEverybody, pluginsEnabled, stillNamed } from "../db/queries/adoption.js";
+import {
+  boardName,
+  listEverybody,
+  pluginsEnabled,
+  settleBoardName,
+  stillNamed,
+} from "../db/queries/adoption.js";
 import { type FilesCounted, filesElsewhere } from "../db/queries/kept-files.js";
 import { resealAll } from "../db/queries/reseal.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
@@ -104,7 +110,7 @@ export interface AdoptedWorkspace {
   readonly slug: string;
   /** The host its people have reached it at, kept: their sessions are that host's. */
   readonly host: string;
-  /** What its board is called; its own name where none is said. */
+  /** What its board is called; its own name where none is said, or where this is the one it was configured with and an administrator named it since. */
   readonly name: string | undefined;
   /** What the keys of its files begin with in the bucket, as its `S3_KEY_PREFIX` had it; the deployment's own prefix where it is not said. */
   readonly files: string | undefined;
@@ -661,6 +667,15 @@ function readingAddress(address: string): string {
   return url.href;
 }
 
+/** Refuses a name that is not one a workspace has: the board's is whatever its database says. */
+function holdName(name: string): void {
+  if (name.length > NAME_CHARACTERS_AT_MOST || hasForbiddenCodePoint(name, "line")) {
+    throw new Stopped(
+      "the board's name is not one a workspace is called by: say another with --name",
+    );
+  }
+}
+
 /** What the board keeps that must still open and be found once it is a workspace. */
 async function lookAtBoard(
   { config, logger }: AdoptionOptions,
@@ -685,11 +700,7 @@ async function lookAtBoard(
         "the console was never started on its database: there is no board in it to take in",
       );
     }
-    if (name.length > NAME_CHARACTERS_AT_MOST || hasForbiddenCodePoint(name, "line")) {
-      throw new Stopped(
-        "the board's name is not one a workspace is called by: say one with --name",
-      );
-    }
+    holdName(name);
     // Each time, for as long as the console is its former owner's: it may have run on since, and
     // turned its secret. One the control database cannot open is said as the taking over begins.
     if (secret !== undefined) {
@@ -958,7 +969,20 @@ async function takeOver(
     let named: Awaited<ReturnType<typeof stillNamed>>;
     try {
       named = await stillNamed(database);
-      const board = await ensureWorkspace(database, { name: row.name, now, rename: true });
+      const board = await ensureWorkspace(database, { name: row.name, now, rename: false });
+      // The one name the deployment and the board both have of it: an administrator's change of
+      // it later is of the one they read, and is refused where the two are not the same.
+      const called = await settleBoardName(database, row.name, now);
+      if (called !== row.name) {
+        holdName(called);
+        const { id, host } = row;
+        if ((await reviseUnmadeWorkspace(control, id, { name: called, host })) !== "revised") {
+          throw new Stopped("another run changed it meanwhile");
+        }
+        notes.push(
+          `it is called ${quoted(called)}, as an administrator of it named it, and not ${quoted(row.name)}, as it was configured before`,
+        );
+      }
       listed = await listEverybody(database);
       if (!(await anybodyAdministers(database, board.id))) {
         notes.push(

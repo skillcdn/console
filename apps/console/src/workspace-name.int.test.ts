@@ -4,8 +4,16 @@ import {
   restMeSchema,
   restWorkspaceSchema,
 } from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ensureWorkspace } from "./db/queries/workspaces.js";
+import { drizzleOf } from "./db/client.js";
+import {
+  ensureWorkspace,
+  type NameElsewhere,
+  updateWorkspaceSettings,
+  WorkspaceNamedMeanwhile,
+} from "./db/queries/workspaces.js";
+import { workspaces } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness } from "./testing/harness.js";
@@ -20,7 +28,7 @@ const OPTIONS = {
   listed: ["alice", "bob"],
 };
 const h = boardOf(process.env.TEST_DATABASE_URL, OPTIONS);
-const { send, readAs, tokenOf } = apiOf(h);
+const { send, readAs, tokenOf, idOf } = apiOf(h);
 
 let alice: string;
 let bob: string;
@@ -127,10 +135,108 @@ describe("the name of the workspace", () => {
     expect(await nameNow()).toBe("Globex");
     await starts("Globex");
     expect(await nameNow()).toBe("Globex");
-    // Named by an administrator and back again, it is the configuration's once more.
+    // An administrator names it after that too, and theirs stands as before.
     expect((await rename(alice, "Globex", "Globex Works")).status).toBe(200);
+    await starts("Globex");
+    expect(await nameNow()).toBe("Globex Works");
+    // Named so and back again, it is the configuration's once more.
     expect((await rename(alice, "Globex Works", "Globex")).status).toBe(200);
     await starts("Initech");
     expect(await nameNow()).toBe("Initech");
+  });
+});
+
+describe("the name of a workspace whose deployment keeps it elsewhere", () => {
+  const database = () => h.testDatabase.database;
+  /** The control database's side of it, as far as a name goes. */
+  const kept = { name: "Initech", away: false };
+  const elsewhere: NameElsewhere = {
+    standing: async () => {
+      if (kept.away) {
+        throw new Error("the control database is away");
+      }
+      return kept.name;
+    },
+    change: async ({ from, to }) => {
+      if (kept.name !== from) {
+        return false;
+      }
+      kept.name = to;
+      return true;
+    },
+  };
+  /** What a process first does of a workspace whose row it read while it was called `name`. */
+  const built = (name: string) =>
+    ensureWorkspace(database(), { name, now: new Date(), rename: elsewhere.standing });
+  const names = async (from: string, to: string, at = elsewhere) => {
+    const { id: workspaceId } = await ensureWorkspace(database(), {
+      name: "unused",
+      now: new Date(),
+      rename: false,
+    });
+    return updateWorkspaceSettings(database(), {
+      workspaceId,
+      actor: { id: await idOf(alice) },
+      patch: {},
+      name: { from, to },
+      nameElsewhere: at,
+      now: new Date(),
+    });
+  };
+
+  it("is what it is there as it is written, and not what a process read before", async () => {
+    await names("Initech", "Initech Harbor");
+    expect(await nameNow()).toBe("Initech Harbor");
+    // Built from the row of before an administrator changed it, and then from the one of now.
+    await built("Initech");
+    expect(await nameNow()).toBe("Initech Harbor");
+    await built("Initech Harbor");
+    expect(await nameNow()).toBe("Initech Harbor");
+    // An operator's change comes with whatever is built next, an older row's too.
+    kept.name = "Initech One";
+    await built("Initech Harbor");
+    await built("Initech");
+    expect(await nameNow()).toBe("Initech One");
+  });
+
+  it("is the new one where something is built while an administrator changes it", async () => {
+    let late: Promise<unknown> | undefined;
+    await names("Initech One", "Initech Two", {
+      ...elsewhere,
+      change: async (name) => {
+        // It reads the name of before, and waits for the change to end before it writes.
+        late = built("Initech");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return elsewhere.change(name);
+      },
+    });
+    await late;
+    expect([kept.name, await nameNow()]).toEqual(["Initech Two", "Initech Two"]);
+  });
+
+  it("is left as it is while nobody answers there", async () => {
+    kept.away = true;
+    await built("Initech");
+    kept.away = false;
+    expect(await nameNow()).toBe("Initech Two");
+  });
+
+  it("is refused to one who read another once, and changed the next time", async () => {
+    // The two are not the same, however that came to be: with the name a configuration gave
+    // beside it still, which counts for nothing here.
+    kept.name = "Initech Three";
+    const board = drizzleOf(database());
+    await board
+      .update(workspaces)
+      .set({ configuredName: "Initech Two" })
+      .where(eq(workspaces.name, "Initech Two"));
+    await expect(names("Initech Two", "Initech Four")).rejects.toThrow(WorkspaceNamedMeanwhile);
+    expect(await nameNow()).toBe("Initech Three");
+    await names("Initech Three", "Initech Four");
+    expect([kept.name, await nameNow()]).toEqual(["Initech Four", "Initech Four"]);
+    const [row] = await board
+      .select({ configuredName: workspaces.configuredName })
+      .from(workspaces);
+    expect(row).toEqual({ configuredName: null });
   });
 });

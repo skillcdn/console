@@ -46,9 +46,9 @@ import {
 } from "../db/queries/people.js";
 import type { TokenRecord } from "../db/queries/tokens.js";
 import {
+  type NameElsewhere,
   readWorkspaceSettings,
   updateWorkspaceSettings,
-  type WorkspaceNamed,
   WorkspaceNamedMeanwhile,
   type WorkspaceRecord,
   type WorkspaceSettings,
@@ -321,8 +321,8 @@ export interface AuthDependencies {
   readonly auth: AppAuth | undefined;
   readonly access: Access;
   readonly workspace: () => Promise<WorkspaceRecord>;
-  /** Changes the workspace's name in the control database too, where a deployment of several keeps it there. */
-  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
+  /** The workspace's name where a deployment of several keeps it, in the control database: changed there too. */
+  readonly nameElsewhere?: NameElsewhere | undefined;
   /** The organization's skills: the deployment they are read through, and its default address. */
   readonly skills: { readonly source: string; readonly address: string | undefined };
   /** The console's version and the range of command versions it takes (ADR-0025). */

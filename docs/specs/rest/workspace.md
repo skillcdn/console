@@ -14,6 +14,7 @@ The same route calls the workspace something else: `name`, `{ "from", "to" }`, t
 Where it is called something else than `from` by then, it is `workspace.changed_meanwhile` (`409`) and nothing of the patch is kept, so that of two who name it at once the second is told; called `to` already, it is no change.
 The name stands until whoever runs the console configures another than they last did (`WORKSPACE_NAME`).
 In a deployment of several workspaces it is changed in the control database with it, where an operator changes it too, and the operators' record says that an administrator did, and not who ([ADR-0367](../../adr/workspaces.md)); the workspace's address is the operator's alone to change.
+The name there is the one that stands: a `409` leaves the workspace called by it, for whoever reads it again.
 
 The same route keeps what the workspace's agents work with ([ADR-0089, ADR-0324](../../adr/agent-accounts.md)): `handle`, the organization's short name, spelled as an agent account's handle is (`acme`);
 `domain`, its mail and web domain in small letters (`acme.example`); `null` takes either away; and `services`: `identity` and `git`, each `{ "kind", ...parameters }` or `null` to take it away, and `messengers`, the workspace's messengers as a list of the same, written anew whole, up to `MAX_MESSENGERS` of them and a kind once; what is left out stays as it is.

@@ -1,4 +1,5 @@
 import process from "node:process";
+import { REST_ROUTES } from "@skillcdn/console/api";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,8 +12,10 @@ import {
   setWorkspaceState,
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
+  workspaceNameOf,
 } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
+import { buildApiUnit } from "../roles/api.js";
 import { buildWorkerUnit } from "../roles/worker.js";
 import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
 import { accountOf, erasingIn, signedInTo } from "../testing/workspace-people.js";
@@ -656,5 +659,44 @@ describe("the worker, over the workspaces of a deployment", () => {
     await vi.waitFor(() => expect(worker.awake()).toContain(row.id), within);
     await setWorkspaceLimits(deployment.control, row.id, { limits: null });
     await vi.waitFor(() => expect(held).toEqual([undefined, 3, undefined]), within);
+  });
+
+  it("calls a workspace what it is called as its jobs begin, and by no name its row had before", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const row = await rowOf("awake");
+    const elsewhere = workspaceNameOf(deployment.control, row, () => new Date());
+    const nameNow = () =>
+      at(row, async (session) => (await session.query("select name from workspaces")).rows);
+    await used("awake", "now");
+    const seen: unknown[] = [];
+    await working({
+      build: async (config, logger, shared) => {
+        const its = new URL(config.database.url).pathname.slice(1) === row.databaseName;
+        if (its && seen.length === 0) {
+          // An administrator changes it between the reading of its row and what is built from it.
+          expect(config.workspace.name).toBe(row.name);
+          await elsewhere.change({ from: row.name, to: "Awake Harbor" });
+          await at(row, (session) => session.query("update workspaces set name = 'Awake Harbor'"));
+        }
+        const unit = await buildWorkerUnit(config, logger, shared);
+        if (its && seen.length === 0) {
+          seen.push(await nameNow());
+          // What serves its pages, built from the same reading, writes no older name either.
+          const pages = await buildApiUnit(
+            { ...config, plugins: { ...config.plugins, dir: undefined } },
+            logger,
+            { signInElsewhere: true, nameElsewhere: elsewhere },
+          );
+          await pages.fetch(new Request(`${config.auth?.publicUrl}${REST_ROUTES.me}`));
+          seen.push(await nameNow());
+          await pages.close();
+        }
+        return unit;
+      },
+    });
+    await vi.waitFor(() => expect(seen).toHaveLength(2), within);
+    expect(seen).toEqual([[{ name: "Awake Harbor" }], [{ name: "Awake Harbor" }]]);
+    await elsewhere.change({ from: "Awake Harbor", to: row.name });
   });
 });

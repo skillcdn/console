@@ -25,8 +25,9 @@ import { startEventListener } from "../db/listener.js";
 import { issueSignInTicket } from "../db/queries/sign-in-tickets.js";
 import {
   ensureWorkspace,
-  type WorkspaceNamed,
+  type NameElsewhere,
   type WorkspaceRecord,
+  type WorkspaceRenames,
 } from "../db/queries/workspaces.js";
 import { createApp } from "../http/app.js";
 import { type AppAuth, createAccess } from "../http/auth.js";
@@ -168,11 +169,12 @@ export interface ApiPorts {
    */
   readonly suspended?: boolean | undefined;
   /**
-   * Changes the workspace's name where a deployment of several keeps it, in the control
-   * database, as an administrator changes it here: for this workspace alone, and false where it
-   * is another there by now. Left out, the name is this database's own.
+   * The workspace's name where a deployment of several keeps it, in the control database: for
+   * this workspace alone. Left out, the name is this database's own.
    */
-  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
+  readonly nameElsewhere?: NameElsewhere | undefined;
+  /** False for a role the contract gives no name to: it calls its workspace by none, ever. */
+  readonly renames?: false | undefined;
   /** How many bytes of pictures from elsewhere are kept in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
 }
@@ -210,14 +212,14 @@ export type ApiConfig = Pick<Config, "workspace"> & {
 
 /**
  * The workspace of this deployment, found once and kept. A failure is not kept: the next
- * request asks again. `rename` false finds it without calling it by `name`, for a role the
- * contract gives no name to.
+ * request asks again. `rename` says whether it is called by `name` as it is found: false for a
+ * role the contract gives no name to.
  */
 export function workspaceResolver(
   database: Database,
   clock: Clock,
   name: string,
-  rename = true,
+  rename: WorkspaceRenames = true,
 ): () => Promise<WorkspaceRecord> {
   let found: Promise<WorkspaceRecord> | undefined;
   return () => {
@@ -244,9 +246,14 @@ export function createApi(
   readonly readings: MemberReadingJobs;
 } {
   const { database, clock, logger } = ports;
-  // One that is suspended is read as it stands, and is not called by another name meanwhile.
   const suspended = ports.suspended === true;
-  const workspace = workspaceResolver(database, clock, config.workspace.name, !suspended);
+  const workspace = workspaceResolver(
+    database,
+    clock,
+    config.workspace.name,
+    // One that is suspended is read as it stands, and is not called by another name meanwhile.
+    suspended ? false : (ports.renames ?? ports.nameElsewhere?.standing ?? true),
+  );
   // What the workspace may hold (ADR-0365): the package's bounds, the set in force, and what a
   // workspace's own row says for as long as it says, read by the clock as each is asked.
   const quotas = quotasOf(config.quotas, config.limits?.own, clock);
@@ -587,11 +594,12 @@ export interface ApiUnitShared {
    */
   readonly suspended?: boolean | undefined;
   /**
-   * Changes the workspace's name where a deployment of several keeps it, in the control
-   * database, as an administrator changes it here: for this workspace alone, and false where it
-   * is another there by now. Left out, the name is this database's own.
+   * The workspace's name where a deployment of several keeps it, in the control database: for
+   * this workspace alone. Left out, the name is this database's own.
    */
-  readonly nameElsewhere?: ((name: WorkspaceNamed) => Promise<boolean>) | undefined;
+  readonly nameElsewhere?: NameElsewhere | undefined;
+  /** False for a role the contract gives no name to: it calls its workspace by none, ever. */
+  readonly renames?: false | undefined;
   /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
   /**
@@ -733,6 +741,7 @@ async function wireApiUnit(
     signInElsewhere,
     suspended: shared.suspended,
     nameElsewhere: shared.nameElsewhere,
+    renames: shared.renames,
     pictureCacheBytes: shared.pictureCacheBytes,
   });
   // What any process changes reaches this one's subscribers through the database's own channel.
@@ -762,7 +771,7 @@ async function wireApiUnit(
   // The plugins' hooks and jobs run here when this process carries the worker (WORKER_IN_PROCESS).
   const streams =
     config.worker.inProcess && plugins !== undefined
-      ? startPluginStreams(plugins, database, config, logger)
+      ? startPluginStreams(plugins, database, logger)
       : undefined;
   const archivist =
     config.worker.inProcess && config.worker.archiveAfterDays > 0
@@ -982,8 +991,8 @@ export const PLUGIN_SCHEDULE_INTERVAL_MS = 60_000;
 export const PLUGIN_RETENTION_INTERVAL_MS = 60 * 60_000;
 
 /** What works for the plugins by the clock and from the feed, none of it started. */
-function pluginStreamsOf(plugins: Plugins, database: Database, config: Config, logger: Logger) {
-  const workspace = workspaceResolver(database, systemClock, config.workspace.name);
+function pluginStreamsOf(plugins: Plugins, database: Database, logger: Logger) {
+  const workspace = () => plugins.workspace();
   const clock = systemClock;
   return {
     dispatcher: new PluginDispatcher({ database, workspace, plugins, clock, logger }),
@@ -1001,11 +1010,10 @@ function pluginStreamsOf(plugins: Plugins, database: Database, config: Config, l
 export async function passPluginStreams(
   plugins: Plugins,
   database: Database,
-  config: Config,
   logger: Logger,
   tellsNotices: boolean,
 ): Promise<void> {
-  const streams = pluginStreamsOf(plugins, database, config, logger);
+  const streams = pluginStreamsOf(plugins, database, logger);
   await Promise.all([
     streams.dispatcher.dispatch(),
     streams.scheduler.tick(),
@@ -1022,16 +1030,10 @@ export async function passPluginStreams(
 export function startPluginStreams(
   plugins: Plugins,
   database: Database,
-  config: Config,
   logger: Logger,
   scheduleEveryMs: number = PLUGIN_SCHEDULE_INTERVAL_MS,
 ): { close(): Promise<void> } {
-  const { dispatcher, scheduler, retention, notices } = pluginStreamsOf(
-    plugins,
-    database,
-    config,
-    logger,
-  );
+  const { dispatcher, scheduler, retention, notices } = pluginStreamsOf(plugins, database, logger);
   dispatcher.start(PLUGIN_DISPATCH_INTERVAL_MS);
   scheduler.start(scheduleEveryMs);
   retention.start(PLUGIN_RETENTION_INTERVAL_MS);
@@ -1170,7 +1172,8 @@ export async function buildPlugins(
       database,
       systemClock,
       config.workspace.name,
-      (options.renames ?? true) && shared?.suspended !== true,
+      // Among several workspaces, what serves one or does its jobs has called it by its name.
+      (options.renames ?? true) && shared === undefined,
     ),
     host,
     suspended: shared?.suspended,

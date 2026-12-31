@@ -17,11 +17,13 @@ import {
   findWorkspaceRow,
   listWorkspaceRows,
   type WorkspaceRow,
+  workspaceNameOf,
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
 import { FILES_NAMED, type FileNamed } from "../db/queries/kept-files.js";
 import { resealAll } from "../db/queries/reseal.js";
 import { ensureMonths } from "../db/queries/transcript.js";
+import { updateWorkspaceSettings } from "../db/queries/workspaces.js";
 import {
   bucketEnvironment,
   ensureBucket,
@@ -595,6 +597,88 @@ describe("an adoption that stops at a step", () => {
     await adopted(inRows, {}, { slug: "one-name" });
     await heldApart(inRows, "two-name");
     await heldApart(inRows, "one-name");
+  }, 240_000);
+
+  it("is called one thing by the deployment and on its board, an administrator's name before the one it was configured with", async () => {
+    /** What an administrator of a console of its own has made of the name it is configured with. */
+    const namedSince = (database: string, name: string) =>
+      inDatabase(
+        inRows,
+        database,
+        `update workspaces set name = '${name}', configured_name = 'Acme'`,
+      );
+    const boardOf = async (slug: string) =>
+      inDatabase<{ name: string; id: string; alice: string }>(
+        inRows,
+        (await rowNamed(inRows, slug)).databaseName,
+        "select w.name, w.id, p.id as alice from workspaces w join people p on lower(p.login) = 'alice'",
+      );
+    /** Both sides say it, and an administrator gives it another from there. */
+    const isCalled = async (slug: string, name: string) => {
+      const row = await rowNamed(inRows, slug);
+      const [board] = await boardOf(slug);
+      expect([row.state, row.name, board?.name]).toEqual(["active", name, name]);
+      const database = createDatabase({
+        connectionString: openWorkspaceKeys(inRows.config, row)?.databaseUrl ?? "",
+        maxConnections: 1,
+        connectTimeoutMs: 10_000,
+        applicationName: "console-test",
+      });
+      try {
+        await updateWorkspaceSettings(database, {
+          workspaceId: board?.id ?? "",
+          actor: { id: board?.alice ?? "" },
+          patch: {},
+          name: { from: name, to: "Acme Quay" },
+          nameElsewhere: workspaceNameOf(inRows.control, row, () => new Date()),
+          now: new Date(),
+        });
+      } finally {
+        await database.close();
+      }
+      expect((await rowNamed(inRows, slug)).name).toBe("Acme Quay");
+      expect((await boardOf(slug))[0]?.name).toBe("Acme Quay");
+    };
+
+    // Said with the name it is configured with, as it ever was: an administrator's stands.
+    const since = await copyOf("named_since");
+    await namedSince(since.database, "Acme Harbor");
+    const { said } = await adopted(inRows, since, { slug: "since", name: "Acme" });
+    expect(said).toContain(
+      'it is called "Acme Harbor", as an administrator of it named it, and not "Acme"',
+    );
+    await isCalled("since", "Acme Harbor");
+
+    // With another name it has that one, and with none its own.
+    const other = await copyOf("named_other");
+    await namedSince(other.database, "Acme Harbor");
+    await adopted(inRows, other, { slug: "other", name: "Globex" });
+    await isCalled("other", "Globex");
+
+    // One that stopped is gone on with after an administrator changed it, and stops again once
+    // the two were made one: the same words end the same.
+    const stopped = await copyOf("named_stopped");
+    const words = { slug: "stopped", name: "Acme" };
+    await adopt(inRows, stopped, words, stopAt("role"));
+    expect((await rowNamed(inRows, "stopped")).name).toBe("Acme");
+    await namedSince(stopped.database, "Acme Harbor");
+    await adopt(inRows, stopped, words, stopAt("people"));
+    expect((await rowNamed(inRows, "stopped")).name).toBe("Acme Harbor");
+    await adopted(inRows, stopped, words);
+    await isCalled("stopped", "Acme Harbor");
+
+    // Whatever its database says it is called is held to what a workspace's name is.
+    const long = await copyOf("named_long");
+    await namedSince(long.database, "A".repeat(101));
+    const refused = await adopt(inRows, long, { slug: "long", name: "Acme" });
+    expect(refused).toMatchObject({
+      refused: true,
+      said: expect.stringContaining(
+        "the board's name is not one a workspace is called by: say another with --name",
+      ),
+    });
+    await adopted(inRows, long, { slug: "long", name: "Acme Long" });
+    await isCalled("long", "Acme Long");
   }, 240_000);
 
   it("takes back a role a killed run had lent, and asks for the address while the database is its former owner's", async () => {
