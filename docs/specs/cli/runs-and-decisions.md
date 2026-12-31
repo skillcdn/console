@@ -111,7 +111,7 @@ A run is its person's, and a token's own are only those begun with it:
 where none of the token's is open, the command asks for the open runs of the person it acts as (`GET /api/v1/me`, then `GET .../runs?open=true&person=`), begun through another of their agents, or before the command was signed in again, and `run.none` names them,
 each with its id, its task, the agent it was begun through and when it was last heard from, and says to go on with one by `--run <id>`, before any word of taking a task, which would end such a run; with none of the person's open, it says to take a task, as before.
 To `ask` it names `--task <number|id>` too, in both cases: a question about a task the asker holds no run on is asked without one; one about a task on which a run of the person's is open, begun elsewhere, is refused as every command on a run is.
-`--run <id>` reaches any open run of the same person; a `take` whose run is beside another of the token's says to name the task, `--task <number>`, and prints its lines with it.
+`--run <id>` reaches any open run of the same person; a `take` prints its lines with `--task <number>`, whether or not another run of the token's is open ([ADR-0415](../../adr/cli.md)).
 
 `tasks`, `goals`, `decisions` and `runs` show a page at a time: `DEFAULT_PAGE_LIMIT` lines unless `--limit <n>` says otherwise (up to `LIST_LIMIT`), from `--offset <n>` on, and a last line, `... more: --offset <n>`, says how to ask for the next page when there is one; with `--json`, the console's answer as it is, `more` included.
 An agent reads the first page and asks for the next only when what it looks for is not on it.

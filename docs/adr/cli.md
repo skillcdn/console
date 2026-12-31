@@ -92,6 +92,29 @@ Rejected: a flag that makes a write quiet, since the answer every session meets 
 printing nothing after a write, where the next step needs the number, the state the console chose or a page's address.
 Spec: [cli/tasks-and-goals.md](../specs/cli/tasks-and-goals.md), "Commands for work, tasks and goals"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages"; [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules".
 
+## ADR-0415: A command on a run names the run by its task, and never falls to another run
+
+`--task <number>` says which run a command means, with one meaning on every command that takes it: the asker's open run on that task, begun with this token.
+On a plugin's command it is the run on that task of the plugin's board project, whose runs alone the console takes for it, wherever the command is typed.
+With neither `--task` nor `--run`, a command means the one open run there is, and none where there are several.
+A take prints its commands with the task's number, whether or not another run is open; a run is named by its id, `--run`, only where two are open on one task, or for one begun elsewhere.
+Where the latest run on that task is over, the refusal says so and how it ended, and points to no other run.
+Why: the number is what the session was given, what the pages show and what a person says, and an id is looked up before it is typed.
+A command is said again where its answer was lost, and by then its run may be over: without a name it goes to whatever other run is open, and ends or reports on somebody else's work in silence.
+Rejected: ids made shorter, which are still looked up; the latest run where several are open, a guess that ends the wrong one; the task named only where several runs are open, since the second of them may begin after the lines were printed; a word for the run kept in the folder, where two sessions share one.
+Spec: [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "The run a command means"; [cli/plugins.md](../specs/cli/plugins.md), "Commands for plugins".
+
+## ADR-0416: The command prints a moment as the day and the minute of the workspace's clock
+
+A moment stands on most lines the command prints, as `10-18 15:04`: the workspace's zone (ADR-0035), the year before it where it is another, the offset after it where the machine's own clock says another hour.
+What a session passes on to a person elsewhere, when a code or an invitation ends, always has its offset.
+What is late, and a day typed as `today` or `+7`, is counted by the same clock.
+`--json` has every instant whole.
+Why: an instant with its seconds and its offset is twenty-five characters, read again with every request of the conversation, and a session compares it with a clock that says the hour alone.
+A clock of the machine's would put a day beside the one the pages show.
+Rejected: how long ago it was, which is wrong once the line is read again an hour later; the offset on every line, which says nothing where both clocks agree.
+Spec: [cli/signing-in.md](../specs/cli/signing-in.md).
+
 ## ADR-0194: A member is named by login, by `@handle` or by the handle alone wherever the command takes one
 
 Wherever a command names a member or an agent account it takes one set of forms: a login, `@handle`, or the handle alone.
