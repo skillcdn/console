@@ -1,3 +1,4 @@
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import process from "node:process";
 import {
   REST_ROUTES,
@@ -7,6 +8,7 @@ import {
 } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { systemClock } from "../adapters/system-clock.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { grantOperator, revokeOperator } from "../db/control/operators.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
@@ -194,13 +196,42 @@ describe("an operator's account in a workspace, in the hands of who administers 
   }, 60_000);
 });
 
+/** A control database that takes a connection and never says a word on it, and how often it was asked. */
+async function silentDatabase() {
+  const held = new Set<Socket>();
+  let came = 0;
+  const server = createServer((socket) => {
+    came += 1;
+    held.add(socket);
+    socket.on("error", () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const control = createControlDatabase({
+    connectionString: `postgres://nobody:none@127.0.0.1:${port}/none`,
+    maxConnections: 20,
+    connectTimeoutMs: 60_000,
+  });
+  return {
+    control,
+    came: () => came,
+    end: async () => {
+      for (const socket of held) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await control.close();
+    },
+  };
+}
+
 describe("whether an account operates the deployment, as a workspace is answered", () => {
   const quiet = pino({ level: "silent" });
 
   it("goes by the account at its provider, never by a login or an account's id alone", async () => {
     await grant("lea");
     await operatorAt(deployment, "lea");
-    const operates = operatesThrough(deployment.control, quiet);
+    const operates = operatesThrough(deployment.control, quiet, systemClock);
     const { accountId } = accountOf("lea");
     expect(await operates({ provider: "gh", accountId })).toBe(true);
     // The same id at another provider, and another account that took the login since.
@@ -215,6 +246,7 @@ describe("whether an account operates the deployment, as a workspace is answered
       { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
     );
     const lea = { provider: "gh", accountId: accountOf("lea").accountId } as const;
+    const silent = await silentDatabase();
     // A port of this machine nobody listens on.
     const away = createControlDatabase({
       connectionString: "postgres://nobody:none@127.0.0.1:1/none",
@@ -222,8 +254,8 @@ describe("whether an account operates the deployment, as a workspace is answered
     });
     try {
       const asked: readonly OperatesDeployment[] = [
-        operatesThrough(away, logger),
-        operatesThrough(deployment.control, logger, 0),
+        operatesThrough(away, logger, systemClock),
+        operatesThrough(silent.control, logger, systemClock, 50),
       ];
       for (const [at, operates] of asked.entries()) {
         expect(await operates(lea)).toBe(false);
@@ -231,6 +263,35 @@ describe("whether an account operates the deployment, as a workspace is answered
       }
     } finally {
       await away.close();
+      await silent.end();
+    }
+  });
+
+  it("holds no page up by a control database that is silent, nor asks it again for a page for a while, and asks anew for what is done by it", async () => {
+    let at = 1_000_000;
+    const silent = await silentDatabase();
+    try {
+      const operates = operatesThrough(silent.control, quiet, { now: () => new Date(at) }, 1_500);
+      const { accountId } = accountOf("lea");
+      const lea = { provider: "gh", accountId } as const;
+      const took = async (briefly?: true) => {
+        const from = performance.now();
+        expect(await operates(lea, briefly)).toBe(false);
+        return performance.now() - from;
+      };
+      expect(await took(true)).toBeLessThan(1_400);
+      await vi.waitFor(() => expect(silent.came()).toBe(1), WAIT);
+      at += 10_000;
+      await took(true);
+      expect(silent.came()).toBe(1);
+      // An erasure asks, and waits as long as it may.
+      expect(await took()).toBeGreaterThan(1_400);
+      await vi.waitFor(() => expect(silent.came()).toBe(2), WAIT);
+      at += 16_000;
+      await took(true);
+      await vi.waitFor(() => expect(silent.came()).toBe(3), WAIT);
+    } finally {
+      await silent.end();
     }
   });
 });

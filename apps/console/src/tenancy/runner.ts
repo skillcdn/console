@@ -175,7 +175,7 @@ export async function startWorkspacesRunner(
     shared: { over, renames: false },
     nameElsewhere: (row) => workspaceNameOf(control, row, () => clock.now()),
     // An agent account that runs here asks its own API in this process, and is answered as anywhere.
-    operates: operatesThrough(control, logger),
+    operates: operatesThrough(control, logger, clock),
     ...overrides.units,
   });
 

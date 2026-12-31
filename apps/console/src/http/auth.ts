@@ -325,7 +325,7 @@ export interface AuthDependencies {
   /** The workspace's name where a deployment of several keeps it, in the control database: changed there too. */
   readonly nameElsewhere?: NameElsewhere | undefined;
   /** Whether who asks may have an erasure begin at once (ADR-0406), which the pages offer them then. */
-  readonly erasesAtOnce: (caller: AccessCaller) => Promise<boolean>;
+  readonly erasesAtOnce: (caller: AccessCaller, briefly: true) => Promise<boolean>;
   /** The organization's skills: the deployment they are read through, and its default address. */
   readonly skills: { readonly source: string; readonly address: string | undefined };
   /** The console's version and the range of command versions it takes (ADR-0025). */
@@ -364,6 +364,8 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
     }
   };
   const meOf = async (caller: AccessCaller | undefined): Promise<RestMe> => {
+    // Asked beside the reads below, of another database, and briefly: no page waits for it.
+    const atOnce = caller !== undefined && dependencies.erasesAtOnce(caller, true);
     const found = await workspace();
     const person = caller?.person;
     const pages = person === undefined ? undefined : await ownPagesOf(database, person.id);
@@ -414,9 +416,7 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         clientRange: dependencies.console.clientRange,
       },
       // Whether they may have an erasure begin at once (ADR-0406), said to whoever may.
-      ...(caller !== undefined && (await dependencies.erasesAtOnce(caller))
-        ? { erasesAtOnce: true }
-        : {}),
+      ...((await atOnce) ? { erasesAtOnce: true } : {}),
       // Where somebody finds their other workspaces, of a deployment that holds several (ADR-0368).
       ...(auth?.throughFrontDoor?.workspacesPage === undefined
         ? {}

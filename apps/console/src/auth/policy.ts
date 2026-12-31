@@ -562,6 +562,7 @@ export const signedInThemselves = ({ command }: SignedInCaller): boolean =>
 export async function erasesWithoutWaiting(
   caller: SignedInCaller,
   operates: OperatesDeployment | undefined,
+  briefly?: true,
 ): Promise<boolean> {
   const { person } = caller;
   if (!configuresWorkspace(person) || !signedInThemselves(caller)) {
@@ -570,7 +571,7 @@ export async function erasesWithoutWaiting(
   return (
     operates === undefined ||
     (person.hostAccountId !== undefined &&
-      (await operates({ provider: person.host, accountId: person.hostAccountId })))
+      (await operates({ provider: person.host, accountId: person.hostAccountId }, briefly)))
   );
 }
 

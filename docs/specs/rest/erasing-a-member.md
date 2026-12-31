@@ -24,7 +24,8 @@ It reads `{ "now"? }`.
   Anyone else who asks is answered `person.erase_now_forbidden` (403), and an administrator asks for it with the seven days.
   `GET /api/v1/me` says `erasesAtOnce` to whoever may.
   An operator is known by the account they sign in with, at the same provider, once they signed in at the operator's pages; a login alone makes none.
-  Where the control database does not answer within a second, nobody is one.
+  Where the control database does not answer within a second, nobody is one; the erasure asks it anew each time.
+  `GET /api/v1/me` waits a fifth of a second for it, and after one that was not answered leaves `erasesAtOnce` out for fifteen seconds without asking, so that no page waits.
 
 On its day the worker begins it by itself, within minutes, as whoever asked for it, though they may have left by then.
 None is begun in a workspace that is suspended or closed: its time stands still, and served again it has the days that were left ([ADR-0407](../../adr/workspace.md)).

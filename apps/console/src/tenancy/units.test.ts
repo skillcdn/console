@@ -369,6 +369,19 @@ describe("a workspace's unit", () => {
     await units.close();
   });
 
+  it("has nobody who operates the deployment where it is not told who does, and never its administrators", async () => {
+    const { units, builds } = unitsOf();
+    await units.enter(rowOf("acme"));
+    const account = { provider: "gh", accountId: "1234" } as const;
+    // Left out altogether, it would read as the console of one workspace, whose administrators do.
+    expect(await builds[0]?.shared.operates?.(account)).toBe(false);
+    await units.close();
+    const told = unitsOf({ operates: () => Promise.resolve(true) });
+    await told.units.enter(rowOf("acme"));
+    expect(await told.builds[0]?.shared.operates?.(account)).toBe(true);
+    await told.units.close();
+  });
+
   it("is handed the reading of its own workspace's tickets, and asks no provider with a front door or without", async () => {
     const asked: string[] = [];
     const signInFor = (workspace: string): NonNullable<ApiUnitShared["frontDoor"]> => ({

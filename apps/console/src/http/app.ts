@@ -209,8 +209,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   }
   // Who has a member's erasure begin at once (ADR-0406): whoever runs the whole console, and
   // administers this workspace.
-  const erasesAtOnce = (caller: AccessCaller): Promise<boolean> =>
-    erasesWithoutWaiting(caller, dependencies.operates);
+  const erasesAtOnce = (caller: AccessCaller, briefly?: true): Promise<boolean> =>
+    erasesWithoutWaiting(caller, dependencies.operates, briefly);
   registerAuth(app, {
     auth,
     access,
