@@ -8,6 +8,8 @@ Its supervisors may name others whose answer counts as theirs, to what cannot be
 
 Where whoever it was for can answer it no longer, since the account reports to somebody else, say, or they left, it goes to who can now, and they are told.
 
+Who else may answer is `costs` in the account's settings and nobody besides: a supervisor's word that hands their say on to somebody leaves costs out, and the first words of every session say so.
+
 An answer the account was given at a messenger it writes down as whose it was, `console answer <id> --option <n> --by <member>`, and that member is held to the same, and told of it under the bell.
 
 A decision asked without it, every one of before 0.9 among them, is answered as before, and so is what a person's own agent or a plugin asks. In the package: `cost` on `RestDecision` and `RestDecisionInput`, `by` on `RestAnswerInput`, `COSTS_ITSELF` and `MAX_COST_MEMBERS`.
