@@ -6,7 +6,7 @@ import {
   type RestAgentHosting,
   worksInCloud,
 } from "../agent-hosting.js";
-import { cloudDriverOf, moveChange, staysBehind } from "../agent-move.js";
+import { cloudDriverOf, moveChange } from "../agent-move.js";
 import {
   type AgentSettings,
   cloudSessionAddress,
@@ -16,8 +16,8 @@ import { environmentPasted, repositoryPasted, sessionPasted } from "../cloud-pla
 import { useWords } from "../i18n/index.js";
 import type { RestProductSignIns } from "../product-sign-in.js";
 import { agentHref } from "../router.js";
-import { hasLogin } from "../schemas.js";
 import { SETUP_INSTALL } from "../setup-guide.js";
+import { CloudMove, CloudMoveBack } from "./agent-cloud-move.js";
 import { AgentHostingLine } from "./agent-hosting.js";
 import { Field } from "./field.js";
 import { Line } from "./setup.js";
@@ -227,7 +227,6 @@ export function AgentCloud(props: AgentCloudProps) {
   const busy = props.busy === true;
   const [picked, setPicked] = useState<HostedDriver | undefined>(undefined);
   const [wentOn, setWentOn] = useState(false);
-  const [asked, setAsked] = useState(false);
   const [left, setLeft] = useState(false);
   const setup = cloudSetupOf({ ...props, picked, wentOn });
   const { standing, driver, done, next } = setup;
@@ -256,18 +255,6 @@ export function AgentCloud(props: AgentCloudProps) {
     const settled = moveChange(settings, to, said);
     return settled === undefined ? Promise.resolve(false) : change(settled);
   };
-  /** What stays where the account leaves, in words. */
-  const stays = (to: "cloud" | "machine") => {
-    const said = words.left[to === "cloud" ? "machine" : "cloud"];
-    const settled = moveChange(settings, to, to === "cloud" ? { driver: chosen } : {});
-    return settled === undefined ? undefined : (
-      <ul className="sc-agent-cloud-left">
-        {staysBehind(settings, settled).map((what) => (
-          <li key={what}>{said[what]}</li>
-        ))}
-      </ul>
-    );
-  };
   const { repository } = cloud ?? {};
   const its = repository ?? words.place.itsRepository;
 
@@ -290,34 +277,22 @@ export function AgentCloud(props: AgentCloudProps) {
           </select>
         )}
       </Field>
-      {moves && (
-        <>
-          <p>{words.where.stays}:</p>
-          {stays("cloud")}
-          <p>{words.where.look}</p>
-        </>
-      )}
-      <div className="sc-agent-invitation-actions">
-        {moves ? (
-          <>
-            <Button
-              variant="primary"
-              disabled={wentOn}
-              onClick={() => {
-                pressed.current = true;
-                setWentOn(true);
-              }}
-            >
-              {words.where.goOn}
-            </Button>
-            <Button
-              disabled={busy || asked}
-              onClick={() => void props.onAsk(words.where.text(props.origin)).then(setAsked)}
-            >
-              {words.where.ask}
-            </Button>
-          </>
-        ) : (
+      {moves ? (
+        <CloudMove
+          handle={handle}
+          settings={settings}
+          origin={props.origin}
+          driver={chosen}
+          busy={busy}
+          wentOn={wentOn}
+          onGoOn={() => {
+            pressed.current = true;
+            setWentOn(true);
+          }}
+          onAsk={props.onAsk}
+        />
+      ) : (
+        <div className="sc-agent-invitation-actions">
           <Button
             variant={standing === "fresh" ? "primary" : "secondary"}
             disabled={busy || (standing === "here" && chosen === driver)}
@@ -325,12 +300,7 @@ export function AgentCloud(props: AgentCloudProps) {
           >
             {standing === "fresh" ? words.where.choose : words.where.change}
           </Button>
-        )}
-      </div>
-      {asked && (
-        <p role="status">
-          {words.where.asked} <a href={agentHref(handle)}>{words.toItsPage}</a>
-        </p>
+        </div>
       )}
     </div>
   );
@@ -540,25 +510,13 @@ export function AgentCloud(props: AgentCloudProps) {
         </p>
       </div>
       {standing === "here" && (
-        <details>
-          <summary className="sc-agent-hand-over-fold sc-note">{words.back.title}</summary>
-          <div className="sc-agent-invitation">
-            <p>{words.back.stays}:</p>
-            {stays("machine")}
-            {hasLogin(props.login) ? (
-              <div className="sc-agent-invitation-actions">
-                <Button
-                  disabled={busy}
-                  onClick={() => void go("machine", {}).then((taken) => setLeft(taken))}
-                >
-                  {words.back.press}
-                </Button>
-              </div>
-            ) : (
-              (props.giveLogin ?? <p>{words.back.administrator}</p>)
-            )}
-          </div>
-        </details>
+        <CloudMoveBack
+          login={props.login}
+          settings={settings}
+          busy={busy}
+          giveLogin={props.giveLogin}
+          onMove={() => void go("machine", {}).then((taken) => setLeft(taken))}
+        />
       )}
     </div>
   );
