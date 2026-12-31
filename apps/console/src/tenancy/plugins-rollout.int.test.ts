@@ -86,6 +86,25 @@ describe("one plugin on in two workspaces", () => {
     });
     expect(await hostsUp()).toBe(0);
 
+    // An image that carries no plugins at all says of each workspace which of its will not run.
+    const named = await answered(async () => {
+      lines.length = 0;
+      await rollOutWorkspaces(kiosks.deployment.configWith({}), logger);
+      const behind = lines.find((line) => line.msg === "workspace left behind");
+      if (behind !== undefined) {
+        throw new Error(String(behind.why));
+      }
+      return lines.filter((line) => line.msg === "an enabled plugin will not run after this");
+    });
+    expect(named).toHaveLength(2);
+    expect(named).toEqual(
+      expect.arrayContaining(
+        ["north", "south"].map((slug) =>
+          expect.objectContaining({ level: 40, slug, plugin: "kiosk" }),
+        ),
+      ),
+    );
+
     // Served again, by a process whose jobs keep running for a workspace in use.
     await kiosks.serve();
     await vi.waitFor(async () => {
