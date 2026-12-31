@@ -25,6 +25,7 @@ import {
   type SessionRow,
   touchSession,
 } from "../db/queries/sessions.js";
+import type { SessionMadeFor } from "../db/schema.js";
 import type { ClientPlace } from "../http/client-place.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -122,6 +123,8 @@ export interface CommandSession {
   readonly id: string;
   /** What the command called itself when it signed in, and where it runs. */
   readonly name: string;
+  /** What somebody else made it for (ADR-0390); null where the account signed its command in itself. */
+  readonly madeFor: SessionMadeFor | null;
 }
 
 const viewOf = (row: SessionRow, current: boolean): SessionView => ({
@@ -276,7 +279,10 @@ export class Sessions {
     const session = await this.#find(hashToken(secret), "command", client, stillIn);
     return session === undefined
       ? undefined
-      : { person: session.person, command: { id: session.id, name: session.name ?? "" } };
+      : {
+          person: session.person,
+          command: { id: session.id, name: session.name ?? "", madeFor: session.madeFor },
+        };
   }
 
   /**

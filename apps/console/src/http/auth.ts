@@ -324,8 +324,8 @@ export interface AuthDependencies {
   readonly workspace: () => Promise<WorkspaceRecord>;
   /** The workspace's name where a deployment of several keeps it, in the control database: changed there too. */
   readonly nameElsewhere?: NameElsewhere | undefined;
-  /** Whether a member may have an erasure begin at once (ADR-0406), which the pages offer them then. */
-  readonly erasesAtOnce: (person: PersonRecord) => Promise<boolean>;
+  /** Whether who asks may have an erasure begin at once (ADR-0406), which the pages offer them then. */
+  readonly erasesAtOnce: (caller: AccessCaller) => Promise<boolean>;
   /** The organization's skills: the deployment they are read through, and its default address. */
   readonly skills: { readonly source: string; readonly address: string | undefined };
   /** The console's version and the range of command versions it takes (ADR-0025). */
@@ -414,7 +414,7 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         clientRange: dependencies.console.clientRange,
       },
       // Whether they may have an erasure begin at once (ADR-0406), said to whoever may.
-      ...(person !== undefined && (await dependencies.erasesAtOnce(person))
+      ...(caller !== undefined && (await dependencies.erasesAtOnce(caller))
         ? { erasesAtOnce: true }
         : {}),
       // Where somebody finds their other workspaces, of a deployment that holds several (ADR-0368).

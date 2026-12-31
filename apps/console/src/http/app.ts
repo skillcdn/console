@@ -4,7 +4,6 @@ import { Hono } from "hono";
 import { erasesWithoutWaiting } from "../auth/policy.js";
 import { type Database, tookTooLong } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
-import type { PersonRecord } from "../db/queries/people.js";
 import type { NameElsewhere, WorkspaceRecord } from "../db/queries/workspaces.js";
 import { MemberOutError, ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
@@ -27,7 +26,7 @@ import { registerAgentSecretsRest } from "./agent-secrets-rest.js";
 import { registerAgentSettingsRest } from "./agent-settings-rest.js";
 import { registerAgentTranscriptRest } from "./agent-transcript-rest.js";
 import { registerAgentsRest } from "./agents-rest.js";
-import { type AppAuth, createAccess, registerAuth } from "./auth.js";
+import { type AccessCaller, type AppAuth, createAccess, registerAuth } from "./auth.js";
 import type { ClientAddressResolver } from "./client-address.js";
 import type { PlaceHeaders } from "./client-place.js";
 import { clientVersionGate, versionFactsOf } from "./client-version.js";
@@ -210,8 +209,8 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   }
   // Who has a member's erasure begin at once (ADR-0406): whoever runs the whole console, and
   // administers this workspace.
-  const erasesAtOnce = (person: PersonRecord): Promise<boolean> =>
-    erasesWithoutWaiting(person, dependencies.operates);
+  const erasesAtOnce = (caller: AccessCaller): Promise<boolean> =>
+    erasesWithoutWaiting(caller, dependencies.operates);
   registerAuth(app, {
     auth,
     access,

@@ -460,8 +460,8 @@ export interface RestDependencies {
   readonly quotas: Quotas;
   /** How long the request that erases a member goes on with the steps after the member's row (ADR-0352), asked at each. */
   readonly erasingMs: () => number;
-  /** Whether a member may have an erasure begin at once, without its seven days (ADR-0406). */
-  readonly erasesAtOnce: (person: PersonRecord) => Promise<boolean>;
+  /** Whether who asks may have an erasure begin at once, without its seven days (ADR-0406). */
+  readonly erasesAtOnce: (caller: AccessCaller) => Promise<boolean>;
   /** The pictures from elsewhere the pages show, fetched by the console and kept a while (ADR-0048). */
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
@@ -1610,11 +1610,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return input;
     }
     // One who is erased already is answered below as they stand, whoever asks.
-    if (input.now === true && member.erased !== true && !(await erasesAtOnce(person))) {
+    if (input.now === true && member.erased !== true && !(await erasesAtOnce(caller))) {
       return c.json(
         errorBody(
           "person.erase_now_forbidden",
-          "Only an administrator of this workspace who also operates the whole console has a member erased at once: ask for it without that, and it begins in seven days.",
+          "Only an administrator who runs the whole console has a member erased at once, signed in themselves: ask for it without that, and it begins in seven days.",
         ),
         403,
       );

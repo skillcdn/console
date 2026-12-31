@@ -18,6 +18,7 @@ import {
   projects,
 } from "../db/schema.js";
 import type { OperatesDeployment } from "../ports/operators.js";
+import type { CommandSession } from "./sessions.js";
 
 // Who may see whom, and what (ADR-0035). Every decision about people and projects is made here
 // and nowhere else: a query takes its condition from this module and applies it in SQL, so that
@@ -535,18 +536,35 @@ export function configuresWorkspace(person: PersonRecord): boolean {
   return administers(person);
 }
 
+/** Who asks, and the command's session they ask with, where it is one. */
+export interface SignedInCaller {
+  readonly person: PersonRecord;
+  readonly command?: Pick<CommandSession, "madeFor"> | undefined;
+}
+
+/**
+ * Whether who asks signed in themselves: a browser, which their provider vouched for, or what was
+ * let in from such a browser and nowhere else, a token of theirs or an account's own command. A
+ * session made for an agent account by somebody else, for an environment or for the console's
+ * runner (ADR-0390), acts as the account and is not its own word, whatever it was made for.
+ */
+export const signedInThemselves = ({ command }: SignedInCaller): boolean =>
+  command === undefined || command.madeFor === null;
+
 /**
  * Whether `person` has a member's erasure begin at once, without the seven days in which any
  * administrator calls it off (ADR-0406): whoever runs the whole console, and administers this
  * workspace. A console of one workspace is run by its administrators. In a workspace of several
  * `operates` says it of the account the person signs in with, at its provider; one who is known
- * by no account there, as an agent account made with no login, is nobody it can say it of.
+ * by no account there, as an agent account made with no login, is nobody it can say it of. It is
+ * theirs alone to use: whoever acts as them by a sign-in of another's making has it not.
  */
 export async function erasesWithoutWaiting(
-  person: PersonRecord,
+  caller: SignedInCaller,
   operates: OperatesDeployment | undefined,
 ): Promise<boolean> {
-  if (!configuresWorkspace(person)) {
+  const { person } = caller;
+  if (!configuresWorkspace(person) || !signedInThemselves(caller)) {
     return false;
   }
   return (

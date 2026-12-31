@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import type { PersonRecord } from "../db/queries/people.js";
-import { decisions, notifications } from "../db/schema.js";
+import { decisions, notifications, SESSIONS_MADE_FOR, type SessionMadeFor } from "../db/schema.js";
 import type { OperatesDeployment, SignInAccount } from "../ports/operators.js";
 import {
   type AccessSettings,
@@ -35,6 +35,7 @@ import {
   projectVisibleTo,
   readsListings,
   readsWorkspaceEvents,
+  type SignedInCaller,
   sealsTranscriptOf,
   supervises,
   supervisesMember,
@@ -100,21 +101,29 @@ describe("the policy", () => {
         asked.push(account);
         return Promise.resolve(answer);
       };
+    const may = (person: PersonRecord, answer?: boolean, command?: SignedInCaller["command"]) =>
+      erasesWithoutWaiting(
+        { person, command },
+        answer === undefined ? undefined : operates(answer),
+      );
     // A console of one workspace is run by its administrators, whoever they are.
-    expect(await erasesWithoutWaiting(admin, undefined)).toBe(true);
-    expect(await erasesWithoutWaiting({ ...admin, kind: "agent" }, undefined)).toBe(true);
-    expect(await erasesWithoutWaiting(member, undefined)).toBe(false);
+    expect(await may(admin)).toBe(true);
+    expect(await may({ ...admin, kind: "agent" })).toBe(true);
+    expect(await may(member)).toBe(false);
     // Among several it is said of the account they sign in with, a person's or an agent account's.
     const account = { ...admin, host: "google", hostAccountId: "1234" } as const;
-    expect(await erasesWithoutWaiting(account, operates(true))).toBe(true);
-    expect(await erasesWithoutWaiting({ ...account, kind: "agent" }, operates(true))).toBe(true);
-    expect(await erasesWithoutWaiting(account, operates(false))).toBe(false);
+    expect(await may(account, true)).toBe(true);
+    expect(await may({ ...account, kind: "agent" }, true, { madeFor: null })).toBe(true);
+    expect(await may(account, false)).toBe(false);
     expect(asked).toEqual(Array(3).fill({ provider: "google", accountId: "1234" }));
     // Nobody is asked about who does not administer, or is known by no account.
-    expect(await erasesWithoutWaiting(member, operates(true))).toBe(false);
-    expect(await erasesWithoutWaiting({ ...admin, hostAccountId: undefined }, operates(true))).toBe(
-      false,
-    );
+    expect(await may(member, true)).toBe(false);
+    expect(await may({ ...admin, hostAccountId: undefined }, true)).toBe(false);
+    // Nor for a sign-in somebody else made for them, whatever it was made for, in any console.
+    for (const madeFor of [...SESSIONS_MADE_FOR, "another" as SessionMadeFor]) {
+      expect(await may(account, true, { madeFor })).toBe(false);
+      expect(await may(admin, undefined, { madeFor })).toBe(false);
+    }
     expect(asked).toHaveLength(3);
   });
 

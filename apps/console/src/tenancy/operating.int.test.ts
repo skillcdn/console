@@ -1,5 +1,10 @@
 import process from "node:process";
-import { REST_ROUTES, restErasedSchema, restMeSchema } from "@skillcdn/console/api";
+import {
+  REST_ROUTES,
+  restAgentEnvironmentMadeSchema,
+  restErasedSchema,
+  restMeSchema,
+} from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createControlDatabase } from "../db/control/client.js";
@@ -67,7 +72,7 @@ async function isRefused(who: SignedIn, id: string): Promise<void> {
   const refused = await ask(who, "POST", erasePath(id), { now: true });
   expect([refused.status, codeOf(refused)]).toEqual([403, "person.erase_now_forbidden"]);
   // It says who may, and that it can be asked for as ever.
-  expect(refused.text).toContain("operates the whole console");
+  expect(refused.text).toContain("runs the whole console");
   expect(refused.text).toContain("begins in seven days");
   expect(await saidOf(who)).toBeUndefined();
 }
@@ -144,6 +149,48 @@ describe("an erasure that is to begin at once, in a workspace of several", () =>
     await grant("acme-mira");
     await operatorAt(deployment, "acme-mira");
     expect((await ask(mira, "POST", erasePath(id), { now: true })).status).toBe(200);
+  }, 60_000);
+});
+
+describe("an operator's account in a workspace, in the hands of who administers it", () => {
+  it("erases nobody at once by a sign-in that was made for it, and by its own does", async () => {
+    const ada = await signedInTo(deployment, north);
+    const id = await outOf(ada, "nils");
+    const olga = await signedInTo(deployment, north, "otto");
+    await grant("otto");
+    await operatorAt(deployment, "otto");
+    // Ada operates nothing. She makes Otto, a member, an agent account and an administrator, and
+    // a sign-in for an environment of it: four requests an administrator may make.
+    const made = await ask(ada, "POST", REST_ROUTES.agents, {
+      host: "gh",
+      login: "otto",
+      handle: "otto",
+      name: "Otto",
+      avatarParts: { set: 1, palette: 3, ground: 0, form: 1, material: 0, accent: 0, vein: 7 },
+      convert: true,
+    });
+    expect([made.status, made.json()]).toMatchObject([201, { person: { id: olga.id } }]);
+    const role = await ask(ada, "PATCH", `${REST_ROUTES.people}/${olga.id}`, { role: "admin" });
+    expect(role.status).toBe(200);
+    const environment = await ask(ada, "POST", `${REST_ROUTES.agents}/otto/environments`, {
+      name: "Cloud",
+    });
+    expect(environment.status).toBe(201);
+    const { secret } = restAgentEnvironmentMadeSchema.parse(environment.json());
+
+    // It acts as the account, an administrator's, and is told nothing of at once.
+    const asIt: SignedIn = { ...olga, token: secret };
+    const me = restMeSchema.parse((await ask(asIt, "GET", REST_ROUTES.me, undefined, true)).json());
+    expect(me).toMatchObject({ person: { id: olga.id, role: "admin" } });
+    expect(me.erasesAtOnce).toBeUndefined();
+    const refused = await ask(asIt, "POST", erasePath(id), { now: true }, true);
+    expect([refused.status, codeOf(refused)]).toEqual([403, "person.erase_now_forbidden"]);
+    const asked = await ask(asIt, "POST", erasePath(id), {}, true);
+    expect(restErasedSchema.parse(asked.json())).toMatchObject({ stands: "waiting" });
+
+    // Signed in themselves, by the browser or a token made there, they are an operator still.
+    expect(await saidOf(olga)).toBe(true);
+    expect((await ask(olga, "POST", erasePath(id), { now: true }, true)).status).toBe(200);
   }, 60_000);
 });
 

@@ -357,6 +357,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
 - **Erasing a member at once**, without the seven days in which it can be called off, is done in the workspace, on its People page or with `console person erase <member> --for-good --now`, by an administrator of it who operates the deployment too ([Erasing a member](../docs/specs/rest/erasing-a-member.md)).
   An operator who does not administer it names themselves an administrator first, as above, and takes the role back in the workspace afterwards.
   They sign in to it with the account they sign in to these pages with, and have done so here once.
+  A sign-in that an administrator made for an agent account, for an environment, does not have it, though the account operates the deployment.
 - **Suspending** a workspace, **closing** it and serving it again do what `admin workspace suspend`, `close` and `resume` do.
   Closing asks for the short name typed again; one press opens it again, with everything as it was.
   Each is of the workspace the page showed, as it stood there: where it was closed or served again meanwhile, nothing changes and the page says so.

@@ -34,8 +34,8 @@ Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api
 
 Taking out is a flag: it loses nothing, and taken back in they go on where they were, an agent account with all it keeps; a test holds every table to it.
 Erasing (ADR-0352) is asked for of a member who is out, and waits `ERASURE_WAIT_DAYS` on their row: every administrator sees the day and may call it off, and whatever takes the member back in ends it, a listing for their login too.
-It begins at once only where that is said, by a second flag or by what the member is called, typed, and for whoever runs the whole console: an administrator, who among several workspaces operates the deployment too (ADR-0367).
-The control database says that of the account they sign in with; not known, or not answered, is no.
+It begins at once only where that is said, by a second flag or their name typed, and for whoever runs the whole console: an administrator, who among several workspaces operates the deployment too (ADR-0367).
+The control database says that of the account they sign in with; unknown or unanswered is no, as is a sign-in another made.
 It is the same for a person and an agent account.
 Who administers alone reads that one waits, on the member and in the feed; a plugin is told as it happens, and before that only where it reads the directory.
 Why: nothing brings an erased member back, and a slip is seen within days, often by somebody else; whoever asks to be forgotten is out at once either way.
