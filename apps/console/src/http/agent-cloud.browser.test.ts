@@ -231,7 +231,9 @@ describe("an agent account made for its product's cloud", () => {
       expect(await lines.textContent()).toMatch(/\nCONSOLE_TOKEN=cns_a_•+\n/);
       await place.getByRole("button", { name: "Copy: Environment variables" }).click();
       await place.getByRole("button", { name: "Copied: Environment variables" }).waitFor();
-      made.push(String(await page.evaluate("navigator.clipboard.readText()")));
+      // Windows gives a line's end back as two characters.
+      const copied = String(await page.evaluate("navigator.clipboard.readText()"));
+      made.push(copied.replaceAll("\r\n", "\n"));
       expect(made.at(-1)).toMatch(/\nCONSOLE_TOKEN=cns_a_[\w-]{43}\n/);
       await place.getByRole("button", { name: "Show" }).click();
       expect(await lines.textContent()).toBe(made.at(-1));
