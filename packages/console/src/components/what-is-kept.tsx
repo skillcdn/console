@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
-import type { IconName } from "../icons/index.js";
 import { KEPT_FIGURES, type KeptFate, type KeptRow } from "../what-is-kept.js";
 import { outsideHref } from "../workspace-lines.js";
 import { Icon } from "./icon.js";
@@ -110,13 +109,19 @@ function Rows(props: { readonly rows: readonly KeptRow[]; readonly beside?: stri
   );
 }
 
-/** What a removal takes, what it leaves, and what it does not reach: a card each, side by side. */
-function Fates(props: { readonly lists: Readonly<Record<"goes" | "stays" | "beyond", KeptFate>> }) {
-  const cards: readonly (readonly [IconName, KeptFate])[] = [
-    ["trash", props.lists.goes],
-    ["bookmark", props.lists.stays],
-    ["external-link", props.lists.beyond],
-  ];
+const FATE_ICONS = { goes: "trash", stays: "bookmark", beyond: "external-link" } as const;
+
+/**
+ * What a removal takes, what it leaves, and what it does not reach: a card each, side by side. The
+ * page of what is kept shows them, and a member's row before they are erased.
+ */
+export function Fates(props: {
+  readonly lists: Readonly<Partial<Record<keyof typeof FATE_ICONS, KeptFate>>>;
+}) {
+  const cards = (["goes", "stays", "beyond"] as const).flatMap((fate) => {
+    const list = props.lists[fate];
+    return list === undefined ? [] : [[FATE_ICONS[fate], list] as const];
+  });
   return (
     <div className="sc-kept-fates">
       {cards.map(([icon, list]) => (

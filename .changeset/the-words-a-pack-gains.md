@@ -46,7 +46,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `notifications.kinds`: `added`, `joined`, `skills`
 - `notifications.settings.groups`: `membership`, `skills`
 - `notifications.settings.hints`: `membership`, `skills`
-- `people`: `deactivatedKept`, `erase`, `erasedOn`, `callOffErasure`, `erasureCalledOff`, `eraseNow`, `eraseNowConfirm`, `eraseAsk`, `removed`, `anAgent`, `erased` (whole, 7)
+- `people`: `deactivatedKept`, `erase`, `erasedOn`, `callOffErasure`, `erasureCalledOff`, `eraseNow`, `eraseNowConfirm`, `eraseAsk` (whole, 10), `removed`, `anAgent`, `erased` (whole, 7)
 - `plugins`: `reasons` (whole, 18)
 - `projects.empty`: `titleMember`
 - `settings`: `usage` (whole, 14)

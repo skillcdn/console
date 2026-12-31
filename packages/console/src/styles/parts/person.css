@@ -245,19 +245,45 @@
   margin-bottom: var(--sc-space-3);
 }
 
-/* As tall as the row beside it, which may ask for something: what it holds stays together. */
+/* Those who are out: a line each across the page, read down its columns: who, how they went, the
+   day where one waits to be erased, and the ways, the last of them at one edge. */
+.sc-people-out {
+  grid-template-columns: minmax(10rem, max-content) minmax(0, 1fr) auto auto;
+  gap: var(--sc-space-2) var(--sc-space-4);
+}
+
 .sc-person-row-out {
-  align-content: flex-start;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding: var(--sc-space-3) var(--sc-space-4);
 }
 
 .sc-person-row-out .sc-person {
   opacity: 0.55;
 }
 
-/* What a press on the row asks for before it is done: on a line of its own under the rest. */
+.sc-person-ways {
+  display: flex;
+  grid-column: -2;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sc-space-1);
+}
+
+/* What a press on the row asks before it is done: on a line of its own under the rest. */
 .sc-person-row-form {
-  flex: 1 1 100%;
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--sc-space-3);
   min-width: 0;
+  margin-top: var(--sc-space-1);
+  padding-top: var(--sc-space-4);
+  border-top: var(--sc-hairline);
+}
+
+.sc-person-row-form > .sc-field {
+  max-width: 26rem;
 }
 
 /* The two views of the people's page, the people and the teams: the page's view switch, with how
@@ -269,6 +295,22 @@
 /* The members in groups, the people and then the agent accounts, each under its heading. */
 .sc-people-group + .sc-people-group {
   margin-top: var(--sc-space-6);
+}
+
+/* Where a line does not hold them, one under another: who, how they went, the day, the ways. */
+@media (max-width: 60rem) {
+  .sc-people-out {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sc-person-row-out > * {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .sc-person-row-form {
+    justify-self: stretch;
+  }
 }
 
 @media (max-width: 40rem) {

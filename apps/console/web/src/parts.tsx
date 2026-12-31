@@ -1701,7 +1701,7 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
         <PersonChip person={mira} />
         <PersonChip person={bob} size="md" />
       </Specimen>
-      <Specimen label="As a row of a list: the reader, one whose role is changed, one who is out">
+      <Specimen label="As a row of a list: the reader, one whose role is changed">
         <ul className="sc-people">
           <li className="sc-person-row">
             <PersonChip person={alice} size="md" />
@@ -1732,15 +1732,40 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
               </select>
             </label>
           </li>
+        </ul>
+      </Specimen>
+      <Specimen label="Those who are out, a line each: one who left, one who is to be erased">
+        <ul className="sc-people sc-people-out">
           <li className="sc-person-row sc-person-row-out">
             <PersonChip person={dave} size="md" />
-            <span className="sc-person-name sc-muted">
+            <span className="sc-person-name">
               dave ·{" "}
               <span className="sc-person-note">
                 Left the organization <Time iso="2026-02-20T09:00:00.000Z" />
               </span>
             </span>
-            <Badge tone="neutral">Deactivated</Badge>
+            <span className="sc-person-ways">
+              <Button size="sm" variant="ghost">
+                Erase
+              </Button>
+            </span>
+          </li>
+          <li className="sc-person-row sc-person-row-out">
+            <PersonChip person={bob} size="md" />
+            <span className="sc-person-name">
+              bob ·{" "}
+              <span className="sc-person-note">
+                Deactivated <Time iso="2026-02-20T09:00:00.000Z" />
+              </span>
+            </span>
+            <Badge tone="warning">Will be erased on Feb 27</Badge>
+            <span className="sc-person-ways">
+              <Button size="sm">Cancel erasure</Button>
+              <Button size="sm">Reactivate</Button>
+              <Button size="sm" variant="ghost">
+                Erase now
+              </Button>
+            </span>
           </li>
         </ul>
       </Specimen>

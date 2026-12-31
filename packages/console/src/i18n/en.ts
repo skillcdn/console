@@ -3458,8 +3458,24 @@ export const en = {
     eraseNow: "Erase now",
     eraseNowConfirm: (called: string) =>
       `To erase them now, type ${called}. This cannot be undone.`,
-    eraseAsk: (name: string, days: number) =>
-      `Erase ${name}? They are erased in ${days} days. Until then nothing is removed, and you can cancel it here.\n\nGoes then: their name, login, e-mail, picture, sign-ins, also those they linked for agent accounts, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
+    /** What is asked on a member's row before they are erased: when, and in two lists what goes and what stays. */
+    eraseAsk: {
+      title: (name: string) => `Erase ${name}?`,
+      when: (days: number) =>
+        `Done in ${days} days. Until then nothing is removed, and you can cancel it here.`,
+      goes: {
+        name: "What goes",
+        things: ["Name, login, e-mail address and picture", "Sign-ins, tokens and connections"],
+        ofPerson: "Sign-ins they linked for agent accounts",
+        ofAgent: "Secrets, messages, files and transcript",
+      },
+      stays: {
+        name: "What stays",
+        things: ["Tasks, comments, decisions, documents and files"],
+        note: "under “Removed member”",
+      },
+      again: "Signing in again with the same account makes a new member.",
+    },
     removed: "Removed member",
     /** In place of the name of the agent an erased member acted through, after "as" and "through". */
     anAgent: "an agent",

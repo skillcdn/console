@@ -94,8 +94,9 @@
   margin-inline-start: calc(-1 * var(--sc-space-1));
 }
 
-/* What a person is, or the way to change it: the last line, a step under the account. */
-.sc-person-row > .sc-badge {
+/* What a person is, or the way to change it: the last line, a step under the account. On the line
+   of one who is out it stands in the middle, as what is beside it. */
+.sc-person-row:not(.sc-person-row-out) > .sc-badge {
   margin-top: var(--sc-space-1);
 }
 

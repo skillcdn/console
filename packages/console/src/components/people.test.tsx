@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { RestAgent, RestPerson } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawer, drawn, nothing } from "../testing/drawing.js";
+import { ERASURE_WAIT_DAYS } from "../limits.js";
+import { drawer, drawn, nothing, textOf } from "../testing/drawing.js";
 import { ALICE, agentAccount, BOB, idOf, person } from "../testing/fixtures.js";
 import { AgentAccountList } from "./agents.js";
-import { ListingForm, PeopleList, supervisedBy, TeamForm, TeamList } from "./people.js";
+import {
+  ErasingAsked,
+  ListingForm,
+  PeopleList,
+  supervisedBy,
+  TeamForm,
+  TeamList,
+} from "./people.js";
 
 /** An agent account no runner has spoken for. */
 const UNHEARD = { state: null, runner: null };
@@ -424,16 +432,39 @@ describe("people", () => {
       // The one that waits: called off, taken back in, or begun at once; the other, as ever.
       expect(read.match(/>Cancel erasure</g)).toHaveLength(1);
       expect(read.match(/>Reactivate</g)).toHaveLength(1);
-      expect(read.match(/>Erase now</g)).toHaveLength(1);
       expect(read.match(/>Erase</g)).toHaveLength(1);
-      // Nothing is typed before it is asked for.
-      expect(read).not.toContain("<form");
+      // At once is for whoever runs the console, whom the caller knows: offered to nobody else.
+      expect(read).not.toContain(">Erase now<");
+      const runs = drawPeopleList({ ...ways, mayEraseNow: true });
+      expect(runs.match(/>Erase now</g)).toHaveLength(1);
+      expect(runs.match(/>Erase</g)).toHaveLength(1);
+      // The way that nothing brings back stands last, after both that do.
+      expect(runs).toMatch(/>Cancel erasure<.*>Reactivate<.*>Erase now</s);
+      // Nothing is asked before the press.
+      expect(runs).not.toContain("<form");
       const korean = drawPeopleList(ways, KOREAN);
       expect(korean).toContain("2031년 7월 3일에 삭제됩니다");
       expect(korean).toContain(">삭제 취소<");
       // Nobody who only reads is given a way.
       expect(drawPeopleList({ people: [ALICE, waits], me: BOB })).not.toContain("<button");
       expect(drawPeopleList({ people: [ALICE, BOB], me: ALICE })).not.toContain("is kept");
+    });
+
+    it("asks before an erasure when it is done, what goes and what stays, of an agent account its own", () => {
+      const draw = drawer(ErasingAsked, {
+        person: carol,
+        busy: false,
+        onSubmit: nothing,
+        onCancel: nothing,
+      });
+      const asked = textOf(draw({}));
+      expect(asked).toContain("Erase carol?");
+      expect(asked).toContain(`Done in ${ERASURE_WAIT_DAYS} days.`);
+      expect(asked).toMatch(/What goes.*Name, login.*Sign-ins they linked.*What stays.*Tasks/s);
+      expect(asked).not.toContain("transcript");
+      const ofAnAccount = textOf(draw({ person: agentAccount() }, KOREAN));
+      expect(ofAnAccount).toMatch(/지워지는 것.*시크릿.*대화 기록.*남는 것.*쓴 작업/s);
+      expect(ofAnAccount).not.toContain("연결해 둔 로그인");
     });
 
     it("names the organization that says who is in, and when it was last read", () => {

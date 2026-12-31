@@ -1,4 +1,4 @@
-/* Sources: components/what-is-kept.tsx */
+/* Sources: components/what-is-kept.tsx, components/people.tsx */
 
 /* What the console keeps: a page looked up in. A row is a name, what there is of it, and what the
    group says beside each, in columns that stand one under another down the page. */
@@ -57,11 +57,15 @@
   display: none;
 }
 
-/* What goes, what stays, what is out of reach: three cards of one height, side by side. */
+/* What goes, what stays, what is out of reach: cards of one height, side by side where they have
+   the room. */
 .sc-kept-fates {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: var(--sc-space-4);
+}
+
+.sc-kept-rows + .sc-kept-fates {
   margin-top: var(--sc-space-4);
 }
 
@@ -104,9 +108,5 @@
 
   .sc-kept-label {
     display: inline;
-  }
-
-  .sc-kept-fates {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

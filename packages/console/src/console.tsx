@@ -197,7 +197,7 @@ import {
 } from "./i18n/index.js";
 import { shownForReviewOf } from "./judge.js";
 import { type Kept, keeperOf } from "./kept.js";
-import { COUNT_LIMIT, ERASURE_WAIT_DAYS, LIST_LIMIT } from "./limits.js";
+import { COUNT_LIMIT, LIST_LIMIT } from "./limits.js";
 import { noticeOfAccount, noticeOfEvent, noticePage } from "./own-notices.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
@@ -5172,21 +5172,14 @@ function WorkspacePage(props: {
             }
             onErase={
               administrator
-                ? (person, now) => {
-                    // What says who they were goes for good: asked first, by their name, and at
-                    // once only for what they are called by, typed on their row.
-                    if (
-                      now ||
-                      window.confirm(words.people.eraseAsk(personName(person), ERASURE_WAIT_DAYS))
-                    ) {
-                      void act(
-                        () => data.actions.erasePerson(person.id, now ? { now } : {}),
-                        setErased,
-                      );
-                    }
-                  }
+                ? (person, now) =>
+                    void act(
+                      () => data.actions.erasePerson(person.id, now ? { now } : {}),
+                      setErased,
+                    )
                 : undefined
             }
+            mayEraseNow={data.me?.erasesAtOnce === true}
             onCallOffErasure={
               administrator
                 ? (person) => void act(() => data.actions.callOffErasure(person.id))

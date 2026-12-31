@@ -19,6 +19,7 @@ import {
 import { dayOf, formatDay } from "../dates.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import {
+  ERASURE_WAIT_DAYS,
   MAX_LOGIN_LENGTH,
   MAX_PERSON_TITLE_LENGTH,
   MAX_TEAM_KEY_LENGTH,
@@ -47,6 +48,7 @@ import {
   RoleBadge,
   Time,
 } from "./ui.js";
+import { Fates } from "./what-is-kept.js";
 
 // The people of the board, with what each may do and whether they are in (ADR-0022): those in,
 // the logins let in that nobody has signed in with yet, and those deactivated; and the teams
@@ -72,11 +74,13 @@ export interface PeopleListProps {
   readonly onChangeStatus?: ((person: RestPerson, status: PersonStatus) => void) | undefined;
   /**
    * Called when an administrator erases a member who is out already (ADR-0352): what says who
-   * they were goes for good, and what they wrote stays. It begins in seven days (ADR-0406), and
-   * the caller says so first; or `now`, pressed on the row of one who waits and asked for here,
-   * with what they are called by typed. Left out, nobody is erased here.
+   * they were goes for good, and what they wrote stays. It begins in seven days (ADR-0406); or
+   * `now`, on the row of one who waits. Both are asked here first, on the row: what goes and what
+   * stays, and for `now` what they are called by typed. Left out, nobody is erased here.
    */
   readonly onErase?: ((person: RestPerson, now?: true) => void) | undefined;
+  /** Whether whoever is looking may have an erasure that waits begin at once (`erasesAtOnce` of `/me`); not where left out. */
+  readonly mayEraseNow?: boolean | undefined;
   /** Called when an administrator calls off an erasure that waits. Left out, none is called off here. */
   readonly onCallOffErasure?: ((person: RestPerson) => void) | undefined;
   /** Whom whoever is looking may erase, where `onErase` is given; everyone but themselves when left out. */
@@ -243,6 +247,41 @@ export function ErasedNote(props: {
   );
 }
 
+/** Asked before somebody is erased, on their row: when it is done, what goes with it and what stays. */
+export function ErasingAsked(props: {
+  readonly person: RestPerson;
+  readonly busy: boolean;
+  readonly onSubmit: () => void;
+  readonly onCancel: () => void;
+}) {
+  const { common, people } = useWords();
+  const { goes, stays, ...ask } = people.eraseAsk;
+  const what = [...goes.things, props.person.kind === "agent" ? goes.ofAgent : goes.ofPerson];
+  return (
+    <form
+      className="sc-person-row-form"
+      aria-label={people.erase}
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onSubmit();
+      }}
+    >
+      <h3 className="sc-subtitle">{ask.title(personName(props.person))}</h3>
+      <p className="sc-note">{ask.when(ERASURE_WAIT_DAYS)}</p>
+      <Fates lists={{ goes: { name: goes.name, things: what }, stays }} />
+      <p className="sc-note">{ask.again}</p>
+      <div className="sc-form-actions">
+        <Button type="submit" variant="danger" size="sm" disabled={props.busy}>
+          {people.erase}
+        </Button>
+        <Button size="sm" onClick={props.onCancel}>
+          {common.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /** An erasure that is not to wait any longer, which nothing brings back: asked for with what the member is called by typed. */
 function ErasingNow(props: {
   readonly person: RestPerson;
@@ -303,8 +342,8 @@ export function PeopleList(props: PeopleListProps) {
   const words = useWords();
   const { tag } = useLanguage();
   const people = words.people;
-  /** Whose erasure is asked for at once, by their id: the form stands on their row. */
-  const [erasing, setErasing] = useState<string | undefined>(undefined);
+  /** Whose erasure is asked for on their row, by their id, and whether at once. */
+  const [erasing, setErasing] = useState<{ readonly id: string; readonly now: boolean }>();
   const active = props.people.filter((person) => person.status === "active");
   // People first, then the agent accounts, each under its own heading where there are both.
   const persons = active.filter((person) => person.kind !== "agent");
@@ -316,11 +355,15 @@ export function PeopleList(props: PeopleListProps) {
     props.onChangeStatus !== undefined &&
     person.source !== "organization" &&
     props.me?.id !== person.id;
+  /** Whether they may erase them from here: one who waits already, at once alone. */
   const mayErase = (person: RestPerson): boolean =>
-    props.onErase !== undefined && props.me?.id !== person.id && (props.mayErase?.(person) ?? true);
-  /** Whether they are to be erased, and the form that has it done now stands on their row. */
-  const erasesNow = (person: RestPerson): boolean =>
-    person.eraseAt !== undefined && erasing === person.id;
+    props.onErase !== undefined &&
+    props.me?.id !== person.id &&
+    (props.mayErase?.(person) ?? true) &&
+    (person.eraseAt === undefined || props.mayEraseNow === true);
+  /** Whether the form stands on their row: that of an erasure at once where one waits, else the question. */
+  const asks = (person: RestPerson): boolean =>
+    erasing?.id === person.id && erasing.now === (person.eraseAt !== undefined);
   const organization = props.organization ?? undefined;
   const byId = new Map(props.people.map((person) => [person.id, person]));
   const accountOf = new Map((props.agents ?? []).map((account) => [account.person.id, account]));
@@ -653,14 +696,16 @@ export function PeopleList(props: PeopleListProps) {
         <section className="sc-people-section" aria-label={people.deactivated}>
           <h2 className="sc-section-title">{people.deactivated}</h2>
           <p className="sc-note sc-people-kept">{people.deactivatedKept}</p>
-          <ul className="sc-people">
+          <ul className="sc-people sc-people-out">
             {deactivated.map((person) => (
               <li key={person.id} className="sc-person-row sc-person-row-out">
                 <PersonChip person={person} size="md" />
-                <span className="sc-person-name sc-muted">
+                <span className="sc-person-name">
                   {person.name !== null && hasLogin(person.login) && <>{person.login} · </>}
                   <span className="sc-person-note">
-                    {person.source === "organization" ? people.leftOrganization : noteOf(person)}
+                    {person.source === "organization"
+                      ? people.leftOrganization
+                      : people.deactivated}
                     {person.deactivatedAt !== null && (
                       <>
                         {" "}
@@ -669,52 +714,61 @@ export function PeopleList(props: PeopleListProps) {
                     )}
                   </span>
                 </span>
-                {person.eraseAt === undefined ? (
-                  <Badge tone="neutral">{words.vocabulary.status.deactivated}</Badge>
-                ) : (
+                {person.eraseAt !== undefined && (
                   <Badge tone="warning" title={formatInstant(person.eraseAt, tag)}>
                     {people.erasedOn(formatDay(dayOf(new Date(person.eraseAt)), tag))}
                   </Badge>
                 )}
-                {mayChange(person) && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => props.onChangeStatus?.(person, "active")}
-                  >
-                    {people.reactivate}
-                  </Button>
-                )}
-                {person.eraseAt !== undefined && props.onCallOffErasure !== undefined && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => props.onCallOffErasure?.(person)}
-                  >
-                    {people.callOffErasure}
-                  </Button>
-                )}
-                {mayErase(person) && !erasesNow(person) && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => {
-                      if (person.eraseAt === undefined) {
-                        // The form of an erasure that was called off does not come back with the next.
-                        setErasing(undefined);
-                        props.onErase?.(person);
-                      } else {
-                        setErasing(person.id);
+                {/* The ways back first, and at the end the one that nothing brings back. */}
+                <span className="sc-person-ways">
+                  {person.eraseAt !== undefined && props.onCallOffErasure !== undefined && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => props.onCallOffErasure?.(person)}
+                    >
+                      {people.callOffErasure}
+                    </Button>
+                  )}
+                  {mayChange(person) && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => props.onChangeStatus?.(person, "active")}
+                    >
+                      {people.reactivate}
+                    </Button>
+                  )}
+                  {mayErase(person) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      aria-expanded={asks(person)}
+                      onClick={() =>
+                        setErasing(
+                          asks(person)
+                            ? undefined
+                            : { id: person.id, now: person.eraseAt !== undefined },
+                        )
                       }
+                    >
+                      {person.eraseAt === undefined ? people.erase : people.eraseNow}
+                    </Button>
+                  )}
+                </span>
+                {mayErase(person) && asks(person) && person.eraseAt === undefined && (
+                  <ErasingAsked
+                    person={person}
+                    busy={busy}
+                    onSubmit={() => {
+                      setErasing(undefined);
+                      props.onErase?.(person);
                     }}
-                  >
-                    {person.eraseAt === undefined ? people.erase : people.eraseNow}
-                  </Button>
+                    onCancel={() => setErasing(undefined)}
+                  />
                 )}
-                {mayErase(person) && erasesNow(person) && (
+                {mayErase(person) && asks(person) && person.eraseAt !== undefined && (
                   <ErasingNow
                     person={person}
                     busy={busy}
