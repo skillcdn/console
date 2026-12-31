@@ -72,8 +72,8 @@ export async function openWorkspacesPlugins(
       holder: row.id,
       roles: pluginRolesOf(control, row, logger.child({ workspace: row.id })),
       keepsFit: !rollout,
-      // A rollout brings a suspended workspace along: its plugins' upgrades are the deployment's.
-      suspended: !rollout && row.state === "suspended",
+      // A rollout brings one that is suspended or closed along: its plugins' upgrades are the deployment's.
+      suspended: !rollout && row.state !== "active",
       placeWaitMs: rollout ? ROLLOUT_PLACE_WAIT_MS : undefined,
       outbound: options.outbound,
       scheduleEveryMs: options.scheduleEveryMs,

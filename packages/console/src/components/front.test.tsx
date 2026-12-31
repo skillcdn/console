@@ -54,13 +54,19 @@ describe("somebody's workspaces", () => {
             name: "<b>Acme</b>",
             host: "acme.console.example.com",
             url: "https://acme.console.example.com",
-            suspended: false,
+            state: "active",
           },
           {
             name: "Globex",
             host: "globex.console.example.com",
             url: "https://globex.console.example.com",
-            suspended: true,
+            state: "suspended",
+          },
+          {
+            name: "Umbrella",
+            host: "umbrella.console.example.com",
+            url: "https://umbrella.console.example.com",
+            state: "closed",
           },
         ]}
       />,
@@ -68,6 +74,8 @@ describe("somebody's workspaces", () => {
     expect(html).toContain('href="https://acme.console.example.com">&lt;b&gt;Acme&lt;/b&gt;</a>');
     expect(html.match(new RegExp(frontEn.mine.suspended, "g"))).toHaveLength(1);
     expect(html.indexOf(frontEn.mine.suspended)).toBeGreaterThan(html.indexOf("Globex"));
+    expect(html.match(new RegExp(`>${frontEn.mine.closed}<`, "g"))).toHaveLength(1);
+    expect(html.indexOf(`>${frontEn.mine.closed}<`)).toBeGreaterThan(html.indexOf("Umbrella"));
   });
 });
 

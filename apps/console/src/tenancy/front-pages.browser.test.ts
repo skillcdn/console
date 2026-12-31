@@ -4,16 +4,11 @@ import { createServer } from "node:http";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { REST_ROUTES } from "@skillcdn/console/api";
-import {
-  FRONT_PAGES,
-  FRONT_ROUTES,
-  OPERATOR_ROUTES,
-  operatorWorkspacePath,
-} from "@skillcdn/console/front-door/api";
+import { FRONT_PAGES, FRONT_ROUTES, OPERATOR_ROUTES } from "@skillcdn/console/front-door/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { listOpenInvitations, revokeInvitation } from "../db/control/invitations.js";
-import { findWorkspaceRow } from "../db/control/workspaces.js";
+import { findWorkspaceRow, setWorkspaceState } from "../db/control/workspaces.js";
 import { freePort } from "../testing/browser-console.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { deploymentOf } from "../testing/workspaces.js";
@@ -442,7 +437,7 @@ describe("a browser at the front door", () => {
     await naming.getByRole("button").click();
     await naming.getByRole("alert").waitFor();
     expect(await named.isVisible()).toBe(false);
-    // Suspended, and then deleted, by whoever has no more than the keyboard and what is read out.
+    // Suspended, and then closed, by whoever has no more than the keyboard and what is read out.
     const asked: string[] = [];
     const answers = [true, false];
     operator.on("dialog", async (dialog) => {
@@ -461,25 +456,37 @@ describe("a browser at the front door", () => {
     expect((await findWorkspaceRow(deployment.control, { slug: "harbor-lab" }))?.state).toBe(
       "suspended",
     );
-    const deletion = operator.getByRole("form", { name: "Delete it" });
-    await deletion.getByText("Type harbor-lab to go on").waitFor();
-    await deletion.getByRole("textbox").fill("harbor-lab");
-    // It may be over before the page asks how it goes, and is then gone at once. The first time it
-    // asks it is told that it goes on, so that both are walked however quick the server is.
-    const path = operatorWorkspacePath("harbor-lab");
-    const one = await (await operator.request.get(`${ORIGIN}${path}`)).json();
-    const removing = { stopped: false, why: null };
-    await operator.route(
-      `${ORIGIN}${path}`,
-      (route) =>
-        route.fulfill({
-          json: { ...one, workspace: { ...one.workspace, state: "deleting", removing } },
-        }),
-      { times: 1 },
-    );
-    await operator.getByRole("button", { name: "Delete the workspace" }).press("Enter");
+    const closing = operator.getByRole("form", { name: "Close it" });
+    await closing.getByText("Type harbor-lab to go on").waitFor();
+    await closing.getByRole("textbox").fill("harbor-lab");
+    await operator.getByRole("button", { name: "Close the workspace" }).press("Enter");
+    await heading(operator, "It is closed").waitFor();
+    expect(await focused(operator)).not.toBe("");
+    // Whoever is in it reads at its address that it is closed, and is shown nothing of it.
+    const visitor = await browserOf("bob");
+    const shut = await visitor.open();
+    expect((await shut.goto(`${at("harbor-lab")}/settings`))?.status()).toBe(403);
+    await heading(shut, "This workspace is closed").waitFor();
+    // No page deletes it: this one says from when it may be, and with which words, at the server.
+    const words = "admin workspace delete harbor-lab --confirm harbor-lab";
+    await operator.getByText(words, { exact: true }).waitFor();
+    expect(await operator.getByRole("button", { name: /delete/i }).count()).toBe(0);
+    answers.push(true);
+    await operator.getByRole("button", { name: "Open it again" }).click();
+    await operator.getByRole("form", { name: "Close it" }).waitFor();
+    await shut.goto(`${at("harbor-lab")}/settings`);
+    await shut.getByRole("link", { name: /GitHub/ }).waitFor();
+    await visitor.own.close();
+    // One that is being deleted there says so, and once it is gone the list says that.
+    const row = await findWorkspaceRow(deployment.control, { slug: "harbor-lab" });
+    await setWorkspaceState(deployment.control, row?.id ?? "", "deleting");
+    await operator.reload();
     await heading(operator, "Being deleted").waitFor();
-    expect(await focused(operator)).toBe("Being deleted");
+    await runWorkspaceAdmin(
+      deployment.config,
+      ["workspace", "delete", "harbor-lab", "--confirm", "harbor-lab"],
+      {},
+    );
     await operator.waitForURL(`${ORIGIN}${FRONT_PAGES.operator}`, { timeout: WAIT });
     await operator.getByText("harbor-lab was deleted.").waitFor();
     // One whose grant is taken away is asked to sign in, wherever they stand.

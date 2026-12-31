@@ -42,7 +42,9 @@ import { neighboursOf, unservedAt } from "./unserved.js";
 // of no more than a process keeps at once (`WORKSPACES_AWAKE_AT_MOST`): one that wakes past that
 // gets the quiet ones' pass until another falls quiet. A workspace that is half made or being
 // taken away gets no job, and one that is suspended a pass of two things alone: the erasure of a
-// member goes on in it, and who belongs to it is told (`passErasures`). Each workspace is settled
+// member goes on in it, and who belongs to it is told (`passErasures`). One that is closed gets
+// that pass until nothing of it is left, and is then not looked at again until it is opened: it
+// costs what it takes on a disk (ADR-0370). Each workspace is settled
 // in a lane of its own: one whose database is away or whose jobs fail keeps no other waiting.
 //
 // A plugin's hooks and jobs run with a workspace's own while it is awake. A quiet one's have a pass
@@ -106,7 +108,7 @@ export interface WorkspacesWorkerOptions {
   readonly plugins?: WorkspacesPlugins | undefined;
   /** Builds a workspace's jobs and runs the first pass of each: the worker's unit, unless a test says otherwise. */
   readonly build?: typeof buildWorkerUnit | undefined;
-  /** Goes on with the erasures of a suspended workspace: `passErasures`, unless a test says otherwise. */
+  /** Goes on with the erasures of a workspace that is suspended or closed: `passErasures`, unless a test says otherwise. */
   readonly passSuspended?: typeof passErasures | undefined;
   readonly awakeForMs?: number | undefined;
   readonly quietPassEveryMs?: number | undefined;
@@ -226,6 +228,8 @@ export async function startWorkspacesWorker(
   const heard = new Map<string, number>();
   /** When a workspace's jobs last could not be started. */
   const failed = new Map<string, number>();
+  /** The closed workspaces with nothing left to do in them, since nobody can ask anything of one: until its row changes. */
+  const atRest = new Set<string>();
   /** What was last said of a workspace that gets no job, so that it is said once and not at every look. */
   const said = new Map<string, string>();
   /** The work under way for each workspace, one step after another. */
@@ -349,7 +353,7 @@ export async function startWorkspacesWorker(
     });
   };
 
-  /** The pass a suspended workspace gets: its erasures, and which accounts are in it. Rejects where its database fails it. */
+  /** The pass a workspace gets that is suspended or closed: its erasures, and which accounts are in it. Rejects where its database fails it. */
   const passSuspended = async (row: WorkspaceRow): Promise<void> => {
     const unit = await fitFor(row);
     if (unit === undefined || unit === "passed") {
@@ -358,11 +362,14 @@ export async function startWorkspacesWorker(
     const cut = new AbortController();
     hurry.set(row.id, () => cut.abort());
     try {
-      await goOnErasing(unit, logger.child({ slug: row.slug }), {
+      const left = await goOnErasing(unit, logger.child({ slug: row.slug }), {
         over,
         ending: cut.signal,
         ...accountsOf(row.id),
       });
+      if (!left && row.state === "closed" && registry.byId(row.id)?.state === "closed") {
+        atRest.add(row.id);
+      }
     } finally {
       hurry.delete(row.id);
     }
@@ -540,7 +547,7 @@ export async function startWorkspacesWorker(
 
   /**
    * One pass of every job for each workspace whose jobs do not run, a few at a time, each pool
-   * closed after its pass; for one that is suspended, of its erasures alone. An erasure under way
+   * closed after its pass; for one that is suspended or closed, of its erasures alone. An erasure under way
    * is gone on with for as long as its job's pass may take, which is bounded, and by the next pass
    * after it.
    */
@@ -549,7 +556,8 @@ export async function startWorkspacesWorker(
     if (closed || passing !== undefined) {
       return;
     }
-    const suspended = (row: WorkspaceRow): boolean => row.state === "suspended";
+    const suspended = (row: WorkspaceRow): boolean =>
+      row.state === "suspended" || (row.state === "closed" && !atRest.has(row.id));
     const quiet = registry.all().filter((row) => passedOver(row) || suspended(row));
     const now = clock.now().getTime();
     const inUse = quiet.filter((row) => isAwake(row, now)).length;
@@ -615,8 +623,9 @@ export async function startWorkspacesWorker(
   const unsubscribe = registry.onChange((changes) => {
     for (const change of changes) {
       failed.delete(change.id);
+      atRest.delete(change.id);
       if (change.after?.state !== "active") {
-        // Suspended, or on its way out: a plugin at work in it is not waited for.
+        // Suspended, closed, or on its way out: a plugin at work in it is not waited for.
         pluginPasses.get(change.id)?.cut.abort();
       }
       settle(change.id);

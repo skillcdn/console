@@ -50,7 +50,7 @@ The host is read from `Host` and from nothing else of the request, and every add
 - **A unit** ([ADR-0360](../adr/workspaces.md), `src/tenancy/units.ts`) is built the first time its workspace is asked something, once however many ask, over a configuration made of its row (`src/tenancy/unit-config.ts`), with `WORKSPACE_POOL_MAX` connections, no provider and no worker's job.
   First the process reads, as the workspace's own role, what that session holds, whether it reaches the control database, who else is let in at its database, and whether its schema is the build's.
   A workspace that fails that, or whose sealed values do not open, is answered `503 workspace.unavailable` with nothing of why, that one alone, and is tried again after ten seconds; why is in the log, by the workspace's id.
-- **A unit is closed** once no request and no stream has been its for `WORKSPACE_IDLE_SECONDS`, and when the registry says that what it was built with changed, that the workspace is suspended or served again, or that it is gone.
+- **A unit is closed** once no request and no stream has been its for `WORKSPACE_IDLE_SECONDS`, and when the registry says that what it was built with changed, that the workspace is suspended, closed or served again, or that it is gone.
   Requests in flight finish first, and none is answered by another workspace's unit.
 - **At most `WORKSPACES_AWAKE_AT_MOST` are open at once**, those being built or closed among them, beside at most four looks at workspaces that could not be built.
   Past that the unit nobody uses, the longest unused first, is closed for the one asked for, and one that only streams have held for a minute after it; a read that waits for a decision (`?wait=`) is to its unit what a stream is.
@@ -62,6 +62,7 @@ The host is read from `Host` and from nothing else of the request, and every add
 - **What a workspace may take of the process**, in points, in flight and in time, is counted where its set of bounds says so ([ADR-0366](../adr/workspaces.md)).
 - **A suspended workspace is read** ([ADR-0370](../adr/workspaces.md)): a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so are the stream a runner reads its signals from and an agent account's reading of a secret of its own.
   No read writes there either, and whoever has signed in before still does, the session being all that sign-in writes.
+  A closed one is not read either: whatever is asked at its host is answered `403 workspace.closed` before a unit is built, and nothing in its database is touched.
 
 `/healthz` and `/readyz` are the process's own at every name and wake no workspace: it is ready when it has read the registry, which needs the control database at the build's schema, and stays ready while the control database is away.
 
@@ -71,7 +72,7 @@ The `worker` builds the worker's unit for each workspace in use and keeps it whi
 A workspace is awake for ten minutes after it was last used, which its row says and a channel of the control database (`workspace_awake`) tells at once.
 A quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection; its plugins' hooks and jobs have a pass after that one and apart from it.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once and evicts none that is in use: one that wakes past that is passed over with the quiet ones until there is room.
-In a suspended workspace the pass is of two things alone, the erasures that are under way and the report of who is in it.
+In a suspended workspace the pass is of two things alone, the erasures that are under way and the report of who is in it; a closed one gets that pass until no erasure is left, and none after.
 Before every start and every pass it reads over the workspace's own session what the `api` reads before it serves one (`src/tenancy/unserved.ts`), and runs no job where that does not hold.
 An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes by, with units of the worker's own beside those that serve.
 
@@ -81,7 +82,7 @@ An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes
 - **One is made or taken away at a time**, by a lock of the control database (`src/db/control/making.ts`), however many processes are asked.
   A making begun from a page goes on in the `api` that was asked (`src/tenancy/makings.ts`), each step written to the workspace's row, so that any process answers how far it is.
 - **Every such word is said again until it is done** ([ADR-0370](../adr/workspaces.md)): each step finds what is still there, so that a run that stopped is finished by the same words.
-  `delete` (`src/tenancy/removal.ts`) shuts a workspace first, then removes its database, its roles, its files and its row.
+  `delete` (`src/tenancy/removal.ts`) is of a closed workspace, thirty days after or at once with `--now`, and of no route: it shuts the database first, then removes it, its roles, its files and its row.
   `adopt` (`src/tenancy/adopt.ts`) reads everything that can refuse it first; then the console's database is handed over by a session of whoever owns it (`src/db/control/takeover.ts`), and the control database's role opens none there, since what was left in it could be made to run with that role's rights.
 - **The words of one console** (`verify`, `migrate reseal`, `admin grant`) work on the workspace `--workspace` names, by the code a single console runs.
 

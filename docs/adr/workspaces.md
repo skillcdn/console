@@ -21,7 +21,7 @@ Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several rol
 A process that serves several workspaces has one HTTP server, and the host a request names says whose it is: no path, no cookie and no claim of a token does.
 Each workspace is served at a host of its own, so that a browser keeps one workspace's cookies, storage and links from another's by its own rule; the deployment's own origin is the front door, and any other name is answered as nothing, with no word of a workspace in it.
 The host is read from `Host` and from nothing else, a trusted proxy's `X-Forwarded-Host` neither; what is not plainly one name is nobody's.
-A suspended workspace is read and takes no change, no read writing anything there either, and its streams are let go: no runner is handed what wakes its agent, and no agent a secret of its own, which it works with elsewhere; one being made or taken away is answered as no workspace; one that cannot be served is unavailable alone, with when to ask again and nothing of why.
+A suspended workspace is read and takes no change, no read writing anything there either, and its streams are let go: no runner is handed what wakes its agent, and no agent a secret of its own, which it works with elsewhere; a closed one is not read; one being made or taken away is answered as no workspace; one that cannot be served is unavailable alone, with when to ask again and nothing of why.
 The probes are the process's own: answered at every name, waking no workspace.
 A unit asks no provider who anyone is: people arrive signed in.
 Why: an origin is the one line a browser holds itself, and a host is read before anything a client may forge.
@@ -98,7 +98,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a works
 An operator of a deployment of several workspaces works at `/operator` of its own origin, by a grant that `admin operator grant` gives a login and no page gives.
 Their session is the control database's: twelve hours, ended at once with the grant, in a cookie no workspace's host is sent; no token opens the operator's routes, and a write asks for the front door's own origin.
 A grant is bound to the account that first signs in with its login, so that a login given up and taken by another operates nothing.
-A workspace is made, renamed, moved to another host, held to other limits, given an administrator, suspended and deleted there, the last by its short name typed again; each is a line of the record with who, what it was before and after.
+A workspace is made, renamed, moved to another host, held to other limits, given an administrator, suspended and closed there, the last by its short name typed again; each is a line of the record with who, what it was before and after.
 Its administrators name it too (ADR-0035): a line that says so, and not who.
 Each names the workspace the page showed by its id, and what is changed of it, compared again under the lock: a short name is another's the moment its workspace is gone, and what a colleague changed since is refused.
 A page shows the registry's row and numbers: its code is handed `WorkspaceFigures` and imports no query of a board.
@@ -136,18 +136,19 @@ Why: a rollout waits for one command and one exit code already; a workspace made
 Rejected: stopping at the first failure, where one broken database keeps the others from a release; migrating a workspace when it is first served, where a person meets the failure; timers for every workspace, which spend connections on the idle.
 Spec: [workspaces.md](../architecture/workspaces.md), "The jobs"; [deploy/workspaces.md](../../deploy/workspaces.md), "The roles over every workspace".
 
-## ADR-0370: A workspace is taken in, left with everything and taken away whole, by words said again until they are done
+## ADR-0370: A workspace is taken in, left with everything, closed and taken away whole, by words said again until they are done
 
-`suspend` keeps a workspace as it is, read and not changed; `resume` serves it again.
+`suspend` keeps a workspace read and not changed; `close` keeps everything, lets nobody in and says so; `resume` serves it again, from either.
 `export` says how one is copied out, with its secret, which no copy carries, and each of its files by name: never by a prefix, which may be the deployment's own, over everybody's.
 `adopt` takes a console in where its database is: what can refuse it is read first, then everything there is the workspace's role's alone, sealed again under a secret of its own.
 A plugin's row policies go along.
 No session opens a console's database with more than its own plain role holds: what was left there may run for whoever opens it.
-`delete` serves a workspace to nobody, then removes its database, its roles, its files, which one half taken in leaves to its console, and last its row, which names it while anything of it is left but a role that is shut for good, its sessions ended.
-Each step goes on from what the server and the bucket show, never from a list kept beside them, so the same words finish a run that stopped anywhere, and what could not be removed is said.
+`delete` is of a closed one, thirty days after or at once by a word more, on no page and never by itself.
+It removes the database, the roles, the files, which one half taken in leaves to its console, and last the row, which names it while anything but a shut role is left.
+Each step goes on from what the server and the bucket show, so the same words finish a run that stopped, and what could not be removed is said.
 One line of the operator's record outlives it.
-Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
-Rejected: a superuser's session after a look for what is hostile, which finds no end of ways, or with `set role`, which what runs there sets back; an archive the console writes; copying a console in, a moment behind it; a grace period, which suspending is for; removing the row first, which forgets where the rest is.
+Why: people build on a deployment somebody else runs, and are owed that they can leave with everything, that no slip takes their work, and that what is deleted is gone.
+Rejected: a superuser's session after a look for what is hostile, which finds no end of ways, or with `set role`, which what runs there sets back; an archive the console writes; copying a console in, a moment behind it; a deletion by itself; ending a closed one's sessions; removing the row first, which forgets where the rest is.
 Spec: [deploy/workspaces.md](../../deploy/workspaces.md), "The words of `admin workspace`"; [deploy/moving.md](../../deploy/moving.md).
 
 ## ADR-0371: The wall between workspaces is held by tests that take what there is from the code, never from a list

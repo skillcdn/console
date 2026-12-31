@@ -135,7 +135,8 @@ A quiet one holds no connection: every five minutes each quiet workspace gets on
 The hooks and jobs of its plugins get a pass after that one, four workspaces at a time too, so that a plugin at work for minutes keeps no other job waiting.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once: one that wakes past that takes no other's place, and gets the quiet ones' pass until there is room, which is said with every such pass as a warning (`passedOver` says how many).
 A workspace that is half made or being taken away gets no job.
-One that is suspended gets a pass of two things alone, as often as a quiet one: the erasure of a member that was begun goes on, and the front door is told who belongs to it.
+One that is suspended gets a pass of two things alone, as often as a quiet one: the erasure of a member goes on, and the front door is told who belongs to it.
+One that is closed gets the same until no erasure is left in it, and none from then on: it costs what it takes at the database server and in the bucket, and no process keeps anything of it.
 Before every start and every pass it asks the workspace's own database what the `api` asks before it serves one, whatever the registry says of it:
 one that does not answer, one behind this build's schema, and one that is not held apart from the others get no job until that is mended, and neither does one whose sealed values do not open.
 Each is said once, `no job runs for a workspace` with `why`: the first two as a warning, the others as an error.
@@ -171,6 +172,7 @@ The command signs in at a workspace's own origin, as at one console.
 A suspended workspace still lets in whoever has signed in to it before: they read it, and nothing in it is changed, what it says of them included.
 No agent is woken there, and none is handed a secret it keeps there: what an agent may still do elsewhere is ended where its credentials were made.
 Nobody signs in to it for the first time while it is suspended, listed or not, and the page says so.
+A closed one is opened by nobody: its address says that it is closed, and whom to ask.
 
 ## Plugins
 
@@ -226,12 +228,17 @@ A process reads a change within a minute, as it reads every change of the regist
 A workspace whose row names a set the setting holds no more is held to `default` and never refused: `admin workspace check` says it under `to know:`, and `admin workspace list` names the set of a workspace that is in one.
 Each change is written to the operator's record with what the workspace was held to before, and what after.
 
-### Suspending one
+### Suspending one, and closing it
 
 **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
 One thing goes on in it: a member whose erasure was begun is erased ([ADR-0352](../docs/adr/workspace.md)), and is taken off the front door's list of who belongs to it.
-**`admin workspace resume <slug>`** serves it again.
-Said of one that stands so already, either changes nothing and ends with `0`.
+**`admin workspace close <slug>`** is for one nobody uses any more: it is opened by nobody, and whoever asks for its address, its people, their agents and a runner alike, is answered that it is closed (`403 workspace.closed`).
+Everything stays where it is, its database, its files, its short name and its host, and nothing in it is written: a session and a token are as they were, so that opening it again signs nobody out.
+A rollout brings it along, as it does a suspended one, so that it opens whole whenever that is.
+**`admin workspace resume <slug>`** serves it again, from either, as it was.
+A closed one is suspended with the first word, where its people are to come and fetch what is theirs before it goes.
+Said of one that stands so already, each changes nothing and ends with `0`.
+`admin workspace list` and `check` say since when one is closed, and from which day on it may be deleted.
 
 ### Copying one out
 
@@ -240,7 +247,7 @@ With files in a bucket it lists beside that file, in `<file>.keys`, which object
 [moving.md](moving.md) has the steps in order, and what a copy does not hold.
 Where a plugin keeps rows there under row security, it says the statements a copy needs before it and after it.
 Where the files are objects and the erasure of a member goes on, which takes some of them away, it says to wait for its end.
-It changes nothing, reads nothing the workspace holds but the names of its files, whether such an erasure goes on and what its database's catalogue says of such tables, and works on a suspended one.
+It changes nothing, reads nothing the workspace holds but the names of its files, whether such an erasure goes on and what its database's catalogue says of such tables, and works on one that is suspended or closed.
 A file is there once it is whole, and none is written over; a run that failed leaves nothing in the way of the next.
 
 ### Taking a console in
@@ -257,9 +264,12 @@ One that stopped halfway is served to nobody, and the same words again finish it
 
 ### Deleting one
 
-**`admin workspace delete <slug> --confirm <slug>`** takes a workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
+**`admin workspace delete <slug> --confirm <slug>`** takes a closed workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
+It is for one that has been closed for thirty days: before that it says from which day on, and with `--now` beside the name said twice it goes at once.
+One that is served or suspended is refused whatever is said with it, and closed first; one that was never made whole, which held nobody's work, needs neither.
+Nothing deletes a workspace by itself, however long it has been closed, and no page does.
 It is of the workspace called so as the words are run: one that took the short name while they waited for another making or deletion is left alone, and the words say so.
-It is served to nobody from the first step on; then the sessions of its roles end, in whatever database of the server they stand, the roles are shut for good, and its database, its roles, its files in the bucket and its row go, in that order.
+Its address is nobody's from the first step on; then the sessions of its roles end, in whatever database of the server they stand, the roles are shut for good, and its database, its roles, its files in the bucket and its row go, in that order.
 With a bucket it takes about two minutes: none is begun once the database is gone, and one that was begun before is looked for again once the bucket must have taken it.
 One that was still being taken in goes without the files its console had, which stay where they lie for the console that is put back from its backup, and it says where that is.
 A role whose sessions come back while something keeps it from being shut has them ended three times.
@@ -310,16 +320,17 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   Nothing anybody wrote in a workspace is shown there, nor who its people are; opening the page is not counted as using the workspace.
 - **Making** a workspace asks for a name, a short name, an address where `WORKSPACE_HOST_PATTERN` makes none, and the login of its first administrator; it goes on in the `api` process whether or not the page stays open.
   One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
-  Asked for while another workspace is made or deleted, it waits ten seconds for that and then says to try again in a minute or two; a deletion does the same.
+  Asked for while another workspace is made or deleted, it waits ten seconds for that and then says to try again in a minute or two.
   However many are asked for at once, a process waits for its turn on one connection to the control database.
   A console that is being taken in (`admin workspace adopt`) is shown with the words that go on with it at the server, which no page does.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_SECONDS`, and one cut off is half made, as an interrupted word leaves it: its sessions at the database server end with the process.
 - **Changing** a workspace: what it is called, which its administrators change too; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
   A change is made to what the page showed, and refused where a colleague changed that meanwhile; the page then reads it again.
   Of its own limits the page changes those of projects, people, agent accounts, files and plugins, and names the others it has, which `admin workspace limits` changes.
-- **Suspending** a workspace, serving it again and **deleting** it do what `admin workspace suspend`, `resume` and `delete` do.
-  Deleting asks for the short name typed again and is of the workspace the page showed, as it stood there: where another has that short name by then, or people have come into one that was half made, nothing is deleted and the page says so.
-  It goes on in the `api` process, whether or not the page stays open; one that stopped, or was cut off by a stop of the process, says why and is gone on with from the same page.
+- **Suspending** a workspace, **closing** it and serving it again do what `admin workspace suspend`, `close` and `resume` do.
+  Closing asks for the short name typed again; one press opens it again, with everything as it was.
+  Each is of the workspace the page showed, as it stood there: where it was closed or served again meanwhile, nothing changes and the page says so.
+- **Deleting** one is no page's: a closed one shows since when it is, from which day on it may be deleted, and the words that do it at the server, and one that is being deleted what is left of it.
 - **Inviting** somebody to make a workspace of their own, under Invitations ([ADR-0368](../docs/adr/workspaces.md)): name the set of limits it is made in, the days the link is open, and the one login it is for where it is for one; a note, which every operator reads and nobody else, tells one link from the next.
   The link is shown once and kept as its hash; one that was lost is taken back, and another made.
   Whoever opens it signs in, gives a name and a label, and is the first administrator of the workspace made while they watch, at the host `WORKSPACE_HOST_PATTERN` makes of the label: without that setting nobody is invited.

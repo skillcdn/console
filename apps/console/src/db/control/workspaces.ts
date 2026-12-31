@@ -1,3 +1,4 @@
+import { WORKSPACE_CLOSED_DAYS } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { NameElsewhere } from "../queries/workspaces.js";
 import { type OperatorAct, writeOperatorAct } from "./audit.js";
@@ -27,6 +28,25 @@ export const WORKSPACE_AWAKE_CHANNEL = "workspace_awake";
 
 /** A workspace as its row has it, the sealed values still sealed. */
 export type WorkspaceRow = typeof controlWorkspaces.$inferSelect;
+
+/** How a workspace may stand that was made and is not being taken away. */
+export const KEPT_STATES = ["active", "suspended", "closed"] as const;
+export type KeptState = (typeof KEPT_STATES)[number];
+
+/** How long a workspace is kept closed before it may be deleted for good (ADR-0370). */
+const CLOSED_MS = WORKSPACE_CLOSED_DAYS * 24 * 60 * 60_000;
+
+/** Since when a workspace is closed, from when it may be deleted for good, and whether that is by now; nothing where it is not closed. */
+export function closedOf(
+  row: Pick<WorkspaceRow, "state" | "closedAt">,
+  now: Date,
+): { readonly since: Date; readonly deletableAt: Date; readonly deletable: boolean } | undefined {
+  if (row.state !== "closed" || row.closedAt === null) {
+    return undefined;
+  }
+  const deletableAt = new Date(row.closedAt.getTime() + CLOSED_MS);
+  return { since: row.closedAt, deletableAt, deletable: deletableAt <= now };
+}
 
 /** What a new workspace's row is made of; it is `making` until `markWorkspaceMade`. */
 export interface NewWorkspaceRow {
@@ -563,21 +583,32 @@ export async function setWorkspaceLimits(
 }
 
 /**
- * Moves a workspace from one of the states named to another, and writes what the operator's
+ * Moves a workspace from how the caller read it to another state, and writes what the operator's
  * record says of it with the row or not at all. Answers whether it moved: one that stands
- * otherwise by now is left as it is, and nothing is written.
+ * otherwise by now, one that was opened and closed again since among them, is left as it is, and
+ * nothing is written. One that is closed says since when, for as long as it is.
  */
 export async function moveWorkspaceState(
   control: ControlDatabase,
-  id: string,
-  move: { readonly from: readonly WorkspaceState[]; readonly to: WorkspaceState },
+  row: Pick<WorkspaceRow, "id" | "state" | "closedAt">,
+  to: WorkspaceState,
+  now: Date,
   act?: OperatorAct,
 ): Promise<boolean> {
+  const { id } = row;
   return controlDrizzleOf(control).transaction(async (tx) => {
     const changed = await tx
       .update(controlWorkspaces)
-      .set({ state: move.to })
-      .where(and(eq(controlWorkspaces.id, id), inArray(controlWorkspaces.state, [...move.from])))
+      .set({ state: to, closedAt: to === "closed" ? now : null })
+      .where(
+        and(
+          eq(controlWorkspaces.id, id),
+          eq(controlWorkspaces.state, row.state),
+          row.closedAt === null
+            ? isNull(controlWorkspaces.closedAt)
+            : eq(controlWorkspaces.closedAt, row.closedAt),
+        ),
+      )
       .returning({ id: controlWorkspaces.id });
     if (changed.length === 0) {
       return false;
@@ -645,14 +676,18 @@ export async function giveUpAdoptionRow(
   });
 }
 
-/** How a workspace stands, set as it is, whatever it was: for a test. */
+/** How a workspace stands, set as it is, whatever it was, and since when it is closed: for a test. */
 export async function setWorkspaceState(
   control: ControlDatabase,
   id: string,
   state: WorkspaceState,
+  closedAt: Date = new Date(),
 ): Promise<void> {
   await controlDrizzleOf(control).transaction(async (tx) => {
-    await tx.update(controlWorkspaces).set({ state }).where(eq(controlWorkspaces.id, id));
+    await tx
+      .update(controlWorkspaces)
+      .set({ state, closedAt: state === "closed" ? closedAt : null })
+      .where(eq(controlWorkspaces.id, id));
     await told(tx, id);
   });
 }

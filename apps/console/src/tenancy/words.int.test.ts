@@ -366,12 +366,14 @@ describe("the rotation of one workspace's secret", () => {
           });
         }
       }
-      // Suspended, it is: what an operator does to one is not serving it.
-      await setWorkspaceState(deployment.control, globex.id, "suspended");
-      expect(await run("verify", ["--workspace", "globex"])).toEqual({ left: 0 });
-      expect(await run("admin", ["list", "--workspace", "globex"])).toMatchObject({
-        refused: false,
-      });
+      // Suspended or closed, it is: what an operator does to one is not serving it.
+      for (const state of ["suspended", "closed"] as const) {
+        await setWorkspaceState(deployment.control, globex.id, state);
+        expect(await run("verify", ["--workspace", "globex"]), state).toEqual({ left: 0 });
+        expect(await run("admin", ["list", "--workspace", "globex"]), state).toMatchObject({
+          refused: false,
+        });
+      }
     } finally {
       await setWorkspaceState(deployment.control, globex.id, "active");
     }

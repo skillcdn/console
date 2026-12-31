@@ -210,7 +210,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
    * A workspace people may sign in to now: one the registry has as `active`, or as `suspended`.
    * A suspended workspace is read and taken away by its people and takes no change (ADR-0361);
    * a session ends, so one nobody could sign in to would keep its board from them. Who of them
-   * is let in is the workspace's to say, as ever: a suspended one takes nobody new. A
+   * is let in is the workspace's to say, as ever: a suspended one takes nobody new. One that is
+   * closed is opened by nobody, whoever they are (ADR-0370). A
    * workspace's host is never the deployment's own, and one that names it is sent nobody: what
    * answers there is the front door, which reads no ticket.
    */

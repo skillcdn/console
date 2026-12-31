@@ -30,10 +30,12 @@ import {
   insertWorkspaceRow,
   listWorkspaceRows,
   markWorkspaceMade,
+  moveWorkspaceState,
   type NewWorkspaceRow,
   newWorkspaceId,
   reviseUnmadeWorkspace,
   setWorkspaceState,
+  type WorkspaceRow,
 } from "./workspaces.js";
 
 // The control database of a deployment that holds several workspaces (ADR-0363), against a real
@@ -259,6 +261,32 @@ describe("a workspace's row", () => {
     } finally {
       await listener.end();
     }
+  });
+
+  it("is moved only from how it was read: one that was opened since, or opened and closed again, is left as it is", async () => {
+    const { control } = deployment;
+    const later = (days: number) => new Date(now.getTime() + days * 86_400_000);
+    const read = async (): Promise<WorkspaceRow> => {
+      const row = await findWorkspaceRow(control, { slug: "acme" });
+      if (row === undefined) {
+        throw new Error("no such row");
+      }
+      return row;
+    };
+    await setWorkspaceState(control, (await read()).id, "active");
+    const served = await read();
+    expect(await moveWorkspaceState(control, served, "closed", later(1))).toBe(true);
+    const closed = await read();
+    expect(closed).toMatchObject({ state: "closed", closedAt: later(1) });
+    // Somebody opened it while whoever takes it away waited: it is served, and stays.
+    expect(await moveWorkspaceState(control, closed, "active", later(2))).toBe(true);
+    expect(await moveWorkspaceState(control, closed, "deleting", later(40))).toBe(false);
+    expect(await read()).toMatchObject({ state: "active", closedAt: null });
+    // Closed again, it is in the same state and not the same closing: its thirty days are new.
+    expect(await moveWorkspaceState(control, await read(), "closed", later(39))).toBe(true);
+    expect(await moveWorkspaceState(control, closed, "deleting", later(40))).toBe(false);
+    expect(await read()).toMatchObject({ state: "closed", closedAt: later(39) });
+    expect(await moveWorkspaceState(control, await read(), "active", later(41))).toBe(true);
   });
 
   it("is held to the states there are, to something that opens its database, and to names of its own", async () => {

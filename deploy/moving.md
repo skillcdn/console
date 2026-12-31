@@ -112,7 +112,8 @@ An agent account that ran at the console itself goes on once this one runs a `ru
 
 ### Afterwards, at the deployment
 
-Say the workspace deleted, `admin workspace delete acme --confirm acme`, once whoever took it along has seen that all of it is there; it is not undone ([workspaces.md](workspaces.md)).
+Close the workspace, `admin workspace close acme`, once whoever took it along has seen that all of it is there: it is opened by nobody, and all of it is kept.
+Thirty days later say it deleted, `admin workspace delete acme --confirm acme`, or with `--now` at once, where they ask for that; it is not undone ([workspaces.md](workspaces.md)).
 One that stays is served again with `admin workspace resume acme`, and its secret, which somebody else now holds, is turned ([workspaces.md](workspaces.md), `admin workspace rotate`).
 
 ### What a copy does not hold

@@ -48,9 +48,11 @@ export function WorkspaceLinks(props: { readonly workspaces: FrontWorkspaces["wo
             {workspace.name}
           </a>
           <span className="sc-task-row-project">{workspace.host}</span>
-          {workspace.suspended && (
+          {workspace.state !== "active" && (
             <span className="sc-task-row-meta">
-              <Badge tone="warning">{words.suspended}</Badge>
+              <Badge tone={workspace.state === "suspended" ? "warning" : "neutral"}>
+                {words[workspace.state]}
+              </Badge>
             </span>
           )}
         </li>

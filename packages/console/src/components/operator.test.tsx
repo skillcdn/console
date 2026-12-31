@@ -5,6 +5,9 @@ import { frontKo } from "../i18n/front-ko.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
+  ClosingForm,
+  DeletionPane,
+  DeletionUnderWay,
   isShortName,
   MakingSteps,
   OneWordForm,
@@ -12,12 +15,11 @@ import {
   OperatorTroubles,
   OperatorUsage,
   OperatorWorkspaceRows,
-  RemovalForm,
-  RemovalUnderWay,
   StandingBadge,
   StandingPane,
   slugOf,
 } from "./operator.js";
+import { formatInstant } from "./ui.js";
 
 // What an operator reads of a workspace (ADR-0367), drawn from its props: how it stands, what it
 // holds against what it may, and what goes wrong in it, in numbers.
@@ -32,6 +34,7 @@ const workspaceOf = (over: Partial<OperatorWorkspace> = {}): OperatorWorkspace =
   state: "active",
   making: null,
   takingIn: null,
+  closed: null,
   removing: null,
   limits: { mark: "as-it-was", set: "default", known: true, held: { people: 10 }, own: null },
   schema: { version: "0100_made_up", current: true },
@@ -79,6 +82,22 @@ describe("the workspaces of a deployment", () => {
       list.behind,
     );
     expect(rows(workspaceOf({ state: "suspended" }))).toContain(state.suspended);
+    // One that is closed says since when, and that it may be deleted once it may; no number of it is asked.
+    const closed = (deletable: boolean) =>
+      rows(
+        workspaceOf({
+          state: "closed",
+          lastActiveAt: NOW,
+          closed: { since: NOW, deletableAt: "2031-05-31T08:00:00.000Z", deletable },
+        }),
+        figuresOf({ held: { ...held, people: 10 } }),
+      );
+    expect(closed(false)).toContain(`>${state.closed}</span>`);
+    expect(closed(false)).toMatch(new RegExp(`${list.closed} <time[^>]*dateTime="${NOW}"`));
+    expect(closed(false)).not.toContain(list.lastActive);
+    expect(closed(false)).not.toContain(list.deletable);
+    expect(closed(false)).not.toContain(list.full);
+    expect(closed(true)).toContain(list.deletable);
     const stopped = { step: "schema", stopped: true, why: "no room", invited: false };
     expect(rows(workspaceOf({ state: "making", making: stopped }))).toContain(list.stopped);
     // A deletion that stopped waits for an operator as a making does; one under way does not.
@@ -189,39 +208,61 @@ describe("a workspace that stopped half-way", () => {
   });
 });
 
-describe("a workspace that is taken away", () => {
-  it("is asked for by its short name, and the button waits for it", () => {
-    const { removal } = frontEn.one;
-    const html = drawn(<RemovalForm slug="acme" busy={false} onSubmit={nothing} />);
+describe("a workspace that is closed, and deleted", () => {
+  it("is closed by its short name, and the button waits for it", () => {
+    const { close } = frontEn.one.standing;
+    const html = drawn(<ClosingForm slug="acme" busy={false} onSubmit={nothing} />);
     // As a hint, as it is typed: a label is set in capitals, and ACME is not its name.
     expect(html).toMatch(new RegExp(`<label[^>]*>${frontEn.one.facts.slug}</label>`));
-    expect(html).toContain(removal.confirm("acme"));
-    expect(html).toContain(removal.body);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Delete/);
-    const korean = drawnIn(KOREAN, <RemovalForm slug="acme" busy={false} onSubmit={nothing} />);
-    expect(korean).toContain(frontKo.one.removal.confirm("acme"));
+    expect(html).toContain(close.confirm("acme"));
+    expect(html).toContain(close.body);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Close/);
+    const korean = drawnIn(KOREAN, <ClosingForm slug="acme" busy={false} onSubmit={nothing} />);
+    expect(korean).toContain(frontKo.one.standing.close.confirm("acme"));
   });
 
-  it("goes on by itself, or says what stopped it beside the button that goes on", () => {
-    const { removal } = frontEn.one;
+  it("is deleted by the command at the server alone: from when, or now, and never by a button", () => {
+    const { deletion } = frontEn.one;
+    const words = "admin workspace delete acme --confirm acme";
+    const at = "2031-05-31T08:00:00.000Z";
+    const pane = (closed: OperatorWorkspace["closed"]) =>
+      drawn(<DeletionPane workspace={{ slug: "acme", closed }} />);
+    const later = pane({ since: NOW, deletableAt: at, deletable: false });
+    expect(later).toContain(deletion.from(formatInstant(at, "en")));
+    const now = pane({ since: NOW, deletableAt: at, deletable: true });
+    expect(now).toContain(deletion.now);
+    expect(pane(null)).toContain(deletion.unmade);
+    for (const one of [later, now, pane(null)]) {
+      expect(one).toContain(`>${words}</pre>`);
+      // The one button takes the command along.
+      expect(one.match(/<button[^>]*>[^<]*/g)).toEqual([expect.stringMatching(/>Copy$/)]);
+    }
+  });
+
+  it("goes on at the server, or says what stopped it and the command that goes on", () => {
+    const { deletion } = frontEn.one;
     const way = (removing: { stopped: boolean; why: string | null }) =>
-      drawn(<RemovalUnderWay removing={removing} busy={false} onGoOn={nothing} />);
-    expect(way({ stopped: false, why: null })).toContain(removal.goingBody);
-    expect(way({ stopped: false, why: null })).not.toContain(removal.goOn);
+      drawn(<DeletionUnderWay slug="acme" removing={removing} />);
+    expect(way({ stopped: false, why: null })).toContain(deletion.goingBody);
+    expect(way({ stopped: false, why: null })).not.toContain("admin workspace delete");
     const stopped = way({ stopped: true, why: "<b>no answer</b>" });
     expect(stopped).toContain("&lt;b&gt;no answer&lt;/b&gt;");
-    expect(stopped).toContain(removal.goOn);
-    expect(stopped).not.toContain(removal.goingBody);
+    expect(stopped).toContain("admin workspace delete acme --confirm acme");
+    expect(stopped).not.toContain(deletion.goingBody);
+    expect(stopped.match(/<button[^>]*>[^<]*/g)).toEqual([expect.stringMatching(/>Copy$/)]);
   });
 
-  it("is suspended by one button, and opened again by the other", () => {
-    const { suspend, resume } = frontEn.one.standing;
-    const pane = (suspended: boolean) =>
-      drawn(<StandingPane name="Acme" suspended={suspended} busy={false} onSubmit={nothing} />);
-    expect(pane(false)).toContain(suspend.submit);
-    expect(pane(false)).not.toContain(resume.submit);
-    expect(pane(true)).toContain(resume.submit);
-    expect(pane(true)).not.toContain(suspend.submit);
+  it("is suspended by one button, and opened again by the other, one that is closed as well", () => {
+    const { suspend, resume, closed } = frontEn.one.standing;
+    const pane = (state: "active" | "suspended" | "closed") =>
+      drawn(<StandingPane name="Acme" state={state} busy={false} onSubmit={nothing} />);
+    expect(pane("active")).toContain(suspend.submit);
+    expect(pane("active")).not.toContain(resume.submit);
+    expect(pane("suspended")).toContain(resume.submit);
+    expect(pane("suspended")).not.toContain(suspend.submit);
+    expect(pane("closed")).toContain(closed.title);
+    expect(pane("closed")).toContain(closed.submit);
+    expect(pane("closed")).not.toContain(suspend.submit);
   });
 });
 

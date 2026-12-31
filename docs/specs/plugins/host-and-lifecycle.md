@@ -128,7 +128,7 @@ What differs is how the hosts are kept:
 - What a plugin with `storage:sql` still reads of the others is what every role of a PostgreSQL server may: how many databases there are and how busy each is, and the names of roles, which are drawn at random and say which plugins are on.
   What it asks of that server's processors, memory, disk and queue of notifications is asked of the one server they share, and no right takes that away: a deployment bounds it there, or installs no plugin that asks for `storage:sql`.
 - A suspended workspace lists its plugins as they stand and runs none of their code: a query and an endpoint are refused `workspace.suspended`, as a command is, and no hook or job runs until it is served again.
-  Its hosts end as it is suspended, with what ran in them, and none is started.
+  Its hosts end as it is suspended, with what ran in them, and none is started; a closed one's do the same, and what it is asked for is refused `workspace.closed`.
 - `migrate` runs each workspace's plugin migrations and `upgrades` after its own schema, with the line `plugin upgrades applied` for each, and its last line sums them up (`pluginUpgrades`, with the plugins left behind by workspace).
   A plugin that fails is left behind in that workspace alone.
   Where they could not be run at all, the migrations' lock held by another run among it, the workspace is one of those left behind and the role ends with `1`.

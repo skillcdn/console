@@ -240,6 +240,49 @@ describe("the runner role over the workspaces of a deployment", () => {
     }, within);
   });
 
+  it("keeps what a cut call left of a workspace that may be served again, and forgets that of one that is gone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "console-kept-"));
+    try {
+      const sends = createSends({
+        dir,
+        places: createPlaces({ atOnce: 4, aWorkspace: 2 }),
+        spawn: codexCloud().spawn,
+        logger,
+      });
+      await sends.begin();
+      let isHere: ((workspace: string) => boolean) | undefined;
+      await start({
+        lookEveryMs: 50,
+        quietPassEveryMs: 50,
+        sends: {
+          ...sends,
+          forget: async (here) => {
+            isHere = here;
+          },
+        },
+      });
+      // A sign-in that a product wrote anew and nothing could keep lies in such a folder: it is
+      // all there is of it as the workspace is opened again.
+      const kept = async (state: WorkspaceRow["state"]): Promise<void> => {
+        await setWorkspaceState(deployment.control, globex.id, state);
+        await vi.waitFor(async () => {
+          expect(isHere?.(globex.id), state).toBe(state !== "deleting");
+        }, within);
+        // For as long as it stands so, and not only until the role has heard of it.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(isHere?.(globex.id), state).toBe(state !== "deleting");
+      };
+      await vi.waitFor(() => expect(isHere).toBeDefined(), within);
+      expect(isHere?.(acme.id)).toBe(true);
+      expect(isHere?.("0199c4d8-0000-7000-8000-000000000009")).toBe(false);
+      await kept("suspended");
+      await kept("closed");
+      await kept("deleting");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("has one that is deleted taken away whole while its account is at work, and nothing of it comes back", async () => {
     const row = await deployment.make("leaving");
     const config = workspaceConfigOf(deployment.config, row);
@@ -331,7 +374,8 @@ describe("the runner role over the workspaces of a deployment", () => {
         expect(await sessionsAt(row.databaseName)).toContain("console-runner");
       }, within);
 
-      expect(await say("delete", "leaving", "--confirm", "leaving")).toMatchObject({
+      expect(await say("close", "leaving")).toMatchObject({ refused: false });
+      expect(await say("delete", "leaving", "--confirm", "leaving", "--now")).toMatchObject({
         refused: false,
         said: expect.stringMatching(/^leaving is deleted: its database, its role/),
       });

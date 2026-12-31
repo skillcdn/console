@@ -4,6 +4,7 @@ import { createDatabase } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { moveSchemaTarget } from "../db/control/meta.js";
 import {
+  KEPT_STATES,
   listWorkspaceRows,
   noteWorkspaceMigrated,
   noteWorkspaceSchema,
@@ -62,8 +63,8 @@ export interface RolloutOptions {
 }
 
 /**
- * Migrates every workspace of the deployment that is made and not being taken away: a suspended
- * one too, which is served again as it is. One still being made is left to `admin workspace new`,
+ * Migrates every workspace of the deployment that is made and not being taken away: one that is
+ * suspended or closed too, which is served again as it is. One still being made is left to `admin workspace new`,
  * which finishes it at this build's schema, and is said. Safe to run again, and by several at
  * once: each workspace's migrations run under its own database's lock, and a workspace that is
  * at this build's schema already is found so. Answers how many were left behind: none, with
@@ -104,7 +105,7 @@ export async function rollOutWorkspaces(
     }
     const rows = await listWorkspaceRows(control);
     const making = rows.filter((row) => row.state === "making");
-    const due = rows.filter((row) => row.state === "active" || row.state === "suspended");
+    const due = rows.filter((row) => KEPT_STATES.some((state) => state === row.state));
     for (const row of making) {
       logger.warn(
         { slug: row.slug, finish: wordsToFinish(row) },

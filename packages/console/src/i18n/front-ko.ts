@@ -27,6 +27,10 @@ export const frontKo: FrontWords = {
       title: "지금은 이 워크스페이스를 열 수 없습니다",
       body: "열 수 있게 되면 이 페이지에서 저절로 열립니다. 몇 분이 지나도 열리지 않으면 워크스페이스 관리자에게 알려 주세요.",
     },
+    closed: {
+      title: "닫힌 워크스페이스입니다",
+      body: "지금은 아무도 열 수 없습니다. 다시 열어야 하거나 안에서 꺼낼 것이 있으면 콘솔 운영자에게 요청하세요.",
+    },
   },
 
   mine: {
@@ -38,6 +42,7 @@ export const frontKo: FrontWords = {
       body: "다른 사람이 나를 추가한 워크스페이스는 그 주소에서 한 번 로그인하면 여기에 나옵니다.",
     },
     suspended: "정지됨",
+    closed: "닫힘",
     another: "다른 계정으로 로그인",
   },
 
@@ -122,6 +127,8 @@ export const frontKo: FrontWords = {
     troubles: (n) => `문제 ${n}건`,
     lastActive: "마지막 사용",
     neverActive: "아직 사용 안 함",
+    closed: "닫은 때",
+    deletable: "완전히 삭제할 수 있음",
   },
 
   one: {
@@ -134,6 +141,7 @@ export const frontKo: FrontWords = {
       made: "만든 때",
       lastActive: "마지막 사용",
       never: "아직 없음",
+      closed: "닫은 때",
       schema: "데이터베이스",
       current: "최신입니다",
       behind: (version) => `이전 버전입니다: ${version}`,
@@ -274,19 +282,32 @@ export const frontKo: FrontWords = {
         ask: (name) =>
           `${asObject(name)} 다시 열까요?\n\n구성원이 다시 바꿀 수 있고, 에이전트도 다시 일합니다.`,
       },
+      close: {
+        title: "닫기",
+        body: "아무도 열 수 없고 에이전트도 멈춥니다. 안에 있는 것은 모두 그대로 남고, 언제든 원래대로 다시 열 수 있습니다.",
+        confirm: (slug) => `계속하려면 ${asObject(slug)} 입력하세요`,
+        submit: "워크스페이스 닫기",
+      },
+      closed: {
+        title: "닫힌 워크스페이스입니다",
+        body: "아무도 열 수 없고 안에서 아무것도 실행되지 않습니다. 안에 있는 것은 모두 그대로 있습니다.",
+        submit: "다시 열기",
+        ask: (name) =>
+          `${asObject(name)} 다시 열까요?\n\n구성원이 예전처럼 들어오고, 에이전트도 다시 일합니다.`,
+      },
     },
 
-    removal: {
-      title: "삭제하기",
-      body: "안에 있는 모든 것이 파일까지 영영 사라집니다. 되돌릴 수 없습니다.",
-      confirm: (slug) => `계속하려면 ${asObject(slug)} 입력하세요`,
-      submit: "워크스페이스 삭제",
+    deletion: {
+      title: "완전히 삭제하기",
+      from: (when) =>
+        `${when}부터 서버에서 아래 명령으로 삭제할 수 있습니다. 삭제하면 안에 있는 모든 것이 파일까지 사라지고 되돌릴 수 없습니다. 저절로 삭제되지는 않습니다.`,
+      now: "이제 서버에서 아래 명령으로 삭제할 수 있습니다. 삭제하면 안에 있는 모든 것이 파일까지 사라지고 되돌릴 수 없습니다. 저절로 삭제되지는 않습니다.",
+      unmade: "지금까지 만들어진 것은 서버에서 아래 명령으로 지울 수 있습니다.",
       going: "삭제하는 중",
-      goingBody: "이제 아무도 열 수 없습니다. 이 페이지를 닫아도 계속 진행됩니다.",
+      goingBody: "이제 아무도 열 수 없습니다. 이 페이지를 닫아도 서버에서 계속 진행됩니다.",
       stopped: "삭제하다가 여기서 멈췄습니다",
-      stoppedBody: "멈춘 원인을 먼저 고친 뒤 이어서 삭제하면 남은 것도 사라집니다.",
+      stoppedBody: "멈춘 원인을 먼저 고친 뒤 서버에서 아래 명령을 실행하면 남은 것도 지워집니다.",
       done: (slug) => `${asObject(slug)} 삭제했습니다.`,
-      goOn: "이어서 삭제하기",
     },
 
     record: { title: "그동안 한 일", all: "전체 기록" },
@@ -405,6 +426,7 @@ export const frontKo: FrontWords = {
       "workspace name": "이름 변경",
       "workspace host": "주소 변경",
       "workspace suspend": "정지",
+      "workspace close": "닫기",
       "workspace resume": "다시 열기",
       "workspace delete": "삭제",
       "workspace export": "내보내기",

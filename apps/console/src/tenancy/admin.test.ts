@@ -240,7 +240,19 @@ describe("the words after admin, where a deployment holds several workspaces", (
       ["workspace", "delete", "acme", "--confirm", "acme"],
       ["workspace", "delete", "--confirm", "acme", "acme"],
     ]) {
-      expect(workspaceStep(args, undefined)).toEqual({ step: "delete", slug: "acme" });
+      expect(workspaceStep(args, undefined)).toEqual({
+        step: "delete",
+        slug: "acme",
+        atOnce: false,
+      });
+      // At once is a word of its own beside the name twice, and never in its place.
+      for (const at of [2, args.length]) {
+        expect(workspaceStep(args.toSpliced(at, 0, "--now"), undefined)).toEqual({
+          step: "delete",
+          slug: "acme",
+          atOnce: true,
+        });
+      }
     }
     const again = {
       usage:
@@ -252,6 +264,8 @@ describe("the words after admin, where a deployment holds several workspaces", (
       ["workspace", "delete", "acme", "--confirm", "globex"],
       ["workspace", "delete", "acme", "--confirm", "ACME"],
       ["workspace", "delete", "acme", "--confirm", ""],
+      ["workspace", "delete", "acme", "--now"],
+      ["workspace", "delete", "acme", "--confirm", "--now"],
     ]) {
       expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(again);
     }
@@ -261,6 +275,7 @@ describe("the words after admin, where a deployment holds several workspaces", (
       ["workspace", "delete", "acme", "globex", "--confirm", "acme"],
       ["workspace", "delete", "acme", "--confirm", "acme", "--confirm", "acme"],
       ["workspace", "delete", "acme", "--yes"],
+      ["workspace", "delete", "acme", "--confirm", "acme", "--now", "--now"],
       ["workspace", "delete", "--all", "--confirm", "--all"],
     ]) {
       expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);

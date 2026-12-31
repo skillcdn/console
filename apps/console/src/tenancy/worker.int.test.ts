@@ -490,7 +490,7 @@ describe("the worker, over the workspaces of a deployment", () => {
         return new Promise((resolve) => {
           ending.addEventListener("abort", () => {
             ended.push(name);
-            resolve();
+            resolve(true);
           });
         });
       },
@@ -505,6 +505,43 @@ describe("the worker, over the workspaces of a deployment", () => {
     expect(ended).toEqual([held.databaseName]);
     await worker.close();
     expect(ended).toEqual([held.databaseName, awake.databaseName]);
+  });
+
+  it("passes over a closed workspace until nothing is left to do in it, and not again until its row changes", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, held] = await Promise.all(["awake", "held"].map(rowOf));
+    if (awake === undefined || held === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    await setWorkspaceState(deployment.control, awake.id, "suspended");
+    await setWorkspaceState(deployment.control, held.id, "closed");
+    const passes = new Map<string, number>();
+    const { worker, built } = await working({
+      // The closed one's third pass finds nothing left; the suspended one's finds nothing at any.
+      passSuspended: async (config) => {
+        const name = new URL(config.database.url).pathname.slice(1);
+        const pass = (passes.get(name) ?? 0) + 1;
+        passes.set(name, pass);
+        return name === held.databaseName && pass < 3;
+      },
+      lookEveryMs: 50,
+      quietPassEveryMs: 100,
+    });
+    const of = (row: WorkspaceRow): number => passes.get(row.databaseName) ?? 0;
+    await vi.waitFor(() => expect(of(held)).toBe(3), within);
+    const then = of(awake);
+    await vi.waitFor(() => expect(of(awake)).toBeGreaterThan(then + 4), within);
+    expect(of(held)).toBe(3);
+    expect(built).not.toContain(held.databaseName);
+    // Closed anew, it is looked at anew.
+    await setWorkspaceState(deployment.control, held.id, "active");
+    await setWorkspaceState(deployment.control, held.id, "closed");
+    await vi.waitFor(() => expect(of(held)).toBe(4), within);
+    await worker.close();
+    for (const { id } of [awake, held]) {
+      await setWorkspaceState(deployment.control, id, "active");
+    }
   });
 
   it("begins no pass over a suspended workspace that was served again while its database was asked", {
@@ -529,7 +566,7 @@ describe("the worker, over the workspaces of a deployment", () => {
           return new Promise((resolve) => {
             ending.addEventListener("abort", () => {
               ended.push(name);
-              resolve();
+              resolve(true);
             });
           });
         },

@@ -340,6 +340,7 @@ entry ./api
 ./api WAKE_SOURCE_STATES
 ./api WEEK_STARTS
 ./api WORKSPACE_BOUNDS
+./api WORKSPACE_CLOSED_DAYS
 ./api WORKSPACE_LINES
 ./api WRITER_HOWS
 ./api addedRulesOf

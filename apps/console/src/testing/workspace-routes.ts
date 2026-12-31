@@ -229,10 +229,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     }),
   },
   "PUT /operator/v1/workspaces/:slug/standing": {
-    body: () => ({ ...SHOWN, state: "suspended" }),
-  },
-  "POST /operator/v1/workspaces/:slug/removal": {
-    body: () => ({ ...SHOWN, from: "active", confirm: "acme" }),
+    body: () => ({ ...SHOWN, from: "active", state: "suspended" }),
   },
   "POST /operator/v1/workspaces/:slug/administrators": {
     body: () => ({ ...SHOWN, administrator: "bob" }),

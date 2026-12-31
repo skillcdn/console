@@ -347,6 +347,7 @@ export {
   TRANSCRIPT_PAGE_LIMIT,
   TRANSCRIPT_READ_DAYS,
   TURNS_PAGE_LIMIT,
+  WORKSPACE_CLOSED_DAYS,
 } from "./limits.js";
 export { projectColorOf, projectGlyphOf, projectSymbolOf } from "./marks.js";
 export { type CommentMention, mentionsKept, type NameableMember } from "./mentions.js";

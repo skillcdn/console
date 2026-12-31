@@ -40,6 +40,10 @@ export const frontEn = {
       title: "This workspace cannot be reached now",
       body: "It opens here by itself once it can be. If it does not in a few minutes, tell whoever administers the workspace.",
     },
+    closed: {
+      title: "This workspace is closed",
+      body: "Nobody can open it for now. To have it opened again, or to get something out of it, ask whoever runs the console.",
+    },
   },
 
   mine: {
@@ -51,6 +55,7 @@ export const frontEn = {
       body: "One you were added to is listed once you have signed in at its own address.",
     },
     suspended: "Suspended",
+    closed: "Closed",
     another: "Use another account",
   },
 
@@ -133,6 +138,9 @@ export const frontEn = {
     troubles: (n: number) => plural(n, "thing went wrong", "things went wrong"),
     lastActive: "Last used",
     neverActive: "Not used yet",
+    /** Before how long ago a closed one was closed, where the others say when they were last used. */
+    closed: "Closed",
+    deletable: "Can be deleted for good",
   },
 
   one: {
@@ -145,6 +153,7 @@ export const frontEn = {
       made: "Made",
       lastActive: "Last used",
       never: "Not yet",
+      closed: "Closed",
       schema: "Database",
       current: "Up to date",
       behind: (version: string) => `At an older version: ${version}`,
@@ -288,21 +297,36 @@ export const frontEn = {
         ask: (name: string) =>
           `Open ${name} again?\n\nIts people can change things in it again, and its agents go on.`,
       },
+      close: {
+        title: "Close it",
+        body: "Nobody can open it, and its agents stop. Everything in it is kept, and you can open it again as it was.",
+        confirm: (slug: string) => `Type ${slug} to go on`,
+        submit: "Close the workspace",
+      },
+      closed: {
+        title: "It is closed",
+        body: "Nobody can open it, and nothing in it runs. Everything in it is kept.",
+        submit: "Open it again",
+        ask: (name: string) =>
+          `Open ${name} again?\n\nIts people come in as they did before, and its agents go on.`,
+      },
     },
 
-    removal: {
-      title: "Delete it",
-      body: "Everything in it goes for good, its files too. This cannot be undone.",
-      confirm: (slug: string) => `Type ${slug} to go on`,
-      submit: "Delete the workspace",
+    /** Of a workspace that is closed, half made or going: it is done at the server alone, by the command under these. */
+    deletion: {
+      title: "Delete it for good",
+      from: (when: string) =>
+        `From ${when} on it can be deleted at the server, with the command below. Everything in it goes then, its files too, and nothing brings it back. It is never deleted by itself.`,
+      now: "It can be deleted now, at the server, with the command below. Everything in it goes then, its files too, and nothing brings it back. It is never deleted by itself.",
+      unmade: "What was made of it so far can be taken away at the server, with the command below.",
       going: "Being deleted",
       goingBody:
-        "Nobody can open it any more. This goes on by itself, whether or not this page is open.",
+        "Nobody can open it any more. This goes on at the server, whether or not this page is open.",
       stopped: "The deleting stopped here",
-      stoppedBody: "What is left of it goes once you go on. Mend what stopped it first.",
+      stoppedBody:
+        "Mend what stopped it, then run the command below at the server. What is left goes then.",
       /** Said once it is gone, on the list that is gone on to. */
       done: (slug: string) => `${slug} was deleted.`,
-      goOn: "Go on with it",
     },
 
     record: { title: "What was done to it", all: "The whole record" },
@@ -432,6 +456,7 @@ export const frontEn = {
       "workspace name": "Changed the name",
       "workspace host": "Changed the address",
       "workspace suspend": "Suspended it",
+      "workspace close": "Closed it",
       "workspace resume": "Opened it again",
       "workspace delete": "Deleted it",
       "workspace export": "Took a copy out",

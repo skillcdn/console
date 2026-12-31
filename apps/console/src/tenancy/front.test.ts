@@ -141,8 +141,8 @@ const row = (over: Partial<WorkspaceRow>): WorkspaceRow => ({
   secretPreviousSealed: null,
   blobPrefix: "w/1/",
   adoptedFrom: null,
-  closedAt: null,
   state: "active",
+  closedAt: null,
   schemaVersion: null,
   migratedAt: null,
   createdAt: new Date(0),
@@ -331,6 +331,34 @@ describe("routing by host", () => {
     expect(await out.text()).toBe("board of acme");
     // What was refused never reached the unit.
     expect(entered).toHaveLength(2);
+  });
+
+  it("says that a closed workspace is, whatever is asked of it, and asks nothing of it", async () => {
+    const workspacesUrl = "https://console.example.com/workspaces";
+    const { ask, entered } = frontOf([row({ state: "closed", closedAt: new Date(0) })], {
+      workspacesUrl,
+    });
+    for (const [method, path] of [
+      ["GET", "/api/v1/tasks"],
+      ["GET", "/api/v1/agents/me/signals/stream"],
+      ["GET", "/"],
+      ["POST", "/api/v1/tasks"],
+      ["POST", "/auth/logout"],
+      ["GET", "/auth/login/gh"],
+    ] as const) {
+      const refused = await ask("acme.console.example.com", path, { method });
+      expect(refused.status, `${method} ${path}`).toBe(403);
+      expect(refused.headers.get("cache-control")).toBe("no-store");
+      expect(await refused.json()).toEqual({
+        error: {
+          code: "workspace.closed",
+          message:
+            "This workspace is closed: nobody can open it until whoever runs the console opens it again.",
+        },
+        workspacesUrl,
+      });
+    }
+    expect(entered).toEqual([]);
   });
 
   it("says a workspace that cannot be served is unavailable, when to ask again, and nothing of why", async () => {

@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { connect, type Socket } from "node:net";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
+import { WORKSPACE_CLOSED_DAYS } from "@skillcdn/console/api";
 import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -40,11 +41,8 @@ beforeAll(() => ensureBucket(at));
 const say = (...words: string[]) =>
   runWorkspacesRole(deployment.config, logger, "admin", ["workspace", ...words]);
 
-const remove = (
-  slug: string,
-  over: Partial<RemovalOptions> = {},
-  seen?: Parameters<typeof removeWorkspace>[2],
-) =>
+/** A deletion as the words at the server ask for one, of a workspace however it stands. */
+const ask = (slug: string, over: Partial<RemovalOptions> = {}) =>
   removeWorkspace(
     {
       config: deployment.config,
@@ -55,8 +53,24 @@ const remove = (
       ...over,
     },
     slug,
-    seen,
   );
+
+const DAY = 86_400_000;
+const daysAgo = (days: number): Date => new Date(Date.now() - days * DAY);
+
+/** A deletion of one that has been closed for long enough, where it is served. */
+const remove = async (slug: string, over: Partial<RemovalOptions> = {}) => {
+  const row = await findWorkspaceRow(deployment.control, { slug });
+  if (row?.state === "active") {
+    await setWorkspaceState(
+      deployment.control,
+      row.id,
+      "closed",
+      daysAgo(WORKSPACE_CLOSED_DAYS + 1),
+    );
+  }
+  return ask(slug, over);
+};
 
 const rowOf = async (slug: string): Promise<WorkspaceRow> => {
   const row = await findWorkspaceRow(deployment.control, { slug });
@@ -189,7 +203,7 @@ describe("keeping a workspace unchanged", () => {
     });
     expect((await rowOf("paused")).state).toBe("active");
     expect(await say("resume", "paused")).toEqual({
-      said: "paused is not suspended",
+      said: "paused is served already",
       refused: false,
     });
     const acts = (await listOperatorActs(deployment.control))
@@ -225,14 +239,113 @@ describe("keeping a workspace unchanged", () => {
         ],
       ] as const) {
         await session.query("update workspaces set state = $1 where id = $2", [state, id]);
-        expect(await say("suspend", "paused")).toEqual({ said: words, refused: true });
-        expect(await say("resume", "paused")).toEqual({ said: words, refused: true });
+        for (const word of ["suspend", "close", "resume"]) {
+          expect(await say(word, "paused"), word).toEqual({ said: words, refused: true });
+        }
         expect((await rowOf("paused")).state).toBe(state);
       }
     } finally {
       await session.end();
     }
   }, 90_000);
+});
+
+describe("closing a workspace", () => {
+  it("keeps it whole and says since when, and has it opened again from there", async () => {
+    const row = await deployment.make("shut");
+    await furnish(row);
+    const before = beyondTheRecord(await found(row));
+    const said = await say("close", "shut");
+    expect(said).toEqual({
+      said: expect.stringMatching(
+        /^shut is closed: it is opened by nobody, no agent is woken and no job runs but the erasure of a member that was begun, .*\. Everything in it is kept, and its short name and its host stay its own\. admin workspace resume shut serves it again as it was; admin workspace delete takes it away for good, from \S+ on, and nothing does by itself$/,
+      ),
+      refused: false,
+    });
+    const closed = await rowOf("shut");
+    expect(closed.state).toBe("closed");
+    const since = closed.closedAt ?? new Date(0);
+    expect(Math.abs(Date.now() - since.getTime())).toBeLessThan(60_000);
+    const from = new Date(since.getTime() + WORKSPACE_CLOSED_DAYS * DAY).toISOString();
+    expect("said" in said && said.said).toContain(`from ${from} on`);
+    // Said again, it is closed since then and no later.
+    expect(await say("close", "shut")).toEqual({ said: "shut is closed already", refused: false });
+    expect((await rowOf("shut")).closedAt).toEqual(since);
+    // How long, and what may be done with it, wherever the workspaces are looked at.
+    const noted = `: closed since ${since.toISOString()}, and admin workspace delete shut --confirm shut deletes it for good from ${from} on`;
+    expect(await say("list")).toMatchObject({ said: expect.stringContaining(noted) });
+    expect(await say("check")).toMatchObject({
+      said: expect.stringContaining(`shut${noted}`),
+      refused: false,
+    });
+    await setWorkspaceState(
+      deployment.control,
+      row.id,
+      "closed",
+      daysAgo(WORKSPACE_CLOSED_DAYS + 1),
+    );
+    expect(await say("list")).toMatchObject({
+      said: expect.stringContaining(
+        "admin workspace delete shut --confirm shut deletes it for good now",
+      ),
+    });
+    // Neither its short name nor its host is anybody else's meanwhile.
+    expect(await say("new", "shut", "alice", "--host", "elsewhere.example.org")).toEqual({
+      said: "a workspace is called shut already, and it is closed",
+      refused: true,
+    });
+    expect(await say("new", "other", "alice", "--host", row.host)).toMatchObject({ refused: true });
+    // Its people may be let read it again, and it is served again, from either.
+    expect(await say("suspend", "shut")).toMatchObject({ refused: false });
+    expect(await rowOf("shut")).toMatchObject({ state: "suspended", closedAt: null });
+    expect(await say("close", "shut")).toMatchObject({ refused: false });
+    expect(await say("resume", "shut")).toMatchObject({ refused: false });
+    const again = await rowOf("shut");
+    expect(again).toEqual({ ...row, state: "active", closedAt: null });
+    expect(beyondTheRecord(await found(again))).toEqual(before);
+  }, 90_000);
+
+  it("is what comes before a deletion, thirty days before, unless the words say at once", async () => {
+    const row = await deployment.make("waits");
+    const { control } = deployment;
+    const first = (state: string) => ({
+      said: `waits is ${state}, and only a closed workspace is deleted: close it with admin workspace close waits, which keeps everything in it, and delete it once nobody misses it`,
+      refused: true,
+    });
+    // However it is said: a workspace people are in is deleted by no one word.
+    for (const atOnce of [false, true]) {
+      expect(await ask("waits", { atOnce })).toEqual(first("served"));
+      await setWorkspaceState(control, row.id, "suspended");
+      expect(await ask("waits", { atOnce })).toEqual(first("suspended"));
+      await setWorkspaceState(control, row.id, "active");
+    }
+    const since = daysAgo(WORKSPACE_CLOSED_DAYS - 1);
+    await setWorkspaceState(control, row.id, "closed", since);
+    expect(await ask("waits")).toEqual({
+      said: `waits is closed since ${since.toISOString()}, and may be deleted from ${new Date(since.getTime() + WORKSPACE_CLOSED_DAYS * DAY).toISOString()} on, ${WORKSPACE_CLOSED_DAYS} days after: run the same words again then, or with --now to delete it at once`,
+      refused: true,
+    });
+    expect(await rowOf("waits")).toMatchObject({ state: "closed", closedAt: since });
+    expect((await listOperatorActs(control, 1))[0]).toMatchObject({
+      act: "workspace delete",
+      outcome: "refused",
+      detail: { slug: "waits" },
+    });
+    // The moment it has been closed for as long, and not before.
+    const now = new Date();
+    const due = new Date(now.getTime() - WORKSPACE_CLOSED_DAYS * DAY);
+    await setWorkspaceState(control, row.id, "closed", new Date(due.getTime() + 1));
+    expect(await ask("waits", { now })).toMatchObject({ refused: true });
+    await setWorkspaceState(control, row.id, "closed", due);
+    expect(await ask("waits", { now })).toMatchObject({ refused: false });
+    expect(beyondTheRecord(await found(row))).toEqual([]);
+
+    const soon = await deployment.make("soon");
+    await say("close", "soon");
+    expect(await say("delete", "soon", "--confirm", "soon")).toMatchObject({ refused: true });
+    expect(await ask("soon", { atOnce: true })).toMatchObject({ refused: false });
+    expect(beyondTheRecord(await found(soon))).toEqual([]);
+  }, 180_000);
 });
 
 describe("taking a workspace away", () => {
@@ -691,7 +804,7 @@ describe("taking a workspace away", () => {
         said: "away keeps its database at another server, which this deployment's role may not take away",
         refused: true,
       });
-      expect((await rowOf("away")).state).toBe("active");
+      expect((await rowOf("away")).state).toBe("closed");
     } finally {
       await session.end();
     }
@@ -709,7 +822,6 @@ describe("taking a workspace away", () => {
           /^another workspace is being made or taken away at this deployment, and was for longer than 0\.3 s: .*process \d+ at the database.*; run the same words again once it has ended$/,
         ),
         refused: true,
-        why: "busy",
       });
       expect(await lastLine()).toBe(written);
     } finally {
@@ -913,11 +1025,23 @@ describe("taking a workspace away", () => {
         () => remove("plum"),
         () => registry.query("update workspaces set id = uuidv7() where id = $1", [plum.id]),
       );
-      expect(another).toMatchObject({ refused: true, why: "changed" });
+      expect(another.refused).toBe(true);
       expect(another.said).toMatch(/^plum is another workspace than when this was asked/);
-      const seen = await remove("plum", {}, { id: plum.id, state: "active" });
-      expect(seen).toMatchObject({ refused: true, why: "changed" });
       const { id } = await rowOf("plum");
+
+      // One that is opened again as it waits stays, and so does one opened and closed anew.
+      const opened = await whileItWaits(
+        () => remove("plum"),
+        () => setWorkspaceState(deployment.control, id, "active"),
+      );
+      expect(opened.refused).toBe(true);
+      expect(opened.said).toMatch(/^plum was closed when this was asked and is active now/);
+      const anew = await whileItWaits(
+        () => remove("plum"),
+        () => setWorkspaceState(deployment.control, id, "closed"),
+      );
+      expect(anew.refused).toBe(true);
+      expect(anew.said).toMatch(/^plum is closed since .* and may be deleted from /);
 
       // One that was half made is finished, and people come into it.
       await setWorkspaceState(deployment.control, id, "making");
@@ -925,7 +1049,7 @@ describe("taking a workspace away", () => {
         () => remove("plum"),
         () => setWorkspaceState(deployment.control, id, "active"),
       );
-      expect(finished).toMatchObject({ refused: true, why: "changed" });
+      expect(finished.refused).toBe(true);
       expect(finished.said).toMatch(/^plum was making when this was asked and is active now/);
       expect((await rowOf("plum")).state).toBe("active");
       expect(await found(plum)).toContain(`database ${plum.databaseName}`);
@@ -933,7 +1057,7 @@ describe("taking a workspace away", () => {
       // And where another run took it away meanwhile, what was asked for is so.
       expect(
         await whileItWaits(
-          () => remove("plum", {}, { id, state: "active" }),
+          () => remove("plum"),
           () => registry.query("delete from workspaces where id = $1", [id]),
         ),
       ).toEqual({ said: "plum is gone already: another run took it away", refused: false });

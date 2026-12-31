@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, type Ref, useState } from "react";
 import { WORKSPACE_BOUNDS, type WorkspaceBound } from "../api.js";
 import {
+  deletionWords,
   MAKING_STEPS,
   type OperatorAct,
   type OperatorFigures,
@@ -14,7 +15,17 @@ import { useLanguage, useWords } from "../i18n/index.js";
 import { MAX_LOGIN_LENGTH } from "../limits.js";
 import { FigureTable } from "./charts.js";
 import { Field } from "./field.js";
-import { Badge, Button, Callout, cx, EmptyState, formatBytes, formatInstant, Time } from "./ui.js";
+import {
+  Badge,
+  Button,
+  Callout,
+  CopyButton,
+  cx,
+  EmptyState,
+  formatBytes,
+  formatInstant,
+  Time,
+} from "./ui.js";
 import { WorkspaceUsageView } from "./workspace.js";
 
 // What an operator of a deployment sees of its workspaces (ADR-0367): what each is, how it
@@ -58,7 +69,10 @@ export function StandingBadge(props: { readonly workspace: OperatorWorkspace }) 
   return making?.stopped === true || removing?.stopped === true ? (
     <Badge tone="danger">{words.list.stopped}</Badge>
   ) : (
-    <Badge tone={state === "suspended" ? "warning" : "accent"} live={state !== "suspended"}>
+    <Badge
+      tone={state === "suspended" ? "warning" : state === "closed" ? "neutral" : "accent"}
+      live={state !== "suspended" && state !== "closed"}
+    >
       {takingIn === null ? words.state[state] : words.one.takingIn.title}
     </Badge>
   );
@@ -71,6 +85,10 @@ function Wanting(props: {
 }) {
   const words = useFrontWords().list;
   const { workspace, figures } = props;
+  if (workspace.closed !== null) {
+    // Nothing goes on in it, and nothing of it is asked: only how long it is kept is the operator's to see to.
+    return workspace.closed.deletable ? <Badge tone="warning">{words.deletable}</Badge> : null;
+  }
   const held = figures?.held ?? null;
   const usage = held === null ? [] : usageOf(workspace, held).items;
   const full = usage.some((item) => item.limit !== null && item.used >= item.limit);
@@ -113,7 +131,11 @@ export function OperatorWorkspaceRows(props: {
           <span className="sc-task-row-project">
             {workspace.host}
             {" · "}
-            {workspace.lastActiveAt === null ? (
+            {workspace.closed !== null ? (
+              <>
+                {words.closed} <Time iso={workspace.closed.since} precision="day" />
+              </>
+            ) : workspace.lastActiveAt === null ? (
               words.neverActive
             ) : (
               <>
@@ -184,6 +206,9 @@ export function OperatorFacts(props: { readonly workspace: OperatorWorkspace }) 
         <Time key="active" iso={workspace.lastActiveAt} />
       ),
     ],
+    ...(workspace.closed === null
+      ? []
+      : [[words.closed, <Time key="closed" iso={workspace.closed.since} />] as const]),
   ];
   return (
     <Pane title={words.title}>
@@ -349,7 +374,7 @@ export function FormEnd(props: {
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly submit: string;
-  /** Whether what it does cannot be undone. */
+  /** Whether what it does takes something from people who use it now. */
   readonly danger?: boolean | undefined;
   readonly children?: ReactNode;
 }) {
@@ -424,21 +449,21 @@ export function OneWordForm(props: {
 }
 
 /**
- * Whether a workspace is served, and the button that suspends it or opens it again. Each asks
- * once more, by the workspace's name: the one comes up in the other's place, where a press that
- * comes twice would undo what the first did.
+ * Whether a workspace is served, and the button that suspends it or opens it again, one that is
+ * suspended and one that is closed alike. Each asks once more, by the workspace's name: the one
+ * comes up in the other's place, where a press that comes twice would undo what the first did.
  */
 export function StandingPane(props: {
   readonly name: string;
-  readonly suspended: boolean;
+  readonly state: OperatorStanding["state"];
   /** Its heading, for the focus to go to where it takes the place of what was pressed. */
   readonly heading?: Ref<HTMLHeadingElement> | undefined;
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly onSubmit: (state: OperatorStanding["state"]) => void;
 }) {
-  const { suspend, resume } = useFrontWords().one.standing;
-  const words = props.suspended ? resume : suspend;
+  const { suspend, resume, closed } = useFrontWords().one.standing;
+  const words = { active: suspend, suspended: resume, closed }[props.state];
   return (
     <Pane title={words.title} lead={words.body} heading={props.heading}>
       <form
@@ -447,7 +472,7 @@ export function StandingPane(props: {
         onSubmit={(event) => {
           event.preventDefault();
           if (window.confirm(words.ask(props.name))) {
-            props.onSubmit(props.suspended ? "active" : "suspended");
+            props.onSubmit(props.state === "active" ? "suspended" : "active");
           }
         }}
       >
@@ -457,14 +482,15 @@ export function StandingPane(props: {
   );
 }
 
-/** The taking away of a workspace for good, asked for with its short name typed again. */
-export function RemovalForm(props: {
+/** The closing of a workspace, which takes it from everybody in it at once: asked for with its short name typed again. */
+export function ClosingForm(props: {
   readonly slug: string;
   readonly busy: boolean;
   readonly error?: string | undefined;
-  readonly onSubmit: (confirm: string) => void;
+  readonly onSubmit: () => void;
 }) {
-  const { removal: words, facts } = useFrontWords().one;
+  const { standing, facts } = useFrontWords().one;
+  const words = standing.close;
   const [typed, setTyped] = useState("");
   const same = typed.trim() === props.slug;
   return (
@@ -475,7 +501,7 @@ export function RemovalForm(props: {
         onSubmit={(event) => {
           event.preventDefault();
           if (same) {
-            props.onSubmit(typed.trim());
+            props.onSubmit();
           }
         }}
       >
@@ -501,34 +527,63 @@ export function RemovalForm(props: {
   );
 }
 
-/** A workspace that is being taken away: that it goes on by itself, or what stopped it and the button that goes on. */
-export function RemovalUnderWay(props: {
+/** The command that deletes one, to be taken to the server. */
+function DeletionCommand(props: { readonly slug: string }) {
+  const text = deletionWords(props.slug);
+  return (
+    <div className="sc-copyable">
+      <pre className="sc-code">{text}</pre>
+      <CopyButton size="sm" text={text} />
+    </div>
+  );
+}
+
+/**
+ * How a workspace is deleted for good, which no page does (ADR-0370): from when one that is closed
+ * may be, or that what was made of one that stopped may be, with the command that does it.
+ */
+export function DeletionPane(props: {
+  readonly workspace: Pick<OperatorWorkspace, "slug" | "closed">;
+}) {
+  const words = useFrontWords().one.deletion;
+  const { tag } = useLanguage();
+  const { slug, closed } = props.workspace;
+  return (
+    <Pane
+      title={words.title}
+      lead={
+        closed === null
+          ? words.unmade
+          : closed.deletable
+            ? words.now
+            : words.from(formatInstant(closed.deletableAt, tag))
+      }
+    >
+      <DeletionCommand slug={slug} />
+    </Pane>
+  );
+}
+
+/** A workspace that is being deleted at the server: that it goes on there, or what stopped it and the command that goes on. */
+export function DeletionUnderWay(props: {
+  readonly slug: string;
   readonly removing: NonNullable<OperatorWorkspace["removing"]>;
-  readonly busy: boolean;
-  readonly error?: string | undefined;
-  readonly onGoOn: () => void;
-  /** Its heading, for the focus to go to where it takes the place of what was pressed. */
+  /** Its heading, for the focus to go to where the page comes to say so. */
   readonly heading?: Ref<HTMLHeadingElement> | undefined;
 }) {
-  const words = useFrontWords().one.removal;
+  const words = useFrontWords().one.deletion;
   const { stopped, why } = props.removing;
   return (
     <Pane title={words.going} lead={stopped ? undefined : words.goingBody} heading={props.heading}>
       {stopped && (
-        <Callout
-          tone="danger"
-          title={words.stopped}
-          action={
-            <Button variant="danger" disabled={props.busy} onClick={props.onGoOn}>
-              {words.goOn}
-            </Button>
-          }
-        >
-          {why !== null && <p>{why}</p>}
-          <p>{words.stoppedBody}</p>
-        </Callout>
+        <>
+          <Callout tone="danger" title={words.stopped}>
+            {why !== null && <p>{why}</p>}
+            <p>{words.stoppedBody}</p>
+          </Callout>
+          <DeletionCommand slug={props.slug} />
+        </>
       )}
-      {props.error !== undefined && <Callout tone="danger">{props.error}</Callout>}
     </Pane>
   );
 }

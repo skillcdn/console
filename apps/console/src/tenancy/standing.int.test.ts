@@ -81,6 +81,30 @@ describe("a workspace that is served while the operator's words change it", () =
     expect(me.person).toMatchObject({ login: "ada", role: "admin" });
   }, 120_000);
 
+  it("is opened by nobody once it is closed, and is as it was once it is opened again", async () => {
+    const token = await tokenIn(deployment, await deployment.make("shut"));
+    expect((await project("shut", token, "ops")).status).toBe(201);
+    const of = (path: string) => serving.ask(hostOf("shut"), path, { headers: bearer(token) });
+    const before = (await of(REST_ROUTES.me)).json();
+
+    expect(await say("close", "shut")).toMatchObject({ refused: false });
+    await vi.waitFor(async () => {
+      const read = await of(REST_ROUTES.projects);
+      expect([read.status, read.json()]).toEqual([
+        403,
+        { error: expect.objectContaining({ code: "workspace.closed" }) },
+      ]);
+    }, WAIT);
+    expect((await project("shut", token, "no")).status).toBe(403);
+
+    expect(await say("resume", "shut")).toMatchObject({ refused: false });
+    await vi.waitFor(async () => expect((await of(REST_ROUTES.me)).status).toBe(200), WAIT);
+    // The token made before is good, and what was there is there: nothing was asked to be made again.
+    expect((await of(REST_ROUTES.me)).json()).toEqual(before);
+    expect((await of(REST_ROUTES.projects)).text).toContain("ops");
+    expect((await project("shut", token, "lab")).status).toBe(201);
+  }, 120_000);
+
   it("is nobody's name once it is deleted, and keeps nothing of a file that was still coming in", async () => {
     const row = await deployment.make("gone");
     const token = await tokenIn(deployment, row);
@@ -103,8 +127,11 @@ describe("a workspace that is served while the operator's words change it", () =
     const early = upload("gone", token, comments, "early");
     await sleep(1_500);
     let answered: number | undefined;
+    // Closed and deleted by words that follow one another: the process may have heard of neither.
+    expect(await say("close", "gone")).toMatchObject({ refused: false });
     const gone = await removeWorkspace(
       {
+        atOnce: true,
         config: deployment.config,
         control: deployment.control,
         logger,

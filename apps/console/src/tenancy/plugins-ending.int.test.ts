@@ -60,6 +60,7 @@ describe("a workspace that is deleted", () => {
         north.row.databaseName,
         `${north.row.databaseName}_p_kiosk`,
       ]);
+      await setWorkspaceState(kiosks.deployment.control, north.row.id, "closed");
       const removed = await removeWorkspace(
         {
           config: kiosks.deployment.config,
@@ -67,6 +68,7 @@ describe("a workspace that is deleted", () => {
           logger: pino({ level: "silent" }),
           now: new Date(),
           settle: async () => {},
+          atOnce: true,
         },
         north.row.slug,
       );

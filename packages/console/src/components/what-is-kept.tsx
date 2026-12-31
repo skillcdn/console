@@ -7,6 +7,7 @@ import {
   REMOVED_WRITER_DAYS,
   TRANSCRIPT_CONSOLE_DAYS,
   TRANSCRIPT_READ_DAYS,
+  WORKSPACE_CLOSED_DAYS,
 } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
 import { LINK_FAILED_HOURS, LINK_KEPT_MINUTES } from "../product-sign-in.js";
@@ -121,6 +122,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
           title={operated.title}
           rows={[
             ...operated.rows,
+            { name: operated.closed.name, says: operated.closed.says(WORKSPACE_CLOSED_DAYS) },
             { name: operated.invited.name, says: operated.invited.says(INVITATION_KEPT_DAYS) },
           ]}
         />

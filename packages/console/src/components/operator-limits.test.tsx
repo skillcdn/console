@@ -37,6 +37,7 @@ const form = (limits: Limits): string =>
         state: "active",
         making: null,
         takingIn: null,
+        closed: null,
         removing: null,
         limits,
         schema: { version: "0001", current: true },

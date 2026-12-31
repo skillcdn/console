@@ -20,6 +20,9 @@ import {
   WorkspaceLinks,
 } from "./components/front.js";
 import {
+  ClosingForm,
+  DeletionPane,
+  DeletionUnderWay,
   MakingSteps,
   NewWorkspaceForm,
   OneWordForm,
@@ -30,8 +33,6 @@ import {
   OperatorUsage,
   OperatorWorkspaceRows,
   Pane,
-  RemovalForm,
-  RemovalUnderWay,
   StandingBadge,
   StandingPane,
   TakingIn,
@@ -60,6 +61,7 @@ import {
   type OperatorMadeInvitation,
   type OperatorNewWorkspace,
   type OperatorRecord,
+  type OperatorStanding,
   type OperatorWorkspace,
 } from "./front-door.js";
 import { useFrontWords } from "./i18n/front.js";
@@ -422,7 +424,7 @@ function stepSaid(
   return `${title}: ${Object.hasOwn(steps, at) ? steps[at] : at}`;
 }
 
-/** The numbers of one workspace: what it holds, its runners, and what goes wrong in it. */
+/** The numbers of one workspace: what it holds, its runners, and what goes wrong in it; of one that is closed, what it holds alone, since nothing goes on there. */
 function Figures(props: OperatorPageProps & { readonly workspace: OperatorWorkspace }) {
   const { client, keeper, workspace } = props;
   const { slug } = workspace;
@@ -433,8 +435,12 @@ function Figures(props: OperatorPageProps & { readonly workspace: OperatorWorksp
       {(value) => (
         <>
           <OperatorUsage workspace={workspace} figures={value} />
-          <OperatorTroubles figures={value} />
-          <OperatorRunners figures={value} />
+          {workspace.closed === null && (
+            <>
+              <OperatorTroubles figures={value} />
+              <OperatorRunners figures={value} />
+            </>
+          )}
         </>
       )}
     </Answered>
@@ -465,7 +471,7 @@ function WorkspacePage(
   const host = useAction();
   const administrator = useAction();
   const standing = useAction();
-  const removal = useAction();
+  const closing = useAction();
   const [done, setDone] = useState<{ readonly of: string; readonly said: string }>();
   /** What the last change said once it was done, for as long as none after it in its form failed. */
   const saidOf = (form: string, error: string | undefined): string | undefined =>
@@ -473,7 +479,8 @@ function WorkspacePage(
   const { again } = one;
   const making = one.value?.workspace.making ?? null;
   const removing = one.value?.workspace.removing ?? null;
-  const goesOn = (making !== null && !making.stopped) || (removing !== null && !removing.stopped);
+  // A deletion that stopped is gone on with at the server, where this page hears nothing of it.
+  const goesOn = (making !== null && !making.stopped) || removing !== null;
   useEffect(() => {
     if (!goesOn) {
       return;
@@ -496,13 +503,15 @@ function WorkspacePage(
         again();
       }
     });
-  const remove = (workspace: OperatorWorkspace, confirm: string): void =>
+  const stand = (
+    form: ReturnType<typeof useAction>,
+    workspace: OperatorWorkspace,
+    asked: OperatorStanding["state"],
+  ): void =>
     change(
-      removal,
-      () => client.remove(workspace, confirm),
-      () => {
-        wasGoing.current = true;
-      },
+      form,
+      () => client.setStanding(workspace, asked),
+      () => setDone({ of: "standing", said: front.state[asked] }),
     );
   useEffect(() => {
     if (removing !== null) {
@@ -527,7 +536,7 @@ function WorkspacePage(
       return making.stopped ? "" : stepSaid(title, steps, making.step);
     }
     if (removing !== null) {
-      return removing.stopped ? "" : words.removal.going;
+      return removing.stopped ? "" : words.deletion.going;
     }
     return watched && state === "active"
       ? front.invited.ready.title(one.value?.workspace.name ?? slug)
@@ -539,7 +548,9 @@ function WorkspacePage(
   return (
     <Answered read={one} said={now()}>
       {({ workspace, sets }) => {
-        const served = workspace.state === "active" || workspace.state === "suspended";
+        const { state } = workspace;
+        const served = state === "active" || state === "suspended";
+        const kept = served || state === "closed";
         // Beside the button that changed it, where one did; else at the head of the page.
         const byStanding = done?.of === "standing";
         return (
@@ -588,16 +599,10 @@ function WorkspacePage(
               )}
               {workspace.takingIn !== null && <TakingIn words={workspace.takingIn} />}
               {workspace.removing !== null && (
-                <RemovalUnderWay
-                  heading={heading}
-                  removing={workspace.removing}
-                  busy={removal.busy}
-                  error={removal.error}
-                  onGoOn={() => remove(workspace, slug)}
-                />
+                <DeletionUnderWay heading={heading} slug={slug} removing={workspace.removing} />
               )}
               <OperatorFacts workspace={workspace} />
-              {served && <Figures {...props} workspace={workspace} />}
+              {kept && <Figures {...props} workspace={workspace} />}
               {served && (
                 <LimitsForm
                   workspace={workspace}
@@ -676,31 +681,26 @@ function WorkspacePage(
                   }
                 />
               )}
-              {served && (
+              {(state === "active" || state === "suspended" || state === "closed") && (
                 <StandingPane
                   name={workspace.name}
-                  heading={byStanding ? heading : undefined}
-                  suspended={workspace.state === "suspended"}
+                  heading={byStanding || state === "closed" ? heading : undefined}
+                  state={state}
                   busy={standing.busy}
                   error={standing.error}
-                  onSubmit={(asked) =>
-                    change(
-                      standing,
-                      () => client.setStanding(workspace, asked),
-                      () => setDone({ of: "standing", said: front.state[asked] }),
-                    )
-                  }
+                  onSubmit={(asked) => stand(standing, workspace, asked)}
                 />
               )}
-              {(served || workspace.making?.stopped === true) && (
-                <RemovalForm
-                  // Nor is what was typed for one half made left standing once people are in it.
-                  key={workspace.state}
+              {served && (
+                <ClosingForm
                   slug={slug}
-                  busy={removal.busy}
-                  error={removal.error}
-                  onSubmit={(typed) => remove(workspace, typed)}
+                  busy={closing.busy}
+                  error={closing.error}
+                  onSubmit={() => stand(closing, workspace, "closed")}
                 />
+              )}
+              {(workspace.closed !== null || workspace.making?.stopped === true) && (
+                <DeletionPane workspace={workspace} />
               )}
               <Pane
                 title={words.record.title}
@@ -1039,9 +1039,12 @@ function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
  * there in place of its refusal, which the first read of the page then says. Nothing at the
  * front door's own address, where that read is answered.
  */
-function awayOf(failed: unknown): "nowhere" | "shortly" | undefined {
+function awayOf(failed: unknown): "nowhere" | "shortly" | "closed" | undefined {
   if (!(failed instanceof ApiError)) {
     return undefined;
+  }
+  if (failed.code === "workspace.closed") {
+    return "closed";
   }
   return failed.status === 404 ? "nowhere" : failed.status === 503 ? "shortly" : undefined;
 }
@@ -1130,7 +1133,7 @@ function Pages(props: Drawn) {
   /** The workspace the form of a new one began, and what became of one that was taken away. */
   const [begun, setBegun] = useState<string>();
   const [ended, setEnded] = useState<string>();
-  const onGone = useCallback((slug: string) => setEnded(words.one.removal.done(slug)), [words]);
+  const onGone = useCallback((slug: string) => setEnded(words.one.deletion.done(slug)), [words]);
   const nav: readonly NavItem[] = [
     {
       href: FRONT_PAGES.operator,

@@ -107,11 +107,13 @@ describe("which accounts sign in to which workspace", () => {
       [],
     );
     await setWorkspaceState(control(), gone, "deleting");
-    await setWorkspaceState(control(), zeta, "suspended");
-    expect(await listWorkspacesOf(control(), bob)).toEqual([
-      { name: "beta", host: "beta.console.example.com", state: "active" },
-      { name: "zeta", host: "zeta.console.example.com", state: "suspended" },
-    ]);
+    for (const state of ["suspended", "closed"] as const) {
+      await setWorkspaceState(control(), zeta, state);
+      expect(await listWorkspacesOf(control(), bob)).toEqual([
+        { name: "beta", host: "beta.console.example.com", state: "active" },
+        { name: "zeta", host: "zeta.console.example.com", state },
+      ]);
+    }
   });
 
   it("is brought to what the workspace says of itself, whole, and no other workspace's rows with it", async () => {

@@ -110,6 +110,7 @@ describe("an operator's word", () => {
         [["operator", "revoke", "bob"]],
       ],
       suspend: [[["workspace", "suspend", "acme"]]],
+      close: [[["workspace", "close", "acme"]]],
       resume: [[["workspace", "resume", "acme"]]],
       members: [
         [["list", "--workspace", "acme"]],
@@ -119,7 +120,10 @@ describe("an operator's word", () => {
       rotate: [[["workspace", "rotate", "globex"]]],
       export: [[["workspace", "export", "acme", "--to", join(folder, "acme.txt")]]],
       new: [[["workspace", "new", "hooli", "ada", "--host", "hooli.console.example.com"]]],
-      delete: [[["workspace", "delete", "hooli", "--confirm", "hooli"]]],
+      delete: [
+        [["workspace", "close", "hooli"]],
+        [["workspace", "delete", "hooli", "--confirm", "hooli", "--now"]],
+      ],
       adopt: [
         [["workspace", "adopt", "umbrella", "--host", "umbrella.console.example.com"], adopting],
       ],

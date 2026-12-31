@@ -115,8 +115,8 @@ export interface WorkspaceRefusal {
 /**
  * The workspace a word names by its short name, or why the word is refused: the control database
  * is not at this build's schema, nobody is called so, it is half made or being taken away, or
- * what its row keeps sealed does not open. A suspended one is found: what an operator does to
- * one is not serving it. Rejects where the control database does not answer: that refuses no
+ * what its row keeps sealed does not open. One that is suspended or closed is found: what an
+ * operator does to one is not serving it. Rejects where the control database does not answer: that refuses no
  * word, and a role ends there as it does where a console's one database is away.
  */
 export async function workspaceNamed(

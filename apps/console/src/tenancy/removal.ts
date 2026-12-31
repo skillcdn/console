@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { WORKSPACE_CLOSED_DAYS } from "@skillcdn/console/api";
 import { createBucketStore } from "../adapters/bucket.js";
 import { BUCKET_TIMEOUT_MS } from "../adapters/s3-blob-store.js";
 import type { WorkspacesConfig } from "../config/config.js";
@@ -23,6 +24,7 @@ import {
   type TakeMakingLock,
 } from "../db/control/making.js";
 import {
+  closedOf,
   findWorkspaceRow,
   giveUpAdoptionRow,
   listWorkspaceRows,
@@ -31,14 +33,14 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
-import type { NotRemoved, WorkspaceSeen } from "../operator/ports.js";
 import type { Stop } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands, shown } from "./adopt.js";
 import { halfMade } from "./half-made.js";
 import { quoted, wordsAtTheDoor } from "./provision.js";
 
-// The taking away of a workspace (ADR-0370): served to nobody first, then its database, its
+// The taking away of a workspace for good (ADR-0370), which only the words at the server do and
+// only of one that is closed: nobody's name first, then its database, its
 // roles, its files and its row, in that order, so that the registry names it for as long as
 // anything of it is left. Every step finds what is still there and goes on from it, so that a
 // run that stopped anywhere is finished by running it again, and a workspace is said deleted
@@ -97,6 +99,8 @@ export interface RemovalOptions {
    * told: every session of it ends then, at the server too, and the same words go on with it.
    */
   readonly over?: Stop["over"] | undefined;
+  /** Whether one that is closed goes at once, however short a while it has been. */
+  readonly atOnce?: boolean | undefined;
   /** Awaited after each step has ended, where a test stops it. */
   readonly afterStep?: ((step: RemovalStep) => Promise<void>) | undefined;
 }
@@ -179,30 +183,41 @@ async function sweep(
   }
 }
 
-/** What came of a taking away, and why nothing was touched where that is no refusal of the server's. */
+/** What came of a taking away. */
 export interface Removed {
   readonly said: string;
   readonly refused: boolean;
-  readonly why?: NotRemoved | undefined;
 }
 
 /**
- * `admin workspace delete <slug> --confirm <slug>`. A workspace whose database is kept at
- * another server is not this one's to take away, and is refused before anything is changed.
- *
- * What is taken away is the workspace that was meant, `seen` on a page or, of the words at the
- * server, the one that is called so as they are run, and as it stood then: a short name is free
- * the moment its workspace is gone, and while this waits for the lock another may be made under
- * it, or people come into one that was half made.
+ * Why a workspace is not taken away as it stands (ADR-0370), or nothing where it may be: one that
+ * is served, or suspended, is closed first, and one that is closed has been for thirty days, or
+ * goes `atOnce` by a word that says so. One that was never made whole held nobody's work.
  */
-export async function removeWorkspace(
-  options: RemovalOptions,
-  slug: string,
-  seen?: WorkspaceSeen,
-): Promise<Removed> {
+function keptAs(row: WorkspaceRow, { atOnce = false, now }: RemovalOptions): string | undefined {
+  const { slug, state } = row;
+  if (state === "active" || state === "suspended") {
+    return `${slug} is ${state === "active" ? "served" : "suspended"}, and only a closed workspace is deleted: close it with admin workspace close ${slug}, which keeps everything in it, and delete it once nobody misses it`;
+  }
+  const closed = closedOf(row, now);
+  return closed === undefined || closed.deletable || atOnce
+    ? undefined
+    : `${slug} is closed since ${closed.since.toISOString()}, and may be deleted from ${closed.deletableAt.toISOString()} on, ${WORKSPACE_CLOSED_DAYS} days after: run the same words again then, or with --now to delete it at once`;
+}
+
+/**
+ * `admin workspace delete <slug> --confirm <slug> [--now]`. A workspace whose database is kept
+ * at another server is not this one's to take away, and is refused before anything is changed;
+ * so is one that is not closed, or not for long enough (`keptAs`).
+ *
+ * What is taken away is the workspace that is called so as the words are run, and as it stood
+ * then: a short name is free the moment its workspace is gone, and while this waits for the lock
+ * another may be made under it, or people come into one that was half made.
+ */
+export async function removeWorkspace(options: RemovalOptions, slug: string): Promise<Removed> {
   const { config, control, now } = options;
   const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
-  const meant = seen ?? (await findWorkspaceRow(control, { slug }));
+  const meant = await findWorkspaceRow(control, { slug });
   const refused = async (
     said: string,
     workspaceId?: string,
@@ -222,7 +237,7 @@ export async function removeWorkspace(
     ((ms) => holdMakingLock(config.control.url, { ca, waitMs: ms, over: options.over }));
   const lock = await take(waitMs);
   if ("holder" in lock) {
-    return { said: lockedOut(lock, waitMs), refused: true, why: "busy" };
+    return { said: lockedOut(lock, waitMs), refused: true };
   }
   // Statements that end sessions and drop a database, on a connection that waits for them.
   const server = createControlDatabase({
@@ -243,13 +258,12 @@ export async function removeWorkspace(
       row !== undefined &&
       !(row.id === meant?.id && (row.state === meant.state || row.state === "deleting"))
     ) {
-      const { said } = await refused(
+      return await refused(
         row.id === meant?.id
           ? `${slug} was ${meant.state} when this was asked and is ${row.state} now: look at it, and run the same words again if it is still to go`
           : `${slug} is another workspace than when this was asked: look at it, and run the same words again if it is to go`,
         row.id,
       );
-      return { said, refused: true, why: "changed" };
     }
     if (row === undefined) {
       const { dropped = 0, held = [], rows = [] } = (await sweep(options, server)) ?? {};
@@ -271,6 +285,10 @@ export async function removeWorkspace(
         `${slug} keeps its database at another server, which this deployment's role may not take away`,
         row.id,
       );
+    }
+    const kept = keptAs(row, options);
+    if (kept !== undefined) {
+      return await refused(kept, row.id);
     }
     if (row.state === "making" && row.adoptedFrom !== null) {
       const stands = await adoptionStands(server, row);
@@ -370,13 +388,21 @@ async function takeAway(
   let roles: RolesDropped = { dropped: 0, held: [] };
   let files = 0;
   try {
-    // Served to nobody from here on: every process is told, and answers for its host as for one
-    // it never heard of. A run that goes on finds it so.
-    if (row.state !== "deleting") {
-      await moveWorkspaceState(control, row.id, {
-        from: ["making", "active", "suspended"],
-        to: "deleting",
+    // Nobody's name from here on: every process is told, and answers for its host as for one it
+    // never heard of. A run that goes on finds it so. One that was opened since it was read, or
+    // made whole, is touched no further.
+    if (row.state !== "deleting" && !(await moveWorkspaceState(control, row, "deleting", now))) {
+      await recordOperatorAct(control, {
+        act: "workspace delete",
+        workspaceId: row.id,
+        outcome: "refused",
+        detail: { slug },
+        now,
       });
+      return {
+        said: `${slug} was changed meanwhile: look at it, and run the same words again if it is still to go`,
+        refused: true,
+      };
     }
     await after("state");
     step = "sessions";

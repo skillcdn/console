@@ -95,10 +95,8 @@ export interface FrontClient {
   setLimits(of: Shown, limits: Omit<OperatorLimits, "workspace">): Promise<OperatorOneWorkspace>;
   setHost(of: Shown<"host">, host: string): Promise<OperatorOneWorkspace>;
   setName(of: Shown<"name">, name: string): Promise<OperatorOneWorkspace>;
-  /** Suspends a workspace, or serves it again. */
-  setStanding(of: Shown, state: OperatorStanding["state"]): Promise<OperatorOneWorkspace>;
-  /** Begins to take a workspace away for good, or goes on with it. */
-  remove(of: Shown<"state">, confirm: string): Promise<void>;
+  /** Suspends a workspace, closes it, or serves it again. */
+  setStanding(of: Shown<"state">, state: OperatorStanding["state"]): Promise<OperatorOneWorkspace>;
   nameAdministrator(of: Shown, login: string): Promise<void>;
   record(
     asked: { readonly workspace?: string | undefined; readonly before?: string | undefined },
@@ -249,13 +247,8 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
       change("PUT", slug, "host", { workspace: id, from, host }),
     setName: ({ id, slug, name: from }, name) =>
       change("PUT", slug, "name", { workspace: id, from, name }),
-    setStanding: ({ id, slug }, state) => change("PUT", slug, "standing", { workspace: id, state }),
-    remove: ({ id, slug, state: from }, confirm) =>
-      request("POST", operatorWorkspacePath(slug, "removal"), undefined, {
-        workspace: id,
-        from,
-        confirm,
-      }),
+    setStanding: ({ id, slug, state: from }, state) =>
+      change("PUT", slug, "standing", { workspace: id, from, state }),
     nameAdministrator: ({ id, slug }, login) =>
       request("POST", operatorWorkspacePath(slug, "administrators"), undefined, {
         workspace: id,

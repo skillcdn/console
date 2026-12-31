@@ -484,6 +484,8 @@ export const en = {
       "Another workspace is being made or deleted. Try again in a minute or two.",
     "workspace.bound_invalid": "A limit is a whole number, nought or more.",
     "workspace.changed_meanwhile": "It was changed meanwhile. Look at it again first.",
+    "workspace.closed":
+      "This workspace is closed. Ask whoever runs the console to have it opened again.",
     "workspace.end_of_nothing": "An end needs a limit of the workspace's own.",
     "workspace.end_past": "That day is over. Choose a later one.",
     "workspace.host_front": "That is this deployment's own address. Choose another.",
@@ -495,8 +497,6 @@ export const en = {
       "People sign in here at the git host alone. Give a login there.",
     "workspace.login_google_only": "People sign in here with Google alone. Give an address there.",
     "workspace.login_invalid": "A login at the git host, or a whole email address at Google.",
-    "workspace.not_confirmed": "Type its short name to delete it.",
-    "workspace.not_deleted": "Nothing was deleted. The deployment's log says why.",
     "workspace.not_made": "The workspace could not be begun. The deployment's log says why.",
     "workspace.not_served": "Nothing can be changed in it while it is not served.",
     "workspace.pack_connect_refused": "SkillCDN refused the connection.",
@@ -1396,13 +1396,18 @@ export const en = {
         },
         {
           name: "What its operator reaches",
-          says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also change the workspace's name, its address and its limits, name an administrator of it, suspend it or delete it, and each is kept in a record of what operators do. Once it is deleted, its database and its files are gone. That record stays, with the workspace's name and none of its members, and so do the backups, for as long as the operator keeps them.",
+          says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also change the workspace's name, its address and its limits, name an administrator of it, suspend it or close it, and each is kept in a record of what operators do.",
         },
         {
           name: "Which workspaces are yours",
           says: "So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace. Who you signed in as at that address, your login among it, stays in a cookie of your own browser for a while, and nowhere else.",
         },
       ],
+      closed: {
+        name: "When the workspace is closed",
+        says: (days: number) =>
+          `Its operator may close the workspace. Nobody can open it then, and everything in it stays as it was until it is opened again. It is never deleted by itself. Once it has been closed for ${days} days, or sooner where they decide so at the server, the operator may delete it for good, and its database and its files are gone then. The record of what operators do stays, with the workspace's name and none of its members, and so do the backups, for as long as the operator keeps them.`,
+      },
       invited: {
         name: "An invitation to make a workspace",
         says: (days: number) =>

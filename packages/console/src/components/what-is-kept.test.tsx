@@ -7,6 +7,7 @@ import {
   REMOVED_WRITER_DAYS,
   TRANSCRIPT_CONSOLE_DAYS,
   TRANSCRIPT_READ_DAYS,
+  WORKSPACE_CLOSED_DAYS,
 } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
 import { LINK_FAILED_HOURS, LINK_KEPT_MINUTES } from "../product-sign-in.js";
@@ -57,6 +58,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(`until ${MAX_OUTSIDERS_KEPT} others have written to it after you`);
     expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
     expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link`);
+    expect(text).toContain(`has been closed for ${WORKSPACE_CLOSED_DAYS} days`);
   });
 
   it("says that a browser signs a person in, and the command an agent account alone", () => {
@@ -141,7 +143,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
       const html = drawnIn(pack, <WhatIsKept operated />);
       expect(count(html, '<section class="sc-panel"')).toBe(7);
       const text = textOf(html);
-      for (const row of [...operated.rows, operated.invited]) {
+      for (const row of [...operated.rows, operated.closed, operated.invited]) {
         expect(text).toContain(row.name);
       }
       expect(textOf(drawnIn(pack, <WhatIsKept operated={false} />))).not.toContain(operated.title);

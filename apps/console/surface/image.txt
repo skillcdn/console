@@ -26,10 +26,11 @@ role admin workspace new <slug> <login> [--name <name>] [--host <host>]
 role admin workspace list
 role admin workspace check
 role admin workspace suspend <slug>
+role admin workspace close <slug>
 role admin workspace resume <slug>
 role admin workspace export <slug> --to <file>
 role admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]
-role admin workspace delete <slug> --confirm <slug>
+role admin workspace delete <slug> --confirm <slug> [--now]
 role admin workspace rotate <slug> [--forget]
 role admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear]
 role admin operator list

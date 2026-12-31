@@ -128,14 +128,14 @@ describe("migrate, over the workspaces of a deployment", () => {
     const globex = await rowOf("globex");
     const name = admin.escapeIdentifier(globex.databaseName);
     // Two are said to be at a schema before this one, one of them with a database that holds
-    // nothing and takes no connection; a third is suspended; one more is half made, and another
+    // nothing and takes no connection; a third is closed; one more is half made, and another
     // being taken away, with nothing at the server.
     await registry.query(
       "update workspaces set schema_version = '0000_before', migrated_at = null where slug in ('acme', 'globex')",
     );
     await emptied(globex.databaseName);
     await admin.query(`alter database ${name} allow_connections false`);
-    await setWorkspaceState(control, (await rowOf("initech")).id, "suspended");
+    await setWorkspaceState(control, (await rowOf("initech")).id, "closed");
     await rowOnly("umbrella");
     await setWorkspaceState(control, await rowOnly("vandelay"), "deleting");
     // And one is made, with nothing of it that opens under the deployment's secret.
@@ -216,7 +216,7 @@ describe("migrate, over the workspaces of a deployment", () => {
     }
     const after = await Promise.all(["acme", "globex", "initech"].map(rowOf));
     expect(after.map((row) => row.schemaVersion)).toEqual([LATEST, LATEST, LATEST]);
-    expect(after[2]?.state).toBe("suspended");
+    expect(after[2]?.state).toBe("closed");
 
     // And once more, with nothing left to do: nothing is written.
     const last = logged();

@@ -830,7 +830,7 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
 ## Several workspaces
 
 One deployment may hold several workspaces, each a console of its own with its own people, board and files, where an operator serves more than one organization from one installation.
-It is optional, and off unless `CONTROL_DATABASE_URL` is set in place of `DATABASE_URL`: [workspaces.md](workspaces.md) says how it is set up, what keeps them apart, and how each is made, bounded, suspended, copied out and deleted.
+It is optional, and off unless `CONTROL_DATABASE_URL` is set in place of `DATABASE_URL`: [workspaces.md](workspaces.md) says how it is set up, what keeps them apart, and how each is made, bounded, suspended, closed, copied out and deleted.
 
 ## Agent accounts at the console
 

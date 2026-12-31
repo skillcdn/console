@@ -638,7 +638,8 @@ describe("an export that is refused", () => {
       refused: true,
       said: "kept keeps a secret before its own, and what it sealed opens under two: migrate reseal --workspace kept, then admin workspace rotate kept --forget, end that first",
     });
-    expect(await say(inRows, "delete", "kept", "--confirm", "kept")).toMatchObject({
+    expect(await say(inRows, "close", "kept")).toMatchObject({ refused: false });
+    expect(await say(inRows, "delete", "kept", "--confirm", "kept", "--now")).toMatchObject({
       refused: false,
     });
     expect((await readdir(out)).filter((name) => /^(kept|nobody)/.test(name))).toEqual([]);

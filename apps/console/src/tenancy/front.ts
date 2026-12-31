@@ -112,6 +112,8 @@ export type InPlace =
   | { readonly is: "nothing" }
   /** The workspace is suspended, and the request asks for what that refuses. */
   | { readonly is: "suspended" }
+  /** The workspace is closed (ADR-0370): kept whole, and opened by nobody until its operator opens it again. */
+  | { readonly is: "closed" }
   /** The workspace cannot be served for now; why is in the log alone. */
   | { readonly is: "unavailable"; readonly retryAfterSeconds: number };
 
@@ -131,6 +133,13 @@ export function answerInPlace(why: InPlace, workspacesUrl?: string): Response {
       return refused(
         "workspace.suspended",
         "This workspace is suspended: it can be read, and nothing in it can be changed.",
+      );
+    case "closed":
+      return refused(
+        "workspace.closed",
+        "This workspace is closed: nobody can open it until whoever runs the console opens it again.",
+        {},
+        away,
       );
     case "unavailable":
       return refused(
@@ -276,6 +285,9 @@ export function createFront(options: FrontOptions): Front {
       if (row === undefined || row.state === "making" || row.state === "deleting") {
         // A stranger's name costs nothing: no query, and no line of the log.
         return { why: { is: "nothing" } };
+      }
+      if (row.state === "closed") {
+        return { why: { is: "closed" } };
       }
       if (row.state === "suspended" && refusedWhileSuspended(method, path)) {
         return { why: { is: "suspended" } };

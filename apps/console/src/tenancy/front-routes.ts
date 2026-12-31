@@ -151,7 +151,7 @@ export function frontRoutes(options: FrontRoutesOptions): Hono<VisitorEnv> {
         name: row.name,
         host: row.host,
         url: workspaceOriginOf(publicUrl, row.host),
-        suspended: row.state === "suspended",
+        state: row.state,
       })),
     } satisfies FrontWorkspaces);
   });

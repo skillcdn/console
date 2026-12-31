@@ -16,7 +16,6 @@ import {
   operatorNameSchema,
   operatorNewInvitationSchema,
   operatorNewWorkspaceSchema,
-  operatorRemovalSchema,
   operatorStandingSchema,
 } from "@skillcdn/console/front-door/api";
 import { type Context, Hono } from "hono";
@@ -40,6 +39,7 @@ import { readUnderWay } from "../db/control/making.js";
 import {
   changeWorkspaceHost,
   changeWorkspaceName,
+  closedOf,
   findWorkspaceRow,
   listWorkspaceRows,
   type WorkspaceRow,
@@ -60,7 +60,7 @@ import {
   untilTyped,
 } from "../tenancy/limits.js";
 import { nameProblem, nameSchema, noteSchema, slugSchema } from "../tenancy/names.js";
-import { changeStanding } from "../tenancy/standing.js";
+import { changeStanding, STANDING_WORDS } from "../tenancy/standing.js";
 import type { OperatorPorts, WorkspaceFigures } from "./ports.js";
 import type { OperatorSessions, SignedInOperator } from "./sessions.js";
 
@@ -184,6 +184,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       : [];
     const told = last?.outcome === "failed" ? last.detail.said : undefined;
     const why = typeof told === "string" ? told : null;
+    const closed = closedOf(row, clock.now());
     return {
       id: row.id,
       slug: row.slug,
@@ -193,6 +194,14 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       state: row.state,
       making: isMade ? { step: row.makingStep, stopped, why, invited } : null,
       takingIn: isTakenIn ? wordsToFinish(row) : null,
+      closed:
+        closed === undefined
+          ? null
+          : {
+              since: closed.since.toISOString(),
+              deletableAt: closed.deletableAt.toISOString(),
+              deletable: closed.deletable,
+            },
       removing: row.state === "deleting" ? { stopped, why } : null,
       limits: {
         mark: limitsMark(row),
@@ -254,6 +263,8 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     refuse(c, "request.invalid", said);
   const changedMeanwhile = (c: Asked): Response =>
     refuse(c, "workspace.changed_meanwhile", "The workspace was changed meanwhile: read it again.");
+  const notServed = (c: Asked): Response =>
+    refuse(c, "workspace.not_served", "Nothing is changed in a workspace that is not served.");
   /** Why a login is nobody's who could sign in here: how it is written, or the provider it is at; nothing where somebody may. */
   const loginRefused = (c: Asked, login: string, invalidSaid: string): Response | undefined => {
     if (!isLoginAt(hostOfLogin(login), login)) {
@@ -544,6 +555,9 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (row.id !== workspace) {
       return changedMeanwhile(c);
     }
+    if (row.state === "closed") {
+      return notServed(c);
+    }
     if (
       name.data !== row.name &&
       !(await changeWorkspaceName(
@@ -584,6 +598,9 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (row.id !== workspace) {
       return changedMeanwhile(c);
     }
+    if (row.state === "closed") {
+      return notServed(c);
+    }
     if (host.host !== row.host) {
       const outcome = await changeWorkspaceHost(
         theirs(c),
@@ -614,55 +631,18 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     }
     const body = operatorStandingSchema.safeParse(await bodyOf(c));
     if (!body.success) {
-      return invalid(c, "A workspace is active or suspended.");
+      return invalid(c, "A workspace is active, suspended or closed.");
     }
     if (row.id !== body.data.workspace) {
       return changedMeanwhile(c);
     }
     const { refused } = await changeStanding(
       { control: theirs(c), now: clock.now() },
-      body.data.state === "suspended" ? "suspend" : "resume",
+      STANDING_WORDS[body.data.state],
       row.slug,
-      row.id,
+      { id: row.id, state: body.data.from },
     );
     return refused ? changedMeanwhile(c) : answerOne(c, row.slug);
-  });
-
-  // The one thing here that cannot be undone: asked for with the short name typed again, and
-  // held to it here whatever a page did.
-  app.post("/workspaces/:slug/removal", async (c) => {
-    const row = await named(c);
-    if (row === undefined) {
-      return nothing(c);
-    }
-    const body = operatorRemovalSchema.safeParse(await bodyOf(c));
-    if (!body.success) {
-      return invalid(c, "A deletion names the workspace, how it stood, and its short name again.");
-    }
-    if (body.data.confirm !== row.slug) {
-      return refuse(c, "workspace.not_confirmed", "Type the workspace's short name to delete it.");
-    }
-    const { workspace, from } = body.data;
-    if (row.id !== workspace) {
-      return changedMeanwhile(c);
-    }
-    // Compared once more where nothing can come between, under the lock of its taking away.
-    const begun = await ports.remove(c.get("operator").operator.id, row.slug, {
-      id: workspace,
-      state: from,
-    });
-    if ("refused" in begun) {
-      switch (begun.why) {
-        case "changed":
-          return changedMeanwhile(c);
-        case "busy":
-          return anotherUnderWay(c);
-        default:
-          return refuse(c, "workspace.not_deleted", begun.refused);
-      }
-    }
-    // Nothing of it is answered: it may be gone already.
-    return c.body(null, 204);
   });
 
   app.post("/workspaces/:slug/administrators", async (c) => {
@@ -687,11 +667,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       return changedMeanwhile(c);
     }
     if (row.state !== "active") {
-      return refuse(
-        c,
-        "workspace.not_served",
-        "Nothing is changed in a workspace that is not served.",
-      );
+      return notServed(c);
     }
     const done = await ports.nameAdministrator(c.get("operator").operator.id, row, login);
     return done

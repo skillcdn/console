@@ -16,6 +16,7 @@ import { atOwnServer, FOREIGN, openFormer } from "../db/control/takeover.js";
 import {
   findWorkspaceRow,
   listWorkspaceRows,
+  setWorkspaceState,
   type WorkspaceRow,
   workspaceNameOf,
 } from "../db/control/workspaces.js";
@@ -160,12 +161,17 @@ async function adopted(...asked: Parameters<typeof adopt>): Promise<{ readonly s
 const say = (deployment: Deployment, ...words: string[]) =>
   runWorkspacesRole(deployment.config, logger, "admin", ["workspace", ...words]);
 
-/** Deleted by its words, without the wait for a file somebody may still be writing: nobody is here. */
-const takenAway = ({ config, control }: Deployment, slug: string) =>
-  removeWorkspace(
-    { config, control, logger, now: new Date(), settle: () => Promise.resolve() },
+/** Deleted by its words, closed first where it is served, without the wait for a file somebody may still be writing: nobody is here. */
+const takenAway = async ({ config, control }: Deployment, slug: string) => {
+  const row = await findWorkspaceRow(control, { slug });
+  if (row?.state === "active") {
+    await setWorkspaceState(control, row.id, "closed");
+  }
+  return removeWorkspace(
+    { config, control, logger, now: new Date(), settle: () => Promise.resolve(), atOnce: true },
     slug,
   );
+};
 
 const rowNamed = async (deployment: Deployment, slug: string): Promise<WorkspaceRow> => {
   const row = await findWorkspaceRow(deployment.control, { slug });

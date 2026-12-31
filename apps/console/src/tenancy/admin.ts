@@ -7,7 +7,7 @@ import { boundTyped } from "../config/limit-sets.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
-import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
+import { closedOf, listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { createLogger, type Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import type { Quotas } from "../quotas.js";
@@ -39,11 +39,11 @@ import { workspaceNamed } from "./unit-config.js";
  * (ADR-0363, ADR-0364, ADR-0369), run by hand where the control database is reachable, as
  * `migrate` is: `admin workspace new` makes one, or finishes one a run before left half made;
  * `admin workspace list` says which there are; `admin workspace check` reads back what keeps one
- * from another; `admin workspace suspend` keeps one unchanged and `resume` serves it again
- * (`standing.ts`); `admin workspace export` says how one is copied out, and writes what no
+ * from another; `admin workspace suspend` keeps one unchanged, `close` keeps it served to
+ * nobody, and `resume` serves it again (`standing.ts`); `admin workspace export` says how one is copied out, and writes what no
  * copy carries (`export.ts`); `admin workspace adopt` takes a single console in, its database
- * where it is (`adopt.ts`); `admin workspace delete` takes one away with all it holds
- * (`removal.ts`);
+ * where it is (`adopt.ts`); `admin workspace delete` takes one that is closed away with all it
+ * holds (`removal.ts`);
  * `admin workspace rotate` turns one workspace's own secret, and with `--forget` ends that
  * rotation (`rotation.ts`); `admin operator` keeps who operates the deployment through its own
  * pages (`operators.ts`). The words of a single console, `admin list`, `grant` and
@@ -53,7 +53,7 @@ import { workspaceNamed } from "./unit-config.js";
  * and answered `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear] | admin operator list | admin operator grant <login> | admin operator revoke <login> | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace close <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> [--now] | admin workspace rotate <slug> [--forget] | admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear] | admin operator list | admin operator grant <login> | admin operator revoke <login> | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
 const ARGS_AT_MOST = 40;
@@ -64,9 +64,10 @@ export type WorkspaceStep =
   | { readonly step: "check" }
   | ({ readonly step: "new" } & NewWorkspace)
   | { readonly step: "suspend"; readonly slug: string }
+  | { readonly step: "close"; readonly slug: string }
   | { readonly step: "resume"; readonly slug: string }
   | { readonly step: "export"; readonly slug: string; readonly to: string }
-  | { readonly step: "delete"; readonly slug: string }
+  | { readonly step: "delete"; readonly slug: string; readonly atOnce: boolean }
   | ({ readonly step: "adopt" } & AdoptedWorkspace)
   | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
   | ({ readonly step: "limits" } & LimitsAsked)
@@ -223,7 +224,7 @@ export function workspaceStep(
   if ((step === "list" || step === "check") && rest.length === 0) {
     return { step };
   }
-  if (step === "suspend" || step === "resume") {
+  if (step === "suspend" || step === "close" || step === "resume") {
     const [typed, ...more] = rest;
     if (typed === undefined || more.length > 0 || typed.startsWith("--")) {
       return { usage: WORKSPACE_ADMIN_USAGE };
@@ -251,12 +252,14 @@ export function workspaceStep(
   }
   if (step === "delete") {
     // The short name twice: what is asked for is not undone.
-    const at = rest.indexOf("--confirm");
-    const again = at === -1 ? undefined : rest[at + 1];
-    const [typed, ...more] = rest.filter(
+    const words = rest.filter((word) => word !== "--now");
+    const atOnce = rest.length - words.length;
+    const at = words.indexOf("--confirm");
+    const again = at === -1 ? undefined : words[at + 1];
+    const [typed, ...more] = words.filter(
       (_, index) => at === -1 || (index !== at && index !== at + 1),
     );
-    if (typed === undefined || more.length > 0 || typed.startsWith("--")) {
+    if (typed === undefined || more.length > 0 || atOnce > 1 || typed.startsWith("--")) {
       return { usage: WORKSPACE_ADMIN_USAGE };
     }
     const slug = slugSchema.safeParse(typed);
@@ -264,7 +267,7 @@ export function workspaceStep(
       return slugUsage(slug);
     }
     return again === slug.data
-      ? { step, slug: slug.data }
+      ? { step, slug: slug.data, atOnce: atOnce === 1 }
       : {
           usage: `admin workspace delete takes a workspace away with all it holds, and is not undone: say its short name again, admin workspace delete ${slug.data} --confirm ${slug.data}`,
         };
@@ -326,8 +329,12 @@ export function workspaceStep(
   return { step: "new", slug: slug.data, name: name.data, host, administrator: login.login };
 }
 
-/** What an operator who was interrupted runs, for a workspace a word left halfway. */
-function goesOnWith(row: WorkspaceRow): string {
+/** What an operator who was interrupted runs, for a workspace a word left halfway; and since when one is closed, and from when it may go. */
+function goesOnWith(row: WorkspaceRow, now: Date): string {
+  const closed = closedOf(row, now);
+  if (closed !== undefined) {
+    return closedNoted(row, closed);
+  }
   switch (row.state) {
     case "making":
       return `: half ${row.adoptedFrom === null ? "made" : "taken in"}, and ${wordsToFinish(row)} goes on with it`;
@@ -337,6 +344,19 @@ function goesOnWith(row: WorkspaceRow): string {
       return row.adoptedFrom === null ? "" : ", taken in from a console of its own";
   }
 }
+
+/** Since when a workspace is closed, and that it may be deleted for good, by now or from when. */
+const closedNoted = (
+  { slug }: WorkspaceRow,
+  { since, deletableAt, deletable }: NonNullable<ReturnType<typeof closedOf>>,
+): string => {
+  const words = `admin workspace delete ${slug} --confirm ${slug}`;
+  return `: closed since ${since.toISOString()}, and ${
+    deletable
+      ? `${words} deletes it for good now`
+      : `${words} deletes it for good from ${deletableAt.toISOString()} on`
+  }`;
+};
 
 /** What the words after `admin operator` ask for, or why they are not read: a login as `admin grant` reads one. */
 function operatorStep(rest: readonly string[]): WorkspaceStep {
@@ -475,7 +495,7 @@ export async function runWorkspaceAdmin(
                   (row) =>
                     `  ${row.slug} (${row.name}), ${row.host}, ${row.state}, ${
                       row.schemaVersion === null ? "no schema yet" : `schema ${row.schemaVersion}`
-                    }, database ${row.databaseName}${limitsNoted(row, now)}${goesOnWith(row)}`,
+                    }, database ${row.databaseName}${limitsNoted(row, now)}${goesOnWith(row, now)}`,
                 ),
               ].join("\n"),
         refused: false,
@@ -494,7 +514,15 @@ export async function runWorkspaceAdmin(
         now,
       });
       // What there is to know of the limits (ADR-0365) beside what keeps workspaces apart.
-      const notes = [...checked.notes, ...limitsToKnow(config, await listWorkspaceRows(control))];
+      const rows = await listWorkspaceRows(control);
+      const notes = [
+        ...checked.notes,
+        ...limitsToKnow(config, rows),
+        ...rows.flatMap((row) => {
+          const closed = closedOf(row, now);
+          return closed === undefined ? [] : [`${row.slug}${closedNoted(row, closed)}`];
+        }),
+      ];
       const lines = [
         checked.holds
           ? `${checked.workspaces} ${checked.workspaces === 1 ? "workspace" : "workspaces"}: each one's database lets in its own role alone, and the control database is closed to them`
@@ -504,14 +532,15 @@ export async function runWorkspaceAdmin(
       ];
       return { said: lines.join("\n"), refused: !checked.holds };
     }
-    if (asked.step === "suspend" || asked.step === "resume") {
+    if (asked.step === "suspend" || asked.step === "close" || asked.step === "resume") {
       return await changeStanding({ control, now }, asked.step, asked.slug);
     }
     if (asked.step === "export") {
       return await exportWorkspace({ config, control, logger, now }, asked.slug, asked.to);
     }
     if (asked.step === "delete") {
-      return await removeWorkspace({ config, control, logger, now }, asked.slug);
+      const { slug, atOnce } = asked;
+      return await removeWorkspace({ config, control, logger, now, atOnce }, slug);
     }
     if (asked.step === "adopt") {
       const { step: _step, ...console } = asked;

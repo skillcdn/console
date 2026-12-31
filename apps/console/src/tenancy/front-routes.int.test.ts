@@ -256,7 +256,7 @@ describe("somebody's workspaces, at the front door", () => {
       name: "Acme Orchards",
       host: "acme.console.example.com",
       url: "https://acme.console.example.com",
-      suspended: false,
+      state: "active",
     };
     await vi.waitFor(async () => expect(await alice.mine()).toEqual([acme]), WAIT);
     expect(await (await visiting("bob")).mine()).toEqual([]);
@@ -268,13 +268,15 @@ describe("somebody's workspaces, at the front door", () => {
       person: { login: "Alice" },
       workspacesUrl: `${ORIGIN}${FRONT_PAGES.workspaces}`,
     });
-    // One that is suspended is read still, and listed as what it is.
+    // One that is suspended is read still, and one that is closed is not: each is listed as what it is.
     const row = await findWorkspaceRow(deployment.control, { slug: "acme" });
     if (row === undefined) {
       throw new Error("acme has no row");
     }
-    await setWorkspaceState(deployment.control, row.id, "suspended");
-    expect(await alice.mine()).toEqual([{ ...acme, suspended: true }]);
+    for (const state of ["suspended", "closed"] as const) {
+      await setWorkspaceState(deployment.control, row.id, state);
+      expect(await alice.mine()).toEqual([{ ...acme, state }]);
+    }
     await setWorkspaceState(deployment.control, row.id, "active");
 
     expect((await alice.leave()).headers["set-cookie"]?.join()).toMatch(/max-age=0/i);

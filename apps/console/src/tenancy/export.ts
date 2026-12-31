@@ -224,8 +224,8 @@ export async function exportWorkspace(
   const copier = `${slug.replaceAll("-", "_")}_copy`;
   return {
     said: [
-      row.state === "suspended"
-        ? `${slug} is suspended: once that is two minutes old, nobody writes anything after its copy. To copy it:`
+      row.state === "suspended" || row.state === "closed"
+        ? `${slug} is ${row.state}: once that is two minutes old, nobody writes anything after its copy. To copy it:`
         : `${slug} is served, and what is written after its copy is not in it: admin workspace suspend ${slug} first, where it is to leave. To copy it:`,
       `  its rows: the database ${row.databaseName}${
         row.databaseUrlSealed === null ? "" : ", at the server its row names"

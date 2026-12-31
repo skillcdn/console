@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 import { forgetWhoSignsIn } from "./invitations.js";
 import { controlWorkspaces, workspaceIdentities } from "./schema.js";
-import type { WorkspaceRow } from "./workspaces.js";
+import { KEPT_STATES, type KeptState, type WorkspaceRow } from "./workspaces.js";
 
 // Which accounts sign in to which workspace (ADR-0368), so that the front door can list
 // somebody's workspaces for them: a provider and its own id for the account, and no login, name
@@ -37,12 +37,12 @@ export async function noteIdentity(
   });
 }
 
-/** The workspaces an account signs in to that are served, or read while they are suspended, by their names. */
+/** The workspaces an account signs in to, one that is suspended or closed among them, by their names. */
 export async function listWorkspacesOf(
   control: ControlDatabase,
   identity: ControlIdentity,
-): Promise<Pick<WorkspaceRow, "name" | "host" | "state">[]> {
-  return controlDrizzleOf(control)
+): Promise<(Pick<WorkspaceRow, "name" | "host"> & { readonly state: KeptState })[]> {
+  const rows = await controlDrizzleOf(control)
     .select({
       name: controlWorkspaces.name,
       host: controlWorkspaces.host,
@@ -54,10 +54,14 @@ export async function listWorkspacesOf(
       and(
         eq(workspaceIdentities.provider, identity.provider),
         eq(workspaceIdentities.accountId, identity.accountId),
-        inArray(controlWorkspaces.state, ["active", "suspended"]),
+        inArray(controlWorkspaces.state, [...KEPT_STATES]),
       ),
     )
     .orderBy(asc(sql`lower(${controlWorkspaces.name})`), asc(controlWorkspaces.host));
+  return rows.flatMap((row) => {
+    const state = KEPT_STATES.find((one) => one === row.state);
+    return state === undefined ? [] : [{ ...row, state }];
+  });
 }
 
 const keyOf = (identity: ControlIdentity): string => `${identity.provider}:${identity.accountId}`;

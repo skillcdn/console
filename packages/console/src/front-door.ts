@@ -31,8 +31,7 @@ export const OPERATOR_ROUTES = {
 } as const;
 
 /** The parts of one workspace an operator reads or changes, under its path. */
-export type OperatorPart =
-  "figures" | "limits" | "name" | "standing" | "host" | "administrators" | "removal";
+export type OperatorPart = "figures" | "limits" | "name" | "standing" | "host" | "administrators";
 
 /** The path of one workspace for its operator, and of a part of it. */
 export function operatorWorkspacePath(slug: string, part?: OperatorPart): string {
@@ -95,10 +94,15 @@ export type FrontMe = z.infer<typeof frontMeSchema>;
 export const answeredInPlaceSchema = z.object({ workspacesUrl: z.url({ protocol: /^https?$/ }) });
 export type AnsweredInPlace = z.infer<typeof answeredInPlaceSchema>;
 
-/** The workspaces an account signs in to: what each is called, and where its own sign-in is. */
+/** The workspaces an account signs in to: what each is called, where its own sign-in is, and how it stands. */
 export const frontWorkspacesSchema = z.object({
   workspaces: z.array(
-    z.object({ name: z.string(), host: z.string(), url: z.string(), suspended: z.boolean() }),
+    z.object({
+      name: z.string(),
+      host: z.string(),
+      url: z.string(),
+      state: z.enum(["active", "suspended", "closed"]),
+    }),
   ),
 });
 export type FrontWorkspaces = z.infer<typeof frontWorkspacesSchema>;
@@ -116,6 +120,10 @@ export type FrontNewWorkspace = z.infer<typeof frontNewWorkspaceSchema>;
 /** How a workspace stands, as its registry has it. */
 export const WORKSPACE_STANDINGS = ["making", "active", "suspended", "closed", "deleting"] as const;
 export type WorkspaceStanding = (typeof WORKSPACE_STANDINGS)[number];
+
+/** The words that delete one for good, at the server: no page and no route does. */
+export const deletionWords = (slug: string): string =>
+  `admin workspace delete ${slug} --confirm ${slug}`;
 
 /** What an invitation opens for whoever holds it. */
 export const frontInvitationSchema = z.object({
@@ -165,6 +173,11 @@ export const operatorWorkspaceSchema = z.object({
    * this workspace (ADR-0370): no page does. It is `making` then, with no making of these pages.
    */
   takingIn: z.nullable(z.string()),
+  /**
+   * Since when it is closed, from when it may be deleted for good at the server, and whether that
+   * is by now; null while it is not closed.
+   */
+  closed: z.nullable(z.object({ since: instant, deletableAt: instant, deletable: z.boolean() })),
   /** Where the taking away of it stands, while it is being deleted: whether it stopped, and why. */
   removing: z.nullable(z.object({ stopped: z.boolean(), why: z.nullable(z.string()) })),
   limits: z.object({
@@ -371,20 +384,13 @@ export const operatorLimitsSchema = z.object({
 });
 export type OperatorLimits = z.infer<typeof operatorLimitsSchema>;
 
+/** How a workspace stands from now on, and how it stood on the page that asks: one that was closed since by somebody else is not opened by a page that shows it suspended. */
 export const operatorStandingSchema = z.object({
   ...shown,
-  state: z.enum(["active", "suspended"]),
+  from: z.enum(WORKSPACE_STANDINGS),
+  state: z.enum(["active", "suspended", "closed"]),
 });
 export type OperatorStanding = z.infer<typeof operatorStandingSchema>;
-/**
- * Takes a workspace away for good: its short name, typed again by whoever means it, and how it
- * stood on the page they read, so that one half made there is not deleted once people are in it.
- */
-export const operatorRemovalSchema = z.object({
-  ...shown,
-  from: z.enum(WORKSPACE_STANDINGS),
-  confirm: typed,
-});
 /** Another host or another name, with the one the page showed: what somebody else changed since is not written over. */
 export const operatorHostSchema = z.object({ ...shown, from: typed, host: typed });
 export const operatorNameSchema = z.object({ ...shown, from: typed, name: typed });

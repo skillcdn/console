@@ -16,6 +16,7 @@ const workspace = {
   state: "active" as const,
   making: null,
   takingIn: null,
+  closed: null,
   removing: null,
   limits: { mark: "as-it-was", set: "default", known: true, held: {}, own: null },
   schema: { version: null, current: false },
@@ -108,22 +109,23 @@ describe("the front door's client", () => {
     ]);
   });
 
-  it("suspends a workspace and takes it away by requests of their own", async () => {
+  it("suspends a workspace and closes it by one kind of request, and has none that deletes it", async () => {
     const { client, asked } = asking(() => ({ body: { workspace, sets: [] } }));
     await client.setStanding(workspace, "suspended");
-    await client.remove(workspace, "acme");
+    await client.setStanding(workspace, "closed");
     expect(asked).toEqual([
       {
         method: "PUT",
         path: "/operator/v1/workspaces/acme/standing",
-        body: { workspace: ID, state: "suspended" },
+        body: { workspace: ID, from: "active", state: "suspended" },
       },
       {
-        method: "POST",
-        path: "/operator/v1/workspaces/acme/removal",
-        body: { workspace: ID, from: "active", confirm: "acme" },
+        method: "PUT",
+        path: "/operator/v1/workspaces/acme/standing",
+        body: { workspace: ID, from: "active", state: "closed" },
       },
     ]);
+    expect(Object.keys(client).filter((name) => /remove|delete/i.test(name))).toEqual([]);
   });
 
   it("asks for no more of a list than was asked of it", async () => {

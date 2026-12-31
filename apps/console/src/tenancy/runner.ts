@@ -401,9 +401,13 @@ export async function startWorkspacesRunner(
     passing = severalAtATime(quiet, WORKSPACES_AT_A_TIME, ({ id }) => look(id))
       .then(async () => {
         if (!closed) {
-          // What a call left of a workspace that runs nothing any more. One that could not be
-          // read now keeps it for the next look, or a sign-in written anew would be lost.
-          await host.sends.forget((id) => registry.byId(id)?.state === "active");
+          // What a call left of a workspace that is gone, or on its way there. One that is
+          // suspended or closed may be served again, and one that could not be read now is looked
+          // at next time: each keeps it, or a sign-in written anew would be lost.
+          await host.sends.forget((id) => {
+            const row = registry.byId(id);
+            return row !== undefined && row.state !== "deleting";
+          });
         }
       })
       .catch((error: unknown) => {
