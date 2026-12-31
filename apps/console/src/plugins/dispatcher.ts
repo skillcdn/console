@@ -20,7 +20,7 @@ import {
 import { findProjectBrief } from "../db/queries/plugins.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
-import { noticeToCarry } from "../own-notices.js";
+import { CARRIED_WHOLE, noticeToCarry } from "../own-notices.js";
 import type { Clock } from "../ports/clock.js";
 import { type EndedDuring, failureOf, type PluginEnd } from "./ended.js";
 import { hadNoTurn } from "./host-room.js";
@@ -627,12 +627,12 @@ export class PluginDispatcher {
     };
   }
 
-  /** What the console itself told of by the event (ADR-0404), said whole for a plugin that carries it: what stands in it is codes alone. */
+  /** What the console told of by the event, of its own accord or of an agent account (ADR-0404), said whole for a plugin that carries it: what stands in it is codes alone. */
   private async noticeOf(
     workspace: WorkspaceRecord,
     event: EventRecord,
   ): Promise<{ readonly notice?: PluginHookNotice }> {
-    if (event.kind !== "workspace.notified") {
+    if (!CARRIED_WHOLE.includes(event.kind)) {
       return {};
     }
     const { timeZone } = await readWorkspaceSettings(this.options.database, workspace.id);

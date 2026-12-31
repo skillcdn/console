@@ -81,3 +81,22 @@ Fifty are told in one transaction, so that a pass with very much to tell holds u
 What cannot be kept or told of one thing keeps nobody from hearing of the rest: the log says it, and the next look tries it again.
 
 An agent account is sent it [as a signal](../runner/the-boards-wakes.md), and a plugin that carries notifications is handed it whole, in every language ([capabilities](../plugins/capabilities.md)).
+
+### What the feed tells of an agent account
+
+An account that was stopped, runs again or moves is no notice of the console's own: the feed's `agent.state_changed` and `agent.move_changed` ([agent-accounts.md](agent-accounts.md)) tell it under the bell, and it stands on nobody's front page.
+A plugin that carries notifications is handed these whole too, in the same form, with `key` `account`, the account's id as `item` and the sentence the bell has for it:
+
+| Event | Of | `state` | `tone` | `page` |
+|---|---|---|---|---|
+| `agent.state_changed` | `stopped` | `stands` | `warning` | the account's |
+| `agent.state_changed` | `running` after another state, for any reason but `was_cut` | `over` | `info` | the account's |
+| `agent.state_changed` | `running` for `was_cut` | `news` | `info` | the account's |
+| `agent.move_changed` | `help`, `place` | `news` | `todo` | that of the move, `/agents/<handle>/cloud` |
+| `agent.move_changed` | `moved`, `called_off` | `news` | `info` | that of the move |
+
+- **What it asks for before it moves** is in no sentence: the account wrote that itself, and it is read on the page.
+- **None is made** of `refused`, `failed` and `unheard`, which a notice of the console's own tells once they last, nor of an account that runs for the first time or a move that was asked for.
+- **Whom it is for** is said beside it, as of every event (`told`): a notice is there where nobody was told as well, as of a move somebody called off, and is then carried to nobody.
+- **That it runs again** is told to whoever heard last that it was stopped, also where it was started while its machine was off and fell silent meanwhile.
+  Where a notice of the console's own told them of that silence, its end says it, and they are told by no event beside it that the account runs again or that its work was cut.

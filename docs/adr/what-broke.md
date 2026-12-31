@@ -11,7 +11,7 @@ It is over by itself once the thing is mended, and silently where that is there 
 It is for whoever can mend it and nobody else: the one who alone can link a sign-in again, the reporting line up to the first who is in and, an account, runs, or the administrators.
 It stands at the top of their front page in one list with the plugins' notices (ADR-0337), and tells them once an occasion through the bell, and that it is mended.
 Kept is how a member stands to it, told or closed, in the table of a plugin's notices under no plugin's key.
-What tells is one kind of event, in no feed, that says by codes what stands; the words are the packs', and a plugin that carries them is handed them in every language (ADR-0071).
+What tells is one kind of event, in no feed, that says by codes what stands; the words are the packs', and a plugin that carries them is handed them in every language, as it is what the feed tells of an account (ADR-0071).
 What another event told of the same thing it tells no more.
 Who came in is told the same way to the administrators, once, and stands nowhere.
 Twenty accounts of one machine that is off are twenty notices: each may be another's to mend.

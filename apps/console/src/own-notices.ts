@@ -9,7 +9,7 @@ import {
   SIGN_IN_TOLD_DAYS,
   usageLimitWindow,
 } from "@skillcdn/console/api";
-import { noticeInLanguages } from "@skillcdn/console/front-door/api";
+import { noticeInLanguages, noticeOfAccount } from "@skillcdn/console/front-door/api";
 import type { PluginHookNotice } from "@skillcdn/console/plugin";
 import type { EventRecord } from "./db/queries/events.js";
 import type { PluginProblem } from "./plugins/problems.js";
@@ -825,19 +825,22 @@ function momentIn(instant: string, language: string, timeZone: string | null): s
   return `${said("UTC")} UTC`;
 }
 
+/** The kinds of event that may tell what a carrier is handed whole. */
+export const CARRIED_WHOLE: readonly string[] = [
+  "workspace.notified",
+  "agent.state_changed",
+  "agent.move_changed",
+];
+
 /** What an event told of, said whole in every language; nothing for an event of another kind. */
 export function noticeToCarry(
   event: Pick<EventRecord, "kind" | "actor" | "data">,
   timeZone: string | null,
 ): PluginHookNotice | undefined {
-  const said = noticeOfEvent({
-    kind: event.kind,
-    actor:
-      event.actor === undefined
-        ? null
-        : { name: event.actor.name ?? null, login: event.actor.login },
-    data: event.data,
-  });
+  const { kind, data } = event;
+  const actor =
+    event.actor === undefined ? null : { name: event.actor.name ?? null, login: event.actor.login };
+  const said = noticeOfEvent({ kind, actor, data }) ?? noticeOfAccount({ kind, actor, data });
   const words =
     said === undefined
       ? undefined

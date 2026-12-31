@@ -157,6 +157,41 @@ describe("what someone new meets", () => {
     await member.context().close();
   });
 
+  it("leads from the bell's row of an account that needs a hand before it moves to where it says for what", async () => {
+    const page = await signedIn("bob");
+    // Such a row, in the place of a move: this console runs no accounts, so none can be asked for.
+    await page.route("**/api/v1/notifications?**", async (route) => {
+      const response = await route.fetch();
+      const told = (await response.json()) as {
+        readonly items: readonly { readonly event: object }[];
+      };
+      const [first] = told.items;
+      const row = {
+        ...first,
+        project: null,
+        event: {
+          ...first?.event,
+          kind: "agent.move_changed",
+          data: {
+            personId: "00000000-0000-4000-8000-000000000001",
+            login: "acme-mira",
+            handle: "mira",
+            name: "cloud",
+            detail: "help",
+          },
+        },
+      };
+      await route.fulfill({ response, json: { ...told, items: [row] } });
+    });
+    await page.goto(console_.origin);
+    await page.locator('summary[title="Notifications"]').click();
+    const row = page.locator("ul.sc-menu-rows a.sc-menu-row");
+    await row.waitFor();
+    expect(await row.textContent()).toContain("needs a hand before it moves");
+    expect(await row.getAttribute("href")).toBe("/agents/mira/cloud");
+    await page.context().close();
+  });
+
   it("opens the agents' page on the connected agents for whoever has no account to look at, and on the view an address names", async () => {
     const current = (page: Page) =>
       page.locator(".sc-subtabs .sc-tab-current").getAttribute("href");

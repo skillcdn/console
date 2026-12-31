@@ -950,7 +950,9 @@ export interface PluginHookEvent {
    * one to nobody, and `followed` where they are told because they turned that task's
    * notifications on themselves, whatever their kinds. The list is the same for every plugin
    * handed it, and the most there is to send: which of it a plugin sends is its own setting.
-   * With the same capability `console:workspace.notified` carries `notice` (`PluginHookNotice`).
+   * With the same capability `console:workspace.notified` carries `notice` (`PluginHookNotice`),
+   * and so do `console:agent.state_changed` and `console:agent.move_changed` where they tell
+   * something of an account: that it was stopped, runs again or moved, or needs a hand first.
    */
   readonly data: unknown;
 }
@@ -958,8 +960,10 @@ export interface PluginHookEvent {
 /**
  * What the console itself told members of (ADR-0404), as a hook with `notifications:read` is
  * handed it in `data.notice` of `console:workspace.notified`: that something broke or is about to
- * end, that it is mended, or that somebody came in. It is said whole, in every language of the
- * console's, so that whoever carries it needs no words of its own for it, nor for the next one.
+ * end, that it is mended, or that somebody came in; and of `console:agent.state_changed` and
+ * `console:agent.move_changed`, that an agent account was stopped, runs again, moved or needs a
+ * hand before it does. It is said whole, in every language of the console's, so that whoever
+ * carries it needs no words of its own for it, nor for the next one.
  */
 export interface PluginHookNotice {
   /** Which notice (`NOTICE_KEYS`; a later console may add one), and of which thing: the two are the same when it is over. */

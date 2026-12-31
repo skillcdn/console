@@ -5,6 +5,7 @@ import { PROVIDER_KEYS, type ProviderKey } from "./vocabulary.js";
 
 export { isUnheard } from "./agent-state.js";
 export { type NoticeInLanguages, noticeInLanguages } from "./notice-languages.js";
+export { noticeOfAccount } from "./own-notices.js";
 
 // What the pages of a deployment that holds several workspaces ask of its front door (ADR-0367):
 // the origin of PUBLIC_URL, which is no workspace's. These routes are the deployment's own

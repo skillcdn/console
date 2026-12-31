@@ -1119,4 +1119,84 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
     );
     expect(JSON.stringify(notice)).not.toContain("no such file");
   });
+
+  it("hands it what it tells of an agent account whole as well, to whoever hears how those stand (ADR-0404)", async () => {
+    const database = testDatabase.database;
+    const heard: PluginHookEvent[] = [];
+    const { logger } = capture();
+    const KINDS = ["agent.state_changed", "agent.move_changed"] as const;
+    const dispatcher = dispatcherOn(
+      database,
+      plugins(
+        [
+          {
+            key: "carries-accounts",
+            hooks: KINDS.map((kind) => `console:${kind}` as const),
+            consent: ["events:console", "notifications:read", "people:read:all"],
+            boardProjectId: undefined,
+            projects: "all",
+          },
+          {
+            key: "reads-accounts",
+            hooks: KINDS.map((kind) => `console:${kind}` as const),
+            consent: ["events:console", "people:read:all"],
+            boardProjectId: undefined,
+            projects: "all",
+          },
+        ],
+        async (key, event) => {
+          if (key === "carries-accounts") {
+            heard.push(event);
+          } else {
+            expect(event.data).not.toHaveProperty("notice");
+          }
+          return delivered;
+        },
+      ),
+      logger,
+    );
+    await dispatcher.dispatch();
+    const of = {
+      personId: "0197c1de-0000-7000-8000-000000000001",
+      login: "acme-mira",
+      handle: "mira",
+    };
+    await drizzleOf(database).transaction(async (tx) => {
+      let last = 0;
+      for (const [kind, data] of [
+        ["agent.state_changed", { state: "stopped", was: "running", detail: "stop" }],
+        ["agent.state_changed", { state: "failed", was: "running", detail: "crashed" }],
+        ["agent.move_changed", { detail: "help", name: "cloud" }],
+      ] as const) {
+        last = await recordEvent(tx, {
+          workspaceId: workspace.id,
+          kind,
+          actor: undefined,
+          data: { ...of, ...data },
+          now: new Date(),
+        });
+      }
+      await takeWakeCursor(tx, workspace.id, new Date());
+      await moveWakeCursor(tx, workspace.id, last, new Date());
+    });
+    await dispatcher.dispatch();
+    const notices = heard.map(({ data }) => (data as { notice?: PluginHookNotice }).notice);
+    expect(notices).toHaveLength(3);
+    expect(notices[0]).toMatchObject({
+      key: "account",
+      item: of.personId,
+      state: "stands",
+      page: "/agents/mira",
+      description: { en: "@mira stopped.", ko: "@mira가 정지했습니다." },
+    });
+    // What broke of it is told by the console's own notice.
+    expect(notices[1]).toBeUndefined();
+    expect(notices[2]).toMatchObject({
+      key: "account",
+      item: of.personId,
+      state: "news",
+      tone: "todo",
+      page: "/agents/mira/cloud",
+    });
+  });
 });

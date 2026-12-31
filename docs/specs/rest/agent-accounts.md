@@ -20,13 +20,14 @@ a row of the directory with `kind: "agent"`, under the rules a person is under, 
   Its actor is the account itself, whose runner said so; the supervisor whose `stop` stopped it; or nobody, where the console noted an account it has not heard from.
   It is told where the state changes, and where a usage limit comes or its moment moves while the account stands as `failed` all along, `was` then being `failed` too: an account that had failed for another reason, or was refused at the reset by a longer window, is said with the moment that holds now.
   So is work cut once too often (`cut_again`) while the account stood as `failed` for something else.
-  Whom it reports to is told by it that the account was stopped, runs again after that, or goes on by itself with work that was cut; what broke is told by [a notice](notices.md), once it lasts.
+  Whom it reports to is told by it that the account was stopped, runs again after that, or goes on by itself with work that was cut; what broke is told by [a notice](notices.md), once it lasts, and so is its end.
+  A plugin that carries notifications is handed the first three [in words](notices.md#what-the-feed-tells-of-an-agent-account).
 - **`agent.sign_in_ending`**, an event of the workspace's feed that a console before 0.9 wrote, and none does since: that a sign-in ends is told by [a notice](notices.md).
   It said that an agent account's sign-in to its product ends within days, as its runner said with its heartbeat.
   Its actor is the account; its data: `login`, `handle`, `until` (when the sign-in ends) and `detail` (by whose word: `product`, the product's own, or `secret`, the day of the secret it signs in with).
 - **`agent.move_changed`**, an event of the workspace's feed ([ADR-0412](../../adr/agent-accounts.md)): what became of a move of an agent account between a machine and its product's cloud.
   Its data: `login`, `handle`, `name` (`cloud` or `machine`, where to) and `detail`: `asked` and `called_off`, by whoever did, `called_off` by nobody where whoever asked supervises the account no more; `help` and `place`, by the account, which needs a hand or is ready with something missing there; and `moved`, by whoever moved it at once, and by nobody where the console did.
-  Whoever asked is notified of the last three under the kind `agent`, but of what they did themselves.
+  Whoever asked is notified of the last three under the kind `agent`, but of what they did themselves, and the notification leads to `/agents/<handle>/cloud`, where what the account asks for stands.
 - **A connection** ([Connecting an agent](tokens-and-sessions.md#connecting-an-agent)) may ask to be the account itself:
   `as: "self"` beside `agent` on `POST /api/v1/connect`, `as` answered by `GET /api/v1/connect/<code>`, and a claim that answers `{ "status": "signed_in", "session", "secret" }`, the command's session in place of a token; `GET /api/v1/me` says `session`, and a session its `kind` and `name`.
 

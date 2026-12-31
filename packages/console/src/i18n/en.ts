@@ -26,6 +26,9 @@ import type {
 /** How many of something, said in words: the count and the noun, one or many. */
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** What the feed says after a name, as a sentence of its own: a notice of what the feed tells too keeps no second one. */
+const asTheFeed = ({ who, said }: NoticeOf): string => `${who} ${said}.`;
+
 /**
  * What no removal reaches, a member's (ADR-0352) or that of someone outside (ADR-0357): one list
  * for both rows of the page of what is kept, in the order of the specification's ("What no
@@ -2735,6 +2738,12 @@ export const en = {
         name: "An agent account does not run",
         says: ({ who }: NoticeOf) => `${who} does not run.`,
       },
+      stopped: { name: "An agent account was stopped", says: asTheFeed },
+      was_cut: { name: "An agent account's work was cut", says: asTheFeed },
+      move_help: { name: "An agent account needs a hand to move", says: asTheFeed },
+      move_place: { name: "Something is missing where an agent account moves to", says: asTheFeed },
+      move_moved: { name: "An agent account moved", says: asTheFeed },
+      move_called_off: { name: "An agent account's move was called off", says: asTheFeed },
     },
     sign_in: {
       action: "Open its settings",
@@ -2901,16 +2910,18 @@ export const en = {
       action: "Open the settings",
       near: {
         name: "The workspace is nearly full",
-        says: ({ name }: NoticeOf) =>
-          `The workspace holds four fifths or more of what it may: ${name}.`,
+        says: ({ name }: NoticeOf) => `The workspace is past 80% of its limit on ${name}.`,
       },
     },
     joined: {
       action: "See who is in",
       joined: {
         name: "A new member came in",
-        says: ({ who, count }: NoticeOf) =>
-          count > 1 ? `${who} and ${count - 1} more came in.` : `${who} came in.`,
+        says: ({ who }: NoticeOf) => `${who} came in.`,
+      },
+      several: {
+        name: "New members came in",
+        says: ({ who, count }: NoticeOf) => `${who} and ${count - 1} more came in.`,
       },
     },
   },

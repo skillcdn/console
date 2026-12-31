@@ -51,6 +51,8 @@ Some capabilities need more than their row:
   `tone` is `warning`, `todo` or `info`, and always `info` for what is over, so that a carrier that colours by it says a good thing in no colour of a bad one.
   `state` is `stands`, `over` once it is mended, or `news`; `key` and `item` together are the same for what stands and for its end, so that a carrier may write the second over the first.
   A moment in a sentence is in the workspace's time zone, or in UTC and said so.
+  `console:agent.state_changed` and `console:agent.move_changed`, which `people:read:all` has a plugin hear, carry `data.notice` the same way: that an account was stopped, runs again or moved, and that it needs a hand first ([which](../rest/notices.md#what-the-feed-tells-of-an-agent-account)).
+  It is for those `told` names and for nobody where that is empty, and one of these events that tells nothing has none.
   And in a member's own call, what that member chose to be told of (`ctx.console.notifications.settings`), so that it shows as off what is off in the console.
 
 `outbound:<host>` names a host exactly or as `*.example.com`; the console resolves the host before connecting and refuses its own networks, as it does for a picture ([ADR-0048](../../adr/documents-and-files.md)).

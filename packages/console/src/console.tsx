@@ -198,7 +198,7 @@ import {
 import { shownForReviewOf } from "./judge.js";
 import { type Kept, keeperOf } from "./kept.js";
 import { COUNT_LIMIT, ERASURE_WAIT_DAYS, LIST_LIMIT } from "./limits.js";
-import { noticeOfEvent, noticePage } from "./own-notices.js";
+import { noticeOfAccount, noticeOfEvent, noticePage } from "./own-notices.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
 import {
@@ -4429,7 +4429,8 @@ function NotificationsBell(props: {
   /** Where what a notification is of is read: the task, the decision, the agent account, the settings. */
   const hrefOf = (notification: RestNotification): string | undefined => {
     const { event, project } = notification;
-    const own = noticeOfEvent(event);
+    // To the page whoever carries it out of the console leads to.
+    const own = noticeOfEvent(event) ?? noticeOfAccount(event);
     if (own !== undefined) {
       return noticePage(own);
     }

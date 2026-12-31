@@ -1,3 +1,4 @@
+import type { NoticeOf } from "../own-notices.js";
 import type { Messages } from "./en.js";
 import { asObject, asSubject, asTopic, asWay } from "./particles.js";
 
@@ -9,6 +10,9 @@ import { asObject, asSubject, asTopic, asWay } from "./particles.js";
 /** What no removal reaches, as the English pack has it: one list for a member and for someone outside. */
 const notReached = (first: string): string =>
   `${first}콘솔의 데이터베이스 밖으로 옮긴 달의 대화 기록, 이 콘솔의 운영자가 보관하는 백업과 사본, 콘솔의 로그, 그리고 에이전트의 머신, 메신저, 모델 제공자처럼 콘솔 밖에 있는 것은 이렇게 지워지지 않습니다. 백업으로 복원하면 그 뒤에 지운 것이 다시 나타나므로 다시 지워야 합니다.`;
+
+/** What the feed says after a name, as a sentence of its own. */
+const asTheFeed = ({ who, said }: NoticeOf): string => `${asSubject(who)} ${said}.`;
 
 export const ko: Messages = {
   tag: "ko",
@@ -2525,6 +2529,12 @@ export const ko: Messages = {
         name: "에이전트 계정이 실행되지 않습니다",
         says: ({ who }) => `${asSubject(who)} 실행되지 않습니다.`,
       },
+      stopped: { name: "에이전트 계정이 정지되었습니다", says: asTheFeed },
+      was_cut: { name: "에이전트 계정이 하던 일이 끊겼습니다", says: asTheFeed },
+      move_help: { name: "에이전트 계정을 옮기려면 도움이 필요합니다", says: asTheFeed },
+      move_place: { name: "에이전트 계정이 옮겨 갈 곳에 없는 것이 있습니다", says: asTheFeed },
+      move_moved: { name: "에이전트 계정을 옮겼습니다", says: asTheFeed },
+      move_called_off: { name: "에이전트 계정을 옮기지 않습니다", says: asTheFeed },
     },
     sign_in: {
       action: "계정 설정 열기",
@@ -2695,10 +2705,11 @@ export const ko: Messages = {
       action: "구성원 보기",
       joined: {
         name: "새 구성원이 들어왔습니다",
-        says: ({ who, count }) =>
-          count > 1
-            ? `${who} 외 ${count - 1}명이 들어왔습니다.`
-            : `${asSubject(who)} 들어왔습니다.`,
+        says: ({ who }) => `${asSubject(who)} 들어왔습니다.`,
+      },
+      several: {
+        name: "새 구성원이 들어왔습니다",
+        says: ({ who, count }) => `${who} 외 ${count - 1}명이 들어왔습니다.`,
       },
     },
   },
