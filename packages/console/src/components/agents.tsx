@@ -14,6 +14,7 @@ import {
   accountUseTone,
   coresWords,
   inOrder,
+  isBeingSetUp,
   machineUseTone,
   reasonMoment,
   STANDINGS,
@@ -204,7 +205,8 @@ export interface AgentAccountListProps {
 export function AgentAccountCounts(props: { readonly agents: readonly RestAgent[] }) {
   const words = useWords();
   const counts = standingCounts(props.agents);
-  if (props.agents.length < 2 || counts.unset + counts.deactivated === props.agents.length) {
+  const none = counts.unset + counts.setting_up + counts.deactivated;
+  if (props.agents.length < 2 || none === props.agents.length) {
     return null;
   }
   const named: Readonly<Record<AgentStanding, string>> = {
@@ -249,6 +251,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const invited = person.invited === true;
         const title = person.title ?? "";
         const state = shownState(agent) ?? null;
+        const settingUp = isBeingSetUp(agent);
         const work = shownWork(agent, now);
         const at = work === undefined ? undefined : workWords(words.agents.page, work, now);
         // The reason has a moment of its own where it was said under a state that stayed; the
@@ -296,8 +299,8 @@ export function AgentAccountList(props: AgentAccountListProps) {
                     now={now}
                   />
                 ) : (
-                  <Badge tone={invited ? "warning" : "neutral"}>
-                    {invited ? accounts.invited : states.unset}
+                  <Badge tone={invited && !settingUp ? "warning" : "neutral"}>
+                    {settingUp ? states.setting_up : invited ? accounts.invited : states.unset}
                   </Badge>
                 )}
               </span>
@@ -308,7 +311,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                 <dd>
                   {state === null ? (
                     <span className="sc-agent-card-now sc-muted">
-                      {invited ? accounts.invitedHint : states.none}
+                      {settingUp ? states.notBegun : invited ? accounts.invitedHint : states.none}
                     </span>
                   ) : at !== undefined ? (
                     <span className="sc-agent-card-now">
@@ -363,7 +366,12 @@ export function AgentAccountList(props: AgentAccountListProps) {
                   <dd>{placeWords(words.agents.place, agent)}</dd>
                 </div>
               )}
-              <AgentUsageFact usage={agent.usage} place={agent.place} now={now} />
+              <AgentUsageFact
+                usage={agent.usage}
+                place={agent.place}
+                state={agent.state}
+                now={now}
+              />
               {manager?.id !== props.me?.id || manager === null ? (
                 <div className="sc-person-fact">
                   <dt>{words.people.manager}</dt>

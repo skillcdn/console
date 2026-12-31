@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   accountUseTone,
   inOrder,
+  isBeingSetUp,
   lengthParts,
   MACHINE_USE_FULL,
   MACHINE_USE_NEAR,
@@ -201,6 +202,9 @@ describe("how an agent account is shown to stand", () => {
           { person, state: at("stopped", "stop") },
           { person, state: null },
           { person, state: null },
+          // This console is to run it: nobody connects a runner of it.
+          { person, state: null, place: { works: "cloud", runner: "console", session: null } },
+          { person, state: null, place: { works: "machine", runner: "machine", session: null } },
           { person: { status: "deactivated" }, state: running, work: turn },
           { person: { status: "deactivated" }, state: at("failed") },
         ]),
@@ -211,9 +215,19 @@ describe("how an agent account is shown to stand", () => {
         cut: 1,
         look: 2,
         stopped: 1,
-        unset: 2,
+        setting_up: 1,
+        unset: 3,
         deactivated: 2,
       });
+    });
+
+    it("is being set up where this console is to run it and it never began, and not once it is out", () => {
+      const place = { works: "cloud", runner: "console", session: null } as const;
+      const one = { state: null, place, person: { status: "active" } } as const;
+      expect(isBeingSetUp(one)).toBe(true);
+      expect(isBeingSetUp({ ...one, person: { status: "deactivated" } })).toBe(false);
+      expect(isBeingSetUp({ ...one, state: running })).toBe(false);
+      expect(isBeingSetUp({ ...one, place: { ...place, runner: "machine" } })).toBe(false);
     });
 
     it("needs a look where it does not run, and not where a supervisor stopped it, who knows", () => {

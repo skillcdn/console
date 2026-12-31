@@ -33,6 +33,7 @@ import {
 } from "../agent-settings.js";
 import {
   coresWords,
+  isBeingSetUp,
   lengthParts,
   machineUseTone,
   reasonMoment,
@@ -220,11 +221,13 @@ export function AgentUsage(props: {
  * An agent account's allowance as a fact of a member's card (ADR-0156), on the agents' list and
  * among the people alike: the windows that still stand at `now`, a meter each, under the fact's
  * name; nothing where its product said none that stands, and of an account that works in its
- * product's cloud that it is not known (ADR-0391), since nobody asks its product there.
+ * product's cloud that it is not known (ADR-0391), since nobody asks its product there. Of one
+ * that is being set up there is nothing to know yet.
  */
 export function AgentUsageFact(props: {
   readonly usage: RestAgent["usage"];
   readonly place?: RestAgent["place"];
+  readonly state?: RestAgent["state"] | undefined;
   /** The moment the windows are read at; now where left out. */
   readonly now?: number | undefined;
 }) {
@@ -232,7 +235,7 @@ export function AgentUsageFact(props: {
   const words = all.agents.accounts;
   const usage = usageStanding(props.usage, props.now ?? Date.now());
   if (usage.length === 0) {
-    return props.place?.works !== "cloud" ? null : (
+    return props.place?.works !== "cloud" || isBeingSetUp(props) ? null : (
       <div className="sc-person-fact">
         <dt>{words.usage}</dt>
         <dd>{all.common.notKnown}</dd>
@@ -434,6 +437,35 @@ export function AgentStateBadge(props: {
           </>
         )}
         {heard}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * How an account stands that this console is to run and that never began, in the place of its
+ * state: that it is being set up, which step is next where the console says what it waits for,
+ * and the way to the page of the steps (ADR-0393).
+ */
+export function AgentBeingSetUp(props: {
+  /** What it waits for before it can begin; left out while it is not read. */
+  readonly waits?: string | null | undefined;
+  /** Where its steps are. */
+  readonly href: string;
+}) {
+  const words = useWords().agents.page;
+  const next: Readonly<Record<string, string>> = words.state.nextSteps;
+  const { waits } = props;
+  return (
+    <span className="sc-agent-state">
+      <Badge tone="neutral" kind="state">
+        {words.state.setting_up}
+      </Badge>
+      <span className="sc-note">
+        {waits !== null && waits !== undefined && Object.hasOwn(next, waits)
+          ? next[waits]
+          : words.state.notBegun}{" "}
+        <a href={props.href}>{words.start.hosted.goOn}</a>
       </span>
     </span>
   );

@@ -78,6 +78,7 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 - **What stops holding is the next step again**: a sign-in that ended stands before a first word that was answered long ago.
 - **What is pasted is read before it is sent**: a repository as `owner/name` or its address, an environment by its id or its page's address, a session by its address; anything else is said to be none, under the field.
 - **The console looks into nothing at the providers**: neither whether every file has arrived nor whether an environment has the two variables. What comes of it is seen in the first answer, or in what the account is said to wait for.
+- **Until it began**, the account's page and the list of accounts say that it is being set up, and not that no runner was heard of, since there is none for anybody to connect: the page with the step that is next and the way to it. Nothing is said of its allowance.
 - **The product's computers reach the console over the internet**: at an address that is good on one computer alone, `localhost` say, the step says that no answer would come.
 - **An account at work on a machine** opens the same page from its settings: the first step names what stays behind, and offers to have the account look at its machine itself; the place is named and the account moved by one press at the fourth, and until then its runner goes on.
 - **The way back** stands at the page's end, with what stays at the product; an account with no login is given one there first, by an administrator.

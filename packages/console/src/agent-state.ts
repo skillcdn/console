@@ -57,6 +57,21 @@ export const WORK_QUIET_MS = 10 * 60_000;
 /** What of an agent account its state is read off. */
 type Standing = Pick<RestAgent, "state"> & { readonly work?: RestAgent["work"] };
 
+/**
+ * Whether an account is on its way to its product's cloud: this console is to run it (ADR-0380)
+ * and it never began. No runner is there for anybody to connect, and what is next is a step of
+ * the page it is set up on (ADR-0393). It is told by where the account works, which whoever
+ * supervises it reads. One that is out is on its way nowhere.
+ */
+export const isBeingSetUp = (agent: {
+  readonly state?: RestAgent["state"] | undefined;
+  readonly place?: RestAgent["place"];
+  readonly person?: Pick<RestAgent["person"], "status"> | undefined;
+}): boolean =>
+  (agent.state ?? null) === null &&
+  agent.place?.runner === "console" &&
+  (agent.person === undefined || agent.person.status === "active");
+
 /** Whether what an account was at ended so lately that its line says so. */
 const justEnded = (work: RestAgentWork, now: number): boolean => {
   const ended = work.endedAt === null ? Number.NaN : Date.parse(work.endedAt);
@@ -198,7 +213,8 @@ export function lengthParts(
 /**
  * How the accounts of a list stand, in the words a line over it counts them by, in its order:
  * each account under one of them, which its card says too, so that the line adds up to the list.
- * `look` is those that need one, by whatever state; `unset`, no runner heard from yet.
+ * `look` is those that need one, by whatever state; `unset`, no runner heard from yet, and
+ * `setting_up`, none of an account this console is to run.
  */
 export const STANDINGS = [
   "at_work",
@@ -207,6 +223,7 @@ export const STANDINGS = [
   "cut",
   "look",
   "stopped",
+  "setting_up",
   "unset",
   "deactivated",
 ] as const;
@@ -214,14 +231,17 @@ export type AgentStanding = (typeof STANDINGS)[number];
 
 /** How many of some accounts stand how. */
 export function standingCounts(
-  agents: readonly (Standing & { readonly person: Pick<RestAgent["person"], "status"> })[],
+  agents: readonly (Standing & {
+    readonly person: Pick<RestAgent["person"], "status">;
+    readonly place?: RestAgent["place"];
+  })[],
 ): Readonly<Record<AgentStanding, number>> {
   const counts = Object.fromEntries(STANDINGS.map((one) => [one, 0])) as Record<
     AgentStanding,
     number
   >;
   for (const agent of agents) {
-    const state = shownState(agent)?.state ?? "unset";
+    const state = shownState(agent)?.state ?? (isBeingSetUp(agent) ? "setting_up" : "unset");
     if (agent.person.status !== "active") {
       counts.deactivated += 1;
     } else if (state === "refused" || state === "failed" || state === "unheard") {

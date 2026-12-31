@@ -3123,6 +3123,12 @@ export const ko: Messages = {
       state: {
         none: "아직 러너가 연결된 적이 없습니다",
         unset: "연결 전",
+        setting_up: "설정 중",
+        notBegun: "아직 클라우드에서 시작하지 않았습니다.",
+        nextSteps: {
+          sign_in: "다음 단계는 제품 로그인입니다.",
+          place: "다음 단계는 데스크와 일할 곳 만들기입니다.",
+        },
         running: "실행 중",
         at_work: "작업 중",
         free: "대기 중",

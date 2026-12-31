@@ -229,7 +229,8 @@ Whoever supervises the account changes them, a person or an agent account, on th
 
 The two `POST` that begin one are refused with `agent.no_hosting` (`409`) where nothing runs accounts now.
 
-`GET /api/v1/workspace/hosting`, an administrator's (`auth.forbidden` otherwise), answers `{ "up", "heardAt", "since", "version", "accounts", "waiting" }`: when the role last said that it is there, since when its word has stood without a gap (`null` where that is not known) and at which version, how many accounts are to run there, and how many of them wait for something.
+`GET /api/v1/workspace/hosting`, an administrator's (`auth.forbidden` otherwise), answers `{ "up", "heardAt", "since", "version", "accounts", "waiting" }`:
+when the role last said that it is there, since when its word has stood without a gap (`null` where that is not known) and at which version, how many accounts are to run there, and how many of them wait for something, those that never began left out.
 
 `GET` and `PUT /api/v1/agents/me/runner/left` are the runner's of a machine, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person), as the account moves between the two ([ADR-0392](../../adr/runner-service.md)).
 `PUT` takes what it keeps as it lets the account go, `{ "machine", "state", "kept" }`, of 2 MiB at the most: the machine as its heartbeat says it, what a runner keeps from one start to the next or `null`, and what each wake source keeps, by its name, pairs of an id and a word, 2000 a source at the most and 200 characters each.

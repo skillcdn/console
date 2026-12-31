@@ -292,17 +292,23 @@ describe("an account whose settings say that it runs at the console", () => {
     const one = await process_();
     await one.accounts.look(ALL);
     expect((await hostingOf("quin")).waits).toBe("place");
+    // It never began: it is being set up, and an administrator is told of none that stands still.
+    const waiting = async () =>
+      (await readAs(restHostingSchema, alice, REST_ROUTES.workspaceHosting)).waiting;
+    const others = await waiting();
     expect(one.accounts.running()).toBe(0);
     await set("quin", { cloud: { session: "cse_01ABCDEFGHJKLMNPQRSTUVW2" } });
     await one.accounts.look(ALL);
     expect(one.accounts.running()).toBe(1);
     await expect.poll(async () => (await hostingOf("quin")).waits, within).toBeNull();
+    await expect.poll(async () => (await agentOf("quin")).state?.state, within).toBe("running");
     // Taken out while it runs, it is let go of.
     await set("quin", { cloud: null });
     await one.accounts.look(ALL);
     await expect.poll(() => one.accounts.running(), within).toBe(0);
     await one.accounts.look(ALL);
     expect((await hostingOf("quin")).waits).toBe("place");
+    expect(await waiting()).toBe(others + 1);
   });
 
   it("is let go of at the next look once its sign-in is taken back, and waits for one", async () => {

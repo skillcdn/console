@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { AgentCloudPage, KeptEnvironments, KeptProductSignIn } from "./agent-cloud.js";
 import type { RestAgentPlace } from "./agent-hosting.js";
 import { settingsSaid } from "./agent-settings.js";
-import { needsLook, shownWork } from "./agent-state.js";
+import { isBeingSetUp, needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
 import {
@@ -29,6 +29,7 @@ import { AgentAway, placeWords, runsWithoutMachine } from "./components/agent-ho
 import {
   AgentApproval,
   AgentApprovalList,
+  AgentBeingSetUp,
   AgentChoice,
   type AgentControl,
   AgentControls,
@@ -473,6 +474,17 @@ function AgentStart(props: {
       />
     </div>
   );
+}
+
+/** The state of an account that is being set up at the console: with the step that is next, as the console says what it waits for. */
+function AgentSettingUp(props: { readonly client: ConsoleClient; readonly handle: string }) {
+  const { client, handle } = props;
+  const readHosting = useCallback(
+    (signal: AbortSignal) => client.agentHosting(handle, signal),
+    [client, handle],
+  );
+  const hosting = useRead(keeperOf(client), readHosting, { on: agentName(handle) });
+  return <AgentBeingSetUp waits={hosting.value?.waits} href={agentHref(handle, "cloud")} />;
 }
 
 /** How an account stands that works in its product's cloud (ADR-0391), beside what it is doing. */
@@ -1810,7 +1822,11 @@ export function AgentPage(props: AgentPageProps) {
               <span className="sc-muted">@{person.handle}</span>
             </div>
             {(person.title ?? "") !== "" && <p className="sc-lead">{person.title}</p>}
-            <AgentStateBadge state={agent.state} work={agent.work} usage={agent.usage} full />
+            {isBeingSetUp(agent) ? (
+              <AgentSettingUp client={client} handle={handle} />
+            ) : (
+              <AgentStateBadge state={agent.state} work={agent.work} usage={agent.usage} full />
+            )}
           </div>
           <dl className="sc-facts-row sc-agent-head-facts">
             {usage.length > 0 ? (
@@ -1822,7 +1838,8 @@ export function AgentPage(props: AgentPageProps) {
               </div>
             ) : (
               // Nobody asks its product of one that works in the cloud (ADR-0391).
-              agent.place?.works === "cloud" && (
+              agent.place?.works === "cloud" &&
+              !isBeingSetUp(agent) && (
                 <div>
                   <dt>{all.agents.accounts.usage}</dt>
                   <dd>{all.common.notKnown}</dd>

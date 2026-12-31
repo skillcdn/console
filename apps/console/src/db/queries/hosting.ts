@@ -745,18 +745,23 @@ export async function hostedOf(database: Database, personId: string): Promise<Ho
   return { waits: row?.waits ?? undefined, restingAt: row?.restingAt ?? undefined };
 }
 
-/** How many accounts of the workspace run at the console, and how many of them wait for something, for an administrator. */
+/**
+ * How many accounts of the workspace run at the console, and how many of them wait for
+ * something, for an administrator. One that never began waits for the step of its page that is
+ * next (ADR-0393), and nobody is told that it stands still.
+ */
 export async function countHosted(
   database: Database,
 ): Promise<{ readonly accounts: number; readonly waiting: number }> {
   const [row] = await drizzleOf(database)
     .select({
       accounts: sql<number>`count(*)::int`,
-      waiting: sql<number>`count(${agentHosted.waits})::int`,
+      waiting: sql<number>`(count(${agentHosted.waits}) filter (where ${agentRunners.state} is not null))::int`,
     })
     .from(agentSettings)
     .innerJoin(people, eq(people.id, agentSettings.personId))
     .leftJoin(agentHosted, eq(agentHosted.personId, agentSettings.personId))
+    .leftJoin(agentRunners, eq(agentRunners.personId, agentSettings.personId))
     .where(
       and(
         sql`${agentSettings.settings} ->> 'runs' = 'hosted'`,

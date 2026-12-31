@@ -3387,6 +3387,14 @@ export const en = {
       state: {
         none: "No runner has been heard from yet",
         unset: "Not set up",
+        /** Of an account this console is to run, which never began (ADR-0393): no runner is there to connect. */
+        setting_up: "Being set up",
+        notBegun: "It has not begun in its product's cloud yet.",
+        /** What it waits for first, by the console's word for it. */
+        nextSteps: {
+          sign_in: "The next step is the sign-in of its product.",
+          place: "The next step is its desk and the place it works at.",
+        },
         running: "Running",
         /** Its runner runs it, and a turn or a sub-agent is under way (ADR-0332). */
         at_work: "At work",

@@ -724,6 +724,10 @@ describe("how an agent account stands, in a line", () => {
     expect(line(at({ endedAt: HEARD }))).toContain("  free  (");
     expect(line({ ...mira, state: { ...state, state: "stopped" } })).toContain("  stopped  (");
     expect(line(mira)).toContain("  no runner yet  (");
+    // One this console is to run has no runner for anybody to connect.
+    const place = { works: "cloud", runner: "console", session: null } as const;
+    expect(line({ ...mira, place })).toContain("  being set up  (");
+    expect(standing({ ...mira, place })).toMatch(/^being set up in its product's cloud: /);
     const out = { ...both, person: { ...both.person, status: "deactivated" as const } };
     expect(line(out)).not.toContain("at work");
     // By itself, its line says who it is, and its state has a line of its own.

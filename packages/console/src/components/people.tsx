@@ -548,6 +548,7 @@ export function PeopleList(props: PeopleListProps) {
             <AgentUsageFact
               usage={accountOf.get(person.id)?.usage}
               place={accountOf.get(person.id)?.place}
+              state={accountOf.get(person.id)?.state}
               now={props.now}
             />
           )}

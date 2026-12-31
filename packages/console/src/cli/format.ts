@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { HOSTED_MACHINE } from "../agent-hosting.js";
 import {
   coresWords,
+  isBeingSetUp,
   reasonMoment,
   type ShownState,
   shownState,
@@ -424,9 +425,11 @@ export function formatAgentLine(agent: RestAgent, listed = false): string {
   const stands =
     state !== undefined
       ? [STATE_WORDS[state.state]]
-      : person.invited === true
-        ? []
-        : ["no runner yet"];
+      : isBeingSetUp(agent)
+        ? ["being set up"]
+        : person.invited === true
+          ? []
+          : ["no runner yet"];
   return [
     `@${person.handle ?? person.login}`,
     called.join(", "),
@@ -942,7 +945,9 @@ export function formatOwnWakeLine(wake: RestOwnWake, inFull: string | undefined)
 export function formatAgentState(agent: RestAgent, now: number): string {
   const state = shownState(agent);
   if (state === undefined) {
-    return "no runner has been heard from yet";
+    return isBeingSetUp(agent)
+      ? "being set up in its product's cloud: its page at the console has the step that is next"
+      : "no runner has been heard from yet";
   }
   const at = formatAgentWork(agent, now);
   if (at !== undefined) {

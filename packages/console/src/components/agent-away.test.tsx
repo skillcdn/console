@@ -4,13 +4,14 @@ import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing, textOf } from "../testing/drawing.js";
 import { ALICE, agentAccount, aRunner, aSession, aStanding, WHEN } from "../testing/fixtures.js";
 import {
+  AgentBeingSetUp,
   AgentControls,
   AgentSessionList,
   AgentUsage,
   AgentUsageFact,
   SessionToolCalls,
 } from "./agent-page.js";
-import { AgentAccountList } from "./agents.js";
+import { AgentAccountCounts, AgentAccountList } from "./agents.js";
 
 // What the pages say of an agent account whose product works in its provider's cloud (ADR-0391):
 // what nobody told is said as that, and nothing of a machine it is not on is shown.
@@ -36,6 +37,37 @@ describe("an account that works in its product's cloud, among the accounts", () 
     expect(readOf(drawnIn(KOREAN, <AgentAccountList agents={[away()]} />))).toContain(
       "일하는 곳 제품의 클라우드 (이 콘솔이 실행)",
     );
+  });
+
+  it("says of one that never began that it is being set up, and neither a runner nor an allowance", () => {
+    const begins = away({
+      state: null,
+      runner: null,
+      person: { ...agentAccount(), invited: true },
+    });
+    const page = readOf(card(begins));
+    expect(page).toContain("Being set up");
+    expect(page).toContain("It has not begun in its product's cloud yet.");
+    expect(page).not.toMatch(/runner|Usage|Invited|Not set up/);
+    // The line over a list names it as its card does.
+    const counts = <AgentAccountCounts agents={[away(), begins]} />;
+    expect(readOf(drawn(counts))).toContain("Being set up 1");
+    expect(drawn(<AgentAccountCounts agents={[begins, begins]} />)).toBe("");
+    // On a machine there is a runner to connect, and it is said as before.
+    const place = { works: "machine", runner: "machine", session: null } as const;
+    expect(readOf(card(away({ state: null, runner: null, place })))).toContain("Not set up");
+  });
+
+  it("names the step that is next at the head of its page, with the way to it", () => {
+    const head = (waits?: string | null) =>
+      drawn(<AgentBeingSetUp waits={waits} href="/agents/mira/cloud" />);
+    expect(readOf(head("sign_in"))).toContain("The next step is the sign-in of its product.");
+    expect(readOf(head("place"))).toContain("The next step is its desk and the place it works at.");
+    // What is no step of a person's, what a later console says, and what is not read yet.
+    for (const waits of ["room", "toString", null, undefined]) {
+      expect(readOf(head(waits)), String(waits)).toContain("It has not begun");
+    }
+    expect(head("sign_in")).toContain('<a href="/agents/mira/cloud">Go on with setting it up</a>');
   });
 
   it("says a window its product did tell, whoever told it", () => {
