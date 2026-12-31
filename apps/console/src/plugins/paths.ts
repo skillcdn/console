@@ -5,6 +5,7 @@
 import { realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
@@ -46,6 +47,8 @@ interface Place {
 const OWN_PLACES: readonly Place[] = [
   { dir: APP_ROOT, as: "the console's " },
   ...PACKAGES.map(({ name, dir }) => ({ dir, as: `${name}/` })),
+  // The program a host is started with, which the system names where it does not start.
+  { dir: process.execPath, as: "node" },
 ];
 
 /**

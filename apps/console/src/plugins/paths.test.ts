@@ -1,6 +1,7 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { allowedReadRoots, HOST_ENTRY, saidFromThere } from "./paths.js";
@@ -61,6 +62,14 @@ describe("saidFromThere", () => {
     );
     expect(says(`'${linked.dir}' is a directory`, linked)).toBe(
       "'node_modules/rota' is a directory",
+    );
+  });
+
+  it("says the program that runs a host by its name", () => {
+    const { execPath } = process;
+    expect(says(`spawn ${execPath} EMFILE`)).toBe("spawn node EMFILE");
+    expect(says(`spawn ${execPath} EMFILE`, { packageName: "rota", dir: undefined })).toBe(
+      "spawn node EMFILE",
     );
   });
 
