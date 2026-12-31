@@ -108,6 +108,14 @@ describe.each([
     (await at(kiosk, "select 1 from plugin_records where data->>'how' = 'worked'")).length;
   const due = (kiosk: Kiosk) =>
     at(kiosk, "update plugin_jobs set next_at = now() - interval '1 second'");
+  /** The sessions the server has at a workspace's database, whoever's they are. */
+  const sessionsAt = async (kiosk: Kiosk): Promise<number> => {
+    const { rows } = await kiosks.deployment.admin.query<{ n: number }>(
+      "select count(*)::int as n from pg_stat_activity where datname = $1",
+      [kiosk.row.databaseName],
+    );
+    return rows[0]?.n ?? -1;
+  };
 
   it(
     "runs none of its plugin until it is served again, and writes nothing of it",
@@ -139,11 +147,17 @@ describe.each([
       expect((await asked())[0]).toBe(200);
       expect(kiosks.hostsOf(closed).length).toBeGreaterThan(0);
 
-      // As a new version of the plugin that asks more would find its consent: whoever takes stock
-      // of the plugins writes that it waits.
-      await consentTo(KIOSK_CONSENT.filter((one) => one !== "jobs"));
+      // Nothing that served it is left, a pass that had begun among it, whose sessions are its own
+      // until it is over, and nobody asks anything of it yet: no unit of it is built until then.
       await setWorkspaceState(kiosks.deployment.control, closed.row.id, "suspended");
-      await vi.waitFor(async () => expect((await run(closed, ["notes"])).status).toBe(403), WAIT);
+      await vi.waitFor(async () => {
+        expect(kiosks.hostsOf(closed)).toEqual([]);
+        expect(await sessionsAt(closed)).toBe(0);
+      }, WAIT);
+      // As a new version of the plugin that asks more would find its consent. Whoever takes stock
+      // of the plugins of one that is served writes that it waits, rightly: hence not before.
+      await consentTo(KIOSK_CONSENT.filter((one) => one !== "jobs"));
+      expect((await run(closed, ["notes"])).status).toBe(403);
       // Read as it stands by the unit built of it now, and nothing written of that.
       expect(await asked()).toMatchObject([409, { error: { code: "plugin.needs_consent" } }]);
       expect(await states()).toEqual(["enabled"]);
