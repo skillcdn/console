@@ -3993,13 +3993,21 @@ async function pluginInvoke(
     });
     files.push(uploaded.handle);
   }
-  const project = await session.projectKey();
-  const result = await client.invoke({
-    argv: [name, ...words.filter((word) => word !== "-")],
-    ...(files.length === 0 ? {} : { files }),
-    ...(project === undefined ? {} : { project }),
-    ...(run === undefined ? {} : { run }),
-  });
+  const project = session.projectNamed()?.key;
+  const result = await client
+    .invoke({
+      argv: [name, ...words.filter((word) => word !== "-")],
+      ...(files.length === 0 ? {} : { files }),
+      ...(project === undefined ? {} : { project }),
+      ...(run === undefined ? {} : { run }),
+    })
+    .catch((error: unknown) => {
+      // The line that says what this very command takes, where the refusal by itself could name none.
+      const help = typedAgain("console", ["plugin", client.key, "help", name]);
+      throw error instanceof ApiError && error.code === "plugin.invalid_args" && help !== undefined
+        ? failed(`${error.code}: ${error.message}\n${lineToRun(help)} says what it takes.`)
+        : error;
+    });
   // A query that answers a file: saved under its name in the working directory, as console file saves one.
   const file = queryFileOf(result);
   let saved: string | undefined;

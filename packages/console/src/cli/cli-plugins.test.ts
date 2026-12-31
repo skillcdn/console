@@ -174,12 +174,11 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(one.out()).toContain(
       "Board project: none yet. enable --board new makes hello-board (Hello board).",
     );
-    // The listing, which an agent reads whole at every first use, shows the positionals and the
-    // required flags and folds the rest into [options]; help <command> has them all.
-    expect(one.out()).toContain("  console plugin hello greet <to> [options]");
-    expect(one.out()).not.toContain("greet <to> [--text <text>] [--loud]");
+    // The listing, which an agent reads whole at every first use, has every option where they
+    // are few, so that a command is typed from its line.
+    expect(one.out()).toContain("  console plugin hello greet <to> [--text <text>] [--loud]");
     expect(one.out()).toContain(
-      "One in full, with every option: console plugin hello help <command>.",
+      "What an argument takes, where its name does not say it: console plugin hello help <command>.",
     );
     expect(one.out()).toContain("[query] The latest greetings, newest first.");
     expect(one.out()).toContain("console plugin hello skills lists them");
@@ -194,9 +193,10 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     );
     expect(help.out()).toContain("  [--loud]  true or false; the flag alone is true, optional");
     expect(help.out()).toContain("Roles: greeter");
-    expect(help.out()).toContain("plugin.invalid_args: a word does not fit the definition");
+    // What a refusal says when it comes is on no page (ADR-0167).
+    expect(help.out()).not.toContain("plugin.invalid_args");
     const every = await cli("plugin hello help");
-    expect(every.out()).toContain("console plugin hello latest [options]\n    [query] The latest");
+    expect(every.out()).toMatch(/console plugin hello latest \[--[^\n]*\n {4}\[query\] The latest/);
     await refuses(
       "plugin hello help nothing",
       "Not a command or a query of hello you may run: nothing.",
@@ -519,10 +519,12 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(waiting.out()).toContain(
       `The decision waits for a person in the project hello-board: console decision ${DECISION.id} --wait 100`,
     );
-    // The console's refusal, in its form, and exit 1.
-    await refuses("plugin hello greet", "plugin.invalid_args: to is required", {
-      exit: EXIT.failed,
-    });
+    // The console's refusal, in its form, and exit 1, with the line that says what this one takes.
+    await refuses(
+      "plugin hello greet",
+      /^plugin\.invalid_args: to is required\nconsole plugin hello help greet says what it takes\.\n$/,
+      { exit: EXIT.failed },
+    );
     // A query prints its answer as JSON; = binds a value too.
     const query = await cli("plugin hello latest --limit=1");
     expect(calls[3]?.body).toEqual({ argv: ["latest", "--limit=1"], project: "web" });

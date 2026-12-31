@@ -9,7 +9,7 @@ import {
   MAX_TITLE_LENGTH,
   MAX_WORKERS,
 } from "../limits.js";
-import type { RestPluginOperation } from "../plugin/rest-schemas.js";
+import type { RestPluginDetail, RestPluginOperation } from "../plugin/rest-schemas.js";
 import {
   type RestAgent,
   type RestDecision,
@@ -55,6 +55,7 @@ import {
   formatOutside,
   formatPersonLine,
   formatPluginGrantLine,
+  formatPluginHelp,
   formatProject,
   formatProjectChanged,
   formatProjectHead,
@@ -126,6 +127,36 @@ describe("the usage of a plugin's command", () => {
         { brief: true },
       ),
     ).toBe("console plugin hr announcement <title>");
+  });
+
+  it("is whole in the listing where the commands are short together, and brief where they are many", () => {
+    const listing = (count: number) =>
+      formatPluginHelp(
+        {
+          key: "hr",
+          operations: Array.from({ length: count }, (_, at) => ({
+            ...announce,
+            name: `announcement-${at + 1}`,
+          })),
+        } as unknown as RestPluginDetail,
+        undefined,
+      );
+    expect(listing(2)).toBe(
+      [
+        "console plugin hr announcement-1 <title> --body <markdown> [--pin] [--file <path>] [--tags <text,...>]",
+        "    Writes an announcement.",
+        "console plugin hr announcement-2 <title> --body <markdown> [--pin] [--file <path>] [--tags <text,...>]",
+        "    Writes an announcement.",
+        "",
+        "What an argument takes, where its name does not say it: console plugin hr help <command>.",
+      ].join("\n"),
+    );
+    const many = listing(20);
+    expect(many).toContain(
+      "console plugin hr announcement-20 <title> --body <markdown> [options]\n",
+    );
+    expect(many).not.toContain("[--pin]");
+    expect(many).toContain("\n\nOne in full, with every option: console plugin hr help <command>.");
   });
 });
 

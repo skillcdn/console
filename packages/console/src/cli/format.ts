@@ -2847,8 +2847,8 @@ export function formatPlugins(plugins: RestPlugins, language: string | null | un
 
 /**
  * How a command or a query of a plugin is given, as help prints it: the positionals, then the
- * flags. In brief, for a listing that an agent reads whole at every first use, the positionals
- * and the required flags alone, the rest as `[options]`, since `help <command>` has them all.
+ * flags. In brief, for a listing that would be long with them all, the positionals and the
+ * required flags alone, the rest as `[options]`, since `help <command>` has them.
  */
 export function formatOperationUsage(
   key: string,
@@ -2906,14 +2906,31 @@ function formatArgLine(name: string, arg: RestPluginArg): string {
   return `  ${argUsage(name, arg)}  ${kind(arg)}${arg.optional ? ", optional" : ""}${about}`;
 }
 
-/** The refusals a plugin's command or query may meet, as `console help` words them. */
-const PLUGIN_COMMAND_REFUSALS = [
-  "plugin.invalid_args: a word does not fit the definition; the message names the first at fault",
-  "plugin.forbidden: the command needs a role you do not hold in the plugin",
-  "plugin.disabled, plugin.unavailable: the plugin is not enabled, or cannot run right now",
-  "plugin.timeout: the plugin ran past its time",
-  "plugin.<key>.<code>: the plugin's own refusal, in its own words",
-];
+/** How many characters the lines of a plugin's commands take with every option, before the options are left to the help of each. */
+const PLUGIN_USAGES_AT_MOST = 1_500;
+
+/**
+ * The commands and queries of a plugin, each with what it is for, and what the help of one adds:
+ * with every option where that is quickly read, so that one is typed from its line with no page
+ * of its own opened first, and else in brief.
+ */
+function operationLines({ key, operations }: Pick<RestPluginDetail, "key" | "operations">): {
+  readonly lines: readonly string[];
+  readonly more: string;
+} {
+  const whole = operations.map((operation) => formatOperationUsage(key, operation));
+  const brief = whole.reduce((length, line) => length + line.length, 0) > PLUGIN_USAGES_AT_MOST;
+  const usages = brief
+    ? operations.map((operation) => formatOperationUsage(key, operation, { brief }))
+    : whole;
+  return {
+    lines: operations.flatMap(({ kind, about }, at) => [
+      usages[at] ?? "",
+      `    ${kind === "query" ? "[query] " : ""}${about}`,
+    ]),
+    more: `${brief ? "One in full, with every option" : "What an argument takes, where its name does not say it"}: ${lineToRun(`console plugin ${key} help <command>`)}.`,
+  };
+}
 
 /** One command or query of a plugin in full, as `console help <command>` prints one; or every one in a line. */
 export function formatPluginHelp(detail: RestPluginDetail, name: string | undefined): string {
@@ -2921,14 +2938,8 @@ export function formatPluginHelp(detail: RestPluginDetail, name: string | undefi
     if (detail.operations.length === 0) {
       return `${detail.key} has no command or query you may run.`;
     }
-    return [
-      ...detail.operations.flatMap((operation) => [
-        formatOperationUsage(detail.key, operation, { brief: true }),
-        `    ${operation.kind === "query" ? "[query] " : ""}${operation.about}`,
-      ]),
-      "",
-      `One in full, with every option: ${lineToRun(`console plugin ${detail.key} help <command>`)}.`,
-    ].join("\n");
+    const { lines, more } = operationLines(detail);
+    return [...lines, "", more].join("\n");
   }
   const operation = detail.operations.find((candidate) => candidate.name === name);
   if (operation === undefined) {
@@ -2955,9 +2966,6 @@ export function formatPluginHelp(detail: RestPluginDetail, name: string | undefi
     operation.kind === "query"
       ? "Prints the answer as JSON; a query that answers a file saves it under its name."
       : `Prints what the command says; --json prints its data. A command that raised a decision prints its id and exits with 3: ${lineToRun("console decision <id> --wait 100")} waits for the answer.`,
-    "",
-    "Refusals:",
-    ...PLUGIN_COMMAND_REFUSALS.map((refusal) => `  ${refusal}`),
   );
   return parts.join("\n");
 }
@@ -3293,16 +3301,8 @@ export function formatPlugin(
   if (detail.operations.length === 0) {
     lines.push("No command or query you may run.");
   } else {
-    lines.push("Commands and queries:");
-    for (const operation of detail.operations) {
-      lines.push(
-        `  ${formatOperationUsage(detail.key, operation, { brief: true })}`,
-        `      ${operation.kind === "query" ? "[query] " : ""}${operation.about}`,
-      );
-    }
-    lines.push(
-      `One in full, with every option: ${lineToRun(`console plugin ${detail.key} help <command>`)}.`,
-    );
+    const listed = operationLines(detail);
+    lines.push("Commands and queries:", ...listed.lines.map((line) => `  ${line}`), listed.more);
   }
   if (detail.skills !== null) {
     lines.push(
