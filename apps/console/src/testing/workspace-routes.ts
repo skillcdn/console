@@ -294,7 +294,8 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     params: { id: "member" },
     body: (r) => ({ title: "Designer", managerId: r.admin }),
   },
-  "POST /api/v1/people/:id/erase": { ...NO_BODY, params: { id: "leaver" }, turn: 8 },
+  "POST /api/v1/people/:id/erase": { params: { id: "leaver" }, body: () => ({}), turn: 8 },
+  "DELETE /api/v1/people/:id/erase": { ...NO_BODY, params: { id: "leaver" }, turn: 9 },
   "GET /api/v1/people/:id/tokens": { params: { id: "admin" } },
   "DELETE /api/v1/people/:id/tokens/:tokenId": {
     ...NO_BODY,

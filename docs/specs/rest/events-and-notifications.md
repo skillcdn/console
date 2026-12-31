@@ -5,7 +5,9 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 ## `GET /api/v1/events?after=&limit=`
 
 The workspace's own events, the ones about no project:
-who joined (`person.joined`), who was made what (`person.role_changed`), who was let in, taken off the list, taken out and taken back in (`person.listed`, `person.unlisted`, `person.deactivated`, `person.reactivated`, each with the `login`), whom someone reports to now (`person.manager_changed`, with the `login` and the `manager`'s login, or `null`), what changed of a member,
+who joined (`person.joined`), who was made what (`person.role_changed`), who was let in, taken off the list, taken out and taken back in (`person.listed`, `person.unlisted`, `person.deactivated`, `person.reactivated`, each with the `login`),
+whose erasure was asked for, with the day as `until`, and called off (`person.erasure_asked`, `person.erasure_called_off`, to whoever administers alone),
+whom someone reports to now (`person.manager_changed`, with the `login` and the `manager`'s login, or `null`), what changed of a member,
 a title, what their provider calls them or what an agent account is (`person.updated`, with the `login`, the `fields` and an agent account's `handle`),
 a line of whoever runs the console, who names an administrator or takes one back from outside it, with no `actor` and `by: "operator"` ([ADR-0244](../../adr/workspace.md)),
 which account at a messenger a plugin said is a member's, or is no longer (`person.updated` too, its `fields` being `account`, with the `login`, the `messenger`, the `workspace` and the `account` by the messenger's ids, `set` for whether the account is theirs now,

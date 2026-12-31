@@ -279,12 +279,17 @@ export const WORKSPACE_PUBLIC = {
 } as const satisfies Readonly<Record<string, WorkspaceLine>>;
 
 /**
- * A member erased (ADR-0352): the id what they wrote stays under and when, never who they were;
- * then how what is left stands, the same at every asking: what the console is still at, the
- * months of records the erasure did not reach, the words it left, and the workspace's own
- * lines that hold the same name.
+ * A member to be erased (ADR-0406): the day, and how it is called off. Or one erased (ADR-0352):
+ * the id what they wrote stays under and when, never who they were; then how what is left stands,
+ * the same at every asking: what the console is still at, the months of records the erasure did
+ * not reach, the words it left, and the workspace's own lines that hold the same name.
  */
 export function formatErased(erased: RestErased): string {
+  const { person } = erased;
+  if (person.eraseAt !== undefined) {
+    const called = person.handle ?? person.login;
+    return `${called} is to be erased on ${moment(person.eraseAt).slice(0, 10)}. Until then nothing is gone. To call it off: ${lineToRun(`console person erase ${called} --call-off`)}`;
+  }
   const going =
     erased.stands === "going"
       ? `\nNot everything is gone yet: older lines of the feed may still name them${
@@ -316,6 +321,9 @@ export function formatPersonLine(person: RestPerson, reportsTo?: string | undefi
     ...(person.kind === "agent" ? ["agent account"] : []),
     person.role,
     ...(person.status === "active" ? [] : ["deactivated"]),
+    ...(person.eraseAt === undefined
+      ? []
+      : [`to be erased on ${moment(person.eraseAt).slice(0, 10)}`]),
     ...(person.invited === true ? ["not signed in yet"] : []),
   ].join(", ");
   const line = reportsTo === undefined ? "" : `, reports to ${reportsTo}`;

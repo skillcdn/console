@@ -25,7 +25,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   how one stands now, `agent.state_changed`, [ADR-0085](../../adr/agent-sessions.md), and that its sign-in to its product ends within days, `agent.sign_in_ending`,
   [ADR-0261](../../adr/runner.md)), with the kind, the ids and the time, and the content and the actor with `board:read`, or with `people:read:all` for a people event, since the directory is its to read.
   A plugin with `notifications:read` hears, besides, the events of no project that members are told of, `plugin.notified`, `workspace.directory_changed`, `workspace.bound_near` and `workspace.notes_waiting`, with whom the console told ([Capabilities](capabilities.md)), so that a messenger's plugin can carry them; the people's and the agent accounts' events reach it by `people:read:all` alone.
-  One people event reaches every plugin that names it, whatever else the plugin may read: `console:person.erased`, when an administrator erased a member ([ADR-0353](../../adr/workspace.md)), with `data.personId` and no name.
+  One people event reaches every plugin that names it, whatever else the plugin may read: `console:person.erased`, when a member is erased ([ADR-0353](../../adr/workspace.md)), with `data.personId` and no name; it comes as the erasure begins, and not when it was asked for, seven days before.
   A plugin that keeps data of a person removes it then, by that id: the console reaches none of a plugin's tables, and the member is found by no read afterwards.
   Records go with `remove`, archived ones asked for too, page after page until none is left ([Records and SQL](records-and-sql.md#records)):
 

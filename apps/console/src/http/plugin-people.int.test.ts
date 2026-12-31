@@ -475,7 +475,9 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     // people event, and of this one, so that it removes what it keeps of the member.
     const { items } = restPeopleSchema.parse(await (await get(admin, REST_ROUTES.people)).json());
     const carolId = items.find((person) => person.login === "carol")?.id ?? "";
-    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${carolId}/erase`);
+    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${carolId}/erase`, {
+      now: true,
+    });
     expect(erased.status, await erased.clone().text()).toBe(200);
     await dispatcher.dispatch();
     const emitted = await readAs(
@@ -531,7 +533,9 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
       status: "deactivated",
     });
     expect(out.status, await out.clone().text()).toBe(200);
-    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${person.id}/erase`);
+    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${person.id}/erase`, {
+      now: true,
+    });
     expect(erased.status, await erased.clone().text()).toBe(200);
     await dispatcher.dispatch();
 
@@ -579,7 +583,9 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
       status: "deactivated",
     });
     expect(out.status, await out.clone().text()).toBe(200);
-    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${person.id}/erase`);
+    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${person.id}/erase`, {
+      now: true,
+    });
     expect(erased.status, await erased.clone().text()).toBe(200);
     await dispatcher.dispatch();
     expect([await kept(), await told()]).toEqual([1, before]);

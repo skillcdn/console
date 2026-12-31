@@ -153,6 +153,60 @@ describe("configuring, as the person", () => {
     await refuses("person forget bob", "Say what to do: console person role");
   });
 
+  it("says when a member is erased, calls it off, and begins at once only when told so (ADR-0406)", async () => {
+    const out = { ...BOB, status: "deactivated", deactivatedAt: WHEN };
+    const waits = { ...out, eraseAt: "2031-07-03T09:00:00.000Z" };
+    const erase = `POST /api/v1/people/${BOB.id}/erase`;
+    const callOff = `DELETE /api/v1/people/${BOB.id}/erase`;
+    const answered = {
+      person: waits,
+      erasedAt: null,
+      stands: "waiting",
+      sessionsLeft: 0,
+      monthsAway: [],
+      namesLeft: false,
+    };
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/people?login=bob": peopleOf(waits),
+      "GET /api/v1/people": peopleOf(waits),
+      [erase]: { body: answered },
+      [callOff]: { body: out },
+    });
+    const asked = await cli("person erase bob --for-good");
+    expect(asked.out()).toBe(
+      "bob is to be erased on 2031-07-03. Until then nothing is gone. To call it off: console person erase bob --call-off\n",
+    );
+    const bodies = () => calls.filter((call) => call.key === erase).map((call) => call.body);
+    expect(bodies()).toEqual([{}]);
+    await cli("person erase bob --for-good --now");
+    expect(bodies()).toEqual([{}, { now: true }]);
+    // At once is no less for good: the flag that says so is asked for with it.
+    await refuses("person erase bob --now", "console person erase <member> --for-good");
+    expect((await cli("people")).out()).toContain("deactivated, to be erased on 2031-07-03");
+    const kept = await cli("person erase bob --call-off");
+    expect(calls.filter((call) => call.key === callOff)).toHaveLength(1);
+    expect(kept.out()).toContain("deactivated)");
+    await refuses("person erase bob --call-off --now", "goes with nothing else");
+    await refuses("person erase bob --call-off --for-good", "goes with nothing else");
+    await refuses("person erase --writer slack:U0GUEST99 --for-good --now", "--writer removes at");
+    await refuses("person erase --writer slack:U0GUEST99 --call-off", "--writer removes at");
+  });
+
+  it("says that letting a login in again called an erasure off (ADR-0406)", async () => {
+    const listing = { id: BOB.id, host: "gh", login: "bob", createdAt: WHEN };
+    const { cli } = fakeConsole({
+      "POST /api/v1/listings": [
+        { status: 201, body: listing },
+        { status: 201, body: { ...listing, erasureCalledOff: true } },
+      ],
+    });
+    const line = "bob  (let in at GitHub, not signed in yet)\n";
+    expect((await cli("person add bob")).out()).toBe(line);
+    expect((await cli("person add bob")).out()).toBe(
+      `${line}The erasure of bob that waited is called off: signing in again, they go on where they were.\n`,
+    );
+  });
+
   it("erases a member for good, only when told so, and prints their id alone (ADR-0352)", async () => {
     const out = { ...BOB, status: "deactivated", deactivatedAt: WHEN };
     const anchor = { ...out, login: "removed member", name: null, erased: true };

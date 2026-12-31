@@ -52,6 +52,7 @@ import { addDays, dayOf as dayOfDate, firstDayOfWeek, isDay, weekOf } from "../d
 import { ICON_NAMES, type IconName, isIconName } from "../icons/index.js";
 import {
   DEFAULT_PAGE_LIMIT,
+  ERASURE_WAIT_DAYS,
   EVENTS_PAGE_LIMIT,
   isPreviewEdge,
   LIST_LIMIT,
@@ -12026,6 +12027,7 @@ const personUsage = (): string =>
     "console person deactivate <member>",
     "console person reactivate <member>",
     "console person erase <member> --for-good",
+    "console person erase <member> --call-off",
   )}`;
 
 /**
@@ -12166,7 +12168,16 @@ const person: Command = async (args, io) => {
     const host = chosen === undefined ? hostOfLogin(login) : providerOf(chosen);
     const session = await open(io, values);
     const made = await session.client.createListing({ host, login });
-    answer(io, session, made, () => formatListingLine(made));
+    answer(io, session, made, () =>
+      [
+        formatListingLine(made),
+        ...(made.erasureCalledOff === true
+          ? [
+              `The erasure of ${made.login} that waited is called off: signing in again, they go on where they were.`,
+            ]
+          : []),
+      ].join("\n"),
+    );
     return EXIT.ok;
   }
   if (what === "remove") {
@@ -12203,9 +12214,21 @@ const person: Command = async (args, io) => {
   if (what === "erase") {
     const { values, positionals } = parse(args.slice(1), {
       "for-good": { type: "boolean" },
+      now: { type: "boolean" },
+      "call-off": { type: "boolean" },
       writer: { type: "string" },
     });
+    const callsOff = on(values, "call-off");
+    const atOnce = on(values, "now");
     const outside = text(values, "writer");
+    if (outside !== undefined && (callsOff || atOnce)) {
+      throw misuse("--writer removes at once: it goes with neither --now nor --call-off.");
+    }
+    if (callsOff && (atOnce || on(values, "for-good"))) {
+      throw misuse(
+        `Calling an erasure off goes with nothing else: ${lineToRun("console person erase <member> --call-off")}`,
+      );
+    }
     if (outside !== undefined) {
       // Someone outside the workspace has no account here (ADR-0354): what the console keeps
       // of them is found by the account their messenger gives them, as a wake names who wrote.
@@ -12240,17 +12263,24 @@ const person: Command = async (args, io) => {
       positionals,
       `Say whom: ${lineToRun("console person erase <member> --for-good")}`,
     );
+    // By the id an erasure answered too, for one that is finished: nobody finds them by a name.
+    const idOf = async (session: Session): Promise<string> =>
+      NOTE_ID.test(word) ? word : (await personOf(session, word)).id;
+    if (callsOff) {
+      const session = await open(io, values);
+      const kept = await session.client.callOffErasure(await idOf(session));
+      answer(io, session, kept, () => formatPersonLine(kept));
+      return EXIT.ok;
+    }
     // Nothing brings an erased member back (ADR-0352): the flag is asked for every time.
     if (!on(values, "for-good")) {
       throw misuse(
-        `Erasing is for good: what says who the member was goes, and what they wrote stays under a member with no name. Say so: ${lineToRun("console person erase <member> --for-good")}`,
+        `Erasing is for good: in ${ERASURE_WAIT_DAYS} days, or at once with --now, what says who the member was goes, and what they wrote stays under a member with no name. Say so: ${lineToRun("console person erase <member> --for-good")}`,
       );
     }
     const session = await open(io, values);
-    // By the id an erasure answered too, for one that is finished: nobody finds them by a name.
-    const id = NOTE_ID.test(word) ? word : (await personOf(session, word)).id;
     const erased = await session.client
-      .erasePerson(id)
+      .erasePerson(await idOf(session), atOnce ? { now: true } : {})
       .catch((error: unknown) => anotherAdministrators(session, error));
     answer(io, session, erased, () => formatErased(erased));
     return EXIT.ok;

@@ -26,6 +26,15 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
   ["person.unlisted", bob, "took bob off the list"],
   ["person.deactivated", bob, "deactivated bob"],
   ["person.reactivated", bob, "reactivated bob"],
+  // An erasure that waits says who and the day (ADR-0406).
+  [
+    "person.erasure_asked",
+    { ...bob, until: "2031-07-03T12:00:00.000Z" },
+    "scheduled the erasure of bob for Jul 3, 2031",
+    "bob을 2031년 7월 3일에 삭제하기로 했습니다",
+  ],
+  ["person.erasure_asked", bob, "scheduled the erasure of bob", "bob을 삭제하기로 했습니다"],
+  ["person.erasure_called_off", bob, "canceled the erasure of bob", "bob 삭제를 취소했습니다"],
   // Of the erased, the feed holds their id alone (ADR-0352).
   [
     "person.erased",

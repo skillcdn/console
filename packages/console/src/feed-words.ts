@@ -1,4 +1,5 @@
 import { usageWindowName } from "./agent-usage.js";
+import { dayOf, formatDay } from "./dates.js";
 import { en, type Messages } from "./i18n/en.js";
 import { wordsForPluginEnd } from "./plugin-end.js";
 import { wordsForPluginProblems } from "./plugin-reason.js";
@@ -90,6 +91,13 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       return feed.event.personDeactivated(login);
     case "person.reactivated":
       return feed.event.personReactivated(login);
+    case "person.erasure_asked":
+      return feed.event.erasureAsked(
+        login,
+        data.until === undefined ? undefined : formatDay(dayOf(new Date(data.until)), words.tag),
+      );
+    case "person.erasure_called_off":
+      return feed.event.erasureCalledOff(login);
     case "person.erased":
       return feed.event.personErased();
     case "person.manager_changed":

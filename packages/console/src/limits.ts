@@ -201,6 +201,8 @@ export const MAX_OUTSIDERS_KEPT = 150;
 export const REMOVED_WRITER_DAYS = 2;
 /** How long after its end an invitation to make a workspace is kept, and the account that used it and never signed in there (ADR-0368), in days. */
 export const INVITATION_KEPT_DAYS = 30;
+/** How long after it was asked for the erasure of a member begins, in days (ADR-0406): until then it is called off. */
+export const ERASURE_WAIT_DAYS = 7;
 /** How long a workspace is kept closed before it may be deleted for good, in days (ADR-0370). */
 export const WORKSPACE_CLOSED_DAYS = 30;
 export const MAX_RUNNER_OUTSIDE_NAMED = 3;

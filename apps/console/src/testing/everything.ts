@@ -145,3 +145,16 @@ export async function occurrences(database: Database, word: string): Promise<Map
   }
   return counts;
 }
+
+/** Every row of every table, whole, by the table it is in: what two moments are told apart by. */
+export async function everyRow(database: Database): Promise<Map<string, readonly string[]>> {
+  const rows = new Map<string, readonly string[]>();
+  for (const { schema, table } of await tablesOf(database)) {
+    const all = await drizzleOf(database).execute<{ row: string }>(
+      sql`select to_jsonb(t)::text as row from ${sql.identifier(schema)}.${sql.identifier(table)} as t`,
+    );
+    const key = `${schema}.${parentOf(table)}`;
+    rows.set(key, [...(rows.get(key) ?? []), ...all.rows.map(({ row }) => row)].sort());
+  }
+  return rows;
+}

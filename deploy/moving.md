@@ -13,6 +13,7 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`, and wait two minutes, within which every process has heard of it and has ended what an agent account was at here.
    Whoever is in it reads on; its agent accounts wait.
    An erasure of a member that was begun goes on there all the same, and in the copy too, from where the copy has it.
+   One that waits its seven days waits in both, by the same day.
    Only the files of a bucket wait for its end, since it takes some away: the next step says whether one goes on.
 2. **Ask what of it is where**, with a file for its secret:
 

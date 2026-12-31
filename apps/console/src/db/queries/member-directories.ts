@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { memberDirectories, people } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
+import { NO_ERASURE_WAITS } from "./people.js";
 import { whereAnswerersMove } from "./who-answers.js";
 
 // Where the workspace reads who is in (ADR-0242, ADR-0243): how each directory's readings stand,
@@ -386,7 +387,13 @@ export async function syncWorkspaceDirectory(
       .returning({ id: people.id, login: people.login });
     const back = await tx
       .update(people)
-      .set({ status: "active", deactivatedAt: null, outOfDirectoryAt: null, updatedAt: now })
+      .set({
+        status: "active",
+        deactivatedAt: null,
+        outOfDirectoryAt: null,
+        ...NO_ERASURE_WAITS,
+        updatedAt: now,
+      })
       .where(
         and(
           ofDomain,

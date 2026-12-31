@@ -30,7 +30,7 @@ import { PluginScheduler } from "./plugins/scheduler.js";
 import { PackError } from "./ports/skill-source.js";
 import { quotasOf } from "./quotas.js";
 import { type As, apiOf, bearer, wakesOf } from "./testing/api.js";
-import { columnsSaying, occurrences } from "./testing/everything.js";
+import { columnsSaying, everyRow, occurrences } from "./testing/everything.js";
 import { createFixtureDirectory } from "./testing/fixture-directory.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -200,6 +200,8 @@ const MAY_SAY: Readonly<Record<string, string>> = {
   [`public.agent_signals.text: ${ACCOUNT.login}`]:
     "the words of that comment, as an agent account was handed them",
   [`public.plugin_events.data.login: ${PERSON.login}`]:
+    "what a plugin put in an event of its own, which goes with its age",
+  [`public.plugin_events.data.login: ${ACCOUNT.login}`]:
     "what a plugin put in an event of its own, which goes with its age",
 };
 
@@ -543,7 +545,10 @@ async function governs(who: Member): Promise<void> {
   await act("DELETE", `${REST_ROUTES.people}/${bobId}/tokens/${token.token.id}`);
   const goneId = await idOf(await h.signIn(label === "person" ? "acme-ivo" : "acme-tess"));
   await act("PATCH", `${REST_ROUTES.people}/${goneId}`, { status: "deactivated" });
-  await act("POST", `${REST_ROUTES.people}/${goneId}/erase`);
+  const erasing = `${REST_ROUTES.people}/${goneId}/erase`;
+  await act("POST", erasing, {});
+  await act("DELETE", erasing);
+  await act("POST", erasing, { now: true });
   await act("POST", `${REST_ROUTES.outsiders}/erase`, { source: "slack", writer: "U0GUEST123" });
 
   const made = `${label}-made`;
@@ -907,6 +912,60 @@ describe("the writers of the console", () => {
   });
 });
 
+describe("taking out whoever they wrote for", () => {
+  /** What is not the same afterwards, by its table, with why; whatever else there is, is. */
+  const CHANGES: Readonly<Record<string, readonly string[]>> = {
+    // When the row was last written.
+    "public.people": ["updated_at"],
+    // Their listing is made anew, by whoever took them back in.
+    "public.listings": ["id", "created_at", "listed_by_id"],
+  };
+  /** Every row there is but for those, by its table. */
+  const everything = async () => {
+    const all = [...(await everyRow(h.database))].map(([table, rows]) => {
+      const kept = rows.map((row) => {
+        const said = Object.entries(JSON.parse(row) as Record<string, unknown>);
+        return JSON.stringify(said.filter(([key]) => CHANGES[table]?.includes(key) !== true));
+      });
+      return [table, kept.sort()] as const;
+    });
+    return new Map(all);
+  };
+
+  it.each(["person", "account"] as const)(
+    "loses nothing of the %s, nor does an erasure that waits (ADR-0406)",
+    async (label) => {
+      const who = label === "person" ? person : account;
+      about = label;
+      const them = `${REST_ROUTES.people}/${who.id}`;
+      const stands = (status: string) => pass(alice, "PATCH", them, { status });
+      if ((await statusOf(who)) === "deactivated") {
+        await stands("active");
+      }
+      // As they came in: the jobs above had one of them of the organization.
+      await db().update(people).set({ source: "listed" }).where(eq(people.id, who.id));
+      const before = await everything();
+      await stands("deactivated");
+      const ask = () => sendAs(restErasedSchema, alice, "POST", `${them}/erase`, {}, 200);
+      expect(await ask()).toMatchObject({ stands: "waiting", erasedAt: null });
+      await pass(alice, "DELETE", `${them}/erase`);
+      expect((await ask()).person.eraseAt).toBeDefined();
+      await stands("active");
+      about = undefined;
+      const after = await everything();
+      // The feed says each of the five, and nothing it said before is another line.
+      const told = after.get("public.events") ?? [];
+      const lines = new Set(before.get("public.events"));
+      expect(told.filter((line) => !lines.has(line))).toHaveLength(5);
+      expect(told).toHaveLength(lines.size + 5);
+      before.delete("public.events");
+      after.delete("public.events");
+      expect(after).toEqual(before);
+    },
+    LONG,
+  );
+});
+
 describe("the erasure of whoever they wrote for", () => {
   /** What says who each is, and that all of it is there to be found. */
   const wordsOf = (who: Member) => Object.values(who.label === "person" ? PERSON : ACCOUNT);
@@ -951,7 +1010,8 @@ describe("the erasure of whoever they wrote for", () => {
       if ((await statusOf(who)) === "active") {
         await pass(alice, "PATCH", them, { status: "deactivated" });
       }
-      const erase = () => sendAs(restErasedSchema, alice, "POST", `${them}/erase`, undefined, 200);
+      const erase = () =>
+        sendAs(restErasedSchema, alice, "POST", `${them}/erase`, { now: true }, 200);
       while ((await erase()).stands === "going") {
         // The names are read out of the feed a few seconds at each asking.
       }

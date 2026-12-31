@@ -23,6 +23,7 @@ DELETE /api/v1/agents/me/wakes/:key
 DELETE /api/v1/categories/:key
 DELETE /api/v1/listings/:id
 DELETE /api/v1/me/token
+DELETE /api/v1/people/:id/erase
 DELETE /api/v1/people/:id/tokens/:tokenId
 DELETE /api/v1/plugins/:key/grants/:id
 DELETE /api/v1/plugins/:key/secrets/:name
@@ -256,6 +257,8 @@ GET /api/v1/plugins/:key/events ?kind = "goal.updated"
 GET /api/v1/plugins/:key/events ?kind = "person.deactivated"
 GET /api/v1/plugins/:key/events ?kind = "person.email_changed"
 GET /api/v1/plugins/:key/events ?kind = "person.erased"
+GET /api/v1/plugins/:key/events ?kind = "person.erasure_asked"
+GET /api/v1/plugins/:key/events ?kind = "person.erasure_called_off"
 GET /api/v1/plugins/:key/events ?kind = "person.joined"
 GET /api/v1/plugins/:key/events ?kind = "person.listed"
 GET /api/v1/plugins/:key/events ?kind = "person.manager_changed"

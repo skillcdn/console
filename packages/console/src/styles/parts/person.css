@@ -240,8 +240,24 @@
   margin-top: var(--sc-space-6);
 }
 
+/* What taking somebody out keeps, between the heading and those it is said of. */
+.sc-people-kept {
+  margin-bottom: var(--sc-space-3);
+}
+
+/* As tall as the row beside it, which may ask for something: what it holds stays together. */
+.sc-person-row-out {
+  align-content: flex-start;
+}
+
 .sc-person-row-out .sc-person {
   opacity: 0.55;
+}
+
+/* What a press on the row asks for before it is done: on a line of its own under the rest. */
+.sc-person-row-form {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 /* The two views of the people's page, the people and the teams: the page's view switch, with how

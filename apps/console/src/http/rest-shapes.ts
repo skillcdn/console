@@ -257,6 +257,14 @@ export function restPersonWithEmail(person: PersonRecord): RestPerson {
   return { ...restPerson(person), email: person.email ?? null };
 }
 
+/** A person as an administrator reads them: with their work email, and with the day they are erased while that waits (ADR-0406). */
+export function restPersonAdministered(person: PersonRecord): RestPerson {
+  return {
+    ...restPersonWithEmail(person),
+    ...(person.eraseAt === undefined ? {} : { eraseAt: person.eraseAt.toISOString() }),
+  };
+}
+
 /** A team (ADR-0073), with the members among `visible`, or every member where nobody narrows the reading. */
 export function restTeam(team: TeamRecord, visible?: ReadonlySet<string>): RestTeam {
   return {

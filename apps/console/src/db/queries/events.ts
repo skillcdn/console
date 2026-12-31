@@ -13,7 +13,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { pluginEventReadableBy } from "../../auth/policy.js";
+import { pluginEventReadableBy, workspaceEventReadableBy } from "../../auth/policy.js";
 import { ProjectArchivedError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { events, projects } from "../schema.js";
@@ -65,11 +65,12 @@ export interface EventScope {
   /** Within a workspace: the events one plugin caused, by its key, whichever project they are in. */
   readonly plugin?: string | undefined;
   /**
-   * Who reads the workspace's own events, where a plugin's are among them: a plugin with no
-   * board project leaves its events in no project, and a member reads of them only what the
-   * policy lets them read of that plugin's events (`pluginEventReadableBy`, ADR-0128), their own
-   * doing and the console's word of the plugin, never who else ran what with which arguments.
-   * Unset, every event of the scope is read.
+   * Who reads the workspace's own events, of which some are an administrator's alone
+   * (`workspaceEventReadableBy`), and a plugin's are among them: a plugin with no board project
+   * leaves its events in no project, and a member reads of them only what the policy lets them
+   * read of that plugin's events (`pluginEventReadableBy`, ADR-0128), their own doing and the
+   * console's word of the plugin, never who else ran what with which arguments. Unset, every
+   * event of the scope is read.
    */
   readonly readBy?: PersonRecord | undefined;
 }
@@ -262,7 +263,10 @@ function within(scope: EventScope) {
     scope.plugin === undefined ? undefined : eq(events.plugin, scope.plugin),
     scope.readBy === undefined
       ? undefined
-      : or(notInArray(events.kind, [...PLUGIN_EVENT_KINDS]), pluginEventReadableBy(scope.readBy)),
+      : and(
+          workspaceEventReadableBy(scope.readBy),
+          or(notInArray(events.kind, [...PLUGIN_EVENT_KINDS]), pluginEventReadableBy(scope.readBy)),
+        ),
   );
 }
 

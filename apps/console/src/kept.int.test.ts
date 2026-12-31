@@ -93,7 +93,7 @@ const ERASED = row(kept.removal.title, "Being erased");
 const OUTSIDE_REMOVED = outside(kept.outside.removal.name);
 const GOES: readonly string[] = [
   ...[kept.time.signIns].map((one) => row(kept.time.title, one.name)),
-  ...kept.removal.rows.map((one) => row(kept.removal.title, one.name)),
+  ...[kept.removal.leaving, kept.removal.erased].map((one) => row(kept.removal.title, one.name)),
   OUTSIDE_REMOVED,
 ];
 

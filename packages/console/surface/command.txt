@@ -300,7 +300,9 @@ console person erase
 console person erase --for-good
 console person erase --writer
 console person erase <member>
+console person erase <member> --call-off
 console person erase <member> --for-good
+console person erase <member> --now
 console person manager <member> <manager|none>
 console person reactivate <member>
 console person remove <login>

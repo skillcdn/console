@@ -40,7 +40,7 @@ const letGo = async (id: string) => {
   expect(gone.status, await gone.clone().text()).toBe(200);
 };
 const erase = async (id: string) => {
-  const erased = await send(alice, "POST", `${personAt(id)}/erase`);
+  const erased = await send(alice, "POST", `${personAt(id)}/erase`, { now: true });
   expect(erased.status, await erased.clone().text()).toBe(200);
 };
 const statusOf = async (id: string) =>

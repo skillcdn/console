@@ -849,7 +849,9 @@ describe("what waits as who answers it changes (ADR-0374)", () => {
     await patchPerson(alice, max, { status: "deactivated" });
     // Whoever is above the one who left is above the account still.
     expect(await forWhom(asked)).toEqual([ids.lee]);
-    expect((await send(alice, "POST", `${REST_ROUTES.people}/${max}/erase`)).ok).toBe(true);
+    expect(
+      (await send(alice, "POST", `${REST_ROUTES.people}/${max}/erase`, { now: true })).ok,
+    ).toBe(true);
     expect((await answer(lee, asked)).status).toBe(403);
     expect(await forWhom(asked)).toEqual([ids.alice, ids.ada].sort());
     await patchPerson(alice, ids.mira, { managerId: ids.kim });
@@ -1085,7 +1087,9 @@ describe("whoever asked, once erased (ADR-0352)", () => {
       readAs(restAgentSettingsSchema, alice, agentPath(handle, "settings"));
     const before = await settingsOf("mira");
     await patchPerson(alice, ids.rho, { status: "deactivated" });
-    expect((await send(alice, "POST", `${REST_ROUTES.people}/${ids.rho}/erase`)).ok).toBe(true);
+    expect(
+      (await send(alice, "POST", `${REST_ROUTES.people}/${ids.rho}/erase`, { now: true })).ok,
+    ).toBe(true);
     const { answer: given } = await readAs(restDecisionSchema, kim, at(asked));
     expect(given).toMatchObject({ by: { id: ids.kim }, agent: ERASED_AGENT });
     const after = await settingsOf("mira");

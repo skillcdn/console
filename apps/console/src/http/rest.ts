@@ -98,6 +98,7 @@ import {
   restDecisionInputSchema,
   restDecisionPatchSchema,
   restDocumentInputSchema,
+  restEraseInputSchema,
   restFileInputSchema,
   restGoalInputSchema,
   restGoalPatchSchema,
@@ -205,6 +206,7 @@ import {
   writeDocument,
 } from "../db/queries/documents.js";
 import { erasePerson, erasureOf, goOnWithErasure } from "../db/queries/erasure.js";
+import { askForErasure, callOffErasure } from "../db/queries/erasure-waits.js";
 import { highestCommitted, settledEnd } from "../db/queries/event-order.js";
 import {
   type Actor,
@@ -378,6 +380,7 @@ import {
   restNotificationSettings,
   restPastSession,
   restPerson,
+  restPersonAdministered,
   restPersonFound,
   restPersonWithEmail,
   restProject,
@@ -1424,7 +1427,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const body: RestPeople = {
       ...(found === undefined ? {} : { found: restPersonFound(found) }),
       items: items.map((item) => ({
-        ...(administrator || item.id === person.id ? restPersonWithEmail(item) : restPerson(item)),
+        ...(administrator
+          ? restPersonAdministered(item)
+          : item.id === person.id
+            ? restPersonWithEmail(item)
+            : restPerson(item)),
         teams: teamsOf.get(item.id) ?? [],
       })),
       listed: listed.map(restListing),
@@ -1543,7 +1550,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       );
       // The work email is an administrator's to read; a supervisor who wrote a title reads none.
       return c.json(
-        configuresWorkspace(person) ? restPersonWithEmail(changed) : restPerson(changed),
+        configuresWorkspace(person) ? restPersonAdministered(changed) : restPerson(changed),
       );
     } catch (error) {
       return failure(c, error);
@@ -1557,7 +1564,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // time and for no longer than a request may take. What is left then, or after a store that
   // refused, is the worker's to go on with, and nobody has to ask again: the answer says how the
   // erasure stands, the same at every asking, and a member erased already gets no second event.
-  app.post(`${REST_ROUTES.people}/:id/erase`, async (c) => {
+  // It begins at once where that was asked, and else in seven days, the member's row saying the
+  // day (ADR-0406): then nothing is changed yet, and any administrator calls it off.
+  app.post(`${REST_ROUTES.people}/:id/erase`, tooLarge, async (c) => {
     const caller = await changingCaller(c);
     if (caller instanceof Response) {
       return caller;
@@ -1580,7 +1589,40 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         "Nobody erases themselves, and no agent account whoever is above it in its reporting line",
       );
     }
+    const input = await bodyOf(c, restEraseInputSchema);
+    if (input instanceof Response) {
+      return input;
+    }
     try {
+      if (input.now !== true) {
+        const asked = await askForErasure(database, {
+          workspaceId: person.workspaceId,
+          actor: actorOf(caller),
+          personId: id,
+          now: clock.now(),
+        });
+        // Erased already, they are answered below as they stand.
+        if (asked.erased !== true) {
+          logger.info(
+            {
+              person: person.id,
+              subject: id,
+              eraseAt: asked.eraseAt?.toISOString(),
+              requestId: c.get("requestId"),
+            },
+            "a member's erasure was asked for",
+          );
+          return c.json<RestErased>({
+            person: restPersonAdministered(asked),
+            erasedAt: null,
+            stands: "waiting",
+            sessionsLeft: 0,
+            monthsAway: [],
+            namesLeft: false,
+            linesLeft: [],
+          });
+        }
+      }
       const erased = await erasePerson(database, {
         workspaceId: person.workspaceId,
         actor: actorOf(caller),
@@ -1628,6 +1670,39 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         linesLeft: [...(stands?.linesLeft ?? [])],
       };
       return c.json(body);
+    } catch (error) {
+      return failure(c, error);
+    }
+  });
+
+  // Calls an erasure off while it waits (ADR-0406): any administrator's, whoever asked for it,
+  // since nothing goes by it. Where none waits nothing is changed, and an erased member is found
+  // no more.
+  app.delete(`${REST_ROUTES.people}/:id/erase`, async (c) => {
+    const caller = await changingCaller(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    const { person } = caller;
+    if (!configuresWorkspace(person)) {
+      return administratorRequired(c);
+    }
+    const id = c.req.param("id");
+    if (!UUID.test(id)) {
+      return notFound(c, "person.not_found", "The person was not found.");
+    }
+    try {
+      const kept = await callOffErasure(database, {
+        workspaceId: person.workspaceId,
+        actor: actorOf(caller),
+        personId: id,
+        now: clock.now(),
+      });
+      logger.info(
+        { person: person.id, subject: id, requestId: c.get("requestId") },
+        "a member's erasure was called off",
+      );
+      return c.json(restPersonAdministered(kept));
     } catch (error) {
       return failure(c, error);
     }
@@ -1741,7 +1816,13 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         { person: person.id, listing: listing.id, requestId: c.get("requestId") },
         "a login was let in",
       );
-      return c.json(restListing(listing), 201);
+      return c.json(
+        {
+          ...restListing(listing),
+          ...(listing.erasureCalledOff ? { erasureCalledOff: true } : {}),
+        },
+        201,
+      );
     } catch (error) {
       return failure(c, error);
     }

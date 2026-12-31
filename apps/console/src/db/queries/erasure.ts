@@ -85,7 +85,14 @@ import { settledEnd } from "./event-order.js";
 import { type Actor, recordEvent } from "./events.js";
 import { filesNamedStill } from "./kept-files.js";
 import { forgetDirectoryGrantOf } from "./member-directories.js";
-import { lockedPerson, PersonError, type PersonRecord, personColumns, toPerson } from "./people.js";
+import {
+  lockedPerson,
+  NO_ERASURE_WAITS,
+  PersonError,
+  type PersonRecord,
+  personColumns,
+  toPerson,
+} from "./people.js";
 import { TAKEN_OVER } from "./runs.js";
 import { monthTables } from "./transcript.js";
 import { whereAnswerersMove } from "./who-answers.js";
@@ -919,9 +926,31 @@ export async function erasePerson(
     readonly actor: Actor;
     readonly personId: string;
     readonly now: Date;
+    readonly due?: undefined;
   },
-): Promise<ErasedPerson> {
-  const { workspaceId, actor, personId, now } = input;
+): Promise<ErasedPerson>;
+export async function erasePerson(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly actor: Actor;
+    readonly personId: string;
+    readonly now: Date;
+    /** Said of one that waited until `now` (ADR-0406): called off meanwhile, nothing is done. */
+    readonly due: true;
+  },
+): Promise<ErasedPerson | "called_off">;
+export async function erasePerson(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly actor: Actor;
+    readonly personId: string;
+    readonly now: Date;
+    readonly due?: true | undefined;
+  },
+): Promise<ErasedPerson | "called_off"> {
+  const { workspaceId, actor, personId, now, due } = input;
   const db = drizzleOf(database);
   /** The accounts whose word of the member as a writer went: their runners read their words again. */
   let heard: string[] = [];
@@ -930,7 +959,7 @@ export async function erasePerson(
   await onceAgain(() =>
     db.select({ id: people.id }).from(people).where(eq(people.id, personId)).for("update"),
   );
-  const erase = async (tx: Transaction): Promise<ErasedPerson> => {
+  const erase = async (tx: Transaction): Promise<ErasedPerson | "called_off"> => {
     const person = await lockedPerson(tx, workspaceId, personId, "erased");
     const [held] = await tx
       .select({ erasedAt: people.erasedAt, deactivatedAt: people.deactivatedAt })
@@ -942,6 +971,9 @@ export async function erasePerson(
     }
     if (held.erasedAt !== null) {
       return { person, erasedAt: held.erasedAt, now: false };
+    }
+    if (due === true && (person.eraseAt === undefined || person.eraseAt > now)) {
+      return "called_off";
     }
     if (person.status !== "deactivated") {
       throw new PersonError("person.still_in");
@@ -1052,6 +1084,7 @@ export async function erasePerson(
         lastLoginAt: null,
         cameAt: null,
         outOfDirectoryAt: null,
+        ...NO_ERASURE_WAITS,
         erasedAt: now,
         erasedHandle: handle === null ? null : handleDigest(handle),
         erasedLinesLeft: linesLeft.length === 0 ? null : linesLeft,
@@ -1067,6 +1100,8 @@ export async function erasePerson(
       workspaceId,
       kind: "person.erased",
       actor,
+      // Whoever asked for one that waited may be out by now, and did what they did.
+      asked: due,
       data: { personId },
       now,
     });
@@ -1135,6 +1170,17 @@ export async function anyErasureGoing(database: Database): Promise<boolean> {
         where ${people.erasedAt} is not null
       ) as going`);
   return rows[0]?.going === true;
+}
+
+/**
+ * Whether an erasure has anything left to do in this workspace, now or later: one that waits for
+ * its day (ADR-0406) or for the requests that were under way, among those that go on.
+ */
+export async function anyErasureLeft(database: Database): Promise<boolean> {
+  const { rows } = await drizzleOf(database).execute<{ left: boolean }>(sql`
+    select exists (select 1 from ${erasures})
+      or exists (select 1 from ${people} where ${people.eraseAt} is not null) as left`);
+  return rows[0]?.left === true;
 }
 
 /** How the erasure of a member stands, or nothing for one who was not erased. */

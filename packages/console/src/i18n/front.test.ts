@@ -80,7 +80,7 @@ describe("the front door's words", () => {
       form.login,
       // A login by itself, and none of the words for signing in beside it.
       form.member.warning("미라", "mira"),
-      ko.people.eraseAsk("미라").replace(/로그인 세션[\s\S]*/, ""),
+      ko.people.eraseAsk("미라", 7).replace(/로그인 세션[\s\S]*/, ""),
     ];
     expect(
       ofALogin.filter((text) => !/로그인 아이디/.test(text) || /로그인(?! 아이디)/.test(text)),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import {
+  ERASURE_WAIT_DAYS,
   INVITATION_KEPT_DAYS,
   MAX_OUTSIDERS_KEPT,
   MAX_SAID_BEFORE,
@@ -34,7 +35,12 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(html).not.toContain(words.own.title);
     // How it is removed names what an administrator does, and no command.
     const text = textOf(html);
-    expect(text).toContain("who erases a member that was taken out");
+    expect(text).toContain("who erases a member that was deactivated");
+    // By the name the People page's button has, in each language.
+    expect(text).toContain("An administrator deactivates a member");
+    const { kept, people } = KOREAN.messages;
+    expect(kept.removal.leaving.name).toBe(people.deactivate);
+    expect(kept.removal.leaving.says).toContain(people.deactivate);
     expect(html).not.toContain("<code");
     expect(text).not.toMatch(/console (person|people|member)/);
   });
@@ -59,6 +65,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
     expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link`);
     expect(text).toContain(`has been closed for ${WORKSPACE_CLOSED_DAYS} days`);
+    expect(text).toContain(`It begins ${ERASURE_WAIT_DAYS} days after they set it`);
   });
 
   it("says that a browser signs a person in, and the command an agent account alone", () => {
@@ -197,7 +204,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
         ...[time.board, time.notifications, time.signIns, time.transcripts, time.log].map(
           (row) => row.name,
         ),
-        ...removal.rows.map((row) => row.name),
+        ...[removal.leaving, removal.erased].map((row) => row.name),
       ];
       const html = drawnIn(pack, <WhatIsKept />);
       expect(count(html, "<dt>")).toBe(names.length);
@@ -231,6 +238,5 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(count(html, '<section class="sc-panel"')).toBe(7);
     expect(korean.person.rows).toHaveLength(words.person.rows.length);
     expect(korean.readers.rows).toHaveLength(words.readers.rows.length);
-    expect(korean.removal.rows).toHaveLength(words.removal.rows.length);
   });
 });

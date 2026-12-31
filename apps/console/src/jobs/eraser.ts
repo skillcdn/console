@@ -1,5 +1,6 @@
 import type { Database } from "../db/client.js";
 import { goOnWithErasure, nextErasure } from "../db/queries/erasure.js";
+import { beginErasureDue, letLateOnesWait } from "../db/queries/erasure-waits.js";
 import type { Logger } from "../logger.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
@@ -10,10 +11,10 @@ export const ERASER_INTERVAL_MS = 60_000;
 const PASS_MS = 60_000;
 
 /**
- * Goes on with the erasures that are under way (ADR-0352) until nothing of them is left: what
- * the request that erased a member did not reach in its few seconds, what a store refused, and
- * what a request under way wrote for the member meanwhile. An erasure waits for nobody to ask
- * again; it waits for this pass.
+ * Begins the erasures whose day has come (ADR-0406), and goes on with those that are under way
+ * (ADR-0352) until nothing of them is left: what the request that erased a member did not reach
+ * in its few seconds, what a store refused, and what a request under way wrote for the member
+ * meanwhile. An erasure waits for nobody to ask again; it waits for this pass.
  *
  * A job of its own, since one member's erasure may take many minutes and nothing else is to wait
  * for it: a pass is bounded by time, begun without being awaited, and takes up the erasure that
@@ -47,8 +48,44 @@ export class Eraser {
     this.#passMs = options.passMs ?? PASS_MS;
   }
 
+  /** Begins what is due, each once a pass: one that fails keeps no other waiting, and is the next pass's again. */
+  async #begin(signal: AbortSignal): Promise<void> {
+    const passed: string[] = [];
+    try {
+      await letLateOnesWait(this.#database, this.#clock.now());
+    } catch (error) {
+      this.#logger.warn({ err: error }, "whose erasure is late could not be read");
+      return;
+    }
+    for (let due = true; due && !signal.aborted; ) {
+      const before = passed.length;
+      try {
+        const begun = await beginErasureDue(this.#database, {
+          now: this.#clock.now(),
+          passed,
+          begins: (personId) => passed.push(personId),
+        });
+        due = begun !== undefined;
+        if (typeof begun === "object" && begun.now) {
+          this.#logger.info(
+            { subject: begun.person.id },
+            "a member was erased, as was asked for seven days before",
+          );
+        }
+      } catch (error) {
+        this.#logger.warn(
+          { err: error, subject: passed[before] },
+          "an erasure whose day has come could not begin; the next pass begins it",
+        );
+        // Of nobody, where the database did not say who is due: it is not asked again in this pass.
+        due = passed.length > before;
+      }
+    }
+  }
+
   async #goOn(): Promise<void> {
     const signal = AbortSignal.any([this.#closing.signal, AbortSignal.timeout(this.#passMs)]);
+    await this.#begin(signal);
     /** Those this pass went on with, each once: one that a store holds back is not asked again at once. */
     const passed: string[] = [];
     try {

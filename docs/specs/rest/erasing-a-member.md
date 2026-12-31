@@ -2,10 +2,29 @@
 
 A page of [the REST API's specification](../rest.md), whose conventions hold for every route here.
 
+A member goes in two steps ([ADR-0406](../../adr/workspace.md)).
+**Taking out** (`PATCH /api/v1/people/<id>` with `status: "deactivated"`) keeps everything: their role, projects, teams, tokens and settings, an agent account's secrets, messages, transcript and desk, and what they wrote.
+Taken back in, they go on where they were.
+Only a decision for a cost that waits for them goes on to somebody else who can answer it ([decisions](decisions.md#what-costs-money-or-cannot-be-undone)).
+**Erasing** is for good, and begins seven days after it was asked for.
+
 ## `POST /api/v1/people/<id>/erase`
 
 Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md)), and answers `{ "person", "erasedAt", "stands", "sessionsLeft", "monthsAway", "namesLeft", "linesLeft" }`: the member as they are read from now on, when they were erased, and how the erasure stands.
-It reads no body.
+
+It reads `{ "now"? }`.
+
+- `{}` asks for it and erases nobody yet: `stands` is `waiting`, `erasedAt` is `null`, and the member's `eraseAt` says when they are erased, `ERASURE_WAIT_DAYS` (seven) after.
+  Until then nothing of theirs is changed but that. The people an administrator reads carry `eraseAt`; nobody else is told.
+  Asked again, it stays on the day it was.
+  It writes `person.erasure_asked` with `login`, `personId` and `until`, which the feed answers to whoever administers alone, as it does `person.erasure_called_off`.
+- `{ "now": true }` begins at once, whether or not they waited.
+
+On its day the worker begins it by itself, within minutes, as whoever asked for it, though they may have left by then, and in a workspace that was suspended or closed meanwhile too.
+One it finds more than an hour late waits a day more: the console was off meanwhile, or its database is a backup's, and somebody may have called it off since.
+That is done once: found late again, as on a console that is not always on, it begins.
+Every plugin that hears the console is told of an erasure as it happens (`console:person.erased`), when there is something for it to remove; that one was asked for or called off, a plugin that reads the directory (`people:read:all`) hears and no other.
+
 For an administrator, signed in or through their agent's token, a person or an agent account alike ([ADR-0180](../../adr/agent-accounts.md)).
 Nobody erases themselves, and an agent account erases nobody who is above it in its reporting line as it stands, whatever their role (`auth.forbidden`); an administrator who stands nowhere in it, it may, as it may take their role.
 What holds whatever it does before is that of its own manager, whom it cannot name anew: whom its manager reports to is an administrator's to change, its own too where it administers.
@@ -13,6 +32,16 @@ A member who is no administrator is answered `auth.forbidden` too.
 A member who is in is refused (`person.still_in`, 409): they are taken out first, `PATCH /api/v1/people/<id>` with `status: "deactivated"`, which is where the workspace keeps an administrator (`person.last_admin`).
 One an organization let in is taken out by the organization while the deployment names it, and by an administrator as anyone else once it names none.
 An id nobody has is `person.not_found`, which every other change of an erased member answers too.
+
+## `DELETE /api/v1/people/<id>/erase`
+
+Calls an erasure off while it waits, and answers the person: still out, with everything that was kept.
+For any administrator, whoever asked for it; of a member who is erased already it is `person.not_found`.
+It writes `person.erasure_called_off` with `login` and `personId`, and nothing where none waits.
+A listing made for their login calls it off as this does, with the same event ([People and teams](people-and-teams.md)): an administrator's word to let them in takes them back.
+Whoever comes back in ends it too, by `status: "active"`, or by the directory or the organization that lets them in again.
+
+## How an erasure goes
 
 Erasing is a job of short steps, each a transaction of its own, so that nobody else waits for it however much there is.
 The first erases the member: their row, and what was theirs alone.
@@ -22,7 +51,7 @@ The request goes on with them for about three seconds and answers how it stands;
 A workspace that is suspended meanwhile is erased from all the same: it takes no such request, and one it took before goes on.
 Until the feed is read through, a line of it from before may still show the login they had.
 
-- `stands` is `gone` once nothing of the member is left that the console removes, and `going` until then.
+- `stands` is `waiting` until the erasure begins, `going` from then on, and `gone` once nothing of the member is left that the console removes.
 - `sessionsLeft` counts the sessions of the agent account still to be removed; it is `0` for a person.
 - `monthsAway` names the months of the account's records whose tables are no longer in the database: of those the session's row alone is removed, and whoever keeps the months removes the rest.
   A month detached and still in the database is reached.

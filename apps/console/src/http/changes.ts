@@ -1,4 +1,5 @@
 import type { ChangeName, EventKind } from "@skillcdn/console/api";
+import { OF_AN_ERASURE_THAT_WAITS } from "../auth/policy.js";
 import type { ChangeRecord, OwnChange } from "../db/queries/changes.js";
 
 // What changed, by name, and who may hear of it (ADR-0316): the one place that says which of the
@@ -118,6 +119,10 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       }
       break;
     case "person":
+      if (OF_AN_ERASURE_THAT_WAITS.includes(kind)) {
+        words.push(...say("administrators", "people", "agents"));
+        break;
+      }
       words.push(...say("whole", "people", "agents"), ...itsPage(change));
       if (data.login !== undefined) {
         words.push(...say({ login: data.login }, "me"));

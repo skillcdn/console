@@ -359,6 +359,12 @@ export const restPersonSchema = z.object({
    * no list of people. Left out otherwise.
    */
   erased: z.optional(z.boolean()),
+  /**
+   * When a member who is out is erased, once an administrator asked for it (ADR-0406): until then
+   * it can be called off, and nothing of theirs has gone. Answered to an administrator, and left
+   * out otherwise.
+   */
+  eraseAt: z.optional(instant),
 });
 export type RestPerson = z.infer<typeof restPersonSchema>;
 
@@ -394,6 +400,11 @@ export const restListingSchema = z.object({
   /** The login at the host, as the administrator spelled it. */
   login: z.string(),
   createdAt: instant,
+  /**
+   * In the answer that makes it alone: `true` where a member who carries the login waited to be
+   * erased (ADR-0406), which letting them in again called off.
+   */
+  erasureCalledOff: z.optional(z.boolean()),
 });
 export type RestListing = z.infer<typeof restListingSchema>;
 
@@ -1238,23 +1249,32 @@ export const restPersonPatchSchema = z
 export type RestPersonPatch = z.infer<typeof restPersonPatchSchema>;
 
 /**
+ * What `POST /api/v1/people/<id>/erase` is sent: `{}` to erase the member in seven days
+ * (ADR-0406), or `now` to begin at once, whether or not they waited.
+ */
+export const restEraseInputSchema = z.object({ now: z.optional(z.literal(true)) });
+export type RestEraseInput = z.infer<typeof restEraseInputSchema>;
+
+/**
  * What `POST /api/v1/people/<id>/erase` answers (ADR-0352), the same however often it is asked:
- * the member as they stand now, erased from the first answer on; whether what the console wrote
- * and keeps of them is gone or still going; how many sessions of an agent account are among it;
- * the months of its transcript that were not with the database, so that whoever keeps them
- * elsewhere removes the account's sessions there; whether words that say their login or handle
+ * the member as they stand now, waiting with the day in their `eraseAt` or erased; once they are,
+ * whether what the console wrote and keeps of them is gone or still going; how many sessions of
+ * an agent account are among it; the months of its transcript that were not with the database, so
+ * that whoever keeps them elsewhere removes the account's sessions there; whether words that say their login or handle
  * were left as written; and which of the workspace's own lines name them.
  */
 export const restErasedSchema = z.object({
   person: restPersonSchema,
-  /** When they were erased. */
-  erasedAt: instant,
+  /** When they were erased; `null` while that waits. */
+  erasedAt: z.nullable(instant),
   /**
-   * `going` while a line of the feed or a message to an account may still say what they were
-   * called, or records of theirs or files that were sent to them are still there: the console goes on by itself, however much
-   * there is, and asking again goes on too and says how it stands. `gone` once none is left.
+   * `waiting` until the day in the member's `eraseAt`: nothing has gone, and
+   * `DELETE /api/v1/people/<id>/erase` calls it off (ADR-0406). `going` while a line of the feed
+   * or a message to an account may still say what they were called, or records of theirs or files
+   * that were sent to them are still there: the console goes on by itself, however much there is,
+   * and asking again goes on too and says how it stands. `gone` once none is left.
    */
-  stands: z.enum(["gone", "going"]),
+  stands: z.enum(["waiting", "going", "gone"]),
   /** How many sessions of an agent account are still to be removed. None for a person. */
   sessionsLeft: count,
   /** The months, as `2026-11`, whose events were moved out of the database: what they hold of the account is not the console's to reach. Empty for a person. */
@@ -4091,7 +4111,10 @@ export const restEventDataSchema = z.object({
    * of what it may, by its name, one of `WORKSPACE_BOUNDS`.
    */
   bound: z.optional(z.string()),
-  /** For `agent.state_changed`: until when the account stands so, where its runner said, as when a usage limit resets (ADR-0150). */
+  /**
+   * For `agent.state_changed`: until when the account stands so, where its runner said, as when a
+   * usage limit resets (ADR-0150). For `person.erasure_asked`: when the member is erased.
+   */
   until: z.optional(instant),
   /**
    * For `agent.state_changed` of a usage limit (ADR-0232): the window it stands in, by the name

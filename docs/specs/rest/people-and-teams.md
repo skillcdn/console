@@ -84,9 +84,9 @@ A sign-in at which the provider calls the person something else than before writ
 A name the provider holds is kept without the characters that hide ([Conventions](../rest.md#conventions)), and where nothing is left of it the person has none, as where the provider names none.
 `status: "deactivated"` takes the person out: refused on every request from the next one, their agents' tokens with them, listed nowhere and offered to no picker, kept with everything they did; the listing they came in on goes with it, so that signing in again admits nobody.
 An administrator takes themselves out the same way, where another member administers; what else the patch says is written first.
-`status: "active"` takes them back in, and lists them again where a listing let them in.
+`status: "active"` takes them back in, and lists them again where a listing let them in: everything that was theirs is as it was, an agent account's secrets, messages and desk too, and an erasure that waited is called off.
 Each writes `person.deactivated` or `person.reactivated` with `login`; what is already so writes nothing.
-A member who is out is erased with `POST /api/v1/people/<id>/erase` ([Erasing a member](erasing-a-member.md)).
+A member who is out is erased with `POST /api/v1/people/<id>/erase`, seven days after it was asked for ([Erasing a member](erasing-a-member.md)): meanwhile an administrator reads the day as their `eraseAt`, which is left out otherwise.
 A person the organization let in is neither while the deployment names that organization (`person.of_organization`): the organization says, on the schedule the worker reads it on.
 Once the deployment names it no longer, an administrator takes them out as anyone else.
 
@@ -96,6 +96,7 @@ Who may sign in, by login ([ADR-0022](../../adr/workspace.md)): for an administr
 `POST` takes `host` (one the deployment signs people in through; `listing.unknown_host` otherwise) and `login` (a login at the git host, or an address at Google, as the host spells one; trimmed, compared without regard to case), answers `201` with the listing, and writes `person.listed` with `login`.
 Whoever signs in with that account at that host is a person from then on, and the listing is theirs: bound to the account, so that a rename changes nothing and no other account can take the login.
 A login listed already, or one an active person signs in as, is `listing.exists`; a deactivated person's login may be listed, and they are back in, as listed, when they next sign in.
+Where they waited to be erased, that is called off by it ([Erasing a member](erasing-a-member.md)), and the answer carries `erasureCalledOff: true`, which is left out otherwise.
 `DELETE` takes a listing away that nobody has signed in with yet, answers `204` and writes `person.unlisted`; one somebody signed in with is `listing.not_found`, since it goes with the person's deactivation.
 
 ## `GET /api/v1/people/<id>/work`

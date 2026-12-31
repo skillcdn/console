@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
 import {
+  ERASURE_WAIT_DAYS,
   INVITATION_KEPT_DAYS,
   MAX_OUTSIDERS_KEPT,
   MAX_SAID_BEFORE,
@@ -61,7 +62,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
   const words = useWords().kept;
   const contact = props.contact ?? null;
   const policy = outsideHref(props.policyLink);
-  const { person, agent, outside, operated, time } = words;
+  const { person, agent, outside, operated, time, removal } = words;
   return (
     <>
       {props.signIn !== undefined && (
@@ -140,7 +141,13 @@ export function WhatIsKept(props: WhatIsKeptProps) {
           time.log,
         ]}
       />
-      <Kept title={words.removal.title} rows={words.removal.rows} />
+      <Kept
+        title={removal.title}
+        rows={[
+          removal.leaving,
+          { name: removal.erased.name, says: removal.erased.says(ERASURE_WAIT_DAYS) },
+        ]}
+      />
       {(contact !== null || policy !== undefined) && (
         <Kept
           title={words.own.title}

@@ -78,6 +78,8 @@ export interface PersonRecord {
    * attributed to, and says nothing of who they were. Left out for everyone else.
    */
   readonly erased?: boolean | undefined;
+  /** When the erasure an administrator asked for begins (ADR-0406); left out where none waits. */
+  readonly eraseAt?: Date | undefined;
 }
 
 /**
@@ -181,6 +183,7 @@ interface PersonTable {
   readonly avatarParts: AnyPgColumn;
   readonly lastLoginAt: AnyPgColumn;
   readonly erasedAt: AnyPgColumn;
+  readonly eraseAt: AnyPgColumn;
 }
 
 /** For this directory only: the columns a {@link PersonRecord} is made of, from `table`. */
@@ -207,6 +210,7 @@ export const personColumns = <T extends PersonTable>(
   avatarParts: table.avatarParts,
   lastLoginAt: table.lastLoginAt,
   erasedAt: table.erasedAt,
+  eraseAt: table.eraseAt,
 });
 
 type PersonRow = {
@@ -232,6 +236,8 @@ type PersonRow = {
   readonly lastLoginAt: Date | string | null;
   /** When the member was erased, as the column or as JSON carries it: only whether it is there is read. */
   readonly erasedAt?: Date | string | null | undefined;
+  /** When an erasure begins; left out by what reads a person out of JSON, for whom nothing shows it. */
+  readonly eraseAt?: Date | null | undefined;
 };
 
 export const toPerson = (row: PersonRow): PersonRecord => ({
@@ -255,7 +261,45 @@ export const toPerson = (row: PersonRow): PersonRecord => ({
   title: row.title ?? undefined,
   avatarParts: row.avatarParts ?? undefined,
   ...(row.erasedAt === null || row.erasedAt === undefined ? {} : { erased: true }),
+  ...(row.eraseAt === null || row.eraseAt === undefined ? {} : { eraseAt: row.eraseAt }),
 });
+
+/** What stands on the row of a member no erasure waits for (ADR-0406): whoever is back in is erased no more. */
+export const NO_ERASURE_WAITS = {
+  eraseAt: null,
+  eraseById: null,
+  eraseAgent: null,
+  erasePutOff: false,
+} as const;
+
+/** Calls the erasure off that waits for the member (ADR-0406), and tells the board. */
+export async function noLongerErased(
+  tx: Transaction,
+  input: {
+    readonly workspaceId: string;
+    readonly actor: Actor;
+    readonly person: { readonly id: string; readonly login: string };
+    readonly now: Date;
+  },
+): Promise<PersonRecord> {
+  const { workspaceId, actor, person, now } = input;
+  const [row] = await tx
+    .update(people)
+    .set({ ...NO_ERASURE_WAITS, updatedAt: now })
+    .where(eq(people.id, person.id))
+    .returning(personColumns(people));
+  if (row === undefined) {
+    throw new PersonError("person.not_found");
+  }
+  await recordEvent(tx, {
+    workspaceId,
+    kind: "person.erasure_called_off",
+    actor,
+    data: { login: person.login, personId: person.id },
+    now,
+  });
+  return toPerson(row);
+}
 
 /**
  * A person as one JSON object, for a query that reads several people inside one row: the workers
@@ -716,6 +760,7 @@ export async function savePerson(
           source,
           status: "active",
           deactivatedAt: null,
+          ...NO_ERASURE_WAITS,
           lastLoginAt: now,
           updatedAt: now,
         },
@@ -1316,6 +1361,7 @@ export async function updatePersonStatus(
       .set({
         status,
         deactivatedAt: status === "deactivated" ? now : null,
+        ...NO_ERASURE_WAITS,
         // An administrator's word is theirs from now on: no reading of the Workspace's
         // directory lets back in someone they deactivated (ADR-0242).
         outOfDirectoryAt: null,
@@ -1405,7 +1451,7 @@ export async function syncOrganization(
         ? []
         : await tx
             .update(people)
-            .set({ status: "active", deactivatedAt: null, updatedAt: now })
+            .set({ status: "active", deactivatedAt: null, ...NO_ERASURE_WAITS, updatedAt: now })
             .where(
               and(
                 ofOrganization,
@@ -1591,7 +1637,9 @@ export async function listListings(
 /**
  * Lets a login in and tells the board: whoever signs in with that account at that host becomes
  * a person. A login listed already, or one an active person signs in as, is `listing.exists`:
- * a person in needs no listing, and one out is reactivated instead.
+ * a person in needs no listing, and one out is reactivated instead. Whoever carries the login
+ * and waits to be erased waits no longer: an administrator's word to let them in takes them back
+ * (ADR-0406), and the answer says so.
  */
 export async function createListing(
   database: Database,
@@ -1602,7 +1650,7 @@ export async function createListing(
     readonly login: string;
     readonly now: Date;
   },
-): Promise<ListingRecord> {
+): Promise<ListingRecord & { readonly erasureCalledOff: boolean }> {
   const { workspaceId, actor, host, login, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     await tx
@@ -1656,7 +1704,21 @@ export async function createListing(
       data: { login },
       now,
     });
-    return toListing(row);
+    const waiting = await tx
+      .select({ id: people.id, login: people.login })
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          eq(people.host, host),
+          isNotNull(people.eraseAt),
+          sameLogin(people.login, login),
+        ),
+      );
+    for (const person of waiting) {
+      await noLongerErased(tx, { workspaceId, actor, person, now });
+    }
+    return { ...toListing(row), erasureCalledOff: waiting.length > 0 };
   });
 }
 

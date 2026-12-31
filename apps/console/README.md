@@ -148,8 +148,9 @@ src/
                  cluster.ts, what its role reads and makes of the server, each name it writes
                  into a statement drawn and never typed)
   jobs/          janitor.ts: the sweep of what time has ended, on a timer; eraser.ts: the
-                 erasures under way gone on with, a step at a time in passes of a minute that
-                 no other job waits for (ADR-0352); archivist.ts: a task done
+                 erasures whose day has come begun (ADR-0406) and those under way gone on
+                 with, a step at a time in passes of a minute that no other job waits for
+                 (ADR-0352); archivist.ts: a task done
                  or dropped and not touched for TASK_ARCHIVE_AFTER_DAYS put away, on a timer
                  (ADR-0029); organization-sync.ts:
                  the organization at the git host read whole on a timer, those who left
@@ -324,6 +325,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   So does every column of a table that keeps facts of a member, which is each but those of what a member writes and of what a plugin keeps, and every cookie the console leaves in a browser.
 - `src/erasure.int.test.ts` covers erasing a member ([ADR-0352](../../docs/adr/workspace.md)): it fills every table for a person and an agent account, erases, and searches every column of the database for what named them, so that a column that refers to a member is said to go or to stay before the test passes.
   `src/erasure-net.int.test.ts` holds that fixture to the writers: every route that changes something, of the routes as they are registered, and every job is acted out by a person and by an agent account, through an agent whose name is searched for too, or is named there with why it is not, so that a route or a job added later fails until it is placed.
+  It compares every row of the database before a member is taken out and after they are let in again as well, so that taking out loses nothing.
+  `src/erasure-waits.int.test.ts` covers the seven days before one ([ADR-0406](../../docs/adr/workspace.md)): asked for, called off by a press or by a way back in, begun on its day by the worker, and at once where that is said.
   `src/erasure-steps.int.test.ts` covers an erasure as the job of steps it is: windows made small, a step that waits for a lock while people sign in, a deadlock, a store that is slow, away or never answers, the files that were sent to the account, and the worker's passes.
   `src/erasure-names.int.test.ts` covers whose names go: a name two members carry, the agents of a run somebody else ended or took over, and requests under way as their member is erased.
   Every place that inserts a row kept for a member is found in the sources (`src/testing/kept-writers.ts`): `src/db/kept-writers.test.ts` fails on a new one, a second one in the same function too, until it says there how it is held, by a name the test of the names asks it by for a member who was erased, or why it can write nothing of one.

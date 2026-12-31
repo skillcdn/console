@@ -1451,7 +1451,7 @@ export const en = {
       },
       signIns: {
         name: "Sign-ins and tokens",
-        says: "A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you or an administrator revoke it, and is refused while you are taken out.",
+        says: "A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you or an administrator revoke it, and is refused while you are deactivated.",
       },
       transcripts: {
         name: "Transcripts",
@@ -1464,16 +1464,15 @@ export const en = {
     },
     removal: {
       title: "Having it removed",
-      rows: [
-        {
-          name: "Leaving",
-          says: "An administrator takes a member out: they are refused from then on, and what they did stays on the record under their name. Someone the organization at the git host let in is taken out there first.",
-        },
-        {
-          name: "Being erased",
-          says: `Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, those they linked for an agent account among them, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told, the files sent to it and its transcript. A file sent to it that is in the console somewhere else too, in a comment say, stays for that. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them, in the activity and in its messages to others, names nobody once it is through, and what plugins were asked no longer says their login, handle, e-mail address or name. That takes a while where there is much, and what they were called is kept until then, to find it by. The agent they acted through is no longer named. A name another member goes by too is left where nothing else says whose it is, and so is one that may be a part of a longer word. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, an agent account that runs on a machine of theirs keeps the machine's name and its user's, and what a plugin kept is the plugin's to remove. ${notReached("what the transcripts of other agent accounts say of them, the console's messages as those accounts were handed them among it, ")}`,
-        },
-      ],
+      leaving: {
+        name: "Being deactivated",
+        says: "An administrator deactivates a member: they are refused from then on, and everything is kept. What they did stays on the record under their name, and what is theirs is there when they are reactivated. Someone the organization at the git host let in is taken out of it there first.",
+      },
+      erased: {
+        name: "Being erased",
+        says: (days: number) =>
+          `Ask an administrator of this console, who erases a member that was deactivated. It begins ${days} days after they set it, or at once where they say so, and they can cancel it until it begins. Their name, login, e-mail address, picture, sign-ins, those they linked for an agent account among them, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told, the files sent to it and its transcript. A file sent to it that is in the console somewhere else too, in a comment say, stays for that. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them, in the activity and in its messages to others, names nobody once it is through, and what plugins were asked no longer says their login, handle, e-mail address or name. That takes a while where there is much, and what they were called is kept until then, to find it by. The agent they acted through is no longer named. A name another member goes by too is left where nothing else says whose it is, and so is one that may be a part of a longer word. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, an agent account that runs on a machine of theirs keeps the machine's name and its user's, and what a plugin kept is the plugin's to remove. ${notReached("what the transcripts of other agent accounts say of them, the console's messages as those accounts were handed them among it, ")}`,
+      },
     },
     /** What the installation adds of its own, where it says any. */
     own: {
@@ -2178,6 +2177,11 @@ export const en = {
       personUnlisted: (login: string) => `took ${login} off the list`,
       personDeactivated: (login: string) => `deactivated ${login}`,
       personReactivated: (login: string) => `reactivated ${login}`,
+      erasureAsked: (login: string, day: string | undefined) =>
+        day === undefined
+          ? `scheduled the erasure of ${login}`
+          : `scheduled the erasure of ${login} for ${day}`,
+      erasureCalledOff: (login: string) => `canceled the erasure of ${login}`,
       personErased: () => "erased a member",
       managerChanged: (login: string, manager: string) => `set ${login}'s manager to ${manager}`,
       managerCleared: (login: string) => `cleared ${login}'s manager`,
@@ -2890,11 +2894,23 @@ export const en = {
     letInAria: "Add a person",
     notSignedIn: "Added, not signed in yet",
     deactivated: "Deactivated",
+    /** Under the heading of those who are out: what taking somebody out keeps, and what taking them back in gives back. */
+    deactivatedKept:
+      "Everything of theirs is kept. Reactivate them and they go on where they were.",
     deactivate: "Deactivate",
     reactivate: "Reactivate",
     erase: "Erase",
-    eraseAsk: (name: string) =>
-      `Erase ${name}? This cannot be undone.\n\nGoes: their name, login, e-mail, picture, sign-ins, also those they linked for agent accounts, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
+    /** On the row of a member whose erasure waits (ADR-0406), by the day it begins on. */
+    erasedOn: (day: string) => `Will be erased on ${day}`,
+    callOffErasure: "Cancel erasure",
+    /** After somebody who waited to be erased was let in again by their login. */
+    erasureCalledOff: (login: string) =>
+      `The erasure of ${login} is canceled. When they sign in again, they go on where they were.`,
+    eraseNow: "Erase now",
+    eraseNowConfirm: (called: string) =>
+      `To erase them now, type ${called}. This cannot be undone.`,
+    eraseAsk: (name: string, days: number) =>
+      `Erase ${name}? They are erased in ${days} days. Until then nothing is removed, and you can cancel it here.\n\nGoes then: their name, login, e-mail, picture, sign-ins, also those they linked for agent accounts, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
     removed: "Removed member",
     /** In place of the name of the agent an erased member acted through, after "as" and "through". */
     anAgent: "an agent",

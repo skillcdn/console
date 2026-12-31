@@ -44,6 +44,7 @@ import {
   formatDecision,
   formatDecisionLine,
   formatDecisionStands,
+  formatErased,
   formatGoal,
   formatGoalChanged,
   formatGoalHead,
@@ -556,6 +557,31 @@ describe("a member's line", () => {
     expect(formatPersonLine({ ...carol, status: "deactivated" })).toBe(
       "carol  Carol  (member, deactivated)",
     );
+  });
+
+  it("says the day a member is erased on as it is where the workspace is, as every other day (ADR-0406)", () => {
+    // Just before a day turns in UTC, which it did long ago in Seoul; and just after, which it is far from in Los Angeles.
+    for (const [zone, eraseAt, day] of [
+      ["Asia/Seoul", "2031-07-07T23:00:00.000Z", "2031-07-08"],
+      ["America/Los_Angeles", "2031-07-08T01:00:00.000Z", "2031-07-07"],
+      [undefined, "2031-07-07T23:00:00.000Z", "2031-07-07"],
+    ] as const) {
+      setMomentZone(zone);
+      const waits = { ...carol, status: "deactivated" as const, eraseAt };
+      expect(formatPersonLine(waits)).toBe(
+        `carol  Carol  (member, deactivated, to be erased on ${day})`,
+      );
+      const asked = {
+        person: waits,
+        erasedAt: null,
+        stands: "waiting" as const,
+        sessionsLeft: 0,
+        monthsAway: [],
+        namesLeft: false,
+        linesLeft: [],
+      };
+      expect(formatErased(asked)).toContain(`carol is to be erased on ${day}. Until then`);
+    }
   });
 
   it("says an agent account by its handle too, that it is one, and that nobody signed in with it yet (ADR-0084)", () => {

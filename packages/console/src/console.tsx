@@ -29,6 +29,7 @@ import {
   type RestEvent,
   type RestGoalInput,
   type RestHome,
+  type RestListing,
   type RestMe,
   type RestMember,
   type RestMemberDirectories,
@@ -195,7 +196,7 @@ import {
 } from "./i18n/index.js";
 import { shownForReviewOf } from "./judge.js";
 import { type Kept, keeperOf } from "./kept.js";
-import { COUNT_LIMIT, LIST_LIMIT } from "./limits.js";
+import { COUNT_LIMIT, ERASURE_WAIT_DAYS, LIST_LIMIT } from "./limits.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
 import {
@@ -4833,6 +4834,8 @@ function WorkspacePage(props: {
   const [fresh, setFresh] = useState<RestTokenCreated | undefined>(undefined);
   // What the last erasure answered (ADR-0352): the one place a page says how it stands.
   const [erased, setErased] = useState<RestErased | undefined>(undefined);
+  // The last listing made: where it called an erasure off (ADR-0406), their row says it no longer.
+  const [letIn, setLetIn] = useState<RestListing | undefined>(undefined);
   const { busy, error, act } = useAction();
   if (route.name === "plugin" && route.level === "workspace") {
     return (
@@ -4955,6 +4958,14 @@ function WorkspacePage(props: {
     const oversees = administrator || data.projects.some((project) => project.role === "owner");
     // The list is what the policy shows (ADR-0035): everyone, or the people one shares a project with.
     const narrowed = peopleVisibilityOf(data.me?.workspace) === "shared_projects" && !administrator;
+    // Said for as long as it is so: the listing waits for them, and nobody asked for the erasure again.
+    const calledOff =
+      letIn?.erasureCalledOff === true &&
+      data.listed.some(({ id }) => id === letIn.id) &&
+      !data.people.some(
+        ({ login, eraseAt }) =>
+          eraseAt !== undefined && login.toLowerCase() === letIn.login.toLowerCase(),
+      );
     const views = words.people.views;
     const inCount = data.people.filter((person) => person.status === "active").length;
     return (
@@ -4998,6 +5009,12 @@ function WorkspacePage(props: {
             erased={erased}
             settingsHref={PATHS.settings}
             onDone={() => setErased(undefined)}
+          />
+        )}
+        {calledOff && !onTeams && (
+          <Callout
+            title={words.people.erasureCalledOff(letIn.login)}
+            action={<Button onClick={() => setLetIn(undefined)}>{words.common.done}</Button>}
           />
         )}
         {makingTeam && (
@@ -5061,7 +5078,10 @@ function WorkspacePage(props: {
               onSubmit={(input) =>
                 void act(
                   () => data.actions.createListing(input),
-                  () => navigation.replace(PATHS.people),
+                  (made) => {
+                    setLetIn(made);
+                    navigation.replace(PATHS.people);
+                  },
                 )
               }
               onCancel={() => navigation.back(PATHS.people)}
@@ -5088,12 +5108,24 @@ function WorkspacePage(props: {
             }
             onErase={
               administrator
-                ? (person) => {
-                    // What says who they were goes for good: asked first, by their name.
-                    if (window.confirm(words.people.eraseAsk(personName(person)))) {
-                      void act(() => data.actions.erasePerson(person.id), setErased);
+                ? (person, now) => {
+                    // What says who they were goes for good: asked first, by their name, and at
+                    // once only for what they are called by, typed on their row.
+                    if (
+                      now ||
+                      window.confirm(words.people.eraseAsk(personName(person), ERASURE_WAIT_DAYS))
+                    ) {
+                      void act(
+                        () => data.actions.erasePerson(person.id, now ? { now } : {}),
+                        setErased,
+                      );
                     }
                   }
+                : undefined
+            }
+            onCallOffErasure={
+              administrator
+                ? (person) => void act(() => data.actions.callOffErasure(person.id))
                 : undefined
             }
             mayErase={(person) => me === undefined || !supervisedBy(person, me, data.people)}

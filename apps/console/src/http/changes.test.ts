@@ -134,6 +134,18 @@ describe("what an event says changed", () => {
       "person.manager_changed",
       { login: "bob", manager: null },
     ],
+    [
+      "an erasure that was asked for, which whoever administers alone reads",
+      ["people > administrators", "agents > administrators"],
+      "person.erasure_asked",
+      { login: "bob", personId: PERSON },
+    ],
+    [
+      "an erasure that was called off",
+      ["people > administrators", "agents > administrators"],
+      "person.erasure_called_off",
+      { login: "bob", personId: PERSON },
+    ],
     ["a team", ["teams > whole", "people > whole"], "team.created", {}],
     [
       "one who joined a team, with the roles it was given",
@@ -192,12 +204,15 @@ describe("what an event says changed", () => {
     expect(said(kind, data)).toEqual(words);
   });
 
-  it("is the account's own page's, whatever is said of a member who may be one", () => {
+  it("is the account's own page's, whatever is said of a member who may be one, but what that page does not say", () => {
     for (const kind of EVENT_KINDS) {
       const page = said(kind, { login: "bob", personId: PERSON }).filter((word) =>
         word.startsWith("own > account"),
       );
-      expect(page, kind).toEqual(/^(person|agent)\./.test(kind) ? [`own > account ${PERSON}`] : []);
+      // That an erasure waits is an administrator's to read, on the list of the members.
+      expect(page, kind).toEqual(
+        /^(person|agent)\.(?!erasure_)/.test(kind) ? [`own > account ${PERSON}`] : [],
+      );
     }
   });
 

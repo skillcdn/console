@@ -729,6 +729,8 @@ export const EVENT_KINDS = [
   "person.unlisted",
   "person.deactivated",
   "person.reactivated",
+  "person.erasure_asked",
+  "person.erasure_called_off",
   "person.erased",
   "person.manager_changed",
   "person.email_changed",

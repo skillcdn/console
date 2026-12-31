@@ -358,6 +358,26 @@ export function readsWorkspaceEvents(asker: PersonRecord, settings: AccessSettin
 }
 
 /**
+ * The kinds of event of what is to become of a member who is out, which whoever administers
+ * alone is told (ADR-0406), as they alone read the day on the member.
+ */
+export const OF_AN_ERASURE_THAT_WAITS: readonly EventKind[] = [
+  "person.erasure_asked",
+  "person.erasure_called_off",
+];
+
+/** On an `events` row of no project: whether `person` reads it among the workspace's own events. */
+export function workspaceEventReadableBy(person: PersonRecord): SQL {
+  if (administers(person)) {
+    return sql`true`;
+  }
+  return sql`${events.kind} not in (${sql.join(
+    OF_AN_ERASURE_THAT_WAITS.map((kind) => sql`${kind}`),
+    sql`, `,
+  )})`;
+}
+
+/**
  * The kinds of event that are the console's own word of a plugin and name nobody: that
  * something of it failed, with the console's reason, that it works again, and that its records were
  * brought to a version. Every other kind a plugin leaves in no project says who did something, and what.

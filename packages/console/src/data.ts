@@ -23,6 +23,7 @@ import {
   type RestDocumentInput,
   type RestDocuments,
   type RestErased,
+  type RestEraseInput,
   type RestEvent,
   type RestEvents,
   type RestGoal,
@@ -267,8 +268,10 @@ export interface ConsoleActions {
   attachDocumentFile(path: string, input: FileUpload): Promise<RestDocument>;
   /** Changes what a person is, or whether they are in; for an administrator. */
   updatePerson(id: string, patch: RestPersonPatch): Promise<RestPerson>;
-  /** Erases a member who is out already (ADR-0352); for an administrator. The people are read again. */
-  erasePerson(id: string): Promise<RestErased>;
+  /** Erases a member who is out already (ADR-0352), in seven days or `now` (ADR-0406); for an administrator. The people are read again. */
+  erasePerson(id: string, input?: RestEraseInput): Promise<RestErased>;
+  /** Calls off an erasure that waits; for an administrator. The people are read again. */
+  callOffErasure(id: string): Promise<RestPerson>;
   /** Lets a login in (ADR-0022); for an administrator. */
   createListing(input: RestListingInput): Promise<RestListing>;
   /** Makes an agent account (ADR-0084); for an administrator. The people and the accounts are read again. */
@@ -1338,10 +1341,15 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         await refreshWorkspace();
         return person;
       },
-      async erasePerson(id) {
-        const erased = await client.erasePerson(id);
+      async erasePerson(id, input) {
+        const erased = await client.erasePerson(id, input);
         await refreshWorkspace();
         return erased;
+      },
+      async callOffErasure(id) {
+        const person = await client.callOffErasure(id);
+        await refreshWorkspace();
+        return person;
       },
       async createAgent(input) {
         const agent = await client.createAgent(input);

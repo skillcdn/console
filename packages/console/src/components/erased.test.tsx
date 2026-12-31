@@ -177,6 +177,10 @@ describe("what the page says once a member was erased", () => {
   });
   const note = drawer(ErasedNote, { onDone: nothing });
 
+  it("says nothing of one that waits: the member's row does (ADR-0406)", () => {
+    expect(note({ erased: erased({ stands: "waiting", erasedAt: null }) })).toBe("");
+  });
+
   it("says that it is done, and nothing more where nothing is left", () => {
     const done = note({ erased: erased() });
     expect(done).toContain('class="sc-callout sc-callout-info"');

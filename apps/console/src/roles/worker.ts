@@ -2,7 +2,7 @@ import { systemClock } from "../adapters/system-clock.js";
 import { createSecrets } from "../auth/secrets.js";
 import { type Config, WORKER_POOL_MAX } from "../config/config.js";
 import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
-import { anyErasureGoing } from "../db/queries/erasure.js";
+import { anyErasureLeft } from "../db/queries/erasure.js";
 import { anyPluginEnabled } from "../db/queries/plugins.js";
 import type { NameElsewhere } from "../db/queries/workspaces.js";
 import { Archivist } from "../jobs/archivist.js";
@@ -401,12 +401,13 @@ async function endPlugins(
 }
 
 /**
- * One pass of what goes on in a workspace that is suspended or closed, and of nothing else (ADR-0369): the
- * erasures that are under way (ADR-0352), since a member who is erased is erased, however the
- * workspace stands, and which accounts are in it, where the front door is told (ADR-0368), since
- * one it was told of may be a member erased just before. Over a pool that is closed after it.
+ * One pass of what goes on in a workspace that is suspended or closed, and of nothing else
+ * (ADR-0369): the erasures that are under way (ADR-0352) and those whose day has come
+ * (ADR-0406), since a member who is erased is erased, however the workspace stands, and which
+ * accounts are in it, where the front door is told (ADR-0368), since one it was told of may be a
+ * member erased just before. Over a pool that is closed after it.
  * `ending` ends the wait for an erasure, with the step in hand. Answers whether something of one
- * is left to do.
+ * is left to do, one that still waits for its day among it.
  */
 export async function passErasures(
   config: Config,
@@ -443,7 +444,7 @@ export async function passErasures(
     if (!shared.ending.aborted) {
       await eraser.sweep();
     }
-    return await anyErasureGoing(database);
+    return await anyErasureLeft(database);
   } finally {
     shared.ending.removeEventListener("abort", end);
     await eraser.close();

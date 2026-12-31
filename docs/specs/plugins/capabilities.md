@@ -34,7 +34,7 @@ The last column is the reach of a plugin that turns out malicious and holds the 
 Some capabilities need more than their row:
 
 - `people:read:all`: the workspace's people events (`person.joined`, `person.deactivated`, `person.reactivated`, `person.role_changed`, `person.manager_changed`, `person.email_changed`, `person.updated`, `person.listed`,
-  `person.unlisted`, and the teams' `team.created`, `team.renamed`, `team.removed`, `team.member_added`, `team.member_removed`, and the agent accounts' `agent.state_changed`) to its hooks, with their content.
+  `person.unlisted`, an erasure that was asked for or called off as `person.erasure_asked` and `person.erasure_called_off`, and the teams' `team.created`, `team.renamed`, `team.removed`, `team.member_added`, `team.member_removed`, and the agent accounts' `agent.state_changed`) to its hooks, with their content.
 - `people:accounts`: an agent account's wake from that messenger says by it who wrote, and whether a supervisor of the account did, whose own word there the account takes as an instruction ([ADR-0160](../../adr/agent-conduct.md)).
   It counts while the plugin is enabled and holds the capability, and every change is an event of the workspace under the plugin's name (`person.updated` with the field `account`, which a plugin that reads everyone hears as it hears any change of a member).
   It reads nobody and opens nothing else.

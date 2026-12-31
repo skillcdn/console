@@ -312,12 +312,39 @@ describe("the worker, over the workspaces of a deployment", () => {
       session.query("update erasures set settles_at = now() - interval '1 second'"),
     );
     await vi.waitFor(async () => expect(await erasure()).toEqual([]), within);
+    // One who waits for their day is erased on it, by whoever asked, in a workspace that was
+    // closed meanwhile too, which is passed for as long as somebody waits (ADR-0406).
+    await at(held, (session) =>
+      session.query(
+        `insert into people (id, workspace_id, host, host_account_id, login, status, last_login_at, deactivated_at, erase_at, erase_by_id)
+         select gen_random_uuid(), workspace_id, 'gh', 'account-of-hal', 'hal', 'deactivated', now(), now(), now() + interval '1 day', id
+         from people where login = 'ada'`,
+      ),
+    );
+    await setWorkspaceState(deployment.control, held.id, "closed");
+    const hal = () =>
+      at(
+        held,
+        async (session) =>
+          (
+            await session.query(
+              "select login from people where erase_at is not null or login = 'hal'",
+            )
+          ).rows,
+      );
+    expect(await hal()).toEqual([{ login: "hal" }]);
+    await at(held, (session) =>
+      session.query("update people set erase_at = now() - interval '1 second' where login = 'hal'"),
+    );
+    await vi.waitFor(async () => expect(await hal()).toEqual([]), within);
     // No other job ran, no unit was built, and the workspace is called what it was.
     expect(await planted(held)).toBe(others);
     expect(built).not.toContain(held.databaseName);
     expect(worker.awake()).toEqual([]);
     expect(await nameAt()).toEqual(name);
-    expect(lines.filter((line) => line.slug === "held")).toEqual([]);
+    expect(lines.filter((line) => line.slug === "held").map((line) => line.msg)).toEqual([
+      "a member was erased, as was asked for seven days before",
+    ]);
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
   });

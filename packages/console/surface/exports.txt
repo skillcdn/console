@@ -50,6 +50,7 @@ entry ./api
 ./api ENVIRONMENT_STANDINGS
 ./api ERASED_AGENT
 ./api ERASED_LOGIN
+./api ERASURE_WAIT_DAYS
 ./api EVENTS_PAGE_LIMIT
 ./api EVENT_KINDS
 ./api FIRST_SIGN_INS
@@ -547,6 +548,7 @@ entry ./api
 ./api restDocumentSummarySchema
 ./api restDocumentsSchema
 ./api restDrawnPictureSchema
+./api restEraseInputSchema
 ./api restErasedSchema
 ./api restErrorSchema
 ./api restEventDataSchema
@@ -946,6 +948,7 @@ entry ./api
 ./api type RestDocumentSummary
 ./api type RestDocuments
 ./api type RestDrawnPicture
+./api type RestEraseInput
 ./api type RestErased
 ./api type RestError
 ./api type RestEvent

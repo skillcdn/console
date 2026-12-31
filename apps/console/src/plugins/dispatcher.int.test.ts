@@ -1,6 +1,6 @@
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { PluginHookEvent } from "@skillcdn/console/plugin";
+import { PLUGIN_CAPABILITIES, type PluginHookEvent } from "@skillcdn/console/plugin";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
@@ -620,6 +620,55 @@ describe("the projects a plugin is on", () => {
     expect(heard.get("on-one")).toEqual([`console:${here}`]);
     expect(heard.get("on-none")).toBeUndefined();
     expect(warnings()).toEqual([]);
+  });
+});
+
+describe("an erasure that was asked for (ADR-0406)", () => {
+  it("is told to a plugin that reads the directory, and to no other, whatever else it holds", async () => {
+    const hooks = ["console:person.erasure_asked", "console:person.erasure_called_off"];
+    const others = PLUGIN_CAPABILITIES.filter((one) => one !== "people:read:all");
+    const heard: string[] = [];
+    const { logger } = capture();
+    const dispatcher = new PluginDispatcher({
+      database: testDatabase.database,
+      workspace: async () => workspace,
+      plugins: {
+        ...plugins([], async (key, event) => {
+          heard.push(`${key} ${event.kind}`);
+          return delivered;
+        }),
+        hookTargets: async () =>
+          [
+            { key: "reads-everyone", consent: ["events:console", "people:read:all"] },
+            { key: "reads-no-directory", consent: others },
+          ].map((one) => ({ ...one, hooks, boardProjectId: undefined, projects: "all" as const })),
+      },
+      clock,
+      logger,
+    });
+    await dispatcher.dispatch();
+    let last = 0;
+    for (const kind of ["person.erasure_asked", "person.erasure_called_off"] as const) {
+      last = await drizzleOf(testDatabase.database).transaction((tx) =>
+        recordEvent(tx, {
+          workspaceId: workspace.id,
+          kind,
+          actor: undefined,
+          data: { login: "bob" },
+          now: new Date(),
+        }),
+      );
+    }
+    // One that hears whom the console told of an event waits for the board's own pass to have read it.
+    await drizzleOf(testDatabase.database).transaction(async (tx) => {
+      await takeWakeCursor(tx, workspace.id, new Date());
+      await moveWakeCursor(tx, workspace.id, last, new Date());
+    });
+    await dispatcher.dispatch();
+    expect(
+      (await readCursor(testDatabase.database, workspace.id, "reads-no-directory"))?.consoleAfter,
+    ).toBe(last);
+    expect(heard).toEqual(hooks.map((hook) => `reads-everyone ${hook}`));
   });
 });
 

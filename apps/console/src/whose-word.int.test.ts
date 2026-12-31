@@ -406,7 +406,9 @@ describe("whoever is erased (ADR-0352)", () => {
     });
     const id = await idOf(bob);
     await patchPerson(id, { status: "deactivated" });
-    expect((await send(alice, "POST", `${REST_ROUTES.people}/${id}/erase`)).ok).toBe(true);
+    expect((await send(alice, "POST", `${REST_ROUTES.people}/${id}/erase`, { now: true })).ok).toBe(
+      true,
+    );
     const [after] = await told("mira");
     expect(after?.split("\n")[0]).toBe(
       `# A comment on #${given.number} in ops by a member who was removed, no supervisor of yours`,

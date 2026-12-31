@@ -91,6 +91,7 @@ import {
   type RestDocuments,
   type RestDrawnPicture,
   type RestErased,
+  type RestEraseInput,
   type RestEvents,
   type RestGoal,
   type RestGoalInput,
@@ -1020,9 +1021,12 @@ export interface ConsoleClient {
   /**
    * Erases a member who is out already (ADR-0352), for an administrator: what says who they
    * were goes, an agent account's conversation records with it, and what they wrote stays. It
-   * cannot be undone.
+   * begins in seven days and is called off until then (ADR-0406); with `now` it begins at once,
+   * and cannot be undone.
    */
-  erasePerson(id: string): Promise<RestErased>;
+  erasePerson(id: string, input?: RestEraseInput): Promise<RestErased>;
+  /** Calls off an erasure that waits (ADR-0406), for an administrator: the member stays out, with all that is kept. */
+  callOffErasure(id: string): Promise<RestPerson>;
   /**
    * Removes what the console keeps of someone outside the workspace who wrote to its agent
    * accounts at a messenger (ADR-0354), by the account that messenger gives them, for an
@@ -2353,8 +2357,10 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     updatePerson: (id, patch) =>
       request("PATCH", `${base}${restPath("people", id)}`, patch, restPersonSchema),
-    erasePerson: (id) =>
-      request("POST", `${base}${restPath("people", id)}/erase`, undefined, restErasedSchema),
+    erasePerson: (id, input = {}) =>
+      request("POST", `${base}${restPath("people", id)}/erase`, input, restErasedSchema),
+    callOffErasure: (id) =>
+      request("DELETE", `${base}${restPath("people", id)}/erase`, undefined, restPersonSchema),
     eraseOutsider: (input) =>
       request("POST", `${base}${REST_ROUTES.outsiders}/erase`, input, restOutsiderErasedSchema),
     manager: (signal) =>

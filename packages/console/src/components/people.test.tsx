@@ -375,7 +375,7 @@ describe("people", () => {
         onUnlist: nothing,
       });
       // Carol may be taken back in; Dave comes and goes with the organization; Alice is not her own to take out.
-      expect(kept.match(/Reactivate/g)).toHaveLength(1);
+      expect(kept.match(/>Reactivate</g)).toHaveLength(1);
       expect(kept).not.toContain(">Deactivate<");
       expect(kept).toContain(">Remove<");
       const others = drawPeopleList({ me: ALICE, onChangeStatus: nothing });
@@ -407,6 +407,33 @@ describe("people", () => {
       });
       expect(narrowed.match(/>Erase</g)).toHaveLength(1);
       expect(drawPeopleList({ people, me: ALICE, onErase: nothing }, KOREAN)).toContain(">삭제<");
+    });
+
+    it("says what is kept of those out, and of one to be erased the day and the way to call it off (ADR-0406)", () => {
+      const waits: RestPerson = { ...carol, eraseAt: "2031-07-03T12:00:00.000Z" };
+      const ways = {
+        people: [ALICE, waits, dave],
+        me: ALICE,
+        onChangeStatus: nothing,
+        onErase: nothing,
+        onCallOffErasure: nothing,
+      };
+      const read = drawPeopleList(ways);
+      expect(read).toContain("Everything of theirs is kept.");
+      expect(read).toContain("Will be erased on Jul 3, 2031");
+      // The one that waits: called off, taken back in, or begun at once; the other, as ever.
+      expect(read.match(/>Cancel erasure</g)).toHaveLength(1);
+      expect(read.match(/>Reactivate</g)).toHaveLength(1);
+      expect(read.match(/>Erase now</g)).toHaveLength(1);
+      expect(read.match(/>Erase</g)).toHaveLength(1);
+      // Nothing is typed before it is asked for.
+      expect(read).not.toContain("<form");
+      const korean = drawPeopleList(ways, KOREAN);
+      expect(korean).toContain("2031년 7월 3일에 삭제됩니다");
+      expect(korean).toContain(">삭제 취소<");
+      // Nobody who only reads is given a way.
+      expect(drawPeopleList({ people: [ALICE, waits], me: BOB })).not.toContain("<button");
+      expect(drawPeopleList({ people: [ALICE, BOB], me: ALICE })).not.toContain("is kept");
     });
 
     it("names the organization that says who is in, and when it was last read", () => {
