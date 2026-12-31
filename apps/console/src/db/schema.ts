@@ -2122,6 +2122,10 @@ export const decisions = pgTable(
     body: text().notNull().default(""),
     /** Each with an id an answer names and the label a person reads, as the API checked them. */
     options: jsonb().$type<RestDecisionOption[]>().notNull(),
+    /** How often what it asks was changed while it waited: an answer names the one it is to. */
+    revision: integer().notNull().default(0),
+    /** What an agent account may not do on its own word (ADR-0374): what it costs, or what cannot be undone. Null on every other. */
+    cost: text(),
     raisedById: uuid()
       .notNull()
       .references(() => people.id),
@@ -2134,6 +2138,8 @@ export const decisions = pgTable(
     answeredById: uuid().references(() => people.id),
     /** The agent the answer came through (ADR-0056), or null when the person answered themselves. */
     answeredAgent: text(),
+    /** Whether the account that asked wrote down the answer it was given elsewhere (ADR-0374): `answeredById` is whose word it was. */
+    answerRelayed: boolean().notNull().default(false),
     /** The id of the chosen option. */
     answer: text(),
     /** The rationale given with the answer: Markdown. */
