@@ -800,15 +800,16 @@ export type EventKind = (typeof EVENT_KINDS)[number];
 /**
  * What a notice of the console's own is of (ADR-0404), the gravest of a tone first: what runs
  * agent accounts at the console, which is not there; an agent account that does not run; its
- * product's sign-in; the sign-in given to an environment of it; its sign-in at another console;
- * its messenger; how who is in is read; a plugin; what the workspace holds of what it may; and who
- * came in, which is news and stands nowhere.
+ * product's sign-in; the sign-in given to an environment of it; a token a member made; its
+ * sign-in at another console; its messenger; how who is in is read; a plugin; what the workspace
+ * holds of what it may; and who came in, which is news and stands nowhere.
  */
 export const NOTICE_KEYS = [
   "hosting",
   "account",
   "sign_in",
   "environment",
+  "token",
   "console_sign_in",
   "wake_source",
   "directory",

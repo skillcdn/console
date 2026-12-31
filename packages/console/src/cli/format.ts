@@ -3114,7 +3114,7 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   decision: "a decision waits for you",
   answered: "a decision you raised was answered",
   agent:
-    "an agent account that reports to you, or a sign-in or a connection of it, broke, is about to end or is mended, or it raised a decision for you",
+    "an agent account that reports to you, or a sign-in or a connection of it, broke, is about to end or is mended, or it raised a decision for you; and a token of yours ends",
   plugin:
     "a plugin has something to say to you, an account to link before you use it say, told once",
   added: "you were put in a project, as its member or its owner",

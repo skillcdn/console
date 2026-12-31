@@ -686,7 +686,7 @@ export const tokens = pgTable(
     /** The version of the command that last presented it (ADR-0025); null when the last to present it named none. */
     client: text(),
     createdAt: createdAt(),
-    /** When its holder last made another of the same name, which stays so whatever becomes of that one: its own end is then missed by nobody (ADR-0404). */
+    /** When its holder last made another of the same name, which stays so whatever becomes of that one: its end is said no more, unless it is used since (ADR-0404). */
     replacedAt: instant(),
   },
   (table) => [
@@ -2016,7 +2016,7 @@ export const notifications = pgTable(
     projectId: uuid().references(() => projects.id, { onDelete: "cascade" }),
     taskId: uuid().references(() => tasks.id, { onDelete: "cascade" }),
     decisionId: uuid().references(() => decisions.id, { onDelete: "cascade" }),
-    /** Whom it is about: an agent account, for one of how it stands. */
+    /** Whom it is about: an agent account, for one of how it stands, or the member themselves, for one of a token of theirs. */
     aboutId: uuid().references(() => people.id, { onDelete: "cascade" }),
     createdAt: instant().notNull(),
     readAt: instant(),

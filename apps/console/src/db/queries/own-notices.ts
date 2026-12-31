@@ -24,6 +24,7 @@ import {
   seenOfDirectory,
   seenOfHosting,
   seenOfPlugin,
+  seenOfToken,
   settled,
   thingOf,
   toneRank,
@@ -46,6 +47,7 @@ import { tellPeople } from "./changes.js";
 import { recordEvent } from "./events.js";
 import { roleOf } from "./hosting.js";
 import { isErased, type PersonRecord } from "./people.js";
+import { tokensEnding } from "./tokens.js";
 
 // The console's own notices as the database has them (ADR-0404): what is asked of it for the
 // rules (`own-notices.ts`) to say what stands, whom each notice is for, and how each member
@@ -54,7 +56,7 @@ import { isErased, type PersonRecord } from "./people.js";
 // when it is broken, or well again, by the looks of the worker (`own_notices`).
 
 /** The notices whose name stands on the page alone. */
-const KEPT_OFF_EVENTS: readonly NoticeKey[] = ["environment", "console_sign_in"];
+const KEPT_OFF_EVENTS: readonly NoticeKey[] = ["environment", "token", "console_sign_in"];
 
 /** The key the console's own stand under among the plugins'. */
 const OWN = "";
@@ -449,8 +451,9 @@ interface Look {
 /** How everything that may be broken is now, as the database says. */
 async function seenHere(database: Database, workspaceId: string, now: Date): Promise<Look> {
   const handle = drizzleOf(database);
-  const [hosting, accounts, directories, [workspace]] = await Promise.all([
+  const [hosting, ending, accounts, directories, [workspace]] = await Promise.all([
     roleOf(database, workspaceId, now),
+    tokensEnding(handle, workspaceId, now),
     accountsKept(handle, workspaceId),
     handle
       .select({
@@ -475,6 +478,7 @@ async function seenHere(database: Database, workspaceId: string, now: Date): Pro
     seen: oneEach([
       ...seenOfHosting(kept, hosting),
       ...kept.flatMap((one) => seenOfAccount(one, hosting, now)),
+      ...ending.flatMap((one) => seenOfToken(one, now)),
       ...directories.flatMap((one) => seenOfDirectory(one, now)),
       ...seenOfBounds(workspace?.near ?? []),
     ]),
@@ -901,7 +905,7 @@ async function record(
     data: {
       standing: {
         ...standing,
-        // What somebody called an environment is theirs, and an event stays for good; and the
+        // What somebody called an environment or a token is theirs, and an event stays for good; and the
         // address of another console, which a runner says, is a link in a messenger.
         ...(name === undefined || KEPT_OFF_EVENTS.includes(notice.key) ? {} : { name }),
         ...(problems === undefined ? {} : { problems: problems.slice(0, 1) }),

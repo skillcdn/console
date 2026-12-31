@@ -75,7 +75,7 @@ export interface BoardTelling {
   readonly projectId: string | undefined;
   readonly taskId: string | undefined;
   readonly decisionId: string | undefined;
-  /** Whom it is about: an agent account, for one of how it stands. */
+  /** Whom it is about: an agent account, for one of how it stands, or whoever is told, for one of a token of theirs. */
   readonly aboutId: string | undefined;
   /** Whom its words call by name, for the signal to keep beside them (ADR-0352): the account it is about, and whoever did what it tells of. */
   readonly names: readonly SignalName[];
@@ -1075,11 +1075,14 @@ const commandOf = (key: string, item: string, account: string | undefined): stri
   if (account !== undefined) {
     return `console agent ${account}`;
   }
-  return key === "plugin"
-    ? `console plugin ${item}`
-    : key === "hosting"
-      ? "console agents"
-      : "console workspace";
+  // A member's tokens are said on the console's own pages, and by no command.
+  return key === "token"
+    ? undefined
+    : key === "plugin"
+      ? `console plugin ${item}`
+      : key === "hosting"
+        ? "console agents"
+        : "console workspace";
 };
 
 /**
@@ -1121,9 +1124,9 @@ async function ownTellings(database: Database, event: EventRecord): Promise<Boar
   const concerned = new Concerned();
   concerned.add(
     await toldOf(database, event),
-    joined ? "joined" : about === undefined ? "workspace" : "agent",
+    joined ? "joined" : about === undefined && key !== "token" ? "workspace" : "agent",
   );
-  return tellingsOf(
+  const tellings = tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),
     concerned,
@@ -1139,6 +1142,10 @@ async function ownTellings(database: Database, event: EventRecord): Promise<Boar
       about,
     },
   );
+  // A member reads of this kind what is about an account they may read of: a token is their own.
+  return key === "token"
+    ? tellings.map((telling) => ({ ...telling, aboutId: telling.person.id }))
+    : tellings;
 }
 
 /**

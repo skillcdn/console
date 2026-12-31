@@ -309,7 +309,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         "archived  off  a task of yours was put away",
         "decision  off  a decision waits for you",
         "answered  off  a decision you raised was answered",
-        "agent  on  an agent account that reports to you, or a sign-in or a connection of it, broke, is about to end or is mended, or it raised a decision for you",
+        "agent  on  an agent account that reports to you, or a sign-in or a connection of it, broke, is about to end or is mended, or it raised a decision for you; and a token of yours ends",
         "praised  on",
         "projects off: ops (Operations)",
         "own agents: off  (what an agent of your own did as you is not told to you)",

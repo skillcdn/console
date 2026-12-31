@@ -207,6 +207,8 @@ export const INVITATION_KEPT_DAYS = 30;
 export const ERASURE_WAIT_DAYS = 7;
 /** How long a workspace is kept closed before it may be deleted for good, in days (ADR-0370). */
 export const WORKSPACE_CLOSED_DAYS = 30;
+/** How long after its end a token is kept with what it was called, so that its end is said that long, over a weekend too (ADR-0404), in days. */
+export const ENDED_TOKEN_DAYS = 3;
 export const MAX_RUNNER_OUTSIDE_NAMED = 3;
 /** How many signals one page of an account's record carries when none is asked for, and the most it may. */
 /** How many files a supervisor sends with one tell, pictures among them, together within `MAX_FILE_BYTES`. */

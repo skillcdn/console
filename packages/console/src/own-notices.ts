@@ -2,7 +2,7 @@ import { usageWindowName } from "./agent-usage.js";
 import type { Messages } from "./i18n/en.js";
 import { localizedText } from "./plugin/manifest.js";
 import { wordsForPluginProblems } from "./plugin-reason.js";
-import { agentHref, PATHS, pluginSettingsHref } from "./router.js";
+import { agentHref, agentsHref, PATHS, pluginSettingsHref } from "./router.js";
 import type { RestEventData, RestStanding } from "./schemas.js";
 
 // What the console itself says (ADR-0404): that something which was connected broke or is about
@@ -131,6 +131,8 @@ export function noticePage(said: NoticeSaidOf): string | undefined {
       return pluginSettingsHref(said.item);
     case "hosting":
       return PATHS.agents;
+    case "token":
+      return agentsHref("connected");
     case "directory":
     case "bound":
       return PATHS.settings;

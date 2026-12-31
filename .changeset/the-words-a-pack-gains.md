@@ -2,13 +2,13 @@
 "@skillcdn/console": patch
 ---
 
-Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 767 words, lost 1 and takes 3 in another form.
+Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 772 words, lost 1 and takes 3 in another form.
 
 Whoever hands `createConsole` a pack of their own adds what is gained, or a page throws or leaves a gap where it reads one; nothing reads what is lost. A group marked whole is new, with the number of its words. A pack typed as `Messages` is told each of these by the compiler, and the English pack, `en`, has them all to begin from.
 
 **Gained**
 
-- At the top: `kept` (whole, 70), `notices` (whole, 92), `prose` (whole, 1)
+- At the top: `kept` (whole, 70), `notices` (whole, 97), `prose` (whole, 1)
 - `agents`: `place` (whole, 16)
 - `agents.accounts`: `hosting` (whole, 8), `noLogin`
 - `agents.accounts.form`: `place` (whole, 7), `nextCloud`

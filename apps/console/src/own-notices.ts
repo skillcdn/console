@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ENDED_TOKEN_DAYS,
   type NoticeKey,
   noticeOfEvent,
   noticePage,
@@ -34,8 +35,14 @@ export const OUT_OF_REACH_MS = HOUR_MS;
 const HEARD_FOR_MS = 2 * MINUTE_MS;
 /** How many days ahead of its end a sign-in is said to end, each once: one a person linked or made, and one an account renews on its machine. */
 const LEADS = { linked: [1, 3, 7], machine: [1, SIGN_IN_TOLD_DAYS] } as const;
-/** How long the end of the sign-in given to an environment is said, and its row is kept for it: it may work once a week. */
+/** How long before its end a token is looked at, the first of the days ahead that are said. */
+export const TOKEN_ENDS_WITHIN_MS = 7 * DAY_MS;
+/** How long the end of a token is said, and its row is kept for it: by then it is missed, or by nobody. */
+export const TOKEN_ENDED_WITHIN_MS = ENDED_TOKEN_DAYS * DAY_MS;
+/** The same of the sign-in given to an environment, which may work once a week. */
 export const ENVIRONMENT_ENDED_WITHIN_MS = 14 * DAY_MS;
+/** A token that nothing used for so long is missed by nobody. */
+export const TOKEN_USED_WITHIN_MS = 30 * DAY_MS;
 /** A directory that nothing was read of for so long is none this deployment reads any more. */
 const DIRECTORY_READ_WITHIN_MS = DAY_MS;
 
@@ -653,6 +660,40 @@ export function saysIdle(one: Found, kept: Kept | undefined, now: Date): boolean
         kept !== undefined &&
         kept.what !== "ending" &&
         lasts(kept.brokenAt, SETTLES_MS, now);
+}
+
+/** What the console keeps of a token that ends soon or ended, which whoever holds it works with still. */
+export interface TokenKept {
+  readonly id: string;
+  readonly personId: string;
+  readonly name: string;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+}
+
+/** The end of a member's own token, which nobody else can make another of. One that was taken away, or that another was made in place of, is of nothing any more. */
+export function seenOfToken(token: TokenKept, now: Date): Seen[] {
+  const { id, personId, name, createdAt, expiresAt } = token;
+  const of = {
+    key: "token",
+    item: id,
+    state: "broken",
+    closes: true,
+    whom: { member: personId },
+  } as const;
+  if (expiresAt <= now) {
+    return [{ ...of, since: expiresAt, standing: { name, what: "ended", tone: "warning" } }];
+  }
+  const lead = leadOf(LEADS.linked, expiresAt, now, createdAt);
+  return lead === undefined
+    ? []
+    : [
+        {
+          ...of,
+          occasion: `ending:${lead}`,
+          standing: { name, what: "ending", tone: "todo", until: expiresAt.toISOString() },
+        },
+      ];
 }
 
 /** What the console keeps of a directory it reads who is in from. */

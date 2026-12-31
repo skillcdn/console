@@ -16,6 +16,7 @@ The front page asks for what stands with its first requests and is drawn once it
 | `account` | `waits` | while its runner [at the console](../runner/at-the-console.md) does not start, but where it waits for its turn | whoever answers for the account |
 | `sign_in` | `ending`, `ended`, `left` | from a few days before its product's sign-in ends until there is a good one; `left` where whoever linked it supervises the account no more | whoever linked it; for `left`, and on a machine, whoever answers for the account |
 | `environment` | `ending`, `ended`, `left` | the same of the sign-in given to [an environment](../runner/a-desk-away.md), until one is made under the same name, two weeks after its end at the most | whoever made it; for `left`, whoever answers for the account |
+| `token` | `ending`, `ended` | from a few days before [a token](tokens-and-sessions.md) ends that was used in the last thirty days, until it is taken away or another is made under the same name, whatever becomes of that one, three days after its end at the most; one that is used still after another was made stands for itself | whoever holds it |
 | `console_sign_in` | `signed_out` | while [another console](../runner/other-consoles.md) takes the account's sign-in no more, each of them by itself, or one for all where an older runner does not say which | whoever answers for the account |
 | `wake_source` | `no_token`, `not_a_token`, `token_refused`, `intent_off`, `other` | while a messenger its runner listens at does not connect | whoever answers for the account, and the account |
 | `directory` | `failing`, `revoked`, `unconnected` | while [who is in](workspace.md) cannot be read | the administrators |
@@ -26,7 +27,7 @@ The front page asks for what stands with its first requests and is drawn once it
 - **Whoever answers for an account** is the nearest above it in its reporting line who is in; where nobody is, the administrators, but the account itself.
   Where that is an agent account that does not run itself, stopped, begun nowhere or broken as here, it is told all the same, for when it runs again, and so is the next above it, on up to the first who reads it; the same where the one who alone could mend it does not run.
   A person and an agent account are told by the same rules, and nobody else is told that it stands.
-- **How long before an end**: seven, three and one days for a sign-in linked at the console, and for an environment's, but for one made for no longer than that, three and one for one on a machine, whose agent is told earlier and renews it itself ([the sign-in on a machine](../runner/sign-in-machine-and-chat.md)).
+- **How long before an end**: seven, three and one days for a sign-in linked at the console, for an environment's and for a token, but for one made for no longer than that, three and one for one on a machine, whose agent is told earlier and renews it itself ([the sign-in on a machine](../runner/sign-in-machine-and-chat.md)).
 - **What mends itself is no notice**: what the runner or the console tries again by itself stands once it lasted ten minutes, a messenger that cannot be reached and a job that fails once they lasted an hour.
   That is counted from the console's first look that saw it broken for that reason ([ADR-0405](../../adr/what-broke.md)), or from the thing's own word where that is earlier: a start that is tried again each minute, a runner that begins anew and a process that has just come up begin no count.
   An account is not heard from once the console found it silent, five minutes after its last word, and stands ten minutes after that; that nothing runs accounts at the console stands ten minutes after the look that missed it.
@@ -68,9 +69,9 @@ The worker looks every half a minute and writes `workspace.notified`, an event o
 - Once it has been well for ten minutes whoever was told is told that too, but whoever mended it and whoever closed it, and what told of it is marked read.
   From the front page it goes at once: the first look that does not see it broken has the open pages of whoever was told ask again.
   What is over in another way, the account let go of or the manager another, is over with no word, also where that changed while the thing was well for less than that or was not to be told: only who supervises the account by then, or administers the workspace for what is the workspace's, hears that it is mended.
-- Its kind is `agent` for what is of an agent account, `workspace` for the rest; `joined` is a kind of its own, on by default.
+- Its kind is `agent` for what is of an agent account and for a token, `workspace` for the rest; `joined` is a kind of its own, on by default.
 - `joined` tells of one who came in for the first time, a person or an agent account, once, and in one word of all who do within five minutes, `standing.count` of them; its `actor` is the first.
-- What an environment is called and the address of another console stand on the page and not in the event, which stays.
+- What an environment or a token is called and the address of another console stand on the page and not in the event, which stays.
 
 What the console finds within an hour of its first look and was broken for longer than a day before it, as after an update from a release that did not look, stands on the front pages and is told to nobody, neither then nor once it is mended.
 A silence from before it is told to nobody whenever that is, since the console itself found it then.

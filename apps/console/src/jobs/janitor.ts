@@ -12,10 +12,11 @@ import { deleteExpiredUploads } from "../plugins/records.js";
 import type { Clock } from "../ports/clock.js";
 
 /**
- * Removes what time has ended: tokens and connection requests past their end, the sessions past
- * theirs, which it marks as past sign-ins first where the deployment keeps a history of them and
- * removes once that history is over (ADR-0256), the link and the code of a product's sign-in that
- * was begun and whose time is over (ADR-0387), and
+ * Removes what time has ended: tokens three days past their end, by when their holders were told
+ * (ADR-0404), connection requests past theirs, the sessions past theirs, which it marks as past
+ * sign-ins first where the deployment keeps a history of them and removes once that history is
+ * over (ADR-0256), the link and the code of a product's sign-in that was begun and whose time is
+ * over (ADR-0387), and
  * the notifications older than a member's list keeps (ADR-0157), whose record is the feed. None of it is needed for correctness,
  * since every read checks the time itself; this only keeps the tables from growing.
  *

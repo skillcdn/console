@@ -1404,8 +1404,12 @@ describe("tokens", () => {
     expect(await deleteToken(database, alice.id, third.id)).toBe(false);
     expect(await deleteToken(database, bob.id, third.id)).toBe(true);
     expect(await deleteToken(database, bob.id, third.id)).toBe(false);
-    // Alice's second and Bob's second have ended by now; the one without an expiry never does.
-    expect(await deleteExpiredTokens(database, minutes(10))).toBe(2);
+    // Alice's second and Bob's second have ended by now, and are kept three days for their
+    // holders to be told; the one without an expiry never does.
+    const threeDays = 3 * 24 * 60;
+    expect(await deleteExpiredTokens(database, minutes(10))).toBe(0);
+    expect(await findToken(database, "tok-bob-2", minutes(10))).toBeUndefined();
+    expect(await deleteExpiredTokens(database, minutes(threeDays + 10))).toBe(2);
     expect(await findToken(database, "tok-c", minutes(10))).toBeDefined();
   });
 });

@@ -6,7 +6,7 @@ How these pages are kept is in [README.md](README.md).
 
 ## ADR-0404: What broke stands on the front page of whoever can mend it, until it is mended
 
-The console finds of itself what is broken or about to end, an agent account, a sign-in, a messenger, a reading of who is in, a plugin, from what it keeps, each time it is asked, and writes down of none that it stands.
+The console finds of itself what is broken or about to end, an agent account, a sign-in, a token, a messenger, a reading of who is in, a plugin, from what it keeps, each time it is asked, and writes down of none that it stands.
 It is over by itself once the thing is mended, and silently where that is there no more, another's or stopped on purpose; what is not known now is neither.
 It is for whoever can mend it and nobody else: the one who alone can link a sign-in again, the reporting line up to the first who is in and, an account, runs, or the administrators.
 It stands at the top of their front page in one list with the plugins' notices (ADR-0337), and tells them once an occasion through the bell, and that it is mended.

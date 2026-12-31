@@ -1,3 +1,4 @@
+import { readdir, readFile } from "node:fs/promises";
 import {
   agentPath,
   REST_ROUTES,
@@ -7,6 +8,7 @@ import {
   restEventsSchema,
   restNoticesSchema,
   restNotificationsSchema,
+  restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -32,6 +34,7 @@ import {
 } from "./db/queries/member-directories.js";
 import { notificationsOfEvents } from "./db/queries/notifications.js";
 import { lookForNotices, noteJoined, tellOwnNotices } from "./db/queries/own-notices.js";
+import { deleteExpiredTokens } from "./db/queries/tokens.js";
 import { noteBoundsNear } from "./db/queries/usage.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import {
@@ -44,6 +47,7 @@ import {
   ownNotices,
   people,
   pluginNotices,
+  tokens,
 } from "./db/schema.js";
 import { RunnerWatch } from "./jobs/runner-watch.js";
 import { noticeToCarry } from "./own-notices.js";
@@ -1265,6 +1269,152 @@ describe("the sign-ins of an account", () => {
   });
 });
 
+describe("a token of a member's own", () => {
+  const made = async (
+    as: string,
+    name: string,
+    forDays: number,
+    { ago = 60, used = true }: { readonly ago?: number; readonly used?: boolean } = {},
+  ): Promise<string> => {
+    const [row] = await db()
+      .insert(tokens)
+      .values({
+        personId: await idOf(as),
+        name,
+        tokenHash: crypto.randomUUID(),
+        createdAt: new Date(now.getTime() - ago * DAY),
+        expiresAt: new Date(now.getTime() + forDays * DAY),
+        lastUsedAt: used ? now : null,
+      })
+      .returning({ id: tokens.id });
+    return row?.id ?? "";
+  };
+  /** Made by whoever holds it, on their own page. */
+  const makes = async (as: string, name: string): Promise<string> =>
+    (await sendAs(restTokenCreatedSchema, as, "POST", REST_ROUTES.tokens, { name }, 201)).token.id;
+  const takesAway = async (as: string, id: string): Promise<void> => {
+    expect((await send(as, "DELETE", `${REST_ROUTES.tokens}/${id}`)).status).toBe(204);
+  };
+  const isUsed = (id: string) =>
+    db().update(tokens).set({ lastUsedAt: now }).where(eq(tokens.id, id));
+  /** What the front pages show of tokens, each by its name. */
+  const named = async (as: string) =>
+    (await noticesOf(as)).map((one) => `${one.key} ${one.what} ${one.name}`);
+
+  it("is said to end days before it does, and that it did, to whoever holds it and nobody else", async () => {
+    const id = await made(dana, "The laptop", 8);
+    await made(dana, "Never used", 7, { used: false });
+    await pass();
+    expect(await handed()).toEqual([]);
+    later(DAY);
+    // Used long ago, and by nothing since: nobody misses it.
+    const old = await made(dana, "Tried once", 7);
+    await db()
+      .update(tokens)
+      .set({ lastUsedAt: new Date(now.getTime() - 31 * DAY) })
+      .where(eq(tokens.id, old));
+    await isUsed(id);
+    await pass();
+    expect(await whoSees()).toEqual({ dana: ["token ending -"] });
+    expect(await named(dana)).toEqual(["token ending The laptop"]);
+    expect(await handed()).toEqual(["token ending -: dana"]);
+    later(4 * DAY);
+    await pass();
+    later(2 * DAY);
+    await pass();
+    later(DAY);
+    await pass();
+    expect(await handed()).toEqual([
+      "token ending -: dana",
+      "token ending -: dana",
+      "token ended -: dana",
+    ]);
+    // What they call it stands on their page, and an event stays for good.
+    expect(await named(dana)).toEqual(["token ended The laptop"]);
+    const written = await db()
+      .select({ data: events.data })
+      .from(events)
+      .where(eq(events.kind, "workspace.notified"));
+    expect(written.length).toBeGreaterThan(0);
+    expect(JSON.stringify(written)).not.toContain("laptop");
+    // It stands under their bell, and under nobody else's.
+    expect((await toldAs(dana)).map(saidOf)[0]).toBe("agent token stands ended");
+    for (const as of [alice, bob, mira]) {
+      expect((await toldAs(as)).map(saidOf).join()).not.toContain(" token ");
+    }
+    // For three days, a weekend among them: what nobody made another of by then is missed by nobody.
+    later(3 * DAY - MINUTE);
+    await pass();
+    expect(await whoSees()).toEqual({ dana: ["token ended -"] });
+    later(MINUTE);
+    await pass();
+    expect(await whoSees()).toEqual({});
+    expect(await handed()).toEqual([]);
+    expect(await deleteExpiredTokens(h.database, now)).toBe(3);
+  });
+
+  it("is over with no word once it is taken away or another was made in its place", async () => {
+    // One for a week is not said to end as it is made.
+    const week = await made(bob, "The week", 7, { ago: 0 });
+    await pass();
+    expect(await handed()).toEqual([]);
+    later(4 * DAY + MINUTE);
+    await isUsed(week);
+    await pass();
+    expect(await handed()).toEqual(["token ending -: bob"]);
+    await takesAway(bob, week);
+    expect(await whoSees()).toEqual({});
+    // An agent account's own, though it does not run: it is nobody's else to make another.
+    await made(mira, "The desk", 3);
+    await stands(miraId, { state: "stopped", reason: "stop", stopSignal: 1 });
+    later(3 * DAY);
+    await pass();
+    expect(await handed()).toEqual(["token ended -: mira"]);
+    // No command shows a member's tokens, so none is named.
+    expect((await lastSignalTo(miraId))?.text).not.toContain("See how");
+    expect((await toldAs(mira)).map(saidOf)[0]).toContain("agent token stands ended");
+    await makes(mira, "The desk");
+    await pass();
+    expect(await whoSees()).toEqual({});
+    expect(await handed()).toEqual([]);
+  });
+
+  it("is said no more of one that another was made in place of, whatever becomes of that one", async () => {
+    await made(bob, "Laptop", 0.5);
+    await made(bob, "Desk", 6);
+    later(DAY);
+    await pass();
+    expect((await handed()).sort()).toEqual(["token ended -: bob", "token ending -: bob"]);
+    const [laptop, desk] = [await makes(bob, "Laptop"), await makes(bob, "Desk")];
+    await pass();
+    expect(await whoSees()).toEqual({});
+    await takesAway(bob, laptop);
+    await takesAway(bob, desk);
+    await pass();
+    expect(await whoSees()).toEqual({});
+    later(5 * DAY);
+    await pass();
+    expect(await whoSees()).toEqual({});
+    expect(await handed()).toEqual([]);
+  });
+
+  it("is said of each of two of one name that are used", async () => {
+    const older = await made(dana, "Build", 6);
+    // One of another name and one of somebody else are nothing to it.
+    await made(dana, "Nightly", 6);
+    await made(bob, "Build", 6);
+    later(MINUTE);
+    await makes(dana, "Build");
+    await pass();
+    expect((await handed()).sort()).toEqual(["token ending -: bob", "token ending -: dana"]);
+    later(MINUTE);
+    await isUsed(older);
+    await pass();
+    expect(await handed()).toEqual(["token ending -: dana"]);
+    await db().delete(tokens);
+  });
+});
+
 describe("the workspace's own", () => {
   it("tells the administrators alone what the workspace holds nearly all of, once a crossing", async () => {
     await noteBoundsNear(h.database, { workspaceId, near: ["people"], now });
@@ -1391,6 +1541,42 @@ describe("the workspace's own", () => {
     await role("admin");
     await noteBoundsNear(h.database, { workspaceId, near: [], now });
     await pass();
+  });
+});
+
+describe("the tokens a release before kept", () => {
+  it("are each replaced by the newest of their name and their holder, as the database is taken up", async () => {
+    await db().delete(tokens);
+    const [one, other] = [await idOf(bob), await idOf(dana)];
+    const row = (personId: string, name: string, ago: number) => ({
+      personId,
+      name,
+      tokenHash: crypto.randomUUID(),
+      createdAt: new Date(now.getTime() - ago * DAY),
+    });
+    await db()
+      .insert(tokens)
+      .values([
+        row(one, "Laptop", 3),
+        row(one, "Laptop", 2),
+        row(one, "Laptop", 1),
+        row(one, "Desk", 3),
+        row(other, "Laptop", 3),
+      ]);
+    const folder = new URL("../migrations/", import.meta.url);
+    const file = (await readdir(folder)).find((name) => name.endsWith("_own_notices.sql")) ?? "";
+    const written = await readFile(new URL(file, folder), "utf8");
+    const update = written.split("--> statement-breakpoint").find((one) => /^UPDATE /m.test(one));
+    await db().execute(sql.raw(update ?? "select 1"));
+    const rows = await db().select().from(tokens).orderBy(asc(tokens.createdAt), asc(tokens.name));
+    const newest = new Date(now.getTime() - DAY);
+    expect(rows.filter((of) => of.replacedAt !== null).map((of) => of.createdAt)).toEqual(
+      [3, 2].map((ago) => new Date(now.getTime() - ago * DAY)),
+    );
+    expect(rows.filter((of) => of.replacedAt !== null)).toMatchObject(
+      [3, 2].map(() => ({ personId: one, name: "Laptop", replacedAt: newest })),
+    );
+    await db().delete(tokens);
   });
 });
 

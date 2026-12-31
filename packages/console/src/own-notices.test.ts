@@ -124,6 +124,7 @@ describe("a notice of the console's own in words", () => {
     expect(page("sign_in", { account: undefined })).toBeUndefined();
     expect(page("bound")).toBe("/settings");
     expect(page("hosting")).toBe("/agents");
+    expect(page("token")).toBe("/agents?view=connected");
     expect(page("plugin", { item: "club" })).toMatch(/\/club$/);
     // One whose package is gone has its page still, where it is turned off.
     expect(page("plugin", { item: "club", what: "missing" })).toContain("club");

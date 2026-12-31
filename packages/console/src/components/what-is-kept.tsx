@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
 import {
+  ENDED_TOKEN_DAYS,
   ERASURE_WAIT_DAYS,
   INVITATION_KEPT_DAYS,
   MAX_OUTSIDERS_KEPT,
@@ -136,7 +137,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
             name: time.notifications.name,
             says: time.notifications.says(NOTIFICATIONS_KEPT_DAYS),
           },
-          time.signIns,
+          { name: time.signIns.name, says: time.signIns.says(ENDED_TOKEN_DAYS) },
           time.transcripts,
           time.log,
         ]}

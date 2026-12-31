@@ -1463,7 +1463,8 @@ export const en = {
       },
       signIns: {
         name: "Sign-ins and tokens",
-        says: "A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you or an administrator revoke it, and is refused while you are deactivated.",
+        says: (days: number) =>
+          `A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you or an administrator revoke it, and is refused while you are deactivated. What one that expired was called and when it was used is removed ${days} days later.`,
       },
       transcripts: {
         name: "Transcripts",
@@ -2781,6 +2782,19 @@ export const en = {
         name: "A cloud environment's sign-in is good no more",
         says: ({ who, name }: NoticeOf) =>
           `${who}: whoever made the sign-in of its cloud environment${name === "" ? "" : ` “${name}”`} does not supervise the account any more. Make a new one.`,
+      },
+    },
+    token: {
+      action: "Open the connected agents",
+      ending: {
+        name: "A token of yours ends soon",
+        says: ({ name, until }: NoticeOf) =>
+          `The token${name === "" ? "" : ` “${name}”`} an agent acts as you with ends ${until ?? "soon"}. Connect the agent again before then, or make another token.`,
+      },
+      ended: {
+        name: "A token of yours ended",
+        says: ({ name }: NoticeOf) =>
+          `The token${name === "" ? "" : ` “${name}”`} an agent acted as you with ended, so the console refuses it. Connect the agent again, or make another token.`,
       },
     },
     console_sign_in: {

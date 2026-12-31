@@ -169,7 +169,7 @@ export interface NotificationToMake {
   readonly projectId: string | undefined;
   readonly taskId: string | undefined;
   readonly decisionId: string | undefined;
-  /** Whom it is about: an agent account, for one of how it stands. */
+  /** Whom it is about: an agent account, for one of how it stands, or the member themselves, for one of a token of theirs. */
   readonly aboutId: string | undefined;
   readonly createdAt: Date;
 }
@@ -215,7 +215,7 @@ export async function makeNotification(
  * On a `notifications` row: whether `person` may still read what it is of. A decision reaches
  * whom it reaches wherever it is (ADR-0068), and one an account under them asked of nobody is
  * read by whoever may see its project; anything else of a project is read by whoever may
- * see the project; how an agent account stands by whoever supervises it, and by itself; how the
+ * see the project; how an agent account stands by whoever supervises it, and by itself; that a token of theirs ends by its holder; how the
  * workspace stands and who came in (ADR-0404) by an administrator; that notes wait on the skills (ADR-0178) by whoever keeps
  * them; and a plugin's notice (ADR-0337) while the plugin is on.
  */

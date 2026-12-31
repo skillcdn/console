@@ -1,6 +1,12 @@
 import { and, count, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
-import { type Database, drizzleOf } from "../client.js";
+import {
+  TOKEN_ENDED_WITHIN_MS,
+  TOKEN_ENDS_WITHIN_MS,
+  TOKEN_USED_WITHIN_MS,
+  type TokenKept,
+} from "../../own-notices.js";
+import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { people, tokens } from "../schema.js";
 import { tellPeople } from "./changes.js";
 import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
@@ -105,6 +111,10 @@ export async function createToken(
     if ((held?.count ?? 0) >= token.limit) {
       throw new TokenError("token.too_many");
     }
+    await tx
+      .update(tokens)
+      .set({ replacedAt: token.now })
+      .where(and(eq(tokens.personId, token.personId), eq(tokens.name, token.name)));
     const [row] = await tx
       .insert(tokens)
       .values({
@@ -200,14 +210,42 @@ export async function deleteToken(
   return rows.length > 0;
 }
 
+/** The tokens of a workspace whose end their holders are told of (ADR-0404): it is near or not long over, they are used, and no other was made in their place, by the same name, since they last were. */
+export async function tokensEnding(
+  handle: Pick<Transaction, "select">,
+  workspaceId: string,
+  now: Date,
+): Promise<TokenKept[]> {
+  const ago = (ms: number): Date => new Date(now.getTime() - ms);
+  const rows = await handle
+    .select(tokenColumns)
+    .from(tokens)
+    .innerJoin(people, eq(people.id, tokens.personId))
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        eq(people.status, "active"),
+        isNull(people.erasedAt),
+        gt(tokens.expiresAt, ago(TOKEN_ENDED_WITHIN_MS)),
+        lte(tokens.expiresAt, ago(-TOKEN_ENDS_WITHIN_MS)),
+        gt(tokens.lastUsedAt, ago(TOKEN_USED_WITHIN_MS)),
+        or(isNull(tokens.replacedAt), gt(tokens.lastUsedAt, tokens.replacedAt)),
+      ),
+    );
+  return rows.flatMap(({ expiresAt, ...row }) =>
+    expiresAt === null ? [] : [{ ...row, expiresAt }],
+  );
+}
+
 /**
- * Removes what time has ended; every read checks the time itself, so this only keeps the table
- * small. A token that does not expire is never time's to end.
+ * Removes what ended three days ago, by when whoever holds it was told; every read checks the
+ * time itself, so a token that ended lets nobody in meanwhile. One that does not expire is
+ * never time's to end.
  */
 export async function deleteExpiredTokens(database: Database, now: Date): Promise<number> {
   const rows = await drizzleOf(database)
     .delete(tokens)
-    .where(lte(tokens.expiresAt, now))
+    .where(lte(tokens.expiresAt, new Date(now.getTime() - TOKEN_ENDED_WITHIN_MS)))
     .returning({ id: tokens.id });
   return rows.length;
 }
