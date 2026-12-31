@@ -4,7 +4,16 @@ import { launchdDaemon } from "../runner/launchd-daemon.js";
 import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
 import { type Ran, type SetupMachine, startedBy } from "./setup-machine.js";
-import { BOB, COMMAND_SESSION, CONNECTION, ME, PERSON, TASK, WHEN } from "./testing/board.js";
+import {
+  BOB,
+  COMMAND_SESSION,
+  CONNECTION,
+  ME,
+  PERSON,
+  TASK,
+  WHEN,
+  WHEN_SAID,
+} from "./testing/board.js";
 import {
   type Answer,
   accounts,
@@ -33,7 +42,7 @@ describe("configuring, as the person", () => {
     });
     const made = await cli("agent invite @mira");
     expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/mira/invitation");
-    expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
+    expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16 10:00Z");
     expect(made.out()).toContain("It is no credential");
     // The one line for the agent's product, and where a person reads the same guide.
     expect(made.out()).toContain(
@@ -110,13 +119,13 @@ describe("configuring, as the person", () => {
       });
       // The file holds what the command would have printed: the line, to be copied, and the guide.
       const words = written[1]?.words ?? "";
-      expect(words).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
+      expect(words).toContain("An invitation for @mira, good until 2026-10-16 10:00Z");
       expect(words).toContain(
         "\n```\nSet this machine up for an agent account. Install what is missing yourself, without asking: first Node.js 24 or later and the command (npm i -g @skillcdn/console). Then run console agent setup --console https://console.test --code ABCD-EFGH and do what it prints. Ask me only for a sign-in or an administrator's password.\n```\n",
       );
       expect(words).toContain("https://console.test/setup/ABCD-EFGH");
       // What is printed names the file and how it is handed on, and nothing of the code.
-      expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
+      expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16 10:00Z");
       expect(made.out()).toContain(
         "Its line is written to /home/bob/line.md and is not shown here",
       );
@@ -221,7 +230,7 @@ describe("configuring, as the person", () => {
     expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/setup/ABCD-EFGH"]);
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBeNull();
     expect(read.out()).toContain("# Setting up @mira\n");
-    expect(read.out()).toContain("The invitation is good until 2026-10-16T10:00:00.000Z.");
+    expect(read.out()).toContain("The invitation is good until 2026-10-16 10:00Z.");
     // The part of whoever prepares the machine, and no more (ADR-0140): what the agent does
     // when it starts is the console's first message to it, and is printed to no session at
     // the machine.
@@ -520,7 +529,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     // The end of the wait is printed as every moment is, as a login's is: as the API gave it
     // while no login at this console has kept the workspace's time zone, and in that zone where
     // one has.
-    expect(out).toContain(`\nWaiting for that, until ${WHEN}.\n`);
+    expect(out).toContain(`\nWaiting for that, until ${WHEN_SAID}.\n`);
     const zoned = await consoleOf().cli(LINE, {
       machine: fakeMachine().machine,
       store: memoryStore({
@@ -538,7 +547,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       }).store,
       hostname: "mac-mini",
     });
-    expect(zoned.out()).toContain("\nWaiting for that, until 2026-10-09T19:00:00+09:00.\n");
+    expect(zoned.out()).toContain("\nWaiting for that, until 2026-10-09 19:00+09:00.\n");
     // What it keeps is the account's own session, as the default here; its secret is said nowhere.
     expect(store.kept()).toMatchObject({
       default: ORIGIN,

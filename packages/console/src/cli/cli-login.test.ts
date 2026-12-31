@@ -12,6 +12,7 @@ import {
   TASK,
   TOKEN,
   WHEN,
+  WHEN_SAID,
 } from "./testing/board.js";
 import {
   type Answer,
@@ -32,6 +33,9 @@ import {
   refusalOf,
   UNBOUND,
 } from "./testing/cli.js";
+
+/** When everything here was made as the command prints it in that same year, where it knows no time zone. */
+const SAME_YEAR = WHEN_SAID.slice(5);
 
 // Signing in and out: the page a person approves at, the token kept, and which console a command works with.
 
@@ -104,7 +108,7 @@ describe("the console command", () => {
     expect(h.out()).toContain('Connected as "Claude Code on laptop" to Acme');
     // The end of the wait is printed as every moment is: as the API gave it while no login at
     // this console has kept the workspace's time zone.
-    expect(h.out()).toContain(`\nWaiting for that, until ${WHEN}.\n`);
+    expect(h.out()).toContain(`\nWaiting for that, until ${WHEN_SAID}.\n`);
     // Where the machine says its own time zone, a first sign-in's wait is printed in it: the
     // agent relays that moment to a person, who was handed a raw instant in UTC.
     const local = await fakeConsole({
@@ -118,7 +122,7 @@ describe("the console command", () => {
       hostname: "laptop",
       timeZone: "Asia/Seoul",
     });
-    expect(local.out()).toContain("\nWaiting for that, until 2026-10-09T19:00:00+09:00.\n");
+    expect(local.out()).toContain("\nWaiting for that, until 2026-10-09 19:00+09:00.\n");
     // Last, what holds where, and no next step: a folder that is no checkout of a project's
     // repository, a desk say, was bound to a project because the line said to do so next.
     expect(
@@ -159,7 +163,7 @@ describe("the console command", () => {
       // The token of the login before is given back.
       "DELETE /api/v1/me/token": { status: 204 },
     }).cli(`login --url ${ORIGIN}`, { store: zoned.store, hostname: "laptop" });
-    expect(second.out()).toContain("\nWaiting for that, until 2026-10-09T19:00:00+09:00.\n");
+    expect(second.out()).toContain("\nWaiting for that, until 2026-10-09 19:00+09:00.\n");
     expect(memory.kept()?.logins).toEqual([
       {
         url: ORIGIN,
@@ -255,7 +259,7 @@ describe("the console command", () => {
       expect(first.out()).toBe(
         "To connect this agent, a person opens https://console.test/connect/ABCD-EFGH signed in, checks that the page shows the code ABCD-EFGH, names the agent and approves.\n" +
           "Tell the person that address and that code now, in a message of its own, before you run the command again.\n" +
-          `Then run console login --url https://console.test again: it waits for the approval up to 90 seconds a call, and the code lasts until ${WHEN}.\n`,
+          `Then run console login --url https://console.test again: it waits for the approval up to 90 seconds a call, and the code lasts until ${SAME_YEAR}.\n`,
       );
       // Nothing was waited for, and nothing claimed.
       expect(claims(calls)).toBe(0);
@@ -312,7 +316,7 @@ describe("the console command", () => {
       expect(begun(calls)).toBe(0);
       expect(h.out()).toBe(
         "Not approved yet. To connect this agent, a person opens https://console.test/connect/ABCD-EFGH signed in, checks that the page shows the code ABCD-EFGH, names the agent and approves.\n" +
-          `Keep waiting with: console login --url https://console.test, as often as needed until ${WHEN}.\n`,
+          `Keep waiting with: console login --url https://console.test, as often as needed until ${SAME_YEAR}.\n`,
       );
       // The connection is kept for the call after this one, and --wait says another wait.
       expect(memory.kept()?.pending).toEqual([PENDING]);
@@ -422,7 +426,7 @@ describe("the console command", () => {
         ...time,
         exit: EXIT.waiting,
       });
-      expect(h.out()).toContain(`\nWaiting for that, until ${WHEN}.\n`);
+      expect(h.out()).toContain(`\nWaiting for that, until ${SAME_YEAR}.\n`);
       expect(h.out()).toContain("Keep waiting with: console login --url https://console.test,");
       expect(claims(calls)).toBe(3);
       expect(memory.kept()?.pending).toEqual([PENDING]);
@@ -438,7 +442,7 @@ describe("the console command", () => {
       });
       expect(begun(again.calls)).toBe(0);
       expect(a.out()).toContain("checks that the page shows the code ABCD-EFGH");
-      expect(a.out()).toContain(`\nWaiting for that, until ${WHEN}.\n`);
+      expect(a.out()).toContain(`\nWaiting for that, until ${SAME_YEAR}.\n`);
       expect(memory.kept()?.pending).toBeUndefined();
       expect(memory.kept()?.default).toBe(ORIGIN);
 
@@ -474,7 +478,7 @@ describe("the console command", () => {
         ...time,
       });
       expect(first.out()).toContain(
-        `\nThen run console login --url https://console.test again: it waits for the approval while the code lasts, until ${WHEN}.\n`,
+        `\nThen run console login --url https://console.test again: it waits for the approval while the code lasts, until ${SAME_YEAR}.\n`,
       );
       expect(first.out()).not.toContain("90 seconds");
       expect(claims(calls)).toBe(0);
@@ -497,7 +501,7 @@ describe("the console command", () => {
       const listed = await cli("logins", { store: memory.store, ...time });
       expect(listed.out()).toBe(
         "https://console.test  alice  (default)\n" +
-          `https://other.test  waits for a person to approve the code ABCD-EFGH, until ${WHEN}: console login --url https://other.test\n`,
+          `https://other.test  waits for a person to approve the code ABCD-EFGH, until ${SAME_YEAR}: console login --url https://other.test\n`,
       );
       const json = await cli("logins --json", { store: memory.store, ...time });
       expect(JSON.parse(json.out()).waiting).toEqual([

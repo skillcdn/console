@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EXIT } from "./cli.js";
 import { lineWithout, readOnWithoutLine } from "./line.js";
 import { CONSOLE_WORDS } from "./pack.js";
-import { COMMIT, LISTING, ME, MOUNT, PERSON, PROJECT, WHEN } from "./testing/board.js";
+import { COMMIT, LISTING, ME, MOUNT, PERSON, PROJECT, WHEN, WHEN_SAID } from "./testing/board.js";
 import {
   cliAt,
   fakeConsole,
@@ -1882,7 +1882,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     });
     expect(calls[0]?.key).toBe(`PUT ${IN}/pack-token`);
     expect(calls[0]?.body).toEqual({ token: "scdn_repo_secret" });
-    expect(h.out()).toContain(`pack token: set ${WHEN}`);
+    expect(h.out()).toContain(`pack token: set ${WHEN_SAID}`);
     expect(h.out()).not.toContain("scdn_repo_secret");
     const removed = await cli("project pack-token web --remove");
     expect(calls.at(-1)?.key).toBe(`DELETE ${IN}/pack-token`);

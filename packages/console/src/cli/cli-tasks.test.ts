@@ -11,6 +11,7 @@ import {
   RUN,
   TASK,
   WHEN,
+  WHEN_SAID,
 } from "./testing/board.js";
 import {
   fakeConsole,
@@ -397,7 +398,7 @@ describe("a page at a time", () => {
     const waiting = await cli("decisions --open");
     expect(waiting.out()).not.toContain("more:");
     const runs = await cli("runs --open --limit 2");
-    expect(runs.out()).toContain(`last heard ${WHEN}`);
+    expect(runs.out()).toContain(`last heard ${WHEN_SAID}`);
     expect(runs.out()).toContain("... more: --offset 2");
     expect(calls.map((call) => call.key)).toEqual([
       `GET ${IN}/tasks?limit=1&offset=1&brief=true`,
@@ -517,10 +518,10 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         `id: ${TASK.id}`,
         "page: https://console.test/projects/web/tasks/7",
         "decisions waiting: 1",
-        `  ${DECISION.id}  Keep the old behaviour?  (asked by Claude Code for alice, at ${WHEN})`,
+        `  ${DECISION.id}  Keep the old behaviour?  (asked by Claude Code for alice, at ${WHEN_SAID})`,
         `latest run: ${RUN.id}  finished  Claude Code for alice  task #7  (3 reports, 0 artifacts)`,
-        `  ended: ${WHEN}  summary: The parser refuses an empty file now. Left: the import of a folder.`,
-        `comments: 2, the last by bob at ${WHEN}`,
+        `  ended: ${WHEN_SAID}  summary: The parser refuses an empty file now. Left: the import of a folder.`,
+        `comments: 2, the last by bob at ${WHEN_SAID}`,
         "Whole, with its body, its discussion and every run: console task 7",
         "",
       ].join("\n"),

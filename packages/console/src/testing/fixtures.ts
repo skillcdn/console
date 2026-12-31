@@ -27,6 +27,8 @@ export const idOf = (end: number | string): string =>
 
 /** When everything here was made, unless a test says otherwise. */
 export const WHEN = "2026-10-09T10:00:00.000Z";
+/** The same as the command prints it, where it knows no time zone. */
+export const WHEN_SAID = "2026-10-09 10:00Z";
 
 /** The day the pages' tests count from: a Sunday. */
 export const TODAY = "2026-10-11";

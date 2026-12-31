@@ -121,47 +121,96 @@ import { lineForAnother, lineToRun, withAtHand } from "./to-run.js";
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-/** The time zone moments are printed in: the workspace's, as the command last learned it (ADR-0035); none leaves them as the API gives them. */
+/** The time zone moments are printed in: the workspace's, as the command last learned it (ADR-0035); none prints them in UTC. */
 let momentZone: string | undefined;
+
+/**
+ * Where and when the command runs: the moment, in milliseconds since the epoch, since one of the
+ * same year is printed without it, and the machine's own time zone, since a moment is printed
+ * with its offset where that clock says another hour.
+ */
+let here: { readonly now?: number | undefined; readonly zone?: string | undefined } = {};
 
 /** Says which time zone the moments printed from now on are in, or none. */
 export function setMomentZone(zone: string | undefined): void {
   momentZone = zone;
 }
 
-/**
- * An instant as the command prints it: in the workspace's time zone, as ISO 8601 with its
- * offset (`2026-10-18T15:04:17+09:00`), when a zone is known; else as the API gave it, in UTC.
- */
-export function moment(iso: string): string {
-  if (momentZone === undefined) {
-    return iso;
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  let parts: Intl.DateTimeFormatPart[];
+/** Says when now is and what zone the machine is in, for the moments printed from here on; nothing prints each with its year and its offset. */
+export function setMomentHere(now: number | undefined, zone: string | undefined = undefined): void {
+  here = { now, zone };
+}
+
+/** What a clock of a time zone says at an instant, its day, its time and its offset; nothing for no such zone. */
+function clockIn(
+  zone: string,
+  at: Date,
+): { readonly day: string; readonly time: string; readonly offset: string } | undefined {
   try {
-    parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: momentZone,
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
       hourCycle: "h23",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
-      second: "2-digit",
       timeZoneName: "longOffset",
-    }).formatToParts(date);
+    }).formatToParts(at);
+    const of = (type: Intl.DateTimeFormatPartTypes): string =>
+      parts.find((part) => part.type === type)?.value ?? "";
+    const offset = of("timeZoneName").replace("GMT", "");
+    return {
+      day: `${of("year")}-${of("month")}-${of("day")}`,
+      time: `${of("hour")}:${of("minute")}`,
+      // UTC is `GMT` in one runtime and `GMT+00:00` in another.
+      offset: offset === "" || offset === "+00:00" ? "Z" : offset,
+    };
   } catch {
+    return undefined;
+  }
+}
+
+/** An instant by the clock moments are printed by: the workspace's where it is known, else UTC; nothing for what is no instant. */
+function clockOf(at: Date): ReturnType<typeof clockIn> {
+  if (Number.isNaN(at.getTime())) {
+    return undefined;
+  }
+  const iso = at.toISOString();
+  return (
+    (momentZone === undefined ? undefined : clockIn(momentZone, at)) ?? {
+      day: iso.slice(0, 10),
+      time: iso.slice(11, 16),
+      offset: "Z",
+    }
+  );
+}
+
+/**
+ * An instant as the command prints it: the day and the minute in the workspace's time zone,
+ * `10-18 15:04`, or in UTC where none is known. The year stands before it where that is another
+ * than now's, and the offset after it (`10-18 15:04+09:00`, `10-18 06:04Z`) where the
+ * machine's own clock says another hour, and wherever the words are for someone elsewhere, whose
+ * clock the command does not know. What a command takes is printed as it takes it, and
+ * `--json` has every instant whole.
+ */
+export function moment(iso: string, reader: "here" | "elsewhere" = "here"): string {
+  const at = new Date(iso);
+  const clock = clockOf(at);
+  if (clock === undefined) {
     return iso;
   }
-  const of = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  const offset = of("timeZoneName").replace("GMT", "");
-  return `${of("year")}-${of("month")}-${of("day")}T${of("hour")}:${of("minute")}:${of("second")}${offset === "" ? "Z" : offset}`;
+  const year = here.now === undefined ? undefined : clockOf(new Date(here.now))?.day.slice(0, 4);
+  const day = clock.day.slice(0, 4) === year ? clock.day.slice(5) : clock.day;
+  const own = here.zone === undefined ? undefined : clockIn(here.zone, at)?.offset;
+  return `${day} ${clock.time}${reader === "here" && own === clock.offset ? "" : clock.offset}`;
 }
+
+/** The time of an instant by the same clock, where its day is said already. */
+const timeOfMoment = (iso: string): string => clockOf(new Date(iso))?.time ?? iso;
+
+/** The day of an instant by the same clock, whole. */
+const dayOfMoment = (iso: string): string => clockOf(new Date(iso))?.day ?? iso.slice(0, 10);
 
 const indent = (text: string): string =>
   text
@@ -288,7 +337,7 @@ export function formatErased(erased: RestErased): string {
   const { person } = erased;
   if (person.eraseAt !== undefined) {
     const called = person.handle ?? person.login;
-    return `${called} is to be erased on ${moment(person.eraseAt).slice(0, 10)}. Until then nothing is gone. To call it off: ${lineToRun(`console person erase ${called} --call-off`)}`;
+    return `${called} is to be erased on ${dayOfMoment(person.eraseAt)}. Until then nothing is gone. To call it off: ${lineToRun(`console person erase ${called} --call-off`)}`;
   }
   const going =
     erased.stands === "going"
@@ -311,7 +360,7 @@ export function formatErased(erased: RestErased): string {
     flags.length === 0
       ? ""
       : `\nThe same name or address stands in what the workspace says to anyone who reads it, and the console does not rewrite it. See whether it means them, and change it where it does: ${lineToRun(`console workspace public${flags.join("")}`)}`;
-  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${names}${lines}`;
+  return `Erased for good: member ${erased.person.id}${erased.erasedAt === null ? "" : `, ${moment(erased.erasedAt)}`}. What they wrote stays under that id.${going}${away}${names}${lines}`;
 }
 
 /** One person: their login, their name where the host gives one, what they are in the workspace, that they are out when they are, and whom they report to where known. */
@@ -321,9 +370,7 @@ export function formatPersonLine(person: RestPerson, reportsTo?: string | undefi
     ...(person.kind === "agent" ? ["agent account"] : []),
     person.role,
     ...(person.status === "active" ? [] : ["deactivated"]),
-    ...(person.eraseAt === undefined
-      ? []
-      : [`to be erased on ${moment(person.eraseAt).slice(0, 10)}`]),
+    ...(person.eraseAt === undefined ? [] : [`to be erased on ${dayOfMoment(person.eraseAt)}`]),
     ...(person.invited === true ? ["not signed in yet"] : []),
   ].join(", ");
   const line = reportsTo === undefined ? "" : `, reports to ${reportsTo}`;
@@ -547,7 +594,7 @@ export function formatAgent(
           ...(runner.signIn === undefined
             ? []
             : [
-                `sign-in: ends ${runner.signIn.endsAt} (${
+                `sign-in: ends ${moment(runner.signIn.endsAt)} (${
                   runner.signIn.by === "secret"
                     ? "by the day its secret carries"
                     : runner.signIn.by === "product"
@@ -1079,7 +1126,7 @@ export function formatTurnLine(turn: RestAgentTurn): string {
         : "  tokens not known";
   const took = endedUnheard(turn) ? "how long not known" : lasted(turn.begun, turn.last);
   const how = endedUnheard(turn) ? "end not known" : turn.how.replace("_", " ");
-  return `${moment(turn.begun).slice(11, 19)}  ${took}  ${how}  ${woke}  ${tools}${cost}`;
+  return `${timeOfMoment(turn.begun)}  ${took}  ${how}  ${woke}  ${tools}${cost}`;
 }
 
 /**
@@ -1091,7 +1138,7 @@ export function formatTurnLine(turn: RestAgentTurn): string {
 export function formatTurns(read: RestAgentTurns, again: string): string {
   const days = new Map<string, RestAgentTurn[]>();
   for (const turn of read.items) {
-    const day = moment(turn.begun).slice(0, 10);
+    const day = dayOfMoment(turn.begun);
     days.set(day, [...(days.get(day) ?? []), turn]);
   }
   const oldest = read.items.at(-1);
@@ -1315,7 +1362,7 @@ export function formatWorkspace(
         ? "auto  (as each device has it; an agent account's briefing of the week on Monday)"
         : workspace.weekStart
     }`,
-    `time zone: ${zone ?? "none"}  (${zone === null ? "moments are printed as the API gives them, in UTC" : "moments are printed in it, as ISO 8601 with its offset"})`,
+    `time zone: ${zone ?? "none"}  (${zone === null ? "moments are printed in UTC" : "moments are printed in it"})`,
     `language: ${workspace.language ?? "none"}  (${workspace.language === null ? "whoever has not chosen a language reads English, and the plugins write to them in it" : "whoever has not chosen a language reads it, and the plugins write to them in it"})`,
     `skills: ${workspace.skills.address ?? "no address of the organization's"}  at ${workspace.skills.source}`,
     ...keeperLine(workspace, keeper),
@@ -1345,7 +1392,7 @@ function noteLine(note: RestPackNote): string {
   const through = note.agent === null ? "" : ` through ${note.agent}`;
   const from = note.project === null ? "" : `, from ${note.project}`;
   const standing = note.state === "open" ? "" : `  ${note.state}`;
-  return `  ${note.id}  ${moment(note.at).slice(0, 10)}  ${by}${through}${from}${standing}`;
+  return `  ${note.id}  ${dayOfMoment(note.at)}  ${by}${through}${from}${standing}`;
 }
 
 /** One note in a list: its line, what it says, and, once closed, what became of it. */
@@ -1434,7 +1481,7 @@ export function formatPackNoteClosed(note: RestPackNote): string {
 
 /** One member of a project: their login, what they are in it, and since when. */
 export function formatMemberLine(member: RestMember): string {
-  return `${calledOf(member.person)}  ${member.role}  (since ${moment(member.addedAt).slice(0, 10)})`;
+  return `${calledOf(member.person)}  ${member.role}  (since ${dayOfMoment(member.addedAt)})`;
 }
 
 /** The line under a page of a listing that has more after it: how to ask for the next page. */

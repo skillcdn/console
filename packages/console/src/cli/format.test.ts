@@ -73,7 +73,9 @@ import {
   formatWakeSource,
   formatWork,
   formatWriterLine,
+  moment,
   rulesMark,
+  setMomentHere,
   setMomentZone,
   TASK_BRIEF_AT_MOST,
   type TaskBrief,
@@ -82,6 +84,7 @@ import {
 // A run of the command leaves the time zone of its workspace, and this file may follow one.
 beforeEach(() => {
   setMomentZone(undefined);
+  setMomentHere(undefined);
 });
 
 describe("the usage of a plugin's command", () => {
@@ -203,12 +206,10 @@ describe("whose word a task and an answer are", () => {
         .split("\n")
         .find((one) => one.startsWith("Answered"));
     expect(line(false)).toBe(
-      `Answered: 1) This, by bob through ${AGENT}, no supervisor of yours at 2026-11-06T09:00:00.000Z`,
+      `Answered: 1) This, by bob through ${AGENT}, no supervisor of yours at 2026-11-06 09:00Z`,
     );
     for (const said of [true, undefined]) {
-      expect(line(said)).toBe(
-        `Answered: 1) This, by bob through ${AGENT} at 2026-11-06T09:00:00.000Z`,
-      );
+      expect(line(said)).toBe(`Answered: 1) This, by bob through ${AGENT} at 2026-11-06 09:00Z`);
     }
   });
 
@@ -228,9 +229,9 @@ describe("whose word a task and an answer are", () => {
         }),
       );
     expect(line(false)).toContain(
-      "by bob, no supervisor of yours, but this was theirs to answer at 2026-11-06T09:00:00.000Z",
+      "by bob, no supervisor of yours, but this was theirs to answer at 2026-11-06 09:00Z",
     );
-    expect(line(true)).toContain("by bob at 2026-11-06T09:00:00.000Z");
+    expect(line(true)).toContain("by bob at 2026-11-06 09:00Z");
   });
 
   it("says it of whoever wrote what followed too, in the whole decision and where it stands", () => {
@@ -244,10 +245,10 @@ describe("whose word a task and an answer are", () => {
       });
     for (const format of [formatDecision, formatDecisionStands]) {
       expect(format(followed(false))).toContain(
-        "written by bob, no supervisor of yours at 2026-11-06T10:00:00.000Z",
+        "written by bob, no supervisor of yours at 2026-11-06 10:00Z",
       );
       for (const said of [true, undefined]) {
-        expect(format(followed(said))).toContain("written by bob at 2026-11-06T10:00:00.000Z");
+        expect(format(followed(said))).toContain("written by bob at 2026-11-06 10:00Z");
       }
     }
   });
@@ -272,12 +273,8 @@ describe("the agent beside the person", () => {
         outcomeAt: "2026-11-06T10:00:00.000Z",
       }),
     );
-    expect(text).toContain(
-      `Answered: 2) That, by alice through ${AGENT} at 2026-11-06T09:00:00.000Z`,
-    );
-    expect(text).toContain(
-      "written by alice through Codex on the desk at 2026-11-06T10:00:00.000Z",
-    );
+    expect(text).toContain(`Answered: 2) That, by alice through ${AGENT} at 2026-11-06 09:00Z`);
+    expect(text).toContain("written by alice through Codex on the desk at 2026-11-06 10:00Z");
   });
 
   it("is left out when the person answered and wrote themselves, and where the board kept nobody", () => {
@@ -296,8 +293,8 @@ describe("the agent beside the person", () => {
         outcomeAt: "2026-11-06T10:00:00.000Z",
       }),
     );
-    expect(themselves).toContain("Answered: 1) This, by alice at 2026-11-06T09:00:00.000Z");
-    expect(themselves).toContain("written by alice at 2026-11-06T10:00:00.000Z");
+    expect(themselves).toContain("Answered: 1) This, by alice at 2026-11-06 09:00Z");
+    expect(themselves).toContain("written by alice at 2026-11-06 10:00Z");
     expect(themselves).not.toContain("through");
     // What followed a decision of before the board kept who wrote it.
     const unsigned = formatDecision(decision({ outcome: "Done." }));
@@ -315,20 +312,58 @@ describe("the agent beside the person", () => {
   });
 });
 
+describe("a moment, as the command prints it", () => {
+  const AT = "2026-11-06T08:00:41.500Z";
+  const NOW = Date.parse("2026-12-31T23:30:00.000Z");
+
+  it("is the day and the minute, with the year only where that is not this one's", () => {
+    setMomentHere(NOW, "UTC");
+    expect(moment(AT)).toBe("11-06 08:00");
+    expect(moment("2025-11-06T08:00:41.500Z")).toBe("2025-11-06 08:00");
+    // The year is the one of the clock it is printed by, which has it already.
+    setMomentZone("Asia/Seoul");
+    setMomentHere(NOW, "Asia/Seoul");
+    expect(moment(AT)).toBe("2026-11-06 17:00");
+    expect(moment("2027-01-01T00:00:00.000Z")).toBe("01-01 09:00");
+  });
+
+  it("says its offset where the machine's own clock says another hour, and to a reader elsewhere", () => {
+    setMomentZone("Asia/Seoul");
+    setMomentHere(NOW, "UTC");
+    expect(moment(AT)).toBe("2026-11-06 17:00+09:00");
+    // Two zones of one hour are one clock to whoever reads it.
+    setMomentHere(NOW, "Asia/Tokyo");
+    expect(moment(AT)).toBe("2026-11-06 17:00");
+    expect(moment(AT, "elsewhere")).toBe("2026-11-06 17:00+09:00");
+    // Where the machine says no zone of its own, or the workspace has none.
+    setMomentHere(NOW);
+    expect(moment(AT)).toBe("2026-11-06 17:00+09:00");
+    setMomentZone(undefined);
+    setMomentHere(NOW, "Asia/Tokyo");
+    expect(moment(AT)).toBe("11-06 08:00Z");
+  });
+
+  it("is left as it came where it is none, and in UTC for a zone nobody knows", () => {
+    expect(moment("soon")).toBe("soon");
+    setMomentZone("Nowhere/Here");
+    expect(moment(AT)).toBe("2026-11-06 08:00Z");
+  });
+});
+
 describe("the moments of a decision", () => {
   it("says when a decision was asked: on its line, on a person's plate and in the decision whole", () => {
     // A briefing says of each waiting decision since when it waits: the moment is on the line.
     const waiting = decision({ taskId: "0199c4d8-0000-7000-8000-000000000010", taskNumber: 7 });
     expect(formatDecisionLine(waiting)).toBe(
-      `${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06T08:00:00.000Z)`,
+      `${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06 08:00Z)`,
     );
     expect(formatDecision(waiting)).toContain(
-      `asked by ${AGENT} for alice, about task #7, at 2026-11-06T08:00:00.000Z\n`,
+      `asked by ${AGENT} for alice, about task #7, at 2026-11-06 08:00Z\n`,
     );
     // In the workspace's zone, as every moment the command prints, once the zone is known.
     setMomentZone("Asia/Seoul");
-    expect(formatDecisionLine(waiting)).toContain("at 2026-11-06T17:00:00+09:00)");
-    expect(formatDecision(waiting)).toContain("about task #7, at 2026-11-06T17:00:00+09:00\n");
+    expect(formatDecisionLine(waiting)).toContain("at 2026-11-06 17:00+09:00)");
+    expect(formatDecision(waiting)).toContain("about task #7, at 2026-11-06 17:00+09:00\n");
     const plate = formatWork({
       tasks: [],
       closed: [],
@@ -341,7 +376,7 @@ describe("the moments of a decision", () => {
       ],
     });
     expect(plate).toContain(
-      `  web  ${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06T17:00:00+09:00)`,
+      `  web  ${waiting.id}  waiting  ${waiting.question}  (asked by ${AGENT} for alice, at 2026-11-06 17:00+09:00)`,
     );
     // Nothing is said of a verdict where none is asked.
     expect(plate).not.toContain("verdict");
@@ -358,9 +393,9 @@ describe("the moments of a decision", () => {
     setMomentZone("Asia/Seoul");
     const text = formatDecision(answered);
     expect(text).toContain(
-      `Answered: 2) That, by alice through ${AGENT} at 2026-11-06T18:00:00+09:00`,
+      `Answered: 2) That, by alice through ${AGENT} at 2026-11-06 18:00+09:00`,
     );
-    expect(text).toContain("written by alice at 2026-11-06T19:00:00+09:00");
+    expect(text).toContain("written by alice at 2026-11-06 19:00+09:00");
     expect(text).not.toContain("T09:00:00.000Z");
     expect(text).not.toContain("T10:00:00.000Z");
   });
@@ -581,6 +616,11 @@ describe("a member's line", () => {
         linesLeft: [],
       };
       expect(formatErased(asked)).toContain(`carol is to be erased on ${day}. Until then`);
+      // The year too in that year, which a moment leaves out: a day to act by is said whole.
+      setMomentHere(Date.parse("2031-07-01T09:00:00.000Z"));
+      expect(formatPersonLine(waits)).toContain(`to be erased on ${day})`);
+      expect(formatErased(asked)).toContain(`carol is to be erased on ${day}. Until then`);
+      setMomentHere(undefined);
     }
   });
 
@@ -617,6 +657,9 @@ describe("how an agent account stands, in a line", () => {
   } as const;
   const SINCE = "2026-11-23T08:41:00.000Z";
   const HEARD = "2026-11-25T14:20:00.000Z";
+  /** The two as the command prints them, where it knows no time zone. */
+  const SINCE_SAID = "2026-11-23 08:41Z";
+  const HEARD_SAID = "2026-11-25 14:20Z";
   const NOW = Date.parse("2026-11-25T14:20:30.000Z");
   const standing = (agent: RestAgent) => formatAgentState(agent, NOW);
 
@@ -635,10 +678,11 @@ describe("how an agent account stands, in a line", () => {
       state,
       work: { ...none, ...work },
     });
-    const runs = `; its runner runs since ${SINCE}, last heard from ${HEARD}`;
+    const runs = `; its runner runs since ${SINCE_SAID}, last heard from ${HEARD_SAID}`;
     const clock = (time: string) => `2026-11-25T${time}:00.000Z`;
+    const said = (time: string) => `2026-11-25 ${time}Z`;
     const turn = { since: clock("13:57"), by: "board" };
-    expect(standing(at({ turn }))).toBe(`at work since ${clock("13:57")} (board)${runs}`);
+    expect(standing(at({ turn }))).toBe(`at work since ${said("13:57")} (board)${runs}`);
     // Whose word began it, where that was no person's: another agent account's, or its own.
     for (const [by, words] of [
       ["person", "person"],
@@ -646,7 +690,7 @@ describe("how an agent account stands, in a line", () => {
       ["own", "its own wake"],
     ] as const) {
       expect(standing(at({ turn: { ...turn, by } }))).toBe(
-        `at work since ${clock("13:57")} (${words})${runs}`,
+        `at work since ${said("13:57")} (${words})${runs}`,
       );
     }
     const both = at({
@@ -655,17 +699,17 @@ describe("how an agent account stands, in a line", () => {
       lastAt: clock("14:05"),
     });
     expect(standing(both)).toBe(
-      `at work since ${clock("13:57")} (board), 2 sub-agents, last active ${clock("14:05")}${runs}`,
+      `at work since ${said("13:57")} (board), 2 sub-agents, last active ${said("14:05")}${runs}`,
     );
     const after = at({
       subagents: { count: 1, since: clock("14:02") },
       turnEndedAt: clock("14:03"),
     });
     expect(standing(after)).toBe(
-      `at work: 1 sub-agent since ${clock("14:02")}, its turn ended ${clock("14:03")}${runs}`,
+      `at work: 1 sub-agent since ${said("14:02")}, its turn ended ${said("14:03")}${runs}`,
     );
     const free = at({ endedAt: clock("14:10"), turnEndedAt: clock("14:03") });
-    expect(standing(free)).toBe(`free since ${clock("14:10")}${runs}`);
+    expect(standing(free)).toBe(`free since ${said("14:10")}${runs}`);
     expect(standing(at({}))).toBe(`free${runs}`);
     // The last of its work ended a moment ago: free at once, as its badge on the pages says.
     expect(standing(at({ endedAt: HEARD }))).toBe(`free, just finished${runs}`);
@@ -699,7 +743,7 @@ describe("how an agent account stands, in a line", () => {
         },
       }),
     ).toBe(
-      `running since ${SINCE}; why: reset, said 2026-11-25T14:12:00.000Z; its runner was last heard from ${HEARD}`,
+      `running since ${SINCE_SAID}; why: reset, said 2026-11-25 14:12Z; its runner was last heard from ${HEARD_SAID}`,
     );
   });
 
@@ -717,7 +761,7 @@ describe("how an agent account stands, in a line", () => {
         },
       }),
     ).toBe(
-      `interrupted since 2026-11-25T14:12:00.000Z, until 2026-11-25T14:27:00.000Z; why: its work was cut, and its runner goes on with it by itself; its runner was last heard from ${HEARD}`,
+      `interrupted since 2026-11-25 14:12Z, until 2026-11-25 14:27Z; why: its work was cut, and its runner goes on with it by itself; its runner was last heard from ${HEARD_SAID}`,
     );
   });
 
@@ -735,14 +779,14 @@ describe("how an agent account stands, in a line", () => {
           until: "2026-11-23T13:00:00.000Z",
         },
       }),
-    ).toBe(`failed since ${SINCE}, until 2026-11-23T13:00:00.000Z; why: usage limit`);
+    ).toBe(`failed since ${SINCE_SAID}, until 2026-11-23 13:00Z; why: usage limit`);
     // One it keeps no moment for: never the state's moment as the reason's.
     const running = { state: "running", since: SINCE, reasonAt: null, until: null } as const;
     expect(standing({ ...mira, state: { ...running, reason: "reset", heardAt: HEARD } })).toBe(
-      `running since ${SINCE}; why: reset; its runner was last heard from ${HEARD}`,
+      `running since ${SINCE_SAID}; why: reset; its runner was last heard from ${HEARD_SAID}`,
     );
     expect(standing({ ...mira, state: { ...running, reason: null, heardAt: null } })).toBe(
-      `running since ${SINCE}`,
+      `running since ${SINCE_SAID}`,
     );
     expect(standing(mira)).toBe("no runner has been heard from yet");
   });
@@ -763,7 +807,7 @@ describe("how an agent account stands, in a line", () => {
       { name: "weekly", used: 0.64, resetsAt: "2026-11-27T05:00:00.000Z", at },
     ];
     expect(standing({ ...mira, state: limited, usage })).toBe(
-      `failed since ${SINCE}, until ${until}; why: usage limit, in its 5-hour window`,
+      `failed since ${SINCE_SAID}, until 2026-11-23 13:00Z; why: usage limit, in its 5-hour window`,
     );
     // The week's: the account is back in days, not hours.
     expect(
@@ -776,15 +820,15 @@ describe("how an agent account stands, in a line", () => {
         ],
       }),
     ).toBe(
-      `failed since ${SINCE}, until 2026-11-27T05:00:00.000Z; why: usage limit, in its weekly window`,
+      `failed since ${SINCE_SAID}, until 2026-11-27 05:00Z; why: usage limit, in its weekly window`,
     );
     // A product that said nothing of its windows: nothing is guessed.
     expect(standing({ ...mira, state: limited })).toBe(
-      `failed since ${SINCE}, until ${until}; why: usage limit`,
+      `failed since ${SINCE_SAID}, until 2026-11-23 13:00Z; why: usage limit`,
     );
     // Another reason names no window, whatever the usage says.
     expect(standing({ ...mira, state: { ...limited, reason: "crashed" }, usage })).toBe(
-      `failed since ${SINCE}, until ${until}; why: crashed`,
+      `failed since ${SINCE_SAID}, until 2026-11-23 13:00Z; why: crashed`,
     );
   });
 });
@@ -1116,7 +1160,7 @@ describe("what a command that wrote on a goal, a project or a decision answers",
     expect(formatDecisionStands(waiting, { page: PAGE })).toBe(
       [
         `decision ${waiting.id}: Which?`,
-        `asked by ${AGENT} for alice, at 2026-11-06T08:00:00.000Z`,
+        `asked by ${AGENT} for alice, at 2026-11-06 08:00Z`,
         `page: ${PAGE}`,
         "waits for alice.",
       ].join("\n"),
@@ -1139,9 +1183,9 @@ describe("what a command that wrote on a goal, a project or a decision answers",
     expect(stands).toBe(
       [
         `decision ${answered.id}: Which?`,
-        `asked by ${AGENT} for alice, at 2026-11-06T08:00:00.000Z`,
-        `Answered: 2) That, by alice through ${AGENT} at 2026-11-06T09:00:00.000Z`,
-        "what followed: written by alice at 2026-11-06T10:00:00.000Z",
+        `asked by ${AGENT} for alice, at 2026-11-06 08:00Z`,
+        `Answered: 2) That, by alice through ${AGENT} at 2026-11-06 09:00Z`,
+        "what followed: written by alice at 2026-11-06 10:00Z",
       ].join("\n"),
     );
     // The same first lines as the decision whole, and none of what was typed.
@@ -1345,12 +1389,12 @@ describe("an agent account's conversation, in a line (ADR-0270)", () => {
         last: { at: "2031-03-03T08:55:00.000Z", read: 512_331, context: 43_093 },
       }),
     ).toBe(
-      "context 43,093 tokens at its last counted turn, done 2031-03-03T08:55:00.000Z; began 2031-03-03T09:00:00.000Z",
+      "context 43,093 tokens at its last counted turn, done 2031-03-03 08:55Z; began 2031-03-03 09:00Z",
     );
   });
 
   it("says that no turn of it has a count where the console answers no context: none counted, or the last of a conversation before", () => {
-    const none = "began 2031-03-03T09:00:00.000Z; no turn of it has a token count yet";
+    const none = "began 2031-03-03 09:00Z; no turn of it has a token count yet";
     // A runner ten minutes ahead ended the last turn of the conversation before "after" this
     // one began: the console answers no context of it.
     expect(
@@ -1409,10 +1453,10 @@ describe("a job of a runner, in a line (ADR-0295)", () => {
 
   it("says how often it runs and what, how its last run ended, what it wakes for and since when that holds", () => {
     expect(formatRunnerJob(probe)).toBe(
-      "probe: every 5 min, curl -fsS https://service.example/health; last ran 2026-11-20T08:32:00.000Z, failed (exit code 7); wakes for a failure, which holds since 2026-11-20T08:12:00.000Z",
+      "probe: every 5 min, curl -fsS https://service.example/health; last ran 2026-11-20 08:32Z, failed (exit code 7); wakes for a failure, which holds since 2026-11-20 08:12Z",
     );
     expect(formatRunnerJob({ ...probe, ended: "ok", code: 0, since: null, skipped: 1 })).toBe(
-      "probe: every 5 min, curl -fsS https://service.example/health; last ran 2026-11-20T08:32:00.000Z, ended well; wakes for a failure; 1 run skipped",
+      "probe: every 5 min, curl -fsS https://service.example/health; last ran 2026-11-20 08:32Z, ended well; wakes for a failure; 1 run skipped",
     );
     expect(
       formatRunnerJob({
@@ -1433,16 +1477,14 @@ describe("a job of a runner, in a line (ADR-0295)", () => {
     const ending = (over: Partial<Parameters<typeof formatRunnerJob>[0]>): string =>
       formatRunnerJob({ ...probe, since: null, ...over }).split("; ")[1] ?? "";
     expect(ending({ ended: "timeout", code: null })).toBe(
-      "last ran 2026-11-20T08:32:00.000Z, ended at its timeout",
+      "last ran 2026-11-20 08:32Z, ended at its timeout",
     );
     expect(ending({ ended: "unstarted", code: null })).toBe(
-      "last ran 2026-11-20T08:32:00.000Z, its command could not be started",
+      "last ran 2026-11-20 08:32Z, its command could not be started",
     );
     // Ended by a signal: failed, with no exit code to say.
-    expect(ending({ ended: "failed", code: null })).toBe(
-      "last ran 2026-11-20T08:32:00.000Z, failed",
-    );
-    expect(ending({ ended: "paused" })).toBe("last ran 2026-11-20T08:32:00.000Z, paused");
+    expect(ending({ ended: "failed", code: null })).toBe("last ran 2026-11-20 08:32Z, failed");
+    expect(ending({ ended: "paused" })).toBe("last ran 2026-11-20 08:32Z, paused");
     expect(formatRunnerJob({ ...probe, wake: "either", since: null })).toContain(
       "; wakes for a failure or what it writes",
     );
@@ -1475,13 +1517,13 @@ describe("what is said of what a runner measured of its machine (ADR-0293, ADR-0
 
   it("says the account's share on a line, its work in cores, with when it was measured, and nothing of the machine as a whole to whom it is not answered", () => {
     expect(formatLoad({ at, account })).toEqual([
-      "on its machine: its OS account holds 41 processes, 3.0 GB of memory, CPU 1.3 cores (measured 2031-03-03T09:00:00.000Z)",
+      "on its machine: its OS account holds 41 processes, 3.0 GB of memory, CPU 1.3 cores (measured 2031-03-03 09:00Z)",
     ]);
     // Below one core, with two decimals: seven hundredths are not nothing.
     expect(formatLoad({ at, account: { ...account, cpu: 7 } })[0]).toContain("CPU 0.07 cores");
     expect(formatLoad({ at, account: { ...account, cpu: 0 } })[0]).toContain("CPU 0.00 cores");
     expect(formatLoad({ at, account: { ...account, processes: 1, cpu: null } })).toEqual([
-      "on its machine: its OS account holds 1 process, 3.0 GB of memory (measured 2031-03-03T09:00:00.000Z)",
+      "on its machine: its OS account holds 1 process, 3.0 GB of memory (measured 2031-03-03 09:00Z)",
     ]);
   });
 

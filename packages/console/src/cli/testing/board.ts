@@ -14,7 +14,7 @@ import {
 // What a console answers the command, invented and whole: one member's board, whose task,
 // decision and run the tests of the command are about.
 
-export { ENGINEERING as CATEGORY, WHEN } from "../../testing/fixtures.js";
+export { ENGINEERING as CATEGORY, WHEN, WHEN_SAID } from "../../testing/fixtures.js";
 
 export const PERSON = person();
 export const BOB = person({ id: idOf(2), login: "bob", name: "Bob Example" });

@@ -1,4 +1,5 @@
 import { describe, expect } from "vitest";
+import { moment, setMomentHere, setMomentZone } from "../cli/format.js";
 import {
   type FakeConsole,
   heldClock,
@@ -711,6 +712,23 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
       near: "14:02",
       far: "01-05 06:07 UTC",
     });
+  });
+
+  it("says the day of a moment that is days away, by the workspace's clock", async ({ setup }) => {
+    // Handed what the command prints a moment with, which says neither year nor offset where its
+    // own reader knows both: the day is there whatever that says.
+    const at = chat();
+    setMomentZone("Asia/Seoul");
+    setMomentHere(Date.UTC(2031, 0, 1), "Asia/Seoul");
+    const printed = moment(new Date(Date.UTC(2031, 0, 5, 6, 7)).toISOString());
+    setMomentZone(undefined);
+    setMomentHere(undefined);
+    expect(printed).toBe("01-05 15:07");
+    const { product } = setup({ sources: [at.source], moment: () => printed, zone: "Asia/Seoul" });
+    await at.raise();
+    await sessionOf(product);
+    await until("the source to be told", () => at.handed.length > 0);
+    expect(at.handed[0]).toMatchObject({ near: "14:02", far: "01-05 15:07" });
   });
 
   it("goes on as it would where a source cannot show how the agent stands, and says so once", async ({

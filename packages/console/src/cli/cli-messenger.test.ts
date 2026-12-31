@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { type CliIo, EXIT } from "./cli.js";
-import { PERSON, WHEN } from "./testing/board.js";
+import { PERSON, WHEN, WHEN_SAID } from "./testing/board.js";
 import {
   type Answer,
   fakeConsole,
@@ -491,7 +491,7 @@ describe("configuring, as the person", () => {
         mira("", NOTHING_PIPED),
       );
       expect(sent.out()).toBe(
-        `Sent to slack:G0TEAM the words kept at ${KEPT_AT}, as the message ${at(0)}.\n`,
+        `Sent to slack:G0TEAM the words kept at 11-10 19:00Z, as the message ${at(0)}.\n`,
       );
       expect(posts().map((call) => call.body)).toEqual([
         { channel: "G0TEAM", markdown_text: "I do." },
@@ -638,7 +638,7 @@ describe("configuring, as the person", () => {
         mira("", NOTHING_PIPED),
       );
       expect(sent.out()).toBe(
-        `Sent to slack:G0TEAM the words kept at ${KEPT_AT} under slack:G0TEAM:${at(600)}, as the message ${at(0)}.\n`,
+        `Sent to slack:G0TEAM the words kept at 11-10 19:00Z under slack:G0TEAM:${at(600)}, as the message ${at(0)}.\n`,
       );
       // To the conversation, and under no message of it.
       expect(posts().map((call) => call.body)).toEqual([
@@ -1062,10 +1062,10 @@ describe("configuring, as the person", () => {
       const listed = await cli("agent listen");
       expect(listed.out()).toBe(
         [
-          `slack:C0OPS  left out of what is gathered, since ${WHEN}`,
-          `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN}`,
-          `slack:C0TEAM  the conversation followed, since ${WHEN}`,
-          `slack:C0TEAM:1762800222.000300  the thread followed, since ${WHEN}`,
+          `slack:C0OPS  left out of what is gathered, since ${WHEN_SAID}`,
+          `slack:C0OPS:1762800000.000100  the thread let go, since ${WHEN_SAID}`,
+          `slack:C0TEAM  the conversation followed, since ${WHEN_SAID}`,
+          `slack:C0TEAM:1762800222.000300  the thread followed, since ${WHEN_SAID}`,
           "",
         ].join("\n"),
       );
@@ -1243,7 +1243,7 @@ describe("configuring, as the person", () => {
         "GET /api/v1/agents/me/listens": of("gathered"),
       });
       expect((await listed.cli("agent hear")).out()).toBe(
-        `discord, whoever the console can say nothing of there  handed to you gathered, since ${WHEN}\n`,
+        `discord, whoever the console can say nothing of there  handed to you gathered, since ${WHEN_SAID}\n`,
       );
     });
 
@@ -1252,10 +1252,10 @@ describe("configuring, as the person", () => {
       const listed = await cli("agent hear");
       expect(listed.out()).toBe(
         [
-          `slack:U0GUEST  wakes you at once, since ${WHEN}`,
-          `slack:U0LOUD  left: neither woken for nor gathered, counted, since ${WHEN}`,
-          `discord:600000000000000009  handed to you gathered, since ${WHEN}`,
-          `slack:U0LATER  quietly, since ${WHEN}`,
+          `slack:U0GUEST  wakes you at once, since ${WHEN_SAID}`,
+          `slack:U0LOUD  left: neither woken for nor gathered, counted, since ${WHEN_SAID}`,
+          `discord:600000000000000009  handed to you gathered, since ${WHEN_SAID}`,
+          `slack:U0LATER  quietly, since ${WHEN_SAID}`,
           "",
         ].join("\n"),
       );

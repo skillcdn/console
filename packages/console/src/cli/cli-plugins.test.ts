@@ -11,6 +11,7 @@ import {
   RUN,
   TASK,
   WHEN,
+  WHEN_SAID,
 } from "./testing/board.js";
 import {
   fakeConsole,
@@ -343,7 +344,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
   it("prints a plugin's jobs and the one that keeps failing, and nothing of them for a plugin without (ADR-0128)", async () => {
     const SINCE = "2026-10-08T02:18:00.000Z";
     const PROBLEM =
-      "the job match has failed since 2026-10-08T02:18:00Z: plugin.failed among its events says why";
+      "the job match has failed since 2026-10-08T02:18:00.000Z: plugin.failed among its events says why";
     const JOBS = [
       {
         name: "match",
@@ -387,8 +388,8 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(one.out()).toContain(
       [
         "Jobs (what went wrong in one: console plugin hello events --kind plugin.failed):",
-        `  match  every P1D at 02:18  last run ${WHEN}: failed, failing since ${SINCE}  next: 2026-10-10T02:18:00.000Z`,
-        `  rotate  every PT1H  last run ${WHEN}: ok  next: 2026-10-09T11:00:00.000Z`,
+        `  match  every P1D at 02:18  last run ${WHEN_SAID}: failed, failing since 2026-10-08 02:18Z  next: 2026-10-10 02:18Z`,
+        `  rotate  every PT1H  last run ${WHEN_SAID}: ok  next: 2026-10-09 11:00Z`,
         "  sweep  every PT5M  has not run yet  next: not scheduled",
         "",
         "Settings:",
@@ -452,15 +453,15 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     const all = await cli("plugin hello events");
     expect(all.out()).toBe(
       [
-        `#31  ${WHEN}  plugin.failed  the console  the job match failed (plugin.failed)`,
-        `#30  ${WHEN}  plugin.command  alice as Claude Code  greet refused (plugin.forbidden), 12 ms`,
-        `#29  ${WHEN}  plugin.enabled  alice as Claude Code  {"key":"hello","capabilities":["files"]}`,
+        `#31  ${WHEN_SAID}  plugin.failed  the console  the job match failed (plugin.failed)`,
+        `#30  ${WHEN_SAID}  plugin.command  alice as Claude Code  greet refused (plugin.forbidden), 12 ms`,
+        `#29  ${WHEN_SAID}  plugin.enabled  alice as Claude Code  {"key":"hello","capabilities":["files"]}`,
         "",
       ].join("\n"),
     );
     const failures = await cli("plugin hello events --kind plugin.failed --limit 1 --offset 2");
     expect(failures.out()).toBe(
-      `#31  ${WHEN}  plugin.failed  the console  the job match failed (plugin.failed)\n... more: --offset 3\n`,
+      `#31  ${WHEN_SAID}  plugin.failed  the console  the job match failed (plugin.failed)\n... more: --offset 3\n`,
     );
     expect(calls.at(-1)?.key).toBe(`GET ${AT}/events?limit=1&offset=2&kind=plugin.failed`);
     const none = await cli("plugin hello events --kind plugin.upgraded");
@@ -631,9 +632,9 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       "plugin hello records greetings --where to=world --where n=3 --where done=true --order id:desc --limit 5",
     );
     expect(h.out()).toContain(
-      `${RECORD.id}  v1  ${WHEN}  {"to":"world","text":"Hi, world!","by":"bob"}`,
+      `${RECORD.id}  v1  ${WHEN_SAID}  {"to":"world","text":"Hi, world!","by":"bob"}`,
     );
-    expect(h.out()).toContain(`${RECORD.id}  v1  ${WHEN}  archived  {"to"`);
+    expect(h.out()).toContain(`${RECORD.id}  v1  ${WHEN_SAID}  archived  {"to"`);
     expect(h.out()).toContain("More: --after next-cursor");
     // Words, and the project's records: the project is the command's own flag.
     const searched = await cli("plugin hello records greetings --search moon --project web");
@@ -650,7 +651,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(one.out()).toContain(`owner: ${BOB.id}`);
     expect(one.out()).toContain('"to": "world"');
     const versions = await cli(`plugin hello records greetings ${RECORD.id} --versions`);
-    expect(versions.out()).toContain(`v1  ${WHEN}  by ${BOB.id}  {"to":"world"`);
+    expect(versions.out()).toContain(`v1  ${WHEN_SAID}  by ${BOB.id}  {"to":"world"`);
     await refuses(
       "plugin hello records greetings --where nope",
       "Not a condition, as <field>=<value>: nope",

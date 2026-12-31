@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXIT } from "./cli.js";
-import { BOB, CATEGORY, ME, PERSON, PROJECT, WHEN } from "./testing/board.js";
+import { BOB, CATEGORY, ME, PERSON, PROJECT, WHEN, WHEN_SAID } from "./testing/board.js";
 import {
   fakeConsole,
   IN,
@@ -241,7 +241,7 @@ describe("configuring, as the person", () => {
     expect(calls.filter((call) => call.key === erase)).toHaveLength(1);
     // What is still being removed is said, with the way to see how it stands.
     expect(erased.out()).toBe(
-      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nNot everything is gone yet: older lines of the feed may still name them, and 2 of their conversation records are left. The console goes on by itself until nothing is left. Ask again with that id to see how it stands.\n`,
+      `Erased for good: member ${BOB.id}, ${WHEN_SAID}. What they wrote stays under that id.\nNot everything is gone yet: older lines of the feed may still name them, and 2 of their conversation records are left. The console goes on by itself until nothing is left. Ask again with that id to see how it stands.\n`,
     );
     expect(erased.out()).not.toMatch(/bob|Bob Example/);
     // By the id the erasure answered, where nobody finds them by a name any more.
@@ -257,7 +257,7 @@ describe("configuring, as the person", () => {
     // The workspace's own lines that hold the same name, with the command that changes just those.
     const lines = await cli(`person erase ${BOB.id} --for-good`);
     expect(lines.out()).toBe(
-      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nThe same name or address stands in what the workspace says to anyone who reads it, and the console does not rewrite it. See whether it means them, and change it where it does: console workspace public --sign-in-note <line|none> --policy-link <https address|none>\n`,
+      `Erased for good: member ${BOB.id}, ${WHEN_SAID}. What they wrote stays under that id.\nThe same name or address stands in what the workspace says to anyone who reads it, and the console does not rewrite it. See whether it means them, and change it where it does: console workspace public --sign-in-note <line|none> --policy-link <https address|none>\n`,
     );
     // A member who is in is refused by the console, and the command says what to do first.
     const refused = await cli("person erase erin --for-good", { exit: EXIT.failed });

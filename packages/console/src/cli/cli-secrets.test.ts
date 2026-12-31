@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import { EXIT } from "./cli.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
-import { ME, PERSON, WHEN } from "./testing/board.js";
+import { ME, PERSON, WHEN, WHEN_SAID } from "./testing/board.js";
 import { accounts, cliAt, fakeConsole, MISSING, refusalOf } from "./testing/cli.js";
 
 // An account's secrets: kept, read, offered, put on the clipboard, and never printed where they are not asked for.
@@ -25,7 +25,7 @@ describe("configuring, as the person", () => {
       "DELETE /api/v1/agents/me/secrets/git.token": { status: 204 },
     });
     const names = await cli("secrets");
-    expect(names.out()).toBe(`git.token  (set ${WHEN}, ends on 2027-11-10)\n`);
+    expect(names.out()).toBe(`git.token  (set ${WHEN_SAID}, ends on 2027-11-10)\n`);
     const none = await cli("secrets");
     expect(none.out()).toContain("No secret is kept yet");
     // The value and nothing else, for whatever reads it next.
@@ -36,7 +36,7 @@ describe("configuring, as the person", () => {
       readStdin: async () => "typed-unseen\n",
     });
     expect(calls.at(-1)?.body).toEqual({ value: "typed-unseen", expiresOn: "2027-11-10" });
-    expect(set.out()).toBe(`Kept: git.token  (set ${WHEN}, ends on 2027-11-10)\n`);
+    expect(set.out()).toBe(`Kept: git.token  (set ${WHEN_SAID}, ends on 2027-11-10)\n`);
     expect(set.out()).not.toContain("typed-unseen");
     // Or from a file, whole, without the newline that ends it.
     await cli("secret git.token --set --file token.txt", {
@@ -167,7 +167,7 @@ describe("configuring, as the person", () => {
       });
       expect(pasting.done).toEqual(["read", "clear"]);
       expect(pasting.held()).toBe("");
-      expect(pasted.out()).toBe(`Kept: site.token  (set ${WHEN})\n`);
+      expect(pasted.out()).toBe(`Kept: site.token  (set ${WHEN_SAID})\n`);
       expect(`${pasted.out()}${pasted.err()}`).not.toContain(value);
       // What the console refuses leaves nothing on the clipboard either.
       const refusing = board(value);
@@ -432,7 +432,7 @@ describe("configuring, as the person", () => {
     });
     const listed = await cli("secrets");
     expect(listed.out()).toBe(
-      `site.password  (set ${WHEN}, belongs to accounts.example.com)\nother  (set ${WHEN})\n`,
+      `site.password  (set ${WHEN_SAID}, belongs to accounts.example.com)\nother  (set ${WHEN_SAID})\n`,
     );
     const said = await cli("secret site.password --host Accounts.Example.com");
     expect(calls.at(-1)).toMatchObject({
@@ -517,7 +517,7 @@ describe("configuring, as the person", () => {
       "DELETE /api/v1/agents/mira/secrets/mail.password": { status: 204 },
     });
     const names = await cli("agent secrets @mira");
-    expect(names.out()).toBe(`mail.password  (set ${WHEN}, seeded by a supervisor)\n`);
+    expect(names.out()).toBe(`mail.password  (set ${WHEN_SAID}, seeded by a supervisor)\n`);
     const seed = await cli("agent secret mira mail.password", {
       readStdin: async () => "first-password\n",
     });
@@ -579,7 +579,7 @@ describe("configuring, as the person", () => {
       expiresOn: "2027-11-10",
     });
     expect(offer.out()).toBe(
-      `Offered to @mira, which is told and takes it into its store or leaves it: ${id}  mail.password  (from alice through Claude Code on laptop, offered ${WHEN}, waits until 2026-10-16T10:00:00.000Z, ends on 2027-11-10)\n  alice says of it: for the support mailbox\nNothing @mira keeps changed, and nobody is answered the value. How it stands: console agent secrets mira --offered\n`,
+      `Offered to @mira, which is told and takes it into its store or leaves it: ${id}  mail.password  (from alice through Claude Code on laptop, offered ${WHEN_SAID}, waits until 2026-10-16 10:00Z, ends on 2027-11-10)\n  alice says of it: for the support mailbox\nNothing @mira keeps changed, and nobody is answered the value. How it stands: console agent secrets mira --offered\n`,
     );
     expect(offer.out()).not.toContain(value);
     // With nothing said of it, nothing is sent of a note.
@@ -594,7 +594,7 @@ describe("configuring, as the person", () => {
       `${id}  mail.password  (from alice through Claude Code on laptop`,
     );
     expect(stand.out()).toContain(
-      `${taken.id}  mail.password  (from alice, offered ${WHEN}, taken 2026-10-10T08:00:00.000Z as mail.spare)\n`,
+      `${taken.id}  mail.password  (from alice, offered ${WHEN_SAID}, taken 2026-10-10 08:00Z as mail.spare)\n`,
     );
     const none = await cli("agent secrets mira --offered");
     expect(none.out()).toBe("Nothing was offered to @mira that is yours to read.\n");
@@ -655,7 +655,7 @@ describe("configuring, as the person", () => {
     });
     const waits = await cli("secrets --offered");
     expect(waits.out()).toBe(
-      `${id}  git.token  (from @juno, offered ${WHEN}, waits until 2026-10-16T10:00:00.000Z)\n  @juno says of it: the token of the docs repository\nTake one into your store: console secret --accept <offer id> [--as <name>] [--replace]  |  leave one: console secret --decline <offer id>\n`,
+      `${id}  git.token  (from @juno, offered ${WHEN_SAID}, waits until 2026-10-16 10:00Z)\n  @juno says of it: the token of the docs repository\nTake one into your store: console secret --accept <offer id> [--as <name>] [--replace]  |  leave one: console secret --decline <offer id>\n`,
     );
     const none = await cli("secrets --offered");
     expect(none.out()).toBe("No offered secret waits for you.\n");
@@ -673,7 +673,7 @@ describe("configuring, as the person", () => {
     );
     const taken = await cli(`secret --accept ${id} --as git.spare --replace`);
     expect(calls.at(-1)?.body).toEqual({ as: "git.spare", replace: true });
-    expect(taken.out()).toBe(`Taken into your store: git.spare  (set ${WHEN})\n`);
+    expect(taken.out()).toBe(`Taken into your store: git.spare  (set ${WHEN_SAID})\n`);
     const left = await cli(`secret --decline ${id}`);
     expect(calls.at(-1)?.key).toBe(`DELETE /api/v1/agents/me/secret-offers/${id}`);
     expect(left.out()).toBe(`The offer ${id} is left, and its value is gone.\n`);

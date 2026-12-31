@@ -361,7 +361,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     await pass(60_000);
     const sent = await run(["agent", "say", place, "--seen", answered, "--again"]);
     expect(sent.out()).toMatch(
-      new RegExp(`^Sent to ${place} the words kept at \\S+, as the message [0-9]+\\.\\n$`),
+      new RegExp(`^Sent to ${place} the words kept at \\S+ \\S+, as the message [0-9]+\\.\\n$`),
     );
     expect(stands(THREAD).at(-1)).toBe("I do.");
     expect(keptAt(place)).toBeUndefined();
@@ -395,7 +395,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const rest = await run(["agent", "say", place, "--seen", String(first), "--again"]);
     expect(rest.out()).toMatch(
       new RegExp(
-        `^Sent to ${place} the words kept at \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
+        `^Sent to ${place} the words kept at \\S+ \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
       ),
     );
     expect(stands(CHANNEL).join("\n")).toBe(LONG);
@@ -551,7 +551,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const last = await long.run(toRun(again.out()));
     expect(last.out()).toMatch(
       new RegExp(
-        `^Sent to ${channel} the words kept at \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
+        `^Sent to ${channel} the words kept at \\S+ \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
       ),
     );
     expect(long.own().join("\n")).toBe(`${first}\n${otherwise}`);
@@ -1338,7 +1338,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const rest = await run(["agent", "say", place, "--seen", String(first?.id), "--again"]);
     expect(rest.out()).toMatch(
       new RegExp(
-        `^Sent to discord:${CHANNEL} the words kept at \\S+ under ${place}, as 2 messages, the last the message [0-9]+\\.\\n$`,
+        `^Sent to discord:${CHANNEL} the words kept at \\S+ \\S+ under ${place}, as 2 messages, the last the message [0-9]+\\.\\n$`,
       ),
     );
     // The message is answered once, by the first of the words.
@@ -1452,7 +1452,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       });
       expect(rest.out()).toMatch(
         new RegExp(
-          `^Sent to discord:${CHANNEL} the words kept at \\S+ under ${place}, as 2 messages, the last the message [0-9]+\\.\\n$`,
+          `^Sent to discord:${CHANNEL} the words kept at \\S+ \\S+ under ${place}, as 2 messages, the last the message [0-9]+\\.\\n$`,
         ),
       );
       expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ unsent: [] });
@@ -2375,7 +2375,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       unsent: store,
     });
     expect(sent.out()).toMatch(
-      new RegExp(`^Sent to ${channel} the words kept at \\S+, as the message [0-9]+\\.\\n$`),
+      new RegExp(`^Sent to ${channel} the words kept at \\S+ \\S+, as the message [0-9]+\\.\\n$`),
     );
     expect(stands(CHANNEL).at(-1)).toBe("The only copy of the plan.");
     expect(entries).toEqual([]);
@@ -2527,7 +2527,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       unsent: store,
     });
     expect(sent.out()).toMatch(
-      new RegExp(`^Sent to ${place} the words kept at \\S+, as the message [0-9]+\\.\\n$`),
+      new RegExp(`^Sent to ${place} the words kept at \\S+ \\S+, as the message [0-9]+\\.\\n$`),
     );
     expect(stands(question)).toEqual(["The only copy of the plan."]);
     expect(entries).toEqual([]);
@@ -2665,7 +2665,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     );
     const sent = await run(["agent", "say", place, "--seen", since, "--again"]);
     expect(sent.out()).toMatch(
-      new RegExp(`^Sent to ${place} the words kept at \\S+, as the message [0-9]+\\.\\n$`),
+      new RegExp(`^Sent to ${place} the words kept at \\S+ \\S+, as the message [0-9]+\\.\\n$`),
     );
     // It answers the message, as the place says, and is no plain message of the channel.
     expect(posted().at(-1)?.body).toMatchObject({
@@ -2686,7 +2686,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const sent = await run(["agent", "say", place, "--seen", seen, "--again"]);
     expect(sent.out()).toMatch(
       new RegExp(
-        `^Sent to discord:${CHANNEL} the words kept at \\S+ under ${place}, as the message [0-9]+\\.\\n$`,
+        `^Sent to discord:${CHANNEL} the words kept at \\S+ \\S+ under ${place}, as the message [0-9]+\\.\\n$`,
       ),
     );
     expect(posted().map((one) => one.channel)).toEqual([CHANNEL]);
@@ -2833,7 +2833,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const rest = await run(["agent", "say", place, "--seen", first, "--again"]);
     expect(rest.out()).toMatch(
       new RegExp(
-        `^Sent to ${place} the words kept at \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
+        `^Sent to ${place} the words kept at \\S+ \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
       ),
     );
     // All of it stands in the thread, and none of it in the channel.

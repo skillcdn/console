@@ -343,6 +343,7 @@ import {
   type OutsiderNotReached,
   pageLine,
   rulesMark,
+  setMomentHere,
   setMomentZone,
   UNCALLED_AT_MOST,
   WORKSPACE_PUBLIC,
@@ -1793,7 +1794,7 @@ const login: Command = async (args, io) => {
       }
     }
     const pending: PendingConnection = waiting;
-    const until = moment(pending.expiresAt);
+    const until = moment(pending.expiresAt, "elsewhere");
     const end = Date.parse(pending.expiresAt);
     const seconds =
       waitGiven ?? (attended ? MAX_WAIT_SECONDS : resumed ? DEFAULT_LOGIN_WAIT_SECONDS : 0);
@@ -2060,7 +2061,7 @@ const logins: Command = async (args, io) => {
       credentials?.logins.find((login) => login.url === pending.url)?.timeZone ?? io.timeZone,
     );
     lines.push(
-      `${pending.url}  waits for a person to approve the code ${pending.code}, until ${moment(pending.expiresAt)}: ${lineToRun(`console login --url ${pending.url}${pending.self ? " --self" : ""}`)}`,
+      `${pending.url}  waits for a person to approve the code ${pending.code}, until ${moment(pending.expiresAt, "elsewhere")}: ${lineToRun(`console login --url ${pending.url}${pending.self ? " --self" : ""}`)}`,
     );
   }
   if (kept.length === 0) {
@@ -6979,6 +6980,7 @@ const runner: Command = async (args, io) => {
       booted: host.booted,
       random: host.random,
       time: (iso) => clock.format(new Date(iso)),
+      zone,
       // What a wake source shows of the agent at its messenger is in the workspace's language (ADR-0170).
       language: me.workspace.language ?? undefined,
       // A moment that may be on another day, a stretch the runner did not run in or when a
@@ -9927,7 +9929,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
     }
   }
   const made = await supervising(session, handle, () => session.client.inviteAgent(handle));
-  const until = `good until ${moment(made.invitation.expiresAt)} or until its command has signed in`;
+  const until = `good until ${moment(made.invitation.expiresAt, "elsewhere")} or until its command has signed in`;
   const guide = `${session.url}/setup/${made.code}`;
   if (file === undefined) {
     answer(io, session, made, () =>
@@ -13321,6 +13323,7 @@ function followed(io: CliIo, at: AtHand): Pick<CliIo, "store" | "directory"> {
 
 /** Runs the command and answers with its exit code. What it prints goes through `io`. */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  setMomentHere(io.now(), io.timeZone);
   const at = await atHandOf(io, argv.slice(1));
   return withAtHand(at, () => runWith(argv, { ...io, ...followed(io, at) }));
 }

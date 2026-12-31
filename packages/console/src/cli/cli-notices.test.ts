@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXIT } from "./cli.js";
-import { BOB, DECISION, PERSON, PROJECT, TASK, WHEN } from "./testing/board.js";
+import { BOB, DECISION, PERSON, PROJECT, TASK, WHEN, WHEN_SAID } from "./testing/board.js";
 import { fakeConsole, IN, pageOf, refusalOf, UNBOUND } from "./testing/cli.js";
 
 // What the board told a member, and which of it reaches them.
@@ -139,13 +139,13 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(listed.out()).toBe(
       [
         // Who did it, as which agent, and the feed's own sentence.
-        `${COMMENTED.id}  unread  ${WHEN}  commented  web  bob as Codex on the laptop commented on #7 Fix the parser: Which screen did you mean?`,
+        `${COMMENTED.id}  unread  ${WHEN_SAID}  commented  web  bob as Codex on the laptop commented on #7 Fix the parser: Which screen did you mean?`,
         // Told because the task is followed, whatever the kinds say; and read already.
-        `${MOVED.id}  read  ${WHEN}  moved (followed)  web  alice moved #7 Fix the parser from Ready to In progress`,
+        `${MOVED.id}  read  ${WHEN_SAID}  moved (followed)  web  alice moved #7 Fix the parser from Ready to In progress`,
         // Of no project, and the console's own word.
-        `${UNHEARD.id}  unread  ${WHEN}  agent  the console has not heard from @mira`,
+        `${UNHEARD.id}  unread  ${WHEN_SAID}  agent  the console has not heard from @mira`,
         // A decision by its id, which the commands that read and answer it take.
-        `${ASKED.id}  unread  ${WHEN}  decision  web  bob as Codex on the laptop asked: Keep the old behaviour?  (decision ${DECISION.id})`,
+        `${ASKED.id}  unread  ${WHEN_SAID}  decision  web  bob as Codex on the laptop asked: Keep the old behaviour?  (decision ${DECISION.id})`,
         "3 unread. Mark read: console notifications --read <id> [<id>...], or --read-all.",
         "",
       ].join("\n"),

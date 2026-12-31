@@ -676,6 +676,10 @@ export interface Over {
   booted?: () => number;
   /** The language of the workspace, where the runner is told one. */
   language?: string;
+  /** How the runner is told to write a moment that may be on another day; as it stands where left out. */
+  moment?: RunnerOptions["moment"];
+  /** The workspace's time zone, where the runner is told one. */
+  zone?: string;
   /** How often the runner's heartbeat timer fires; every forty milliseconds where left out. */
   heartbeatMs?: number;
   /** How long the runner waits for sub-agents in the background, and for the turn that hands in a report; its own durations where left out. */
@@ -753,6 +757,8 @@ function start(over: Over) {
     random: () => 0.5,
     time: () => "14:02",
     language: over.language,
+    moment: over.moment,
+    zone: over.zone,
     files: {
       write: async (path, text) => {
         if (files.refused.has(path)) {

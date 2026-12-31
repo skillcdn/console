@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXIT, ownWakeMoment } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
-import { BOB, DECISION, ME, PERSON, RUN, TASK, WHEN } from "./testing/board.js";
+import { BOB, DECISION, ME, PERSON, RUN, TASK, WHEN, WHEN_SAID } from "./testing/board.js";
 import {
   type Answer,
   accounts,
@@ -18,6 +18,9 @@ import {
   refusalOf,
   SIGNED_IN,
 } from "./testing/cli.js";
+
+/** When everything here was made as the command prints it in that same year, where it knows no time zone. */
+const SAME_YEAR = WHEN_SAID.slice(5);
 
 // Agent accounts: made, read, told, woken and set, by whoever supervises them and by the account itself.
 
@@ -227,10 +230,10 @@ describe("configuring, as the person", () => {
         "@mira  Mira, Release engineer  (signs in as mira@acme.example, reports to bob, not signed in yet)",
         "state: no runner has been heard from yet",
         "listens, by its own word (a thread let go is followed again once the account writes there or is named there, which is not said here):",
-        `  slack:C0OPS  left out of what is gathered, since ${WHEN}`,
-        `  slack:C0OPS:1762800000.000100  the thread followed, since ${WHEN}`,
-        `  slack:C0TEAM  the conversation followed, since ${WHEN}`,
-        `  slack:C0TEAM:1762800000.000200  the thread let go, since ${WHEN}`,
+        `  slack:C0OPS  left out of what is gathered, since ${WHEN_SAID}`,
+        `  slack:C0OPS:1762800000.000100  the thread followed, since ${WHEN_SAID}`,
+        `  slack:C0TEAM  the conversation followed, since ${WHEN_SAID}`,
+        `  slack:C0TEAM:1762800000.000200  the thread let go, since ${WHEN_SAID}`,
         "You supervise it: an administrator, or above it in the reporting line.",
         "",
       ].join("\n"),
@@ -532,7 +535,7 @@ describe("configuring, as the person", () => {
     const told = await cli('agent tell @mira "Hold the release."');
     expect(calls.at(-1)?.body).toEqual({ kind: "tell", text: "Hold the release." });
     expect(told.out()).toBe(
-      `Sent to @mira: #7  tell  bob through Claude Code  ${WHEN}  Hold the release.\n`,
+      `Sent to @mira: #7  tell  bob through Claude Code  ${WHEN_SAID}  Hold the release.\n`,
     );
     // The words from a file, or from standard input, as a report's are.
     await cli("agent interrupt mira --file words.md", {
@@ -545,7 +548,7 @@ describe("configuring, as the person", () => {
     // A stop needs no words, and sends none.
     const stopped = await cli("agent stop mira");
     expect(calls.at(-1)?.body).toEqual({ kind: "stop" });
-    expect(stopped.out()).toBe(`Sent to @mira: #9  stop  bob through Claude Code  ${WHEN}\n`);
+    expect(stopped.out()).toBe(`Sent to @mira: #9  stop  bob through Claude Code  ${WHEN_SAID}\n`);
     // The model and the effort: what is named changes, `none` is the product's own again.
     const set = await cli("agent set mira --model opus --effort none");
     expect(calls.at(-1)?.body).toEqual({ kind: "set", set: { model: "opus", effort: null } });
@@ -576,8 +579,8 @@ describe("configuring, as the person", () => {
     const record = await cli("agent signals @mira --limit 2 --before 9");
     expect(record.out()).toBe(
       [
-        `#8  interrupt  waiting  bob through Claude Code  ${WHEN}  From a file, on two lines.`,
-        `#7  wake  delivered  board: #412  ${WHEN}`,
+        `#8  interrupt  waiting  bob through Claude Code  ${WHEN_SAID}  From a file, on two lines.`,
+        `#7  wake  delivered  board: #412  ${WHEN_SAID}`,
         "More before: console agent signals mira --before 7",
         "",
       ].join("\n"),
@@ -731,15 +734,15 @@ describe("configuring, as the person", () => {
       waits: true,
     });
     expect(told.out()).toBe(
-      `Sent to @mira: #7  tell (waits)  bob  ${WHEN}  The release went out.\n`,
+      `Sent to @mira: #7  tell (waits)  bob  ${WHEN_SAID}  The release went out.\n`,
     );
     // A signal that wakes is said with nothing beside it.
     const record = await cli("agent signals mira");
     expect(record.out()).toBe(
       [
-        `#9  wake  waiting  board: ops#4  ${WHEN}`,
-        `#8  wake (waits)  waiting  board: ops#3  ${WHEN}`,
-        `#7  tell (waits)  delivered  bob  ${WHEN}  The release went out.`,
+        `#9  wake  waiting  board: ops#4  ${WHEN_SAID}`,
+        `#8  wake (waits)  waiting  board: ops#3  ${WHEN_SAID}`,
+        `#7  tell (waits)  delivered  bob  ${WHEN_SAID}  The release went out.`,
         "",
       ].join("\n"),
     );
@@ -778,7 +781,7 @@ describe("configuring, as the person", () => {
       last: { at: "2031-03-03T00:14:12.000Z", read: 512_331, context: 43_093 },
     };
     const said =
-      "context 43,093 tokens at its last counted turn, done 2031-03-03T00:14:12.000Z; compacted by the product 2031-03-01T08:00:00.000Z, through 2 sessions";
+      "context 43,093 tokens at its last counted turn, done 03-03 00:14Z; compacted by the product 03-01 08:00Z, through 2 sessions";
     const turning = () =>
       fakeConsole({
         ...accounts("mira"),
@@ -867,10 +870,10 @@ describe("configuring, as the person", () => {
         [
           `conversation: ${said}`,
           "2031-03-03: 2 turns, 1 calling no tool; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
-          "  00:10:00  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093",
-          "  00:02:00  12s  completed  begun by the product itself  no tool  tokens not known",
+          "  00:10  4m 12s  completed  woken by #812 tell (person)  9 tool calls, 3 more by sub-agents  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093",
+          "  00:02  12s  completed  begun by the product itself  no tool  tokens not known",
           "2031-03-02: 1 turn; tokens: 9,000 in, by 1 turn the product counted",
-          "  23:50:00  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, by @nova, waited), #812 tell (agent account @nova, waited), #813 wake (its own: deploy)  1 tool call  tokens: 9,000 in",
+          "  23:50  1h 05m  failed  woken by the runner (back from a usage limit), #811 wake (board: ops#4, by @nova, waited), #812 tell (agent account @nova, waited), #813 wake (its own: deploy)  1 tool call  tokens: 9,000 in",
           "More before: console agent turns mira --since 2031-03-02 --before 2031-03-02T23:50:00.500Z",
           "",
         ].join("\n"),
@@ -908,10 +911,10 @@ describe("configuring, as the person", () => {
       const woken = "woken by #812 tell (person)";
       expect(read.out().trimEnd().split("\n")).toEqual([
         "2031-03-03: 4 turns, 1 calling no tool, tool calls not known for 2; tokens: 512,331 in (498,002 cached), 1,204 out, by 1 turn the product counted",
-        `  00:10:00  4m 12s  under way  ${woken}  tool calls not known`,
-        `  00:10:00  how long not known  end not known  ${woken}  tool calls not known  tokens not known`,
-        `  00:10:00  4m 12s  completed  ${woken}  2 tool calls, its sub-agents' not known  tokens not known`,
-        `  00:10:00  4m 12s  completed  ${woken}  no tool  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093`,
+        `  00:10  4m 12s  under way  ${woken}  tool calls not known`,
+        `  00:10  how long not known  end not known  ${woken}  tool calls not known  tokens not known`,
+        `  00:10  4m 12s  completed  ${woken}  2 tool calls, its sub-agents' not known  tokens not known`,
+        `  00:10  4m 12s  completed  ${woken}  no tool  tokens: 512,331 in (498,002 cached), 1,204 out, context 43,093`,
       ]);
     });
 
@@ -1100,9 +1103,7 @@ describe("configuring, as the person", () => {
         text: "Look at the deploy again.",
         at: "2026-11-20T03:40:20.000Z",
       });
-      expect(later.out()).toContain(
-        "Kept: to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.",
-      );
+      expect(later.out()).toContain("Kept: to come  wake  11-20 03:40Z  Look at the deploy again.");
       // That it is raised once, and what keeps one that comes again (ADR-0397): here, where an
       // account that keeps the next one at each raising reads it.
       expect(later.out()).toContain(
@@ -1214,7 +1215,7 @@ describe("configuring, as the person", () => {
       });
       expect(said.out()).toBe(
         [
-          "Kept: comes again  week-report  every Monday at 09:00, next 2026-11-23T00:00:00.000Z; not raised yet; kept since 2026-11-20T03:10:20.000Z  Write the week's report.",
+          "Kept: comes again  week-report  every Monday at 09:00, next 11-23 00:00Z; not raised yet; kept since 11-20 03:10Z  Write the week's report.",
           "It comes by itself until it is taken away: keep nothing for its next time. The session it reaches may know nothing but its words: what to do, where the answer goes, and on whose word.",
           "Change it: the same command under --key week-report; said without words, its words stay. Take it away: console agent wake me --cancel --key week-report\n",
         ].join("\n"),
@@ -1280,9 +1281,7 @@ describe("configuring, as the person", () => {
       const { cli } = waking();
       // What is kept for later stands over the record, which holds it once it is raised.
       const record = await cli("agent signals me", at);
-      expect(record.out()).toBe(
-        "to come  wake  2026-11-20T03:40:20.000Z  Look at the deploy again.\n",
-      );
+      expect(record.out()).toBe("to come  wake  11-20 03:40Z  Look at the deploy again.\n");
     });
 
     it("is read whole where it comes again, by whoever is to change its words (ADR-0397)", async () => {
@@ -1454,8 +1453,8 @@ describe("configuring, as the person", () => {
       [
         // The moment after `since` is the state's; the reason stands apart from it, and an
         // answer that names no moment for it, a console's of before, has it with none.
-        `state: refused since ${WHEN}; why: model refused; its runner was last heard from ${WHEN}`,
-        `usage: 5-hour 82% used, near its limit, resets 2026-10-09T13:00:00.000Z; weekly near its limit (as its product said ${WHEN})`,
+        `state: refused since ${SAME_YEAR}; why: model refused; its runner was last heard from ${SAME_YEAR}`,
+        `usage: 5-hour 82% used, near its limit, resets 10-09 13:00Z; weekly near its limit (as its product said ${SAME_YEAR})`,
         "runner: 0.5.0 on mac-mini (macOS 15.1), as mira",
         // Under where it runs, and only since a login session keeps it (ADR-0292).
         "kept by: launchd, in a login of mira: a logout, or a restart of what draws the screen, ends the runner until mira logs in again. To outlive a login, in its desk: console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine.",
@@ -1463,7 +1462,7 @@ describe("configuring, as the person", () => {
         // went wrong, on the session's record, and never as a standing label (ADR-0182).
         "product: Claude Code 2.1.0",
         // When its product's sign-in ends, where its runner knows, and by whose word (ADR-0261).
-        "sign-in: ends 2026-12-27T09:28:00.000Z (as its product says)",
+        "sign-in: ends 12-27 09:28Z (as its product says)",
         "set to: model sonnet, effort high",
         "runs with: model opus, effort the product's own",
         "signals: 8 of 10 delivered",
@@ -1542,7 +1541,7 @@ describe("configuring, as the person", () => {
       [
         "signals: 8 of 10 delivered",
         "jobs its runner runs by itself:",
-        `  probe: every 5 min, curl -fsS https://service.example/health; last ran ${WHEN}, failed (exit code 7); wakes for a failure, which holds since ${WHEN}`,
+        `  probe: every 5 min, curl -fsS https://service.example/health; last ran ${SAME_YEAR}, failed (exit code 7); wakes for a failure, which holds since ${SAME_YEAR}`,
         "  disk: every 60 min, node jobs/disk.mjs; has not run yet; wakes for what it writes; 2 runs skipped",
       ].join("\n"),
     );

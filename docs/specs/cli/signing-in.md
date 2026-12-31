@@ -17,9 +17,10 @@ A connection kept whose code ran out, or that the console no longer knows (`conn
 A call that asks to be the account itself (`--self`) does not go on with an agent's connection kept for that console, nor an agent's call with the account's: the one kept is forgotten and a new code begun.
 `--agent <name>` says what it calls itself; left out, the command names the agent it runs under where its environment says so (Claude Code, Codex), else `An agent`; the machine's name follows (`Claude Code on <machine>`), and the pages show the name before `on` with the whole on hover.
 A token made by hand on the Agents page is read from standard input with `--token-stdin` instead, for a script or a job, and checked against the console (`GET /api/v1/me` must know the person).
-Either way the command keeps the token as a login, with the console's address, the person's login there and the workspace's time zone as the console last said it (at `login`, `whoami` or `workspace`; the moments the command prints are in it, as ISO 8601 with its offset, and as the API gives them, in UTC, while none is known or with `--json`;
-[ADR-0035](../../adr/workspace.md)), in `$XDG_CONFIG_HOME/skillcdn-console/credentials.json` (`~/.config/skillcdn-console/credentials.json` when `XDG_CONFIG_HOME` is unset),
+Either way the command keeps the token as a login, with the console's address, the person's login there and the workspace's time zone as the console last said it (at `login`, `whoami` or `workspace`), in `$XDG_CONFIG_HOME/skillcdn-console/credentials.json` (`~/.config/skillcdn-console/credentials.json` when `XDG_CONFIG_HOME` is unset),
 readable by the person alone where the system can say so and written whole in one step ([ADR-0027](../../adr/sign-in.md)).
+The moments the command prints are in that zone ([ADR-0035](../../adr/workspace.md)): the day and the minute (`10-18 15:04`), with the year before it where that is not this one, and with the offset after it (`10-18 15:04+09:00`) where the machine's own clock says another hour.
+They are in UTC (`10-18 06:04Z`) while no zone is known, and as the API gives them with `--json`.
 A file in its first shape, one address and one token, as a machine signed in with 0.1.18 or before still holds it, is read as one login, the default, and is written in the current shape when it is next written; that reading goes once a token of that time is over (from 2027-02).
 One machine holds a login per console and account: `login` at a second console adds one beside the first, the first is the default console, `--default` makes another the default, and `login` repeated for the same console and account replaces the token, giving the old one up at the console.
 `console logins` lists them, never a token.
@@ -84,7 +85,7 @@ One that is for somebody else at a machine of their own, an administrator who re
 
 Some commands need more than their row:
 
-- `login --url <origin> [--agent <name>] [--self] [--token-stdin] [--default] [--wait <seconds>]`: when the wait for them ends is printed as a moment is: in the workspace's time zone where a login at that console kept it, else in the machine's own, since an agent passes the moment on to a person, and as the API gave it where the machine says none;
+- `login --url <origin> [--agent <name>] [--self] [--token-stdin] [--default] [--wait <seconds>]`: when the wait for them ends is printed as a moment is: in the workspace's time zone where a login at that console kept it, else in the machine's own, always with its offset, since an agent passes the moment on to a person, and in UTC where the machine says none;
   then who the token is, whether this is the default console, and where the token, or the session's secret of `--self`, is kept:
   the credentials file by its path at a terminal, and, where no terminal shows the words and an agent reads them, only that the command keeps it on this machine and never shows it, since that file is the one an agent must never open;
   where the environment holds an address and a token, that these go before a login until both are unset;

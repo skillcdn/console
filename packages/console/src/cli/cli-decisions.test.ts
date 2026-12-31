@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 import { MAX_OPTION_LABEL_LENGTH, MAX_QUESTION_LENGTH } from "../limits.js";
 import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
-import { ANSWERED, BOB, DECISION, ME, PERSON, RUN, TASK, WHEN } from "./testing/board.js";
+import {
+  ANSWERED,
+  BOB,
+  DECISION,
+  ME,
+  PERSON,
+  RUN,
+  TASK,
+  WHEN,
+  WHEN_SAID,
+} from "./testing/board.js";
 import {
   fakeConsole,
   fileOf,
@@ -485,7 +495,7 @@ describe("the console command", () => {
     const h = await cli("decisions --mine");
     expect(h.out()).toContain(`web  ${DECISION.id}  waiting  ${DECISION.question}`);
     // Whom it is for, and when it was asked: since when it waits.
-    expect(h.out()).toContain(`for ${BOB.login}, at ${WHEN})`);
+    expect(h.out()).toContain(`for ${BOB.login}, at ${WHEN_SAID})`);
     const open = await cli("decisions --mine --open");
     expect(open.out()).toContain("No decisions of yours.");
     const raised = await cli("decisions --raised");
@@ -756,9 +766,9 @@ describe("the console command", () => {
     expect(h.out()).toBe(
       [
         `decision ${DECISION.id}: Keep the old behaviour?`,
-        `asked by Claude Code for ${PERSON.login}, about task #${TASK.number}, at ${WHEN}`,
+        `asked by Claude Code for ${PERSON.login}, about task #${TASK.number}, at ${WHEN_SAID}`,
         `page: https://console.test/projects/web/decisions/${DECISION.id}`,
-        `Answered: 2) Change it, by bob at ${WHEN}`,
+        `Answered: 2) Change it, by bob at ${WHEN_SAID}`,
         "what followed: written",
         "",
       ].join("\n"),

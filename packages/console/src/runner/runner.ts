@@ -34,6 +34,7 @@ import {
   type WakeSourceReason,
   WRITER_HOWS,
 } from "../vocabulary.js";
+import { wallClockIn } from "../zone-clock.js";
 import {
   accountNotesOf,
   UPDATE_WORDS_IN_MESSAGE_AT_MOST,
@@ -558,6 +559,8 @@ export interface RunnerOptions {
   readonly random: () => number;
   /** A moment as a header says it: the hour and the minute in the workspace's zone. */
   readonly time: (iso: string) => string;
+  /** The workspace's time zone, for a day said beside the hour; none where it has none. */
+  readonly zone?: string | undefined;
   /**
    * A moment with its day, as the command prints one, for what the runner says of a moment that
    * may be on another day: a stretch the runner did not run in, when a window of the product's
@@ -5276,15 +5279,16 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /**
    * A moment as a status says one: the hour and the minute in the workspace's zone, and with
-   * its day where it is most of a day away, as the command writes a moment's.
+   * its day where it is most of a day away; in UTC, and said so, where no zone is known. Read
+   * of the zone's own clock, never of how the command prints a moment, which says no more than
+   * its own reader needs.
    */
   const statusTime = (at: number): string => {
-    const iso = new Date(at).toISOString();
-    const written = moment(iso);
-    const day = /^\d{4}-(\d{2}-\d{2})T(\d{2}:\d{2})/.exec(written);
-    return at - options.now() < FAR_MS || day === null
-      ? options.time(iso)
-      : `${day[1]} ${day[2]}${written.endsWith("Z") ? " UTC" : ""}`;
+    if (at - options.now() < FAR_MS) {
+      return options.time(new Date(at).toISOString());
+    }
+    const clock = new Date(wallClockIn(options.zone ?? "UTC", new Date(at))).toISOString();
+    return `${clock.slice(5, 10)} ${clock.slice(11, 16)}${options.zone === undefined ? " UTC" : ""}`;
   };
 
   /** Says to a wake source how the agent stands. What the source cannot show costs the agent nothing. */

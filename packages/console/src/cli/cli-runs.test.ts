@@ -14,6 +14,7 @@ import {
   RUN,
   TASK,
   WHEN,
+  WHEN_SAID,
 } from "./testing/board.js";
 import {
   cliAt,
@@ -158,7 +159,7 @@ describe("the console command", () => {
     expect(h.out().split("\n").slice(0, 3).join("\n")).not.toContain("Rules ");
     // The discussion comes with the task, whole, each file with the command that reads it.
     expect(h.out()).toContain(
-      `comments:\n  bob as Codex on the laptop, ${WHEN}, comment ${COMMENT.id}:`,
+      `comments:\n  bob as Codex on the laptop, ${WHEN_SAID}, comment ${COMMENT.id}:`,
     );
     expect(h.out()).toContain("    Which screen did you mean? See the picture.");
     expect(h.out()).toContain(
@@ -284,7 +285,7 @@ describe("the console command", () => {
     expect(calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);
     expect(goesOn.out()).toMatch(
       new RegExp(
-        `^Run ${RUN.id} on #7 Fix the parser goes on: it was open, begun through this sign-in at 2026-10-08T09:00:00\\.000Z as "Claude Code" for alice, and no run began\\. It waits for decision ${DECISION.id}: console decision ${DECISION.id} reads it\\.\\n`,
+        `^Run ${RUN.id} on #7 Fix the parser goes on: it was open, begun through this sign-in at 2026-10-08 09:00Z as "Claude Code" for alice, and no run began\\. It waits for decision ${DECISION.id}: console decision ${DECISION.id} reads it\\.\\n`,
       ),
     );
     expect(goesOn.out()).toContain(`\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\n`);
@@ -298,7 +299,7 @@ describe("the console command", () => {
     const others = busy([theirs], []);
     await others.refuses(
       "take 7 --project web",
-      `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN}), begun ${WHEN}\nAnother member's agent may still be at it, which the board cannot tell.\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
+      `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN_SAID}), begun ${WHEN_SAID}\nAnother member's agent may still be at it, which the board cannot tell.\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
       { exit: EXIT.failed },
     );
     expect(others.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);

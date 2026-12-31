@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { EXIT } from "./cli.js";
-import { PERSON, WHEN } from "./testing/board.js";
+import { PERSON, WHEN, WHEN_SAID } from "./testing/board.js";
 import {
   accounts,
   fakeConsole,
@@ -48,8 +48,8 @@ describe("approving a sign-in for an agent account", () => {
     const listed = await cli("agent secrets @mira --approved");
     expect(listed.out()).toBe(
       [
-        `site.password  id.example.com within shop.example  (approved by someone who is gone through Claude Code, ${WHEN})`,
-        `site.password  id.example.com within store.example.com  (approved by alice, ${WHEN})`,
+        `site.password  id.example.com within shop.example  (approved by someone who is gone through Claude Code, ${WHEN_SAID})`,
+        `site.password  id.example.com within store.example.com  (approved by alice, ${WHEN_SAID})`,
         "",
       ].join("\n"),
     );
