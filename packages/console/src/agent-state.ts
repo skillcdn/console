@@ -121,6 +121,16 @@ export const isUnheard = (
     state.heardAt !== null &&
     now - Date.parse(state.heardAt) > UNHEARD_AFTER_MS);
 
+/**
+ * Why an account does nothing it is asked for until something is done, where that is so: a
+ * supervisor stopped it, and it takes nothing until one starts it, its machine on or off; or
+ * nothing is heard of where it works.
+ */
+export const whyIdle = (
+  state: Pick<RestAgentState, "state" | "heardAt"> | null | undefined,
+): "stopped" | "unheard" | undefined =>
+  state?.state === "stopped" ? "stopped" : isUnheard(state) ? "unheard" : undefined;
+
 const LOOKED_AT: ReadonlySet<AgentState | undefined> = new Set(["refused", "failed", "unheard"]);
 
 /**

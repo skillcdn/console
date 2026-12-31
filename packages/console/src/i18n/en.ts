@@ -3659,6 +3659,12 @@ export const en = {
           machine:
             "It is not heard of in the cloud. It gets ready once it is back. Moved at once, it leaves behind whatever was not pushed there.",
         } as Readonly<Record<string, string>>,
+        stopped: {
+          cloud:
+            "It is stopped, and gets ready once it is restarted. Moved at once, it leaves behind whatever is on its machine alone.",
+          machine:
+            "It is stopped, and gets ready once it is restarted. Moved at once, it leaves behind whatever was not pushed there.",
+        } as Readonly<Record<string, string>>,
         stands: { preparing: "Getting ready", help: "Needs help", ready: "Ready" },
         preparing: "It gathers what goes along.",
         /** Of one that worked on after it said that it is ready; the moment it said so follows. */

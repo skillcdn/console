@@ -24,7 +24,7 @@ const MOVE: RestAgentMove = {
 const draw = drawer(AgentMove, {
   to: "cloud",
   move: null,
-  unheard: false,
+  idle: undefined,
   environments: false,
   onAsk: nothing,
   onNow: nothing,
@@ -56,14 +56,25 @@ describe("the move of an account", () => {
     expect(draw({ held: <p>Not now</p> })).toContain("Not now");
   });
 
-  it("says plainly that a machine that is off gets nothing ready", () => {
-    expect(readOf(draw({}))).not.toContain(words.unheard.cloud);
-    expect(readOf(draw({ unheard: true }))).toContain(words.unheard.cloud);
-    expect(readOf(draw({ unheard: true, move: MOVE }))).toContain(words.unheard.cloud);
-    expect(readOf(draw({ unheard: true, move: { ...MOVE, stands: "ready" } }))).not.toContain(
-      words.unheard.cloud,
-    );
-  });
+  it.each(["unheard", "stopped"] as const)(
+    "says plainly that one that is %s gets nothing ready",
+    (idle) => {
+      for (const pack of [ENGLISH, KOREAN]) {
+        const its = wordsOf(pack);
+        for (const to of ["cloud", "machine"] as const) {
+          const says = its[idle][to] ?? "";
+          const move = { ...MOVE, to };
+          expect(says).not.toBe("");
+          expect(readOf(draw({ to }, pack))).not.toContain(says);
+          expect(readOf(draw({ to, idle }, pack))).toContain(says);
+          expect(readOf(draw({ to, idle, move }, pack))).toContain(says);
+          expect(
+            readOf(draw({ to, idle, move: { ...move, stands: "ready" } }, pack)),
+          ).not.toContain(says);
+        }
+      }
+    },
+  );
 
   it("says how the account stands with it, and what is missing there", () => {
     const page = readOf(draw({ move: MOVE }));
@@ -83,7 +94,7 @@ describe("the move of an account", () => {
     const again = { ...MOVE, saidAt: HEARD, waits: [], brought: ["The notes"] };
     for (const pack of [ENGLISH, KOREAN]) {
       const its = wordsOf(pack);
-      const page = draw({ move: again, unheard: true }, pack);
+      const page = draw({ move: again, idle: "unheard" }, pack);
       expect(readOf(page)).toContain(its.stands.preparing);
       expect(readOf(page)).toContain(its.again);
       expect(readOf(page)).not.toContain(its.preparing);

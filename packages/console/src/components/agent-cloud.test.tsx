@@ -183,7 +183,7 @@ const drawPage = drawer(AgentCloud, {
   answered: false,
   host: "console.acme.example:8443",
   move: null,
-  unheard: false,
+  idle: undefined,
   environments: true,
   signIn: (driver) => <p>{`sign-in of ${driver}`}</p>,
   variables: <p>the variables</p>,

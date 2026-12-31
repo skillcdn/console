@@ -25,7 +25,7 @@ import { hasLogin } from "../schemas.js";
 import { CLOUD_SETUP } from "../setup-guide.js";
 import { CloudPlace } from "./agent-cloud-place.js";
 import { AgentHostingLine } from "./agent-hosting.js";
-import { AgentMove, AgentMoveSaid } from "./agent-move.js";
+import { AgentMove, type AgentMoveProps, AgentMoveSaid } from "./agent-move.js";
 import { Field } from "./field.js";
 import { type Step, StepForm, StepList, StepParts, StepPress } from "./step-list.js";
 import { Button, Callout, LinkButton, shownName, Time } from "./ui.js";
@@ -222,8 +222,8 @@ export interface AgentCloudProps {
   readonly giveLogin?: ReactNode;
   /** The last move asked for of it; `null` where none is. */
   readonly move: RestAgentMove | null;
-  /** Whether nothing is heard of it where it works now. */
-  readonly unheard: boolean;
+  /** Why it does nothing it is asked for now, where that is so. */
+  readonly idle: AgentMoveProps["idle"];
   /** Asks it to get ready and to move, or calls that off. */
   readonly onMove: (to: AgentMoveTo, driver: string | undefined) => Promise<boolean>;
   readonly onCallOff: () => Promise<boolean>;
@@ -278,7 +278,7 @@ export function AgentCloud(props: AgentCloudProps) {
     <AgentMove
       to={to}
       move={move}
-      unheard={props.unheard}
+      idle={props.idle}
       environments={props.environments}
       busy={busy}
       held={held}

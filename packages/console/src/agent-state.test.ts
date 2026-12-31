@@ -13,6 +13,7 @@ import {
   shownState,
   shownWork,
   standingCounts,
+  whyIdle,
 } from "./agent-state.js";
 import type { RestAgentWork } from "./schemas.js";
 
@@ -254,6 +255,16 @@ describe("how an agent account is shown to stand", () => {
       // Of one that is to run the console says it, and nobody before.
       expect(isUnheard({ state: "running", heardAt }, after(60 * minutes))).toBe(false);
       expect(isUnheard(null)).toBe(false);
+    });
+
+    it("does nothing it is asked for while it is stopped, heard from or not, and while it is not heard from", () => {
+      const heardAt = "2026-11-24T03:00:00.000Z";
+      expect(whyIdle({ state: "stopped", heardAt })).toBe("stopped");
+      expect(whyIdle({ state: "stopped", heardAt: new Date().toISOString() })).toBe("stopped");
+      expect(whyIdle({ state: "stopped", heardAt: null })).toBe("stopped");
+      expect(whyIdle({ state: "unheard", heardAt })).toBe("unheard");
+      expect(whyIdle({ state: "running", heardAt })).toBeUndefined();
+      expect(whyIdle(null)).toBeUndefined();
     });
 
     it("stands first in a list where it needs a look, the rest by name, and those that are out last", () => {

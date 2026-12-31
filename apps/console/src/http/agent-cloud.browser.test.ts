@@ -360,6 +360,8 @@ describe("an agent account made for its product's cloud", () => {
 });
 
 describe("an account that moves", () => {
+  /** What its runner says on its machine, as each half minute. */
+  let beats: () => Promise<unknown>;
   beforeAll(async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await sent(page, "POST", REST_ROUTES.agents, {
@@ -392,21 +394,23 @@ describe("an account that moves", () => {
         machine,
       }),
     );
-    await says("PUT", agentPath("me", "runner"), {
-      state: "running",
-      reason: "started",
-      delivered: 0,
-      session: id,
-      machine,
-      runner: "0.9.0",
-      product,
-      offers: { models: [], efforts: [], steer: true, images: true, resume: true },
-      running: { model: null, effort: null },
-      sources: [],
-      usage: [],
-      reasonAt: new Date().toISOString(),
-      signIn: null,
-    });
+    beats = () =>
+      says("PUT", agentPath("me", "runner"), {
+        state: "running",
+        reason: "started",
+        delivered: 0,
+        session: id,
+        machine,
+        runner: "0.9.0",
+        product,
+        offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+        running: { model: null, effort: null },
+        sources: [],
+        usage: [],
+        reasonAt: new Date().toISOString(),
+        signIn: null,
+      });
+    await beats();
   });
 
   it("gets ready on its machine while its place is made, and moves by itself once both are there", async () => {
@@ -420,6 +424,16 @@ describe("an account that moves", () => {
     await page.goto(`${console_.origin}/agents/nell/cloud`);
     await standsAt(page, WHERE);
     const where = step(page, WHERE);
+    // One that is stopped gets nothing ready, though its machine is on.
+    const stopped = "It is stopped, and gets ready once it is restarted.";
+    await sent(page, "POST", agentPath("nell", "signals"), { kind: "stop" });
+    await page.reload();
+    await where.getByText(stopped).waitFor();
+    await sent(page, "POST", agentPath("nell", "signals"), { kind: "restart" });
+    await beats();
+    await page.reload();
+    await where.getByRole("button", { name: "Move it to the cloud" }).waitFor();
+    expect(await where.getByText(stopped).count()).toBe(0);
     await where.getByRole("button", { name: "Move it to the cloud" }).click();
     await standsAt(page, SIGN_IN);
     await where.getByText("It gathers what goes along.").waitFor();

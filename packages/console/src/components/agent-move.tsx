@@ -12,8 +12,8 @@ export interface AgentMoveProps {
   readonly to: AgentMoveTo;
   /** The last move asked for of the account, wherever to; `null` where none is. */
   readonly move: RestAgentMove | null;
-  /** Whether nothing is heard of it where it works now: it gets ready once it is back. */
-  readonly unheard: boolean;
+  /** Why it does not get ready now, where that is so: it is stopped, or nothing is heard of it where it works. */
+  readonly idle: "stopped" | "unheard" | undefined;
   readonly busy?: boolean | undefined;
   /** Whether a sign-in made for an environment of its is good, which outlives a move back to a machine. */
   readonly environments: boolean;
@@ -86,7 +86,7 @@ export function AgentMove(props: AgentMoveProps) {
         <p>{words.about}</p>
         {held ?? (
           <>
-            {props.unheard && <Callout tone="warning">{words.unheard[to]}</Callout>}
+            {props.idle && <Callout tone="warning">{words[props.idle][to]}</Callout>}
             <div className="sc-agent-invitation-actions">
               <Button variant="primary" disabled={busy} onClick={props.onAsk}>
                 {words.ask[to]}
@@ -103,7 +103,7 @@ export function AgentMove(props: AgentMoveProps) {
   const ready = stands === "ready";
   // Ready once, it worked on until its place was there: nobody looked at what it did since.
   const preparing = move.saidAt === null ? words.preparing : words.again;
-  const unheard = props.unheard && !ready;
+  const idle = ready ? undefined : props.idle;
   return (
     <div className="sc-agent-invitation" role="status">
       <p>
@@ -137,7 +137,7 @@ export function AgentMove(props: AgentMoveProps) {
         </div>
       )}
       <AgentMoveSaid move={move} />
-      {unheard && <Callout tone="warning">{words.unheard[to]}</Callout>}
+      {idle && <Callout tone="warning">{words[idle][to]}</Callout>}
       <div className="sc-agent-invitation-actions">
         {helps && (
           <Button variant="primary" disabled={busy} onClick={props.onAsk}>
@@ -149,7 +149,7 @@ export function AgentMove(props: AgentMoveProps) {
           {words.callOff}
         </Button>
       </div>
-      {!ready && !unheard && lacks.length === 0 && (
+      {!ready && idle === undefined && lacks.length === 0 && (
         <p className="sc-field-hint">{words.nowMeans}</p>
       )}
       {stays}
