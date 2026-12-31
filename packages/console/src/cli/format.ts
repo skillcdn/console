@@ -1518,13 +1518,9 @@ export function formatPackNoteClosed(note: RestPackNote): string {
  * One member of the workspace, as `console person <member>` reads one: their line of the listing,
  * the teams they are in, and who reports to them; for an agent account, what says how it stands.
  */
-export function formatPerson(
-  person: RestPerson,
-  everyone: readonly RestPerson[],
-  teams: readonly RestTeam[],
-): string {
+export function formatPerson(person: RestPerson, everyone: readonly RestPerson[]): string {
   const manager = everyone.find((one) => one.id === person.managerId);
-  const theirs = teams.filter((team) => team.memberIds.includes(person.id));
+  const teams = person.teams ?? [];
   const reports = everyone.filter((one) => one.managerId === person.id);
   return [
     formatPersonLine(
@@ -1535,7 +1531,7 @@ export function formatPerson(
           ? "a member not shown to you"
           : calledOf(manager),
     ),
-    ...(theirs.length === 0 ? [] : [`teams: ${theirs.map((team) => team.key).join(", ")}`]),
+    ...(teams.length === 0 ? [] : [`teams: ${teams.join(", ")}`]),
     ...(reports.length === 0
       ? []
       : [`those who report to them: ${reports.map(calledOf).join(", ")}`]),

@@ -13436,11 +13436,7 @@ const person: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
   const word = theOne(positionals, personUsage());
   const session = await open(io, values);
-  const [id, everyone, teams] = await Promise.all([
-    personIdOf(session, word),
-    session.client.people(),
-    session.client.teams(),
-  ]);
+  const [id, everyone] = await Promise.all([personIdOf(session, word), session.client.people()]);
   const one = everyone.items.find((person) => person.id === id);
   if (one === undefined) {
     // An owner finds, to list them, whom the listing does not show: no more of them is theirs to read.
@@ -13448,7 +13444,7 @@ const person: Command = async (args, io) => {
       `person.not_found: ${word} is not a member you see. ${lineToRun("console people")} lists those you do.`,
     );
   }
-  answer(io, session, one, () => formatPerson(one, everyone.items, teams.items));
+  answer(io, session, one, () => formatPerson(one, everyone.items));
   return EXIT.ok;
 };
 

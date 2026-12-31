@@ -122,23 +122,16 @@ describe("configuring, as the person", () => {
       title: "Marketing",
       managerId: BOB.id,
     };
-    const team = {
-      id: "0199c4d8-0000-7000-8000-000000000071",
-      key: "platform",
-      name: "Platform",
-      memberIds: [BOB.id],
-      createdAt: WHEN,
-    };
+    // The listing says of each the teams they are in: nothing else is asked for them.
     const { cli, refuses } = fakeConsole({
-      "GET /api/v1/people": peopleOf(PERSON, BOB, mira),
+      "GET /api/v1/people": peopleOf(PERSON, { ...BOB, teams: ["platform", "web"] }, mira),
       "GET /api/v1/people?login=bob": peopleOf(BOB),
       "GET /api/v1/people?login=%40mira": peopleOf(mira),
       "GET /api/v1/people?login=carol": peopleOf(),
       "GET /api/v1/people?login=%40carol": peopleOf(),
-      "GET /api/v1/teams": { body: { items: [team] } },
     });
     expect((await cli("person bob")).out()).toBe(
-      "bob  Bob Example  (member)\nteams: platform\nthose who report to them: @mira\n",
+      "bob  Bob Example  (member)\nteams: platform, web\nthose who report to them: @mira\n",
     );
     const agent = (await cli("person @mira")).out();
     expect(agent).toBe(
