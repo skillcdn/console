@@ -114,7 +114,7 @@ export const frontNewWorkspaceSchema = z.object({
 export type FrontNewWorkspace = z.infer<typeof frontNewWorkspaceSchema>;
 
 /** How a workspace stands, as its registry has it. */
-export const WORKSPACE_STANDINGS = ["making", "active", "suspended", "deleting"] as const;
+export const WORKSPACE_STANDINGS = ["making", "active", "suspended", "closed", "deleting"] as const;
 export type WorkspaceStanding = (typeof WORKSPACE_STANDINGS)[number];
 
 /** What an invitation opens for whoever holds it. */

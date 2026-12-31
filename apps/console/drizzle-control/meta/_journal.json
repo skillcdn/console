@@ -50,6 +50,13 @@
       "when": 1798609693244,
       "tag": "0006_invitation_refusals",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798688492822,
+      "tag": "0007_workspace_closed",
+      "breakpoints": true
     }
   ]
 }

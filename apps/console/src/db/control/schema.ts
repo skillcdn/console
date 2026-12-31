@@ -24,9 +24,10 @@ const instant = () => timestamp({ withTimezone: true, mode: "date" });
 
 /**
  * How a workspace stands: `making` until everything of it was made and read back, `active` while
- * it is served, `suspended` while it is kept and not served, `deleting` while it is taken away.
+ * it is served, `suspended` while it is read and nothing in it changes, `closed` while it is kept
+ * whole and served to nobody, `deleting` while it is taken away for good.
  */
-export const WORKSPACE_STATES = ["making", "active", "suspended", "deleting"] as const;
+export const WORKSPACE_STATES = ["making", "active", "suspended", "closed", "deleting"] as const;
 export type WorkspaceState = (typeof WORKSPACE_STATES)[number];
 
 /** Why whoever used an invitation was sent away with nothing begun: the server has too few connections left, or refused to make a workspace. */
@@ -75,6 +76,8 @@ export const controlWorkspaces = pgTable(
      */
     adoptedFrom: text(),
     state: text({ enum: WORKSPACE_STATES }).notNull(),
+    /** Since when it is closed (ADR-0370), which says from when it may be removed for good; null while it is not. */
+    closedAt: instant(),
     /**
      * What it is held to (ADR-0365): the set of the deployment's `WORKSPACE_LIMIT_SETS` it is in,
      * by the name the operator gave that set, null for the one called `default`; bounds of its
@@ -105,6 +108,10 @@ export const controlWorkspaces = pgTable(
     check(
       "workspaces_state_check",
       sql`${table.state} in (${sql.raw(literals(WORKSPACE_STATES))})`,
+    ),
+    check(
+      "workspaces_closed_check",
+      sql`${table.state} <> 'closed' or ${table.closedAt} is not null`,
     ),
     check(
       "workspaces_database_check",

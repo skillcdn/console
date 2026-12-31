@@ -113,6 +113,7 @@ export const frontEn = {
     making: "Being made",
     active: "Active",
     suspended: "Suspended",
+    closed: "Closed",
     deleting: "Being deleted",
   } satisfies Record<WorkspaceStanding, string>,
 

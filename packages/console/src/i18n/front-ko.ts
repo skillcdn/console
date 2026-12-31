@@ -99,6 +99,7 @@ export const frontKo: FrontWords = {
     making: "만드는 중",
     active: "사용 중",
     suspended: "정지됨",
+    closed: "닫힘",
     deleting: "삭제하는 중",
   },
 
