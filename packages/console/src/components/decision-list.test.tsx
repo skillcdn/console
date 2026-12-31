@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawer, drawn, nothing, taskHref } from "../testing/drawing.js";
+import { drawer, drawn, nothing, taskHref, textOf } from "../testing/drawing.js";
 import { ALICE, aDecision, aFile, anAnswer, aTask, BOB, CAROL, idOf } from "../testing/fixtures.js";
 import { DecisionAddressForm, DecisionCard, DecisionList, DecisionLog } from "./decision-list.js";
 
@@ -89,6 +89,35 @@ describe("decisions", () => {
     expect(opened).toContain("Remove: carol");
     expect(opened).toContain("Whoever you name finds it among their decisions");
     expect(opened).toContain('<button disabled="" type="submit"');
+  });
+
+  it("say what an agent account asks for a cost, and offer an answer to whoever may give it alone (ADR-0374)", () => {
+    const ways = {
+      onAnswer: nothing,
+      addressing: { people: [ALICE, BOB, CAROL], me: ALICE, onAddress: nothing },
+    };
+    const forCost = (mayAnswer: boolean | undefined) =>
+      aDecision({ decider: BOB, cost: { for: "40 dollars a month", mayAnswer } });
+    const who = "Only a supervisor of the agent account, or someone they named, can answer.";
+    const theirs = drawCard({ decision: forCost(true), ...ways });
+    expect(textOf(theirs)).toContain(`Costs money, or cannot be undone 40 dollars a month ${who}`);
+    expect(theirs).toContain(">Answer<");
+    expect(theirs).toContain("Change who decides");
+    // Whoever may not is offered nothing to press, and is told whom it waits for.
+    const others = drawCard({ decision: forCost(false), ...ways });
+    expect(others).toContain("40 dollars a month");
+    expect(others).toContain("Waiting for bob.");
+    expect(others).not.toContain("<button");
+    expect(others).not.toContain("<input");
+    // Where the console does not say, to a reader who is no member, the page offers what it is given.
+    expect(drawCard({ decision: forCost(undefined), ...ways })).toContain(">Answer<");
+    // Answered, it says what it was for, and no more who may; another says nothing of a cost.
+    const answered = drawCard({
+      decision: aDecision({ cost: { for: "40 dollars a month" }, answer: anAnswer() }),
+    });
+    expect(answered).toContain("40 dollars a month");
+    expect(answered).not.toContain(who);
+    expect(drawCard(ways)).not.toContain("Costs money");
   });
 
   it("name the agent an answer and what followed came through (ADR-0056)", () => {

@@ -54,6 +54,10 @@ export function decidersInput(
 }
 
 export interface DecidersFieldProps {
+  /** What the field is called; whom a decision is for where left out. */
+  readonly label?: string | undefined;
+  /** How many may be named at most; as many as a decision takes where left out. */
+  readonly most?: number | undefined;
   /** Everyone the decision is for, in the order named. */
   readonly value: readonly RestPerson[];
   readonly onChange: (deciders: readonly RestPerson[]) => void;
@@ -71,8 +75,9 @@ export interface DecidersFieldProps {
 /**
  * Whom a decision is for (ADR-0042, ADR-0057): a chip each, the way to take one out in its end,
  * and the way to name one more at the end of the row, found by typing among those who may be
- * named and are not yet. The form that raises a decision and the one that addresses a waiting one
- * anew (ADR-0096) are the same field.
+ * named and are not yet. The form that raises a decision, the one that addresses a waiting one
+ * anew (ADR-0096) and who else answers for what an agent account's work costs (ADR-0374) are the
+ * same field.
  */
 export function DecidersField(props: DecidersFieldProps) {
   const words = useWords();
@@ -84,7 +89,7 @@ export function DecidersField(props: DecidersFieldProps) {
   );
   return (
     <fieldset className="sc-field">
-      <legend className="sc-field-label">{form.decider}</legend>
+      <legend className="sc-field-label">{props.label ?? form.decider}</legend>
       <div className="sc-chips">
         {value.map((person) => (
           <Chip
@@ -100,7 +105,7 @@ export function DecidersField(props: DecidersFieldProps) {
         {value.length === 0 && props.placeholder !== undefined && (
           <span className="sc-muted">{props.placeholder}</span>
         )}
-        {value.length < MAX_DECIDERS && (
+        {value.length < (props.most ?? MAX_DECIDERS) && (
           <Picker
             className="sc-picker-add"
             value={undefined}

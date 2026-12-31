@@ -1220,6 +1220,9 @@ function AgentRuns(props: {
   readonly client: ConsoleClient;
   readonly handle: string;
   readonly who: "account" | "supervisor";
+  /** The account's own id, and the members who may be named to answer for what it costs. */
+  readonly account: string;
+  readonly people: readonly RestPerson[] | undefined;
 }) {
   const words = useWords().agents.page.settings.runs;
   const { client, handle } = props;
@@ -1256,6 +1259,10 @@ function AgentRuns(props: {
           notRead={kept.notRead}
           hosting={hosting.value}
           who={props.who}
+          people={props.people}
+          account={props.account}
+          handle={handle}
+          origin={typeof window === "undefined" ? "" : window.location.origin}
           busy={busy}
           onSave={(settings) =>
             void act(async () => {
@@ -1374,6 +1381,7 @@ function AgentSettings(props: {
   /** What the provider the account signs in through is called. */
   readonly provider: string;
   readonly services: RestWorkspaceServices | undefined;
+  readonly people: readonly RestPerson[] | undefined;
   readonly handOver: HandOver;
   readonly giveLogin: ReactNode;
   /** What the address asks to be approved (ADR-0331). */
@@ -1599,7 +1607,13 @@ function AgentSettings(props: {
             }
           />
         </section>
-        <AgentRuns client={client} handle={handle} who="supervisor" />
+        <AgentRuns
+          client={client}
+          handle={handle}
+          who="supervisor"
+          account={agent.person.id}
+          people={props.people}
+        />
         <AgentProductSignIns client={client} handle={handle} />
         <AgentEnvironmentsPanel client={client} handle={handle} />
         {/* What the runner measured of its machine, and the jobs it runs by itself, each a
@@ -1872,7 +1886,13 @@ export function AgentPage(props: AgentPageProps) {
               itself (ADR-0385, ADR-0209). */}
           {tab === "settings" && props.me === person.id && !props.viaToken && (
             <>
-              <AgentRuns client={client} handle={handle} who="account" />
+              <AgentRuns
+                client={client}
+                handle={handle}
+                who="account"
+                account={person.id}
+                people={props.people}
+              />
               <AgentListens client={client} handle={handle} services={props.services} />
             </>
           )}
@@ -1947,6 +1967,7 @@ export function AgentPage(props: AgentPageProps) {
           viaToken={props.viaToken}
           provider={provider}
           services={props.services}
+          people={props.people}
           handOver={handOver}
           giveLogin={giveLogin}
           approval={props.approval}

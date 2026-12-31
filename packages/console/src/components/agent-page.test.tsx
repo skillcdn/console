@@ -15,7 +15,16 @@ import {
 } from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { count, drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
-import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
+import {
+  ALICE,
+  aRunner,
+  aSession,
+  aStanding,
+  BOB,
+  CAROL,
+  HEARD,
+  idOf,
+} from "../testing/fixtures.js";
 import {
   AgentJobList,
   AgentListenList,
@@ -26,12 +35,13 @@ import {
   AgentSessionList,
   AgentSessionsMore,
   AgentStateBadge,
+  mayAnswerCosts,
   runnerMeasured,
   SessionOlder,
   type SettingFields,
   settingFieldsOf,
   settingsChangeOf,
-  tickSource,
+  tickOne,
 } from "./agent-page.js";
 import { useChanging } from "./changed.js";
 
@@ -55,7 +65,7 @@ function SourcesTicked(props: {
   props.onShown(form.laidOn(stands).wake ?? stands.wake);
   if (at < props.steps.length) {
     if (step?.tick !== undefined) {
-      tickSource(form, stands, ...step.tick);
+      tickOne(form, stands, "wake", ...step.tick);
     }
     setAt(at + 1);
   }
@@ -861,6 +871,8 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
   const drawRunSettings = drawer(AgentRunSettings, {
     settings: {},
     who: "supervisor",
+    handle: "mira",
+    origin: "https://console.example",
     onSave: nothing,
   });
   const KEPT: AgentSettings = {
@@ -982,15 +994,58 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     const off = (html: string) => count(html, 'disabled=""');
     // A supervisor changes every field here; nothing is changed yet, so the one thing off is Save.
     expect(off(drawRunSettings({ who: "supervisor" }))).toBe(1);
-    // The account reads where it runs and the four bounds, and changes the rest.
+    // The account reads where it runs, the four bounds and who decides what it costs, and
+    // changes the rest.
     const own = drawRunSettings({ who: "account" });
-    expect(off(own)).toBe(6);
+    expect(off(own)).toBe(8);
     expect(own).toMatch(/<select [^>]*disabled=""[^>]*><option value="machine"/);
     expect(count(own, 'type="number"')).toBe(4);
     expect(own).not.toMatch(/<input [^>]*type="number"(?![^>]*disabled="")[^>]*>/);
     expect(own).not.toMatch(/<fieldset [^>]*disabled/);
     // While something is sent, nothing is changed.
-    expect(off(drawRunSettings({ busy: true }))).toBe(9);
+    expect(off(drawRunSettings({ busy: true }))).toBe(11);
+  });
+
+  it("says who decides what costs money: its supervisors, whom they named beside them, or the account itself (ADR-0374)", () => {
+    const people = [ALICE, BOB, { ...CAROL, status: "deactivated" as const }];
+    const plain = drawRunSettings({ people });
+    expect(plain).toContain('<option value="supervisors" selected="">Its supervisors</option>');
+    expect(textOf(plain)).toContain("Who else may answer Nobody: its supervisors alone");
+    // Those named by what they are called, one who has left among them, and how many are not shown.
+    const named = drawRunSettings({
+      people,
+      settings: { costs: [BOB.id, CAROL.id, idOf(77)] },
+    });
+    expect(named).toContain('aria-label="Remove: bob"');
+    expect(named).toContain('aria-label="Remove: carol"');
+    // Whom nobody can take off here, the command does, for whoever may say who answers.
+    const clears =
+      "One more is named whom you do not see. To take everyone off: console agent settings mira --default costs --url https://console.example";
+    expect(textOf(named)).toContain(clears);
+    expect(textOf(plain)).not.toContain("--default costs");
+    const read = drawRunSettings({ people, who: "account", settings: { costs: [idOf(77)] } });
+    expect(textOf(read)).toContain("One more is named whom you do not see.");
+    expect(textOf(read)).not.toContain("--default costs");
+    expect(textOf(named)).not.toContain("Nobody: its supervisors alone");
+    // Whoever names them reads what else it lets them answer, before and after.
+    for (const drawn of [plain, named]) {
+      expect(textOf(drawn)).toContain("This includes what cannot be undone.");
+    }
+    // Neither the account, nor whoever reports to it, however far below, nor who has left.
+    const mira = { ...ALICE, id: idOf(70), kind: "agent" as const, managerId: ALICE.id };
+    const below = { ...BOB, managerId: mira.id };
+    const further = { ...BOB, id: idOf(71), managerId: BOB.id };
+    const beside = { ...BOB, id: idOf(72), managerId: ALICE.id };
+    const left = { ...CAROL, status: "deactivated" as const };
+    expect(mayAnswerCosts(mira.id, [left, mira, below, further, beside])).toEqual([beside]);
+    // The account reads it, and takes nobody out.
+    const own = drawRunSettings({ people, who: "account", settings: { costs: [BOB.id] } });
+    expect(own).toMatch(/aria-label="Remove: bob"[^>]*disabled=""/);
+    // Where it decides itself nobody is named, and what cannot be undone is said to wait still.
+    const itself = drawRunSettings({ people, settings: { costs: "itself" } });
+    expect(itself).toContain('<option value="itself" selected="">The account itself</option>');
+    expect(textOf(itself)).toContain("What cannot be undone still waits for a supervisor.");
+    expect(itself).not.toContain("Who else may answer");
   });
 
   it("says of a product that works in a session a person made that it needs one, and of no other", () => {
@@ -1022,13 +1077,22 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
         settings={{ ...KEPT, driver: "codex-cloud" }}
         hosting={{ up: true, hosted: true, waits: null, restingAt: HEARD }}
         who="supervisor"
+        handle="mira"
+        origin="https://console.example"
         onSave={nothing}
       />,
     );
     expect(
       drawnIn(
         KOREAN,
-        <AgentRunSettings settings={{}} moved={false} who="supervisor" onSave={nothing} />,
+        <AgentRunSettings
+          settings={{}}
+          moved={false}
+          who="supervisor"
+          handle="mira"
+          origin="https://console.example"
+          onSave={nothing}
+        />,
       ),
     ).toContain("데스크의 runner.json에 적힌 설정으로 실행됩니다.");
     for (const word of [
@@ -1085,6 +1149,8 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       cloudEnvironment: "env_1",
       cloudSession: "",
       cloudRepository: "",
+      costs: "supervisors",
+      costMembers: [],
     });
     expect(settingFieldsOf({})).toMatchObject({
       runs: "machine",
@@ -1102,6 +1168,13 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       settingsChangeOf({ ...fields, wake: ["slack", "discord"] }, { wake: ["slack", "discord"] }),
     ).toEqual({ wake: ["console", "slack", "discord"] });
     expect(settingsChangeOf({ ...fields, wake: [] }, { wake: [] })).toEqual({ wake: null });
+    // Who decides what costs money: one word, the members named, or the default again.
+    const costs = (changed: Partial<SettingFields>, stand: AgentSettings = {}) =>
+      settingsChangeOf({ ...settingFieldsOf(stand), ...changed }, changed);
+    expect(costs({ costs: "itself" }, { costs: [BOB.id] })).toEqual({ costs: "itself" });
+    expect(costs({ costMembers: [BOB.id] })).toEqual({ costs: [BOB.id] });
+    expect(costs({ costMembers: [] }, { costs: [BOB.id] })).toEqual({ costs: null });
+    expect(costs({ costs: "supervisors" }, { costs: "itself" })).toEqual({ costs: null });
     // One bound changed says the whole of what is gathered, the others as they stand.
     expect(settingsChangeOf({ ...fields, outsidersDay: "40" }, { outsidersDay: "40" })).toEqual({
       gather: { every: 30, outsiders: { hour: 5, day: 40 } },
@@ -1127,6 +1200,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       wake: ["console", "slack"],
       gather: { every: 20, burst: 9, outsiders: { every: 15, hour: 5, day: 40, alone: 1 } },
       cloud: { environment: "env_1", session: "s-1", repository: "acme/web", region: "somewhere" },
+      costs: [BOB.id],
     };
     const NOT_READ = ["cloud.region", "gather.burst", "gather.outsiders.alone", "tone"];
     const empty = settingFieldsOf({});
@@ -1143,6 +1217,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       "cloudEnvironment",
       "cloudSession",
       "cloudRepository",
+      "costMembers",
     ]);
     // Each alone, and each with every other, as the console takes what the page sends.
     for (let some = 1; some < 2 ** clearable.length; some += 1) {

@@ -2,7 +2,7 @@
 "@skillcdn/console": patch
 ---
 
-Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 562 words, lost 1 and takes 3 in another form.
+Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 573 words, lost 1 and takes 3 in another form.
 
 Whoever hands `createConsole` a pack of their own adds what is gained, or a page throws or leaves a gap where it reads one; nothing reads what is lost. A group marked whole is new, with the number of its words. A pack typed as `Messages` is told each of these by the compiler, and the English pack, `en`, has them all to begin from.
 
@@ -18,7 +18,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `agents.page.live.lines.ends_for`: `settings`
 - `agents.page.live.lines.no_session`: `unset`
 - `agents.page.sessions`: `atConsole`
-- `agents.page.settings`: `wakes` (whole, 28), `environments` (whole, 14), `signIn` (whole, 44), `runs` (whole, 60)
+- `agents.page.settings`: `wakes` (whole, 28), `environments` (whole, 14), `signIn` (whole, 44), `runs` (whole, 69)
 - `agents.page.settings.listens`: `writers`, `unknown`, `hows` (whole, 3)
 - `agents.page.settings.listens.places`: `console`
 - `agents.page.settings.runner`: `atConsole`, `sourceNames` (whole, 1), `outside` (whole, 4)
@@ -29,6 +29,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `agents.page.turns.ends`: `unheard`
 - `board`: `connect` (whole, 3)
 - `common`: `notKnown`, `unseenCharacter`, `pluginEnd` (whole, 4), `pluginEnded`, `administratorsWaiting`, `fields` (whole, 15), `notShown` (whole, 4)
+- `decisions`: `cost` (whole, 2)
 - `errors`: `connect.agent_account_only`, `decision.changed_meanwhile`, `decision.for_supervisors`, `decision.not_yours_to_relay`, `person.still_in`, `outsider.is_member`, `outsider.is_place`, `agent.too_many_writers`, `agent.setting_own`, `agent.setting_supervised`, `agent.settings_changed`, `agent.settings_too_large`, `agent.no_hosting`, `agent.sign_in_not_begun`, `agent.sign_in_not_linked`, `agent.sign_in_unread`,
   `agent.environment_not_found`, `agent.too_many_environments`, `agent.too_many_reports`, `wake.comes_again`, `agent.login_taken`, `agent.has_login`, `agent.no_login`, `request.limited`, `request.too_slow`, `invitation.label_invalid`, `invitation.label_taken`, `invitation.name_invalid`, `invitation.no_address`, `invitation.no_room`, `invitation.not_now`, `invitation.not_open`,
   `invitation.too_many`, `invitation.unknown`, `visitor.required`, `operator.required`, `sign_in.expired`, `workspace.administrator_refused`, `workspace.another_under_way`, `workspace.bound_invalid`, `workspace.changed_meanwhile`, `workspace.end_of_nothing`, `workspace.end_past`, `workspace.host_front`, `workspace.host_invalid`, `workspace.host_needed`, `workspace.host_taken`,

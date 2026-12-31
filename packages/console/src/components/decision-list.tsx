@@ -414,8 +414,12 @@ export function DecisionCard(props: DecisionCardProps) {
   const words = useWords();
   const { decision, task } = props;
   const answered = decision.answer !== null;
+  // What an agent account asks for a cost is for its supervisors, and whom they named (ADR-0374):
+  // whoever may not answer is told whom it waits for, and is offered nothing to press.
+  const theirs = decision.cost?.mayAnswer === false;
+  const onAnswer = theirs ? undefined : props.onAnswer;
   // A plugin's decision stays as the plugin addressed it (ADR-0096), so the way is not offered.
-  const addressing = answered || decision.plugin !== null ? undefined : props.addressing;
+  const addressing = answered || theirs || decision.plugin !== null ? undefined : props.addressing;
   const [addressingNow, setAddressingNow] = useState(false);
   const handOn = addressing !== undefined && (
     <Button
@@ -478,6 +482,13 @@ export function DecisionCard(props: DecisionCardProps) {
           {props.project}
         </p>
       </header>
+      {decision.cost !== undefined && (
+        <section className="sc-decision-section" aria-label={words.decisions.cost.title}>
+          <h4 className="sc-decision-label sc-eyebrow">{words.decisions.cost.title}</h4>
+          <p>{decision.cost.for}</p>
+          {!answered && <p className="sc-small sc-muted">{words.decisions.cost.answerers}</p>}
+        </section>
+      )}
       {decision.body.length > 0 && (
         <section className="sc-decision-section" aria-label={words.decisions.context}>
           <h4 className="sc-decision-label sc-eyebrow">{words.decisions.context}</h4>
@@ -548,7 +559,7 @@ export function DecisionCard(props: DecisionCardProps) {
           busy={props.busy}
           onDone={() => setAddressingNow(false)}
         />
-      ) : props.onAnswer === undefined ? (
+      ) : onAnswer === undefined ? (
         <>
           <p className="sc-decision-waiting">
             {words.decisions.waitingFor(deciderNames(decision, words.people.removed))}
@@ -556,12 +567,7 @@ export function DecisionCard(props: DecisionCardProps) {
           {handOn !== false && <div className="sc-form-actions">{handOn}</div>}
         </>
       ) : (
-        <AnswerForm
-          decision={decision}
-          onAnswer={props.onAnswer}
-          busy={props.busy}
-          aside={handOn}
-        />
+        <AnswerForm decision={decision} onAnswer={onAnswer} busy={props.busy} aside={handOn} />
       )}
       {answered && (
         <Outcome

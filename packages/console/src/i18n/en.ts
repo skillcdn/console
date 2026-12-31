@@ -1115,6 +1115,11 @@ export const en = {
     waitingForPerson: "Waiting for a person.",
     waitingFor: (name: string) => `Waiting for ${name}.`,
     peopleLabel: (asker: string, decider: string) => `asked by ${asker}, for ${decider}`,
+    /** What an agent account asks because it costs money or cannot be undone. */
+    cost: {
+      title: "Costs money, or cannot be undone",
+      answerers: "Only a supervisor of the agent account, or someone they named, can answer.",
+    },
     options: "Options",
     notePlaceholder: "A word about it, if any",
     own: "Something else",
@@ -4314,6 +4319,22 @@ export const en = {
           outsidersEvery: "From outsiders, every (minutes)",
           outsidersHour: "Wakes by one outsider, an hour",
           outsidersDay: "Wakes by all outsiders, a day",
+          costs: "What costs money",
+          costsDecide: "Who decides",
+          costsBy: {
+            supervisors: "Its supervisors",
+            itself: "The account itself",
+          },
+          costsItself: "What cannot be undone still waits for a supervisor.",
+          costMembers: "Who else may answer",
+          costMembersNone: "Nobody: its supervisors alone",
+          costMembersAlso: "This includes what cannot be undone.",
+          costMembersUnseen: (count: number) =>
+            count === 1
+              ? "One more is named whom you do not see."
+              : `${count} more are named whom you do not see.`,
+          costMembersClear: (handle: string, origin: string) =>
+            `To take everyone off: console agent settings ${handle} --default costs --url ${origin}`,
           status: "Status at a messenger",
           statusOff: "Not shown",
           statusOwn: "In words of its own",

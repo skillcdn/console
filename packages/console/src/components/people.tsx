@@ -29,6 +29,7 @@ import { Field } from "./field.js";
 import { isKey, KeyField } from "./key-field.js";
 import { Picker } from "./picker.js";
 import { keyOf } from "./projects.js";
+import { standsAbove } from "./reporting-line.js";
 import { listSearch, peopleSearch } from "./searches.js";
 import {
   Avatar,
@@ -123,19 +124,7 @@ export function supervisedBy(
   person: RestPerson,
   people: readonly RestPerson[],
 ): boolean {
-  if (above === undefined || person.kind !== "agent") {
-    return false;
-  }
-  const byId = new Map(people.map((one) => [one.id, one]));
-  let next = person.managerId;
-  // The line never loops, and a page's copy of it is not trusted to: the climb is bounded.
-  for (let steps = 0; next !== null && steps < people.length + 1; steps += 1) {
-    if (next === above.id) {
-      return true;
-    }
-    next = byId.get(next)?.managerId ?? null;
-  }
-  return false;
+  return above !== undefined && person.kind === "agent" && standsAbove(above.id, person, people);
 }
 
 /** How many of a manager's reports are shown as pictures before the rest are a count. */

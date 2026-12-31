@@ -19,7 +19,9 @@ import {
   type AgentSettingKey,
   type AgentSettings,
   agentSettingsSchema,
+  COSTS_ITSELF,
   GATHERED_UNLESS_SAID,
+  MAX_COST_MEMBERS,
   MAX_GATHER_EVERY,
   MAX_OUTSIDERS_A_DAY,
   MAX_OUTSIDERS_AN_HOUR,
@@ -92,12 +94,14 @@ import { AgentHostingLine } from "./agent-hosting.js";
 import { type Changing, useChanging } from "./changed.js";
 import { FigureTable } from "./charts.js";
 import { useClock } from "./clock.js";
+import { DecidersField } from "./decision-form.js";
 import { Field, unlessTold, wrongSoFar } from "./field.js";
 import { isPicture } from "./files.js";
 import { hiddenWritten, Shown } from "./hidden.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
 import { Lightbox, type PictureState, PictureThumb, thumbOf, usePicture } from "./pictures.js";
+import { standsAbove } from "./reporting-line.js";
 import { runnerLine } from "./runner-line.js";
 import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
@@ -4383,6 +4387,10 @@ export interface SettingFields {
   readonly cloudEnvironment: string;
   readonly cloudSession: string;
   readonly cloudRepository: string;
+  /** Who decides what costs money (ADR-0374). */
+  readonly costs: string;
+  /** Who else than its supervisors, by id: a list, as `wake` is one. */
+  readonly costMembers: readonly string[];
 }
 
 const numberText = (value: number | undefined): string => (value === undefined ? "" : `${value}`);
@@ -4401,6 +4409,8 @@ export function settingFieldsOf(settings: AgentSettings): SettingFields {
     cloudEnvironment: settings.cloud?.environment ?? "",
     cloudSession: settings.cloud?.session ?? "",
     cloudRepository: settings.cloud?.repository ?? "",
+    costs: settings.costs === COSTS_ITSELF ? COSTS_ITSELF : "supervisors",
+    costMembers: Array.isArray(settings.costs) ? settings.costs : [],
   };
 }
 
@@ -4449,6 +4459,16 @@ export function settingsChangeOf(
           }),
         }
       : {}),
+    ...(has("costs", "costMembers")
+      ? {
+          costs:
+            fields.costs === COSTS_ITSELF
+              ? COSTS_ITSELF
+              : fields.costMembers.length === 0
+                ? null
+                : fields.costMembers,
+        }
+      : {}),
   } as RestAgentSettingsInput["settings"];
 }
 
@@ -4477,19 +4497,20 @@ const cloudReadBy = (driver: string): readonly CloudKey[] =>
     : (Object.keys(CLOUD_FIELDS) as CloudKey[]));
 
 /**
- * Ticks a wake source on the form, or takes its tick off. The change is begun again from what
- * stands now, so that a source somebody else added while the form was open, which it shows, can
- * be taken off like any other.
+ * Puts one on a list of the form, a wake source or a member, or takes it off. The change is begun
+ * again from what stands now, so that one somebody else added while the form was open, which it
+ * shows, can be taken off like any other.
  */
-export function tickSource(
+export function tickOne(
   form: Changing<SettingFields>,
   stands: SettingFields,
-  source: string,
+  name: "wake" | "costMembers",
+  one: string,
   ticked: boolean,
 ): void {
-  const { wake } = { ...stands, ...form.laidOn(stands) };
-  form.change({ wake: stands.wake });
-  form.change({ wake: ticked ? [...wake, source] : wake.filter((kept) => kept !== source) });
+  const list = { ...stands, ...form.laidOn(stands) }[name];
+  form.change({ [name]: stands[name] });
+  form.change({ [name]: ticked ? [...list, one] : list.filter((kept) => kept !== one) });
 }
 
 export interface AgentRunSettingsProps {
@@ -4509,9 +4530,31 @@ export interface AgentRunSettingsProps {
    * are theirs to say, and reads the rest (ADR-0385).
    */
   readonly who: "account" | "supervisor";
+  /** The members its reader sees, by whom those `costs` names are called; and the account, which is not one to name. */
+  readonly people?: readonly RestPerson[] | undefined;
+  readonly account?: string | undefined;
+  /** The account's handle and the console's address, for the command that takes off whom its reader does not see. */
+  readonly handle: string;
+  readonly origin: string;
   readonly busy?: boolean | undefined;
   /** Says what was changed: every key whole, `null` for its default again. */
   readonly onSave: (settings: RestAgentSettingsInput["settings"]) => void;
+}
+
+/**
+ * Whom an account's supervisors may name for its costs (ADR-0374): who is in, but for the
+ * account and whoever reports to it, whom it tells what to do.
+ */
+export function mayAnswerCosts(
+  account: string | undefined,
+  people: readonly RestPerson[],
+): readonly RestPerson[] {
+  return people.filter(
+    (person) =>
+      person.status === "active" &&
+      person.id !== account &&
+      (account === undefined || !standsAbove(account, person, people)),
+  );
 }
 
 /**
@@ -4531,7 +4574,7 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
   const fields: SettingFields = { ...stands, ...changed };
   const off = (key: AgentSettingKey) => props.busy === true || !maySetSetting(who, key);
   const choice = (
-    name: "runs" | "driver" | "conversation",
+    name: "runs" | "driver" | "conversation" | "costs",
     label: string,
     options: readonly string[],
     named: Readonly<Record<string, string>>,
@@ -4620,6 +4663,11 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
   const elsewhere = (Object.keys(CLOUD_FIELDS) as CloudKey[]).filter(
     (key) => cloudReadBy(fields.driver).includes(key) || CLOUD_FIELDS[key] in changed,
   );
+  const people = props.people ?? [];
+  const costMembers = fields.costMembers.flatMap(
+    (id) => people.find((person) => person.id === id) ?? [],
+  );
+  const unseen = fields.costMembers.length - costMembers.length;
   const handed = [
     ...Object.entries(settings.secrets?.env ?? {}),
     ...Object.entries(settings.secrets?.files ?? {}).map(
@@ -4667,7 +4715,9 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
                   <input
                     type="checkbox"
                     checked={fields.wake.includes(source)}
-                    onChange={(event) => tickSource(form, stands, source, event.target.checked)}
+                    onChange={(event) =>
+                      tickOne(form, stands, "wake", source, event.target.checked)
+                    }
                   />
                   {(words.sources as Readonly<Record<string, string>>)[source] ?? source}
                 </label>
@@ -4706,6 +4756,44 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
             most: MAX_OUTSIDERS_A_DAY,
           })}
         </div>
+      </section>
+      <section className="sc-form-part" aria-label={words.costs}>
+        <h3 className="sc-eyebrow">{words.costs}</h3>
+        <div className="sc-field-row">
+          {choice(
+            "costs",
+            words.costsDecide,
+            ["supervisors", COSTS_ITSELF],
+            words.costsBy,
+            fields.costs === COSTS_ITSELF ? words.costsItself : undefined,
+          )}
+        </div>
+        {fields.costs !== COSTS_ITSELF && (
+          <DecidersField
+            label={words.costMembers}
+            placeholder={unseen === 0 ? words.costMembersNone : undefined}
+            hint={[
+              words.costMembersAlso,
+              ...(unseen === 0 ? [] : [words.costMembersUnseen(unseen)]),
+              ...(unseen === 0 || !maySetSetting(who, "costs")
+                ? []
+                : [words.costMembersClear(props.handle, props.origin)]),
+            ].join(" ")}
+            most={MAX_COST_MEMBERS - unseen}
+            value={costMembers}
+            people={mayAnswerCosts(props.account, people)}
+            busy={off("costs")}
+            onChange={(chosen) => {
+              const ids = chosen.map((person) => person.id);
+              const added = ids.find((id) => !fields.costMembers.includes(id));
+              const taken = costMembers.find((person) => !ids.includes(person.id))?.id;
+              const one = added ?? taken;
+              if (one !== undefined) {
+                tickOne(form, stands, "costMembers", one, added !== undefined);
+              }
+            }}
+          />
+        )}
       </section>
       <dl className="sc-facts sc-facts-plain">
         <div>
