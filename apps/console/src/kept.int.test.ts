@@ -300,6 +300,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "contact",
       "policy_link",
       "bounds_near",
+      "still_until",
       "created_at",
       "updated_at",
     ],

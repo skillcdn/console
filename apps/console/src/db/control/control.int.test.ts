@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
@@ -287,6 +288,48 @@ describe("a workspace's row", () => {
     expect(await moveWorkspaceState(control, closed, "deleting", later(40))).toBe(false);
     expect(await read()).toMatchObject({ state: "closed", closedAt: later(39) });
     expect(await moveWorkspaceState(control, await read(), "active", later(41))).toBe(true);
+  });
+
+  it("is known to stand still since it was suspended, where it was before the row said so", async () => {
+    const { control } = deployment;
+    const day = (n: number) => new Date(now.getTime() - (10 - n) * 86_400_000);
+    const ids = new Map<string, string>();
+    for (const slug of ["said", "again", "unsaid", "served"]) {
+      const row = await newRow(slug);
+      await insertWorkspaceRow(control, row);
+      ids.set(slug, row.id);
+      await setWorkspaceState(control, row.id, slug === "served" ? "active" : "suspended");
+    }
+    const suspended = (slug: string, on: number, detail: object = {}, outcome = "done" as const) =>
+      recordOperatorAct(control, {
+        act: "workspace suspend",
+        workspaceId: ids.get(slug),
+        outcome,
+        detail: { slug, ...detail },
+        now: day(on),
+      });
+    await suspended("said", 1);
+    // Asked for once more, it stood so already, and since when is what it was.
+    await suspended("said", 4, { already: true });
+    // Suspended a second time, it was served between the two.
+    await suspended("again", 2);
+    await suspended("again", 5);
+    await suspended("served", 3);
+    await own.query("update workspaces set still_since = null");
+    const migration = await readFile(
+      new URL("../../../drizzle-control/0008_still_since.sql", import.meta.url),
+      "utf8",
+    );
+    const began = Date.now();
+    await own.query(migration.slice(migration.indexOf("--> statement-breakpoint")));
+    const since = async (slug: string) =>
+      (await findWorkspaceRow(control, { slug }))?.stillSince ?? null;
+    expect(await since("said")).toEqual(day(1));
+    expect(await since("again")).toEqual(day(5));
+    // Where the record says nothing, from now on, and none of its dates moves for what was before.
+    expect(Math.abs(((await since("unsaid"))?.getTime() ?? 0) - began)).toBeLessThan(60_000);
+    expect(await since("served")).toBeNull();
+    await own.query("delete from workspaces where slug = any($1)", [[...ids.keys()]]);
   });
 
   it("is held to the states there are, to something that opens its database, and to names of its own", async () => {

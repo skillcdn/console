@@ -676,17 +676,21 @@ export async function giveUpAdoptionRow(
   });
 }
 
-/** How a workspace stands, set as it is, whatever it was, and since when it is closed: for a test. */
+/** How a workspace stands, set as it is, whatever it was, and since when it is so where it is not served: for a test. */
 export async function setWorkspaceState(
   control: ControlDatabase,
   id: string,
   state: WorkspaceState,
-  closedAt: Date = new Date(),
+  since: Date = new Date(),
 ): Promise<void> {
   await controlDrizzleOf(control).transaction(async (tx) => {
     await tx
       .update(controlWorkspaces)
-      .set({ state, closedAt: state === "closed" ? closedAt : null })
+      .set({
+        state,
+        closedAt: state === "closed" ? since : null,
+        stillSince: state === "closed" || state === "suspended" ? since : null,
+      })
       .where(eq(controlWorkspaces.id, id));
     await told(tx, id);
   });

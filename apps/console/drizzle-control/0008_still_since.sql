@@ -1,0 +1,3 @@
+ALTER TABLE "workspaces" ADD COLUMN "still_since" timestamp with time zone;--> statement-breakpoint
+-- One that is suspended as this comes was last served as its operator suspended it, which the record says; where it does not, it stands still from now.
+UPDATE "workspaces" SET "still_since" = coalesce("closed_at", (SELECT max("operator_audit"."at") FROM "operator_audit" WHERE "operator_audit"."workspace_id" = "workspaces"."id" AND "operator_audit"."act" = 'workspace suspend' AND "operator_audit"."outcome" = 'done' AND "operator_audit"."detail" ->> 'already' IS DISTINCT FROM 'true'), now()) WHERE "workspaces"."state" IN ('suspended', 'closed');

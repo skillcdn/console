@@ -189,6 +189,12 @@ export const workspaces = pgTable(
      * compared with, so that its administrators are told once a crossing.
      */
     boundsNear: jsonb().$type<string[]>().notNull().default([]),
+    /**
+     * Until when the time the workspace was not served was taken out of its dates (ADR-0407),
+     * written with them: an opening that was cut off before the registry said so, and is run
+     * again, takes out what is left of it. Null until one was opened again.
+     */
+    stillUntil: instant(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

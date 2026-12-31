@@ -123,7 +123,8 @@ describe("the registry of workspaces", () => {
     await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"), {
       timeout: 20_000,
     });
-    expect(heard).toEqual([{ id: acme.id, before: acme, after: { ...acme, state: "suspended" } }]);
+    const suspended = { ...acme, state: "suspended", stillSince: expect.any(Date) };
+    expect(heard).toEqual([{ id: acme.id, before: acme, after: suspended }]);
     expect(registry.byHost("acme.console.example.com")?.state).toBe("suspended");
 
     // One made after it was opened is found by its host as soon as it is told.

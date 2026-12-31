@@ -79,6 +79,13 @@ export const controlWorkspaces = pgTable(
     /** Since when it is closed (ADR-0370), which says from when it may be removed for good; null while it is not. */
     closedAt: instant(),
     /**
+     * Since when its time stands still (ADR-0407): since it was last served, through a
+     * suspension and the closing after it. What counts by time in it goes on from there as it is
+     * served again. Null while it is served; and for one that an image of before this column
+     * suspended, whose dates then stay as they are.
+     */
+    stillSince: instant(),
+    /**
      * What it is held to (ADR-0365): the set of the deployment's `WORKSPACE_LIMIT_SETS` it is in,
      * by the name the operator gave that set, null for the one called `default`; bounds of its
      * own beyond that set, by the names a set says them with, null for none; and until when those

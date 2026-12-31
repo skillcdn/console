@@ -616,6 +616,7 @@ Some tables need more than their row:
   `configured_name`: what `WORKSPACE_NAME` said last, where an administrator gave the workspace a `name` of its own since, or null ([ADR-0035](../../docs/adr/workspace.md)).
   `members_synced_at`: when the organization at the git host was last read whole ([ADR-0022](../../docs/adr/workspace.md)), or null.
   `bounds_near`: which of what the workspace holds stood at four fifths of its bound, or over, when the worker last counted, by name, so that each crossing is told once whichever worker counts ([ADR-0365](../../docs/adr/workspaces.md)).
+  `still_until`: until when the time the workspace was not served was taken out of its dates, written with them as it is opened again ([ADR-0407](../../docs/adr/workspace.md)); null for one that never was closed or suspended.
   `people_visibility`: who sees whom on the People page ([ADR-0035](../../docs/adr/workspace.md)), `everyone` or `shared_projects` (checked); `week_start`, the day the calendars begin a week on, `auto`, `monday` or `sunday` (checked); `time_zone`, an IANA name the command prints moments in, or null.
   `handle` and `domain`: the organization's short name and its mail and web domain, or null, and `services`: what its agents work with, each a kind and a few short parameters as JSON read by schema on the way in, no secret among them: `identity`, `git`, and `messengers`, a list ([ADR-0089, ADR-0324](../../docs/adr/agent-accounts.md)).
   A row written before the list holds one `messenger` in its place, which is read as the list of that one and written as a list at the next change of a service; no migration rewrites it.
@@ -904,6 +905,7 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
   `blob_prefix` is what every key of its files begins with in the bucket, `w/` and its id, or where they lay already for a console that was taken in.
   `adopted_from` is what the database of such a console was called before it had the workspace's name; null for a workspace made here ([ADR-0370](../../docs/adr/workspaces.md)).
   `state` is `making` until everything of it was made, or taken in, and read back, then `active`; `suspended` while it is kept and changed by nobody, `closed` while it is kept and opened by nobody, since `closed_at`, and `deleting` while it is taken away.
+  `still_since` is when it was last served, through a suspension and the closing after it: its time stands still from there ([ADR-0407](../../docs/adr/workspace.md)); null while it is served.
   `schema_version` and `migrated_at` are the board's migration last applied to its database, written at its making and by each rollout that brought it further ([ADR-0369](../../docs/adr/workspaces.md)).
   `limit_set` names the set of bounds the workspace is held to, null for the deployment's `default`; `limits` holds bounds of its own over that set's, by the names of the console's quotas, and `limits_until` the moment they end, null for without end ([ADR-0365](../../docs/adr/workspaces.md));
   `admin workspace limits` and the operator's pages alone write them, and they are read by a schema: what does not read gives nothing.

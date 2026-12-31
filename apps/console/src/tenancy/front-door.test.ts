@@ -57,6 +57,7 @@ const rowOf = (over: Partial<WorkspaceRow>): WorkspaceRow => ({
   blobPrefix: "w/one/",
   state: "active",
   closedAt: null,
+  stillSince: null,
   schemaVersion: null,
   migratedAt: null,
   createdAt: new Date(),

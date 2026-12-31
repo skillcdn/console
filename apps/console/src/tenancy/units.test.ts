@@ -66,6 +66,7 @@ function rowOf(slug: string, over: Partial<WorkspaceRow> = {}): WorkspaceRow {
     adoptedFrom: null,
     state: "active",
     closedAt: null,
+    stillSince: null,
     schemaVersion: null,
     migratedAt: null,
     createdAt: new Date(0),

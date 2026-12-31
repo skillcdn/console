@@ -57,6 +57,13 @@
       "when": 1798688492822,
       "tag": "0007_workspace_closed",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798700003278,
+      "tag": "0008_still_since",
+      "breakpoints": true
     }
   ]
 }
