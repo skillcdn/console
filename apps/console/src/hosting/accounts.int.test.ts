@@ -134,6 +134,7 @@ async function process_(
     spawn: handed.spawn,
     logger,
     lookEveryMs: 20,
+    waitSaidAfterMs: 50,
   });
   await sends.begin();
   const host: HostedHost = {
@@ -343,6 +344,7 @@ describe("an account whose settings say that it runs at the console", () => {
       hosted: true,
       waits: null,
       restingAt: null,
+      queuedAt: null,
     });
     // The console's first message to a new account, and what a supervisor tells it.
     await expect.poll(() => threadsOf("mira").flat().length, within).toBe(1);
@@ -1054,6 +1056,41 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
       expect(refused.status, JSON.stringify(wrong)).toBe(400);
       expect(await errorOf(refused)).toBe("request.invalid");
     }
+  });
+});
+
+describe("a message at the console whose turn has not come (ADR-0380)", () => {
+  it("is said to wait, with since when, until its call begins, and is said so no more by a role that is gone", async () => {
+    const places = createPlaces({ atOnce: 1, aWorkspace: 1 });
+    const never = new AbortController().signal;
+    const takes = () => places.take({ workspace: "another", long: false, signal: never });
+    let release = await takes();
+    signIns.link(accountOf("quin"));
+    await set("quin", { runs: "hosted", driver: "codex-cloud", cloud: PLACE });
+    const one = await process_({ places });
+    await tell("quin", "Read the release notes.");
+    const from = Date.now();
+    await one.accounts.look(ALL);
+    const queued = async () => (await hostingOf("quin")).queuedAt;
+    await expect.poll(queued, within).not.toBeNull();
+    expect(Date.parse((await queued()) ?? "")).toBeGreaterThan(from - 1000);
+    expect(await hostingOf("quin")).toMatchObject({ waits: null, restingAt: null });
+    expect(threadsOf("quin")).toEqual([]);
+    await role(false);
+    expect(await queued()).toBeNull();
+    await role(true);
+    release?.();
+    await expect.poll(() => threadsOf("quin").flat().length, within).toBeGreaterThan(0);
+    await expect.poll(queued, within).toBeNull();
+
+    // One whose process ended while it waited is not said to wait by what that one wrote.
+    release = await takes();
+    await tell("quin", "And the changelog.");
+    await expect.poll(queued, within).not.toBeNull();
+    await end(one);
+    expect(await queued()).toBeNull();
+    release?.();
+    signIns.unlink(accountOf("quin"));
   });
 });
 

@@ -92,7 +92,7 @@ const consoleWith = (stands: Stands = {}, me: Answer = { body: ME }) => {
     [`PUT ${KEPT}`]: stands.kept ?? { body: SECRET },
     [`PUT ${KEPT}/host`]: { body: SECRET },
     [`GET ${AT}/hosting`]: {
-      body: { up, hosted: false, waits: null, restingAt: null },
+      body: { up, hosted: false, waits: null, restingAt: null, queuedAt: null },
     },
     [`GET ${AT}/product-sign-ins`]: {
       body: {

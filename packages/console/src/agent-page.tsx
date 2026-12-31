@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AgentCloudPage, KeptEnvironments, KeptProductSignIn } from "./agent-cloud.js";
-import type { RestAgentPlace } from "./agent-hosting.js";
+import type { RestAgentHosting, RestAgentPlace } from "./agent-hosting.js";
 import { settingsSaid } from "./agent-settings.js";
 import { isBeingSetUp, needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
@@ -503,14 +503,12 @@ function AgentAwayPanel(props: {
   readonly agent: RestAgent;
   readonly handle: string;
   readonly place: RestAgentPlace;
+  /** How it stands at the console; left out while it is not read, and of one that does not run there. */
+  readonly hosting: RestAgentHosting | undefined;
 }) {
   const words = useWords().agents.place;
   const { client, agent, handle, place } = props;
   const on = agentName(handle);
-  const readHosting = useCallback(
-    (signal: AbortSignal) => client.agentHosting(handle, signal),
-    [client, handle],
-  );
   const readSignIns = useCallback(
     (signal: AbortSignal) => client.productSignIns(handle, signal),
     [client, handle],
@@ -519,7 +517,6 @@ function AgentAwayPanel(props: {
     (signal: AbortSignal) => client.agentSettings(handle, signal),
     [client, handle],
   );
-  const hosting = useRead(keeperOf(client), readHosting, { on });
   const signIns = useRead(keeperOf(client), readSignIns, { on });
   const settings = useRead(keeperOf(client), readSettings, { on });
   const driver = settings.value?.settings.driver ?? agent.runner?.product?.driver ?? "";
@@ -530,7 +527,7 @@ function AgentAwayPanel(props: {
         place={place}
         runner={agent.runner}
         driver={driver}
-        hosting={hosting.value}
+        hosting={props.hosting}
         signIn={
           signIns.value === undefined
             ? undefined
@@ -579,6 +576,14 @@ function AgentLive(props: {
   );
   const record = useRead(keeperOf(client), readSignals, { on: agentName(handle) });
   const signals = record.value?.items;
+  // What the conversation and the panel beside it say of one the console runs: that it waits, say.
+  const atConsole = agent.place?.runner === "console";
+  const readHosting = useCallback(
+    (signal: AbortSignal) =>
+      atConsole ? client.agentHosting(handle, signal) : Promise.resolve(undefined),
+    [client, handle, atConsole],
+  );
+  const hosting = useRead(keeperOf(client), readHosting, { on: agentName(handle) }).value;
   const state = agent.state?.state;
   const delivered = agent.runner?.delivered ?? 0;
   const send = (kind: AgentControl, text: string) =>
@@ -615,7 +620,12 @@ function AgentLive(props: {
     });
     return (
       <>
-        <TalkWorking working={working} agent={agent.person} agents={agents} />
+        <TalkWorking
+          working={working}
+          agent={agent.person}
+          agents={agents}
+          queuedAt={hosting?.queuedAt ?? undefined}
+        />
         <TalkWaiting
           signals={waiting}
           why={why}
@@ -724,7 +734,13 @@ function AgentLive(props: {
       <div className="sc-agent-live-main">{talk}</div>
       <aside className="sc-agent-live-side">
         {agent.place?.works === "cloud" && (
-          <AgentAwayPanel client={client} agent={agent} handle={handle} place={agent.place} />
+          <AgentAwayPanel
+            client={client}
+            agent={agent}
+            handle={handle}
+            place={agent.place}
+            hosting={hosting}
+          />
         )}
         {session !== undefined && (
           <section className="sc-panel" aria-label={words.live.now}>

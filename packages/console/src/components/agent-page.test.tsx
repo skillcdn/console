@@ -902,7 +902,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(textOf(plain)).toContain("Secrets handed to a session None");
     // Where the console runs no account itself, nothing offers it.
     expect(plain).not.toContain("At the console");
-    const hosting = { up: true, hosted: false, waits: null, restingAt: null };
+    const hosting = { up: true, hosted: false, waits: null, restingAt: null, queuedAt: null };
     const offered = drawRunSettings({ hosting });
     expect(offered).toContain('<option value="hosted">At the console</option>');
     expect(offered).not.toContain("no machine of yours takes part");
@@ -954,7 +954,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     const kept = drawRunSettings({
       settings: { ...KEPT, driver: "codex-cloud" },
       moved: false,
-      hosting: { up: false, hosted: true, waits: null, restingAt: null },
+      hosting: { up: false, hosted: true, waits: null, restingAt: null, queuedAt: null },
     });
     expect(kept).toContain('<option value="hosted" selected="">At the console</option>');
     expect(kept).toContain("What runs accounts at the console is not there now.");
@@ -963,7 +963,13 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(kept).not.toContain("runner.json");
     expect(kept).not.toContain("has to be on the machine");
     expect(kept).toContain("Another product begins a new conversation.");
-    const hosting = { up: true, hosted: true, waits: "driver", restingAt: null } as const;
+    const hosting = {
+      up: true,
+      hosted: true,
+      waits: "driver",
+      restingAt: null,
+      queuedAt: null,
+    } as const;
     expect(drawRunSettings({ settings: KEPT, hosting })).toContain(
       "This product works on a machine.",
     );
@@ -1091,7 +1097,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       KOREAN,
       <AgentRunSettings
         settings={{ ...KEPT, driver: "codex-cloud" }}
-        hosting={{ up: true, hosted: true, waits: null, restingAt: HEARD }}
+        hosting={{ up: true, hosted: true, waits: null, restingAt: HEARD, queuedAt: null }}
         who="supervisor"
         handle="mira"
         origin="https://console.example"

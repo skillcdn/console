@@ -74,6 +74,7 @@ function sendsAt(
     atOnce?: number;
     aWorkspace?: number;
     lookEveryMs?: number;
+    waitSaidAfterMs?: number;
     /** Whether a call that is told to end goes on all the same. */
     stays?: boolean;
   } = {},
@@ -93,6 +94,7 @@ function sendsAt(
     spawn: products.spawn,
     logger: pino({ level: "info" }, { write: (line: string) => void lines.push(line) }),
     lookEveryMs: over.lookEveryMs ?? 5,
+    waitSaidAfterMs: over.waitSaidAfterMs,
   });
   return { sends, signIns, calls: products.calls, lines };
 }
@@ -553,6 +555,54 @@ describe("a message whose call waits for its place", () => {
     await endOf(next("/products/claude", ["auth", "status", "--json"], { cwd: "/", env: {} }));
     expect(at.calls).toHaveLength(3);
     await at.session.stop();
+    await at.sends.close();
+  });
+
+  it("is said to wait since it asked for its place, once that is longer than a moment, and to wait no more however it ended", async () => {
+    const at = sendsAt(folderOf(), () => undefined, { aWorkspace: 1, waitSaidAfterMs: 40 });
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    at.signIns.link(WAITS);
+    const said: (Date | undefined)[] = [];
+    const turn = (since: Date | undefined): void => void said.push(since);
+    const begun = (of: SendAccount, words: readonly string[] = WORDS[of.driver]) =>
+      at.sends.spawnFor(of, at.signIns.keeper, { turn })("/products/command", words, {
+        cwd: "/",
+        env: {},
+      });
+    // One that has its place at once is no wait.
+    const first = begun(ONE);
+    const firstOver = endOf(first);
+    await expect.poll(() => at.calls.length).toBe(1);
+    await longer();
+    expect(said).toEqual([]);
+
+    const from = Date.now();
+    const second = begun(WAITS);
+    const secondOver = endOf(second);
+    await expect.poll(() => said.length).toBe(1);
+    expect(said[0]?.getTime()).toBeGreaterThanOrEqual(from - 5);
+    expect(said[0]?.getTime()).toBeLessThan(from + 40);
+    first.kill("SIGTERM");
+    await firstOver;
+    await expect.poll(() => at.calls.length).toBe(2);
+    expect(said).toEqual([expect.any(Date), undefined]);
+
+    // Given up while it waited, it waits no more; and a question of the sign-in's end is nobody's message.
+    const third = begun(ONE);
+    const thirdOver = endOf(third);
+    await expect.poll(() => said.length).toBe(3);
+    third.kill("SIGTERM");
+    await thirdOver;
+    expect(said).toHaveLength(4);
+    expect(said[3]).toBeUndefined();
+    const asks = begun({ ...ONE, driver: "claude-cloud" }, ["auth", "status", "--json"]);
+    const asked = endOf(asks);
+    await longer();
+    expect(said).toHaveLength(4);
+    asks.kill("SIGTERM");
+    second.kill("SIGTERM");
+    await Promise.all([asked, secondOver]);
     await at.sends.close();
   });
 

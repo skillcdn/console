@@ -425,6 +425,22 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(past).toMatch(/sc-talk-agent-name">One<\/span>[^/]*>Running Bash · 4 tool calls · /);
     });
 
+    it("says that a message waits for its turn at the console, and for how long, before anything is at work", () => {
+      const since = new Date(Date.now() - 42_000).toISOString();
+      for (const working of [undefined, { at: "thinking" }] as const) {
+        const waits = inTalk(<TalkWorking working={working} agent={mira} queuedAt={since} />);
+        expect(waits).toContain('role="status"');
+        expect(waits).toMatch(
+          /<span>Waiting for its turn<\/span><span aria-live="off">0:4\d<\/span>/,
+        );
+        expect(waits).not.toContain("Thinking");
+        expect(waits).not.toContain("sc-talk-dots");
+      }
+      expect(inTalk(<TalkWorking working={undefined} queuedAt={since} />, KOREAN)).toContain(
+        "차례를 기다리는 중",
+      );
+    });
+
     it("says it in Korean too", () => {
       const koreanAgents = inTalk(
         <TalkWorking working={{ at: "working" }} agents={[at("One", 1), at("Two", 2)]} />,

@@ -24,6 +24,7 @@ import {
   leftBehind,
   saveHostedKept,
   saveHostedState,
+  sayQueued,
 } from "../db/queries/hosting.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -261,6 +262,7 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
     const zone = me.workspace.timeZone ?? undefined;
     let state = stateFirst;
     const kept: Record<string, readonly (readonly [string, string])[]> = { ...keptFirst };
+    let saying: Promise<void> = Promise.resolve();
     const consoles = consolesOf({
       database,
       secrets: place.secrets,
@@ -329,11 +331,19 @@ export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHo
           throw new Error("the product's command is not there as it was found");
         }
       };
+      /** Says on the account's page that a message of it waits for its turn, and that it does no more: one after the other. */
+      const turn = (since: Date | undefined): void => {
+        saying = saying
+          .then(() => sayQueued(database, { personId, instance, since, now: clock.now() }))
+          .catch((error: unknown) => {
+            logger.warn({ err: error, account: personId }, "a call's wait could not be written");
+          });
+      };
       const runner = createRunner({
         client,
         driver: watched(
           make({
-            spawn: host.sends.spawnFor(of, place.signIns.keeper, ready),
+            spawn: host.sends.spawnFor(of, place.signIns.keeper, { ready, turn }),
             // No call works in a folder but its own, which the calls themselves see to.
             cwd: "/",
             command: product.command,

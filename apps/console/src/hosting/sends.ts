@@ -59,6 +59,19 @@ export interface SignInKeeper {
   renewed(account: SendAccount, from: OpenedSignIn): Promise<number | undefined>;
 }
 
+/** What whoever has a call made is asked, and told, before it is started. */
+export interface BeforeCall {
+  /** Asked as the last thing before a call is started: one it rejects is not. */
+  readonly ready?: (() => Promise<void>) | undefined;
+  /**
+   * Told since when a call that hands a message over waits for its turn among everybody's, once
+   * that takes longer than a moment, and `undefined` once it waits no more, however that ended.
+   */
+  readonly turn?: ((since: Date | undefined) => void) | undefined;
+}
+
+/** How long a call waits for its turn before that is said: most begin at once. */
+const WAIT_SAID_AFTER_MS = 3000;
 /** How often the home of a call under way is looked at for a sign-in the product wrote anew. */
 const LOOK_EVERY_MS = 15_000;
 /** Where a system keeps its programs: all a product is told of the machine. */
@@ -114,6 +127,7 @@ export interface SendsOptions {
   /** What the environment of a call begins with where the system starts nothing without it; nothing where left out. */
   readonly env?: Readonly<Record<string, string>> | undefined;
   readonly lookEveryMs?: number | undefined;
+  readonly waitSaidAfterMs?: number | undefined;
 }
 
 /** A product's own command of signing in, started for a person who began it (ADR-0387). */
@@ -127,10 +141,9 @@ export interface SigningIn {
 
 export interface Sends {
   /**
-   * What starts the product's command for one account, in the place of a machine's own. `ready`
-   * is asked of every call as the last thing before it is started: one it rejects is not.
+   * What starts the product's command for one account, in the place of a machine's own.
    */
-  spawnFor(account: SendAccount, keeper: SignInKeeper, ready?: () => Promise<void>): Spawn;
+  spawnFor(account: SendAccount, keeper: SignInKeeper, before?: BeforeCall): Spawn;
   /**
    * Starts a product's own command of signing in, in a folder of its own and a home nobody is
    * signed in in. It takes no place among the calls: it waits for a person, for minutes.
@@ -430,13 +443,34 @@ export function createSends(options: SendsOptions): Sends {
     }
   };
 
+  /** A place for a call, with whoever has it made told while it stands in line for longer than a moment. */
+  const inTurn = async (
+    asked: Parameters<Places["take"]>[0],
+    turn: BeforeCall["turn"],
+  ): Promise<(() => void) | undefined> => {
+    const since = new Date();
+    let said = false;
+    const late = setTimeout(() => {
+      said = true;
+      turn?.(since);
+    }, options.waitSaidAfterMs ?? WAIT_SAID_AFTER_MS);
+    try {
+      return await places.take(asked);
+    } finally {
+      clearTimeout(late);
+      if (said) {
+        turn?.(undefined);
+      }
+    }
+  };
+
   const signedIn = (
     command: string,
     args: readonly string[],
     account: SendAccount,
     keeper: SignInKeeper,
     long: boolean,
-    ready: (() => Promise<void>) | undefined,
+    { ready, turn }: BeforeCall,
   ): Child => {
     const id = Symbol(account.personId);
     const its = keyOf(account);
@@ -490,7 +524,7 @@ export function createSends(options: SendsOptions): Sends {
           }),
         ]);
         go();
-        release = await places.take({ workspace: account.workspace, long, signal });
+        release = await inTurn({ workspace: account.workspace, long, signal }, turn);
         go();
         const opened = await saying("the account's sign-in could not be read", async () => {
           for (const [path, whose] of left) {
@@ -586,12 +620,18 @@ export function createSends(options: SendsOptions): Sends {
   };
 
   return {
-    spawnFor: (account, keeper, ready) => (command, args) => {
-      const kind = callOf(account.driver, args);
-      return kind === "asks"
-        ? asks(command, args, account.driver)
-        : signedIn(command, args, account, keeper, kind === "long", ready);
-    },
+    spawnFor:
+      (account, keeper, before = {}) =>
+      (command, args) => {
+        const kind = callOf(account.driver, args);
+        return kind === "asks"
+          ? asks(command, args, account.driver)
+          : signedIn(command, args, account, keeper, kind === "long", {
+              ready: before.ready,
+              // One that asks until when the sign-in is good keeps nobody's message.
+              turn: args[0] === "auth" ? undefined : before.turn,
+            });
+      },
 
     async signIn(command, args, driver) {
       if (closed) {

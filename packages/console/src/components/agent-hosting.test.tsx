@@ -16,7 +16,13 @@ import {
 /** What a person reads of a drawing, an apostrophe as they see one. */
 const readOf = (html: string): string => textOf(html).trim().replaceAll("&#x27;", "'");
 
-const HERE: RestAgentHosting = { up: true, hosted: true, waits: null, restingAt: null };
+const HERE: RestAgentHosting = {
+  up: true,
+  hosted: true,
+  waits: null,
+  restingAt: null,
+  queuedAt: null,
+};
 const words = ENGLISH.messages.agents.page.settings.runs.hosting;
 
 describe("how an account stands at the console", () => {
@@ -26,6 +32,8 @@ describe("how an account stands at the console", () => {
   it("is one line: that it runs, that it rests, or what it waits for", () => {
     expect(line({})).toBe(words.runs);
     expect(line({ restingAt: HEARD })).toBe(words.rests);
+    // Since when it waits for its turn is a moment of the record, and no guess of how long yet.
+    expect(line({ queuedAt: HEARD })).toMatch(/^It waits for its turn at the console\. Since: \S/);
     expect(line({ waits: "sign_in" })).toBe(words.waits.sign_in);
     // What stands in its way goes before what it did last, and a role that is gone before both.
     expect(line({ waits: "machine", restingAt: HEARD })).toBe(words.waits.machine);

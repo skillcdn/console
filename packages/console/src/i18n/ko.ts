@@ -3516,6 +3516,7 @@ export const ko: Messages = {
           thinking: "생각하는 중",
           working: "작업 중",
           tool: (name) => `${name} 실행 중`,
+          queued: "차례를 기다리는 중",
           agents: (count) => `서브 에이전트 ${count}개 작업 중`,
         },
         waiting: {
@@ -3987,6 +3988,7 @@ export const ko: Messages = {
               "제품은 제공사의 클라우드에서 일하고, 콘솔이 메시지를 전달합니다. 머신이 필요하지 않습니다.",
             runs: "콘솔에서 실행 중입니다. 머신이 필요하지 않습니다.",
             rests: "콘솔에서 쉬고 있으며, 다음 메시지가 오면 깨어납니다.",
+            queued: "차례를 기다리는 중입니다. 대기 시작:",
             down: "지금은 콘솔에서 계정을 실행할 수 없습니다. 다시 가능해지면 이어서 일합니다.",
             waits: {
               driver:

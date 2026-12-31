@@ -28,7 +28,13 @@ const linked = (...items: ReturnType<typeof signIn>[]): RestProductSignIns => ({
   items,
   linking: null,
 });
-const UP: RestAgentHosting = { up: true, hosted: true, waits: null, restingAt: null };
+const UP: RestAgentHosting = {
+  up: true,
+  hosted: true,
+  waits: null,
+  restingAt: null,
+  queuedAt: null,
+};
 const HOSTED: AgentSettings = { runs: "hosted", driver: "codex-cloud" };
 const PLACED: AgentSettings = {
   ...HOSTED,

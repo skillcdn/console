@@ -145,6 +145,8 @@ export function registerAgentHostingRest(
       hosted: here,
       waits: here ? (hosted.waits ?? null) : null,
       restingAt: here ? (hosted.restingAt?.toISOString() ?? null) : null,
+      // What a role that is gone wrote says nothing of now.
+      queuedAt: here && role.up ? (hosted.queuedAt?.toISOString() ?? null) : null,
     };
     return c.json(body);
   });

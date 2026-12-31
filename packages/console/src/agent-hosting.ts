@@ -256,14 +256,16 @@ export type RestRunnerLeft = z.infer<typeof restRunnerLeftSchema>;
 /**
  * `GET /api/v1/agents/<handle>/hosting`: whether the console runs accounts itself (`up`), and of
  * this one, whether it is to run there by its settings (`hosted`), why it does not where it does
- * not (`waits`, of `HOSTED_WAITS`), and since when it rests: let go of with nothing to do, and
- * begun again as soon as something waits for it.
+ * not (`waits`, of `HOSTED_WAITS`), since when it rests: let go of with nothing to do, and
+ * begun again as soon as something waits for it; and since when a message of it waits for its
+ * turn, where the console hands over as many at once as it does (`queuedAt`).
  */
 export const restAgentHostingSchema = z.object({
   up: z.boolean(),
   hosted: z.boolean(),
   waits: z.nullable(z.string()),
   restingAt: moment,
+  queuedAt: moment,
 });
 export type RestAgentHosting = z.infer<typeof restAgentHostingSchema>;
 

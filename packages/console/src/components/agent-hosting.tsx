@@ -156,8 +156,8 @@ export function AgentAway(props: AgentAwayProps): ReactNode {
 
 /**
  * How an account that is to run at the console stands there, in one line: that it runs, that it
- * rests with nothing to do, or what it waits for. `driver` is the one chosen on the page, which
- * may not be the one that is kept yet.
+ * rests with nothing to do, or what it waits for, its turn among everybody's with since when.
+ * `driver` is the one chosen on the page, which may not be the one that is kept yet.
  */
 export function AgentHostingLine(props: {
   readonly hosting: RestAgentHosting;
@@ -177,6 +177,13 @@ export function AgentHostingLine(props: {
   }
   if (hosting.waits !== null) {
     return Object.hasOwn(waits, hosting.waits) ? waits[hosting.waits] : words.waits.start;
+  }
+  if (hosting.queuedAt !== null) {
+    return (
+      <span>
+        {words.queued} <Time iso={hosting.queuedAt} precision="clock" />
+      </span>
+    );
   }
   return hosting.restingAt === null ? words.runs : words.rests;
 }

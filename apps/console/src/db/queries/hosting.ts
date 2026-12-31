@@ -288,7 +288,13 @@ export async function beginHosted(
     if (account?.settings.runs !== "hosted") {
       return undefined;
     }
-    const mine = { heldBy: instance, waits: null, restingAt: null, updatedAt: now };
+    const mine = {
+      heldBy: instance,
+      waits: null,
+      restingAt: null,
+      queuedAt: null,
+      updatedAt: now,
+    };
     const [stood] = await tx
       .select({ leftAt: agentHosted.leftAt })
       .from(agentHosted)
@@ -644,6 +650,28 @@ export async function saveHostedKept(
   return rows.length > 0;
 }
 
+/** Says since when a message of an account under way waits for its turn (ADR-0380), or that none does. */
+export async function sayQueued(
+  database: Database,
+  input: {
+    readonly personId: string;
+    readonly instance: string;
+    readonly since: Date | undefined;
+    readonly now: Date;
+  },
+): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
+    const rows = await tx
+      .update(agentHosted)
+      .set({ queuedAt: input.since ?? null, updatedAt: input.now })
+      .where(heldBy(input.personId, input.instance))
+      .returning({ personId: agentHosted.personId });
+    if (rows.length > 0) {
+      await tellAgent(tx, input.personId);
+    }
+  });
+}
+
 /** The end of a run: its session goes, and the account rests, waits for what is named, or neither. */
 export async function endHosted(
   database: Database,
@@ -659,7 +687,11 @@ export async function endHosted(
     await tx.delete(sessions).where(and(eq(sessions.id, input.sessionId), runners));
     const rows = await tx
       .update(agentHosted)
-      .set({ restingAt: input.rests ? input.now : null, updatedAt: input.now })
+      .set({
+        restingAt: input.rests ? input.now : null,
+        queuedAt: null,
+        updatedAt: input.now,
+      })
       .where(heldBy(input.personId, input.instance))
       .returning({ personId: agentHosted.personId });
     if (rows.length > 0) {
@@ -698,6 +730,7 @@ export async function sayHosted(
         restingAt: input.rests
           ? sql`coalesce(${agentHosted.restingAt}, ${now.toISOString()}::timestamptz)`
           : null,
+        queuedAt: null,
         updatedAt: now,
       })
       .where(
@@ -706,6 +739,8 @@ export async function sayHosted(
           or(
             sql`${agentHosted.waits} is distinct from ${waits}::text`,
             sql`(${agentHosted.restingAt} is not null) <> ${input.rests}::boolean`,
+            // Left by a process that was cut while a call of it waited.
+            isNotNull(agentHosted.queuedAt),
           ),
         ),
       )
@@ -724,7 +759,7 @@ export async function forgetUnhosted(database: Database, hosted: readonly string
   await db.delete(sessions).where(and(runners, others(sessions.personId)));
   await db
     .update(agentHosted)
-    .set({ heldBy: null, waits: null, restingAt: null })
+    .set({ heldBy: null, waits: null, restingAt: null, queuedAt: null })
     .where(
       and(
         others(agentHosted.personId),
@@ -732,6 +767,7 @@ export async function forgetUnhosted(database: Database, hosted: readonly string
           isNotNull(agentHosted.heldBy),
           isNotNull(agentHosted.waits),
           isNotNull(agentHosted.restingAt),
+          isNotNull(agentHosted.queuedAt),
         ),
       ),
     );
@@ -741,14 +777,24 @@ export async function forgetUnhosted(database: Database, hosted: readonly string
 export interface HostedRecord {
   readonly waits: string | undefined;
   readonly restingAt: Date | undefined;
+  /** Since when a message of it waits for its turn among everybody's. */
+  readonly queuedAt: Date | undefined;
 }
 
 export async function hostedOf(database: Database, personId: string): Promise<HostedRecord> {
   const [row] = await drizzleOf(database)
-    .select({ waits: agentHosted.waits, restingAt: agentHosted.restingAt })
+    .select({
+      waits: agentHosted.waits,
+      restingAt: agentHosted.restingAt,
+      queuedAt: agentHosted.queuedAt,
+    })
     .from(agentHosted)
     .where(eq(agentHosted.personId, personId));
-  return { waits: row?.waits ?? undefined, restingAt: row?.restingAt ?? undefined };
+  return {
+    waits: row?.waits ?? undefined,
+    restingAt: row?.restingAt ?? undefined,
+    queuedAt: row?.queuedAt ?? undefined,
+  };
 }
 
 /**

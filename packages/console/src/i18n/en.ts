@@ -3871,6 +3871,8 @@ export const en = {
           thinking: "Thinking",
           working: "Working",
           tool: (name: string) => `Running ${name}`,
+          /** Of an account at the console whose message waits among everybody's, before for how long. */
+          queued: "Waiting for its turn",
           /** How many sub-agents are at work, over the list of them. */
           agents: (count: number) =>
             count === 1 ? "1 sub-agent at work" : `${count} sub-agents at work`,
@@ -4404,6 +4406,8 @@ export const en = {
               "Its product works in its provider's cloud, and the console hands it its messages: no machine of yours takes part.",
             runs: "The console runs it: no machine of yours takes part.",
             rests: "It rests at the console, and wakes with the next message.",
+            /** Before the moment it began to wait. */
+            queued: "It waits for its turn at the console. Since:",
             down: "What runs accounts at the console is not there now. The account goes on once it is back.",
             waits: {
               driver:

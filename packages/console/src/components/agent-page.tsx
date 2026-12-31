@@ -2203,19 +2203,33 @@ export function TalkWaiting(props: TalkWaitingProps) {
  * says how many, with each under it: its name, what it is at, how many tools it called and how
  * long it has run, which the page counts by itself (ADR-0141). Sub-agents that go on in the
  * background are at work past the turn that started them (ADR-0161), and the sign stands for
- * them alone then. A row of the conversation's list; nothing where no turn is under way and no
- * sub-agent is at work.
+ * them alone then. Of an account at the console whose message waits for its turn (ADR-0380) it
+ * says that and for how long, with no dots: nobody is at work yet. A row of the conversation's
+ * list; nothing where no turn is under way, no sub-agent is at work and no message waits so.
  */
 export function TalkWorking(props: {
   readonly working: Working | undefined;
   readonly agent?: RestPerson | undefined;
   /** The sub-agents at work in the session: `atWorkOf` says which. */
   readonly agents?: readonly SubAgent[] | undefined;
+  /** Since when a message of the account waits for its turn at the console; nothing where none does. */
+  readonly queuedAt?: string | undefined;
 }) {
   const live = useWords().agents.page.live;
   const words = live.working;
   const { working } = props;
   const agents = props.agents ?? [];
+  if (props.queuedAt !== undefined && agents.length === 0) {
+    return (
+      <li className="sc-talk-item sc-talk-working sc-note" role="status">
+        {props.agent !== undefined && <Avatar person={props.agent} size="sm" />}
+        <span>{words.queued}</span>
+        <span aria-live="off">
+          <RunningFor since={props.queuedAt} />
+        </span>
+      </li>
+    );
+  }
   if (working === undefined && agents.length === 0) {
     return null;
   }
