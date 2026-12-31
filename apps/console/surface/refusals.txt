@@ -188,6 +188,7 @@ transcript.unknown_file 400
 wake.comes_again 409
 wake.not_found 404
 wake.too_many 409
+workspace.changed_meanwhile 409
 workspace.closed 403
 workspace.identity_unavailable 400
 workspace.keeper_not_found 400
