@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMMAND_WORDS, EXIT } from "./cli.js";
+import { type CliIo, COMMAND_WORDS, EXIT } from "./cli.js";
 import { COMMAND_HELP, formsOf, HELP_BOUNDS, helpFor, MEANT_BY } from "./help.js";
 import type { Install } from "./install.js";
 import { WAYS_ON } from "./refusals.js";
@@ -8,6 +8,7 @@ import {
   cliAt,
   fakeConsole,
   IN,
+  memoryDirectory,
   memoryNotices,
   memoryStore,
   ORIGIN,
@@ -73,7 +74,7 @@ describe("the console command", () => {
       "Not a form of console task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
     );
     // Who would act here and in which project, from what this machine keeps: asked of nobody.
-    expect(whole.out()).toContain("Not signed in. ");
+    expect(whole.out()).toContain("Not signed in: ");
     const here = await cli("help", {
       env: { CONSOLE_PROJECT: "web" },
       store: memoryStore(one(ORIGIN, "cns_t_kept")).store,
@@ -101,6 +102,48 @@ describe("the console command", () => {
     expect(nameless.out()).toContain("version unknown");
     const flagged = await cli("report --help", { env: {} });
     expect(flagged.out()).toBe(report.out());
+  });
+
+  it("keeps the overview within its bound wherever it is asked, signed in or not", async () => {
+    const { cli } = fakeConsole({});
+    const at = "https://console.organization.example";
+    const signedIn = one(at, "cns_t_kept", "someone@organization.example");
+    const two = {
+      ...signedIn,
+      logins: [
+        ...signedIn.logins,
+        ...one(at, "cns_t_other", "another@organization.example").logins,
+      ],
+    };
+    const bound = (account?: string) =>
+      memoryDirectory({
+        url: at,
+        project: "website",
+        ...(account === undefined ? {} : { account }),
+      }).store;
+    const wheres: readonly (readonly [says: string, over: Partial<CliIo>])[] = [
+      ["Not signed in: console login --url <the console's origin>.", {}],
+      ["You act as someone@organization.example at", { store: memoryStore(signedIn).store }],
+      [
+        "You act as whoever CONSOLE_TOKEN is of at",
+        { env: { CONSOLE_URL: at, CONSOLE_TOKEN: "t" } },
+      ],
+      [
+        "Of CONSOLE_URL and CONSOLE_TOKEN only CONSOLE_TOKEN is set",
+        { env: { CONSOLE_TOKEN: "t" } },
+      ],
+      [`Not signed in at ${at}: console login --url ${at}.`, { directory: bound() }],
+      [
+        `Not signed in at ${at}: console login --url ${at}.`,
+        { directory: bound("nobody@organization.example"), store: memoryStore(signedIn).store },
+      ],
+      ["Several accounts are signed in at", { directory: bound(), store: memoryStore(two).store }],
+    ];
+    for (const [says, over] of wheres) {
+      const said = (await cli("", { env: {}, version: "0.10.12", ...over })).out();
+      expect(said).toContain(says);
+      expect(new TextEncoder().encode(said).length, says).toBeLessThanOrEqual(HELP_BOUNDS.overview);
+    }
   });
 
   it("answers a mistake with a sentence and what is typed instead, never with a page (ADR-0167)", async () => {
@@ -440,7 +483,7 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     expect(second).toContain('console task new "<title>" --take');
     const overview = await cli("help", { env: {} });
     expect(overview.out()).toContain(
-      'task new "<title>" --take               the same for work that has no task yet',
+      'task new "<title>" --take               the same for work with no task yet',
     );
     const version = await cli("--version", { version: "0.1.18", install: GLOBAL, env: {} });
     expect(version.out()).toBe(

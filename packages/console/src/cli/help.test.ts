@@ -60,7 +60,9 @@ describe("the help of the command (ADR-0167)", () => {
     const unbound = usage("0.6.3", { who });
     expect(bytes(unbound)).toBeLessThanOrEqual(HELP_BOUNDS.overview);
     expect(unbound.startsWith(`console 0.6.3: your organization's board. ${who}\n`)).toBe(true);
-    expect(unbound).toContain("a line marked * needs --project <key> (console projects)");
+    expect(unbound).toContain(
+      "a line marked * takes --project <key> where you work in several (console projects)",
+    );
     expect(unbound).toMatch(/^\* take <n>/m);
     expect(unbound).toMatch(/^ {2}work /m);
     // Where the folder names a project every line works as it stands, and none is marked.

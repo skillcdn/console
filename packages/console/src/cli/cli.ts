@@ -13999,6 +13999,23 @@ function notCommand(
 }
 
 /**
+ * Why no console could be talked to, for the overview, which is bounded: the state and the line
+ * that mends it. A command that needs the console says the rest (`wordsOf`).
+ */
+function missingWords(failure: Exclude<Resolution, { ok: true }>): string {
+  switch (failure.reason) {
+    case "nothing":
+      return `Not signed in: ${lineToRun("console login --url <the console's origin>")}.`;
+    case "environment_half":
+      return `Of CONSOLE_URL and CONSOLE_TOKEN only ${failure.have} is set: set both, or neither.`;
+    case "no_login":
+      return `Not signed in at ${failure.url}: ${lineToRun(`console login --url ${failure.url}`)}.`;
+    case "ambiguous":
+      return `Several accounts are signed in at ${failure.url}: add --account <login>.`;
+  }
+}
+
+/**
  * What the overview says of the folder it is asked in: as whom a command typed here acts and at
  * which console, or what is missing for that, and the project named here. It is read from what
  * the command keeps and what the folder says; the console is asked nothing.
@@ -14016,8 +14033,8 @@ async function standingHere(io: CliIo): Promise<StandingHere> {
   });
   return {
     who: found.ok
-      ? `You act as ${found.account ?? "whoever its sign-in is of"} at ${found.url}.`
-      : wordsOf(found),
+      ? `You act as ${found.account ?? "whoever CONSOLE_TOKEN is of"} at ${found.url}.`
+      : missingWords(found),
     project: io.env.CONSOLE_PROJECT ?? directory?.project,
   };
 }

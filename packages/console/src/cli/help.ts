@@ -1307,15 +1307,15 @@ export interface StandingHere {
 export function usage(version?: string, here: StandingHere = {}): string {
   const project =
     here.project === undefined
-      ? "No project is bound to this folder: a line marked * needs --project <key> (console projects)."
+      ? "No project is bound here: a line marked * takes --project <key> where you work in several (console projects)."
       : `This folder works in the project ${here.project}.`;
   const lines = `console${version === undefined ? "" : ` ${version}`}: your organization's board.${here.who === undefined ? "" : ` ${here.who}`}
-Type each line after console, as console take 12; what a command takes besides: console help <command>. ${project}
+Type each line after console, as console take 12; what else it takes: console help <command>. ${project}
 
 Your work
   work                                    what is on your plate: decisions, verdicts, open tasks
 * take <n>                                begins your run on a task; prints the task, the rules and what comes next
-* task new "<title>" --take               the same for work that has no task yet
+* task new "<title>" --take               the same for work with no task yet
 * report "<text>", hand-in <path|url>     how it goes, what was made
 * ask "<question>" --option "<a>" --option "<b>"    a decision for a person;  decision <id>, answer <id>
 * finish --summary "<text>"               done: up for review;  fail, abandon
@@ -1338,7 +1338,7 @@ Setting up
   workspace, project, category            for an administrator or an owner
   serve, desk, runner                     this machine's own
 
-Exit codes, and what else holds for all: console help everywhere\n`;
+Exit codes and what holds for all: console help everywhere\n`;
   // Where the folder names a project, every line works as it stands.
   return here.project === undefined ? lines : lines.replaceAll(/^\* /gm, "  ");
 }
