@@ -1,5 +1,6 @@
 import {
   firstOf,
+  NOTIFICATIONS_KEPT_DAYS,
   type NotificationKind,
   notificationKindFor,
   notificationSettingsOf,
@@ -15,6 +16,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentRunners,
   agentSecrets,
+  agentSignals,
   agentWakeCursors,
   comments,
   decisions,
@@ -975,19 +977,19 @@ async function decisionTellings(database: Database, event: EventRecord): Promise
 }
 
 /**
- * Whether the last a member heard of how an account stands is that it was stopped. One started
- * again while its machine was off yet stands as something else before it runs, and whoever waits
- * for it is owed the word all the same; not by this event where a notice of the console's own told
- * them more of it meanwhile, whose end says it.
+ * Whether the last a member knows of how an account stands is that it was stopped: they were told,
+ * or stopped it themselves, of which nobody is told. One started again while its machine was off
+ * yet stands as something else before it runs, and whoever waits for it is owed the word all the
+ * same.
  */
-async function lastHeardStopped(
+async function lastKnewStopped(
   database: Database,
   event: EventRecord,
   personId: string,
   accountId: string,
 ): Promise<boolean> {
   const [last] = await drizzleOf(database)
-    .select({ state: sql<string | null>`${events.data}->>'state'` })
+    .select({ state: sql<string | null>`${events.data}->>'state'`, at: events.createdAt })
     .from(notifications)
     .innerJoin(events, eq(events.id, notifications.eventId))
     .where(
@@ -1006,13 +1008,31 @@ async function lastHeardStopped(
     )
     .orderBy(desc(notifications.eventId))
     .limit(1);
-  return last?.state === "stopped";
+  if (last?.state === "stopped") {
+    return true;
+  }
+  // No further back than notifications are kept: of one before that nobody can say what followed.
+  const kept = new Date(event.createdAt.getTime() - NOTIFICATIONS_KEPT_DAYS * 86_400_000);
+  const [own] = await drizzleOf(database)
+    .select({ number: agentSignals.number })
+    .from(agentSignals)
+    .where(
+      and(
+        eq(agentSignals.personId, accountId),
+        eq(agentSignals.byId, personId),
+        eq(agentSignals.kind, "stop"),
+        gt(agentSignals.createdAt, last === undefined || last.at < kept ? kept : last.at),
+        lte(agentSignals.createdAt, event.createdAt),
+      ),
+    )
+    .limit(1);
+  return own !== undefined;
 }
 
 /**
  * What an agent account's standing tells whom it reports to: that it was stopped and runs again
- * after, and that it waits to go on with work that was cut, but to whoever a notice of the
- * console's own tells that it runs again. What is broken of it is such a notice, and is told as
+ * after, and that it waits to go on with work that was cut, the last two but to whoever a notice
+ * of the console's own tells that it runs again. What is broken of it is such a notice, and is told as
  * one (`ownTellings`).
  */
 async function agentTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
@@ -1041,19 +1061,20 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
     return [];
   }
   const { managerId: personId } = account;
-  if (
-    waiting
-      ? await isToldAndStands(database, {
-          workspaceId: event.workspaceId,
-          personId,
-          key: "account",
-          item: account.id,
-        })
-      : state === "running" &&
-        was !== "stopped" &&
-        !(await lastHeardStopped(database, event, personId, account.id))
-  ) {
-    return [];
+  if (state === "running") {
+    const told = await isToldAndStands(database, {
+      workspaceId: event.workspaceId,
+      personId,
+      key: "account",
+      item: account.id,
+    });
+    const owed =
+      waiting ||
+      was === "stopped" ||
+      (!told && (await lastKnewStopped(database, event, personId, account.id)));
+    if (told || !owed) {
+      return [];
+    }
   }
   const concerned = new Concerned();
   concerned.add([personId], "agent");

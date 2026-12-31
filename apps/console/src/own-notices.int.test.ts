@@ -1978,12 +1978,12 @@ describe("an account that was stopped, or whose work was cut", () => {
     const [row] = await db().select().from(people).where(eq(people.id, miraId));
     return toPerson(row as NonNullable<typeof row>);
   };
-  /** A supervisor's word to the account, by nobody who would not be told of it. */
-  const signal = async (kind: "stop" | "restart") =>
+  /** A supervisor's word to the account: by one of them, or by nobody who would not be told of it. */
+  const signal = async (kind: "stop" | "restart", by?: string) =>
     sendSignal(h.database, {
       account: await account(),
       kind,
-      by: undefined,
+      by: by === undefined ? undefined : { id: await idOf(by) },
       source: "person",
       key: undefined,
       text: "",
@@ -2080,6 +2080,75 @@ describe("an account that was stopped, or whose work was cut", () => {
     expect(await heard()).toEqual([]);
   });
 
+  it("is said to run again to whoever stopped it themselves, however it was started", async () => {
+    // Its machine on all along: nobody is told of what they did, and that it runs is no doing of theirs.
+    await signal("stop", bob);
+    expect(await heard()).toEqual([]);
+    later(MINUTE);
+    await signal("restart", bob);
+    await beats("resumed");
+    expect(await heard()).toEqual(["running resumed"]);
+    // Its machine off, and on again a few minutes after it was started.
+    later(60 * MINUTE);
+    await signal("stop", bob);
+    later(60 * MINUTE);
+    await watch();
+    await signal("restart", bob);
+    await watch();
+    expect(await stateOf()).toBe("unheard");
+    later(4 * MINUTE);
+    await beats("resumed");
+    expect(await heard()).toEqual(["running resumed"]);
+    // A short silence after that is told to nobody, though he stopped it once.
+    later(6 * MINUTE);
+    await watch();
+    later(2 * MINUTE);
+    await beats("resumed");
+    expect(await heard()).toEqual([]);
+    await lasting();
+    expect(await heard()).toEqual([]);
+  });
+
+  it("is said to run again of itself alone, whatever was heard of another", async () => {
+    await manage(kiteId, await idOf(bob));
+    await sendSignal(h.database, {
+      account: await (async () => {
+        const [row] = await db().select().from(people).where(eq(people.id, kiteId));
+        return toPerson(row as NonNullable<typeof row>);
+      })(),
+      kind: "stop",
+      by: undefined,
+      source: "person",
+      key: undefined,
+      text: "",
+      names: [],
+      set: undefined,
+      now,
+    });
+    await heard();
+    later(6 * MINUTE);
+    await watch();
+    expect(await stateOf()).toBe("unheard");
+    later(MINUTE);
+    await beats("resumed");
+    expect(await heard()).toEqual([]);
+    await manage(kiteId, miraId);
+  });
+
+  it("is said to run again once, where it was stopped and started while a notice of it stood", async () => {
+    later(6 * MINUTE);
+    await watch();
+    later(11 * MINUTE);
+    expect(await heard()).toEqual(["own unheard"]);
+    // Between two looks, neither of which finds it stopped.
+    await signal("stop", bob);
+    await signal("restart", bob);
+    await beats("resumed");
+    expect(await heard()).toEqual([]);
+    await lasting();
+    expect(await heard()).toEqual(["own over"]);
+  });
+
   it("is said to run again once, where the console told of its silence meanwhile", async () => {
     await signal("stop");
     later(60 * MINUTE);
@@ -2116,6 +2185,16 @@ describe("an account that was stopped, or whose work was cut", () => {
     later(11 * MINUTE);
     expect(await heard()).toEqual(["own unheard"]);
     await close(bob);
+    await beats("was_cut");
+    expect(await heard()).toEqual(["running was_cut"]);
+  });
+
+  it("is said to go on with what was cut to whoever a notice of it was kept quiet for", async () => {
+    // As at an update: it was broken long before anybody could be told, and stands on the page alone.
+    await db().delete(ownNotices);
+    await silent(miraId, new Date(now.getTime() - 40 * DAY));
+    expect(await heard()).toEqual([]);
+    expect(await shown(bob)).toEqual(["account unheard mira"]);
     await beats("was_cut");
     expect(await heard()).toEqual(["running was_cut"]);
   });

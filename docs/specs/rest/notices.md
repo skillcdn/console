@@ -98,5 +98,5 @@ A plugin that carries notifications is handed these whole too, in the same form,
 - **What it asks for before it moves** is in no sentence: the account wrote that itself, and it is read on the page.
 - **None is made** of `refused`, `failed` and `unheard`, which a notice of the console's own tells once they last, nor of an account that runs for the first time or a move that was asked for.
 - **Whom it is for** is said beside it, as of every event (`told`): a notice is there where nobody was told as well, as of a move somebody called off, and is then carried to nobody.
-- **That it runs again** is told to whoever heard last that it was stopped, also where it was started while its machine was off and fell silent meanwhile.
+- **That it runs again** is told to whoever heard last that it was stopped, or stopped it themselves, also where it was started while its machine was off and fell silent meanwhile.
   Where a notice of the console's own told them of that silence, its end says it, and they are told by no event beside it that the account runs again or that its work was cut.
