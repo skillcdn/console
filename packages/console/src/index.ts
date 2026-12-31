@@ -562,3 +562,4 @@ export {
 export { CONSOLE_TOKENS } from "./tokens.js";
 export { errorWords, saysGone, useAction, wordsForFailure } from "./use-action.js";
 export { useGlances } from "./use-glances.js";
+export { KEPT_FIGURES, type KeptFate, type KeptFigures, type KeptRow } from "./what-is-kept.js";

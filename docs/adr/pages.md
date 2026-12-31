@@ -88,18 +88,17 @@ Why: someone who came by a public invitation and is no member yet met a page tha
 Rejected: a paragraph in Markdown, which is markup read without a session; a setting of the deployment's environment, which an administrator cannot change; an address of any scheme, where the page vouches for what it cannot see; a form to ask from on the sign-in page, which nobody is signed in to answer.
 Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/v1/me`".
 
-## ADR-0347: What the console keeps is said on a page anyone reads, in the console's own sentences
+## ADR-0347: What the console keeps is said on a page anyone reads, in the console's own words
 
-`/kept` says what is stored of a person, of an agent account and of whoever writes at a messenger where one reads without being a member (ADR-0354), who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
-The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts or its log is kept, is said as set by whoever runs it.
-A test of the app lists every table of the console's schemas with the rows that say what it holds of a member, or with why it holds nothing of one, and of the tables that keep facts of a member every column under its row, so that a table or such a column added later fails until a sentence covers it.
-Those are all but the tables one row says whole, what a member writes and what a plugin keeps; and the cookies the console leaves in a browser, which keeps nothing else of it, are listed the same way.
-That a row's words are true of what stands under it stays for a reader.
-Read before signing in, the page leads on to the sign-in page, by the workspace's name.
-An installation adds two things of its own on the workspace's settings, shown under them: whom to ask, in a line, and the `https` address of a policy of its own.
-Removal names what an administrator does, taking a member out and erasing one who is out (ADR-0352), and no command.
-Why: people recruited in public are asked for an account at their identity provider before anyone told them what is kept of it, and whoever runs an installation otherwise has nowhere to say whom to ask.
-Rejected: a policy the installation writes alone, which says nothing where nobody wrote one and is held to no code; a document in the repository, which whoever signs in never opens; a page of Markdown an administrator edits, markup read without a session.
+`/kept` says what is stored of a person, of an agent account and of whoever writes at a messenger where one reads without being a member (ADR-0354), who reads it, for how long and how it is removed: from the sign-in page before anyone signs in, and to every member from their menu.
+It is looked something up in and not read through: what most come for stands first, a line each, and under it a row is a name and the few words of what there is, with how long or by whom beside it; what goes, what stays and what is out of reach at a removal are three lists side by side.
+The words are the console's own, each of what the code does, in every language the pages speak, with the figures read from the code's constants.
+It says what is material to whoever it is about, and leaves how a removal goes to its specification.
+A test of the app holds it to the database: every table, every column of those that keep facts of a member, and every cookie stands under the row that says it, or under the specification's words, so that one added later fails until it is placed.
+That a row's words are true of it stays for a reader.
+An installation adds two things of its own, shown among the first lines: whom to ask, and the `https` address of a policy of its own.
+Why: people recruited in public are asked for an account before anyone told them what is kept of it, and whoever runs an installation otherwise has nowhere to say whom to ask.
+Rejected: a policy the installation writes alone, which says nothing where nobody wrote one and is held to no code; a document in the repository, which whoever signs in never opens; every fact in a sentence of its own, true to the last exception, in which nobody finds what they came for.
 Spec: [architecture/package.md](../architecture/package.md), "The package and custom consoles"; [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`".
 
 ## ADR-0348: The first pages say the next step: no project, a project one was put in, no agent

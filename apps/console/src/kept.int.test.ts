@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { ENGLISH, KOREAN } from "@skillcdn/console";
+import { ENGLISH, KEPT_FIGURES, KOREAN } from "@skillcdn/console";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
@@ -40,23 +40,20 @@ const agent = (name: string) => row(kept.agent.title, name);
 const outside = (name: string) => row(kept.outside.title, name);
 const operated = (name: string) => row(kept.operated.title, name);
 
-const WHO = person("Who you are");
+const WHO = person("Name and account");
 const HERE = person("What you are here");
-const WRITES = person("What you write");
-const SENDS = person("What you send to an agent account");
-const SETTINGS = person("Your settings");
+const WRITES = person("What you write and do");
+const SENDS = person("What you send an agent account");
+const SETTINGS = person("Settings and notifications");
 const SIGN_INS = person("Your sign-ins");
+const COOKIE = person("Cookies");
 const AGENTS = person("Your agents");
-const MESSENGER = person("At a messenger");
 const CONNECTS = person("What you connect");
-const LINKS = person("What you sign an agent account in with");
 const ACCOUNT = agent("The account");
-const STANDING = agent("How it stands");
+const MESSAGES = agent("Where it takes messages");
 const SETUP = agent("How it is set up");
 const MACHINE = agent("Its machine");
-const HOSTED = agent("Where it runs at this console");
 const ITS_SIGN_INS = agent("Its sign-ins");
-const ELSEWHERE = agent("Its accounts elsewhere");
 const TRANSCRIPT = agent("Its transcript");
 const SECRETS = agent("Its secrets");
 /** Of someone outside who wrote to an agent account: their words, and their id beside a count or a setting. */
@@ -68,34 +65,26 @@ const PLUGINS = row(kept.readers.title, "Plugins");
 
 /** Every row of the page a table may stand under: what is kept, and what a plugin keeps. */
 const ROWS: readonly string[] = [
-  ...[...kept.person.rows, kept.person.links, kept.person.log].map((one) => person(one.name)),
-  ...[
-    kept.agent.account,
-    kept.agent.standing,
-    kept.agent.setup,
-    kept.agent.machine,
-    kept.agent.hosted,
-    kept.agent.signIns,
-    kept.agent.elsewhere,
-    kept.agent.transcript,
-    kept.agent.secrets,
-  ].map((one) => agent(one.name)),
-  ...[kept.outside.kept, kept.outside.beside, kept.outside.time].map((one) => outside(one.name)),
+  ...kept.person.rows(KEPT_FIGURES).map((one) => person(one.name)),
+  ...kept.agent.rows(KEPT_FIGURES).map((one) => agent(one.name)),
+  ...kept.outside.rows(KEPT_FIGURES).map((one) => outside(one.name)),
   ...kept.readers.rows.map((one) => row(kept.readers.title, one.name)),
 ];
 
 /** The rows that say whole what stands under them, whatever its columns are. */
 const WHOLE: readonly string[] = [WRITES, PLUGINS];
 
-/** The rows that say when or how something goes, which a column may stand under beside those. */
-const ENDS = row(kept.time.title, kept.time.signIns.name);
-const ERASED = row(kept.removal.title, "Being erased");
-const OUTSIDE_REMOVED = outside(kept.outside.removal.name);
-const GOES: readonly string[] = [
-  ...[kept.time.signIns].map((one) => row(kept.time.title, one.name)),
-  ...[kept.removal.leaving, kept.removal.erased].map((one) => row(kept.removal.title, one.name)),
-  OUTSIDE_REMOVED,
-];
+/** The row that says how a member goes, which a column may stand under beside those. */
+const ERASED = row(kept.removal.title, kept.removal.erased.name);
+
+/**
+ * What the page leaves to the specification of a removal, which is there to be read whole: a
+ * column of the console's own work at it, with the words the specification says it in.
+ */
+const IN_THE_SPECIFICATION: Readonly<Record<string, string>> = {
+  "public.agent_runners.outside_removed": "keeps a digest that stands for them for two days",
+};
+const SPECIFICATION = "docs/specs/rest/erasing-a-member.md";
 
 type Placed = { readonly rows: readonly string[] } | { readonly none: string };
 
@@ -118,13 +107,13 @@ const TABLES: Readonly<Record<string, Placed>> = {
   // What a member who is being erased was called, until the console's own words are through.
   "public.erasures": { rows: [WHO, ACCOUNT] },
   // Where they are signed in, where they signed an agent account in, and the agents they connected.
-  "public.sessions": { rows: [SIGN_INS, ITS_SIGN_INS, LINKS] },
+  "public.sessions": { rows: [SIGN_INS, ITS_SIGN_INS, CONNECTS] },
   "public.tokens": { rows: [SIGN_INS, AGENTS] },
   "public.connect_requests": { rows: [AGENTS, ITS_SIGN_INS] },
   "public.sign_in_tickets": {
     none: "a digest of a sign-in ticket the front door issued and nobody read yet, and when it ends: nothing of who signs in, and the row goes at the reading or once its time is over",
   },
-  "public.messenger_accounts": { rows: [MESSENGER] },
+  "public.messenger_accounts": { rows: [CONNECTS] },
   // What they write, and the record of what they did.
   // With the token that reads a private pack of its skills.
   "public.projects": { rows: [WRITES, CONNECTS] },
@@ -155,7 +144,7 @@ const TABLES: Readonly<Record<string, Placed>> = {
   // An agent account: its runner and machine, what it was sent, what it holds.
   // With its heartbeat, a wake source's count of what came from outside the console in a day.
   "public.agent_runners": {
-    rows: [STANDING, SETUP, MACHINE, ITS_SIGN_INS, ELSEWHERE, OUTSIDE_IDS],
+    rows: [ACCOUNT, SETUP, MACHINE, ITS_SIGN_INS, MESSAGES, OUTSIDE_IDS],
   },
   "public.agent_invitations": { rows: [ACCOUNT, WRITES] },
   // The wakes an account keeps for itself for later, in its own words: nothing a messenger brought.
@@ -169,17 +158,17 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_signal_files": { rows: [SENDS, TRANSCRIPT] },
   // What a session where the product works reports of a turn, until the runner has it.
   "public.agent_reports": { rows: [TRANSCRIPT] },
-  "public.agent_accounts": { rows: [ELSEWHERE, WRITES] },
-  "public.agent_listens": { rows: [ELSEWHERE] },
-  "public.agent_writers": { rows: [ELSEWHERE, OUTSIDE_IDS] },
+  "public.agent_accounts": { rows: [ACCOUNT, WRITES] },
+  "public.agent_listens": { rows: [MESSAGES] },
+  "public.agent_writers": { rows: [MESSAGES, OUTSIDE_IDS] },
   "public.agent_settings": { rows: [SETUP] },
   "public.agent_moves": { rows: [SETUP] },
   // Of one that runs at the console: what its runner keeps between two runs, a messenger's ids
   // among it, and the machine it ran on before.
-  "public.agent_hosted": { rows: [HOSTED, MACHINE, OUTSIDE_IDS] },
+  "public.agent_hosted": { rows: [ACCOUNT, MACHINE, OUTSIDE_IDS] },
   // The sign-in of its product it works with there, and one a person is linking: theirs, and the account's to use.
-  "public.agent_product_sign_ins": { rows: [ITS_SIGN_INS, LINKS] },
-  "public.agent_product_links": { rows: [LINKS] },
+  "public.agent_product_sign_ins": { rows: [ITS_SIGN_INS, CONNECTS] },
+  "public.agent_product_links": { rows: [CONNECTS] },
   "public.runner_role": {
     none: "whether the role that runs accounts at the console is there, for the workspace: nothing of a member",
   },
@@ -391,19 +380,19 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "last_seen_at",
       "ended_at",
       "ended_by",
+      "expires_at",
       "token_hash",
     ],
     // A command's, which signs in an agent account alone, what it calls itself and where it runs;
     // and one made for an environment, by whom and what they called it.
     [ITS_SIGN_INS]: ["kind", "name", "made_for"],
-    [LINKS]: ["made_by_id"],
-    [ENDS]: ["expires_at"],
+    [CONNECTS]: ["made_by_id"],
     [BARE]: ["id", "person_id", "created_at"],
   },
   "public.tokens": {
-    [AGENTS]: ["name", "last_used_at", "client"],
+    // How long one is kept once it is over stands beside its row.
+    [AGENTS]: ["name", "last_used_at", "client", "expires_at"],
     [SIGN_INS]: ["token_hash"],
-    [ENDS]: ["expires_at"],
     [BARE]: ["id", "person_id", "created_at", "replaced_at"],
   },
   "public.connect_requests": {
@@ -425,7 +414,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["id", "workspace_id", "code", "secret_hash", "created_at"],
   },
   "public.messenger_accounts": {
-    [MESSENGER]: ["messenger", "team", "account", "plugin"],
+    [CONNECTS]: ["messenger", "team", "account", "plugin"],
     [BARE]: ["id", "workspace_id", "person_id", "created_at"],
   },
   "public.member_directories": {
@@ -442,7 +431,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     ],
   },
   "public.agent_runners": {
-    [STANDING]: [
+    [ACCOUNT]: [
       "state",
       "reason",
       "state_at",
@@ -467,8 +456,8 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [MACHINE]: ["machine", "load"],
     [ITS_SIGN_INS]: ["sign_in"],
     // Each wake source as it stands, the other consoles the account is signed in at among them.
-    [ELSEWHERE]: ["sources"],
-    [OUTSIDE_REMOVED]: ["outside_removed"],
+    [MESSAGES]: ["sources"],
+    [SPECIFICATION]: ["outside_removed"],
     [BARE]: [
       "person_id",
       "session_id",
@@ -483,16 +472,16 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     ],
   },
   "public.agent_accounts": {
-    [ELSEWHERE]: ["service", "name"],
+    [ACCOUNT]: ["service", "name"],
     [WRITES]: ["set_by_id", "agent", "set_at"],
     [BARE]: ["person_id"],
   },
   "public.agent_listens": {
-    [ELSEWHERE]: ["source", "place", "off", "agent", "set_at"],
+    [MESSAGES]: ["source", "place", "off", "agent", "set_at"],
     [BARE]: ["person_id"],
   },
   "public.agent_writers": {
-    [ELSEWHERE]: ["source", "writer", "how", "agent", "set_at"],
+    [MESSAGES]: ["source", "writer", "how", "agent", "set_at"],
     [BARE]: ["person_id"],
   },
   "public.agent_secret_offers": {
@@ -556,8 +545,9 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["person_id", "told"],
   },
   "public.agent_hosted": {
-    // By the messenger's id, who wrote lately, among what a wake source keeps.
-    [HOSTED]: ["state", "kept", "waits"],
+    [ACCOUNT]: ["state", "waits"],
+    // By the messenger's id, who wrote lately and how much, among what a wake source keeps.
+    [OUTSIDE_IDS]: ["kept"],
     // The machine it ran on, with what its runner there had kept until this console took it.
     [MACHINE]: ["behind"],
     [BARE]: ["person_id", "held_by", "resting_at", "queued_at", "left_at", "updated_at"],
@@ -567,7 +557,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     [BARE]: ["person_id", "version", "told_days"],
   },
   "public.agent_product_links": {
-    [LINKS]: [
+    [CONNECTS]: [
       "driver",
       "state",
       "started_by_id",
@@ -703,12 +693,12 @@ const CONTROL: Readonly<Record<string, Placed | Readonly<Record<string, readonly
  * the page that says it; the console keeps nothing else there.
  */
 const COOKIES: Readonly<Record<string, string>> = {
-  console_session: SIGN_INS,
+  console_session: COOKIE,
   // For the minutes of a sign-in, at a workspace and at the address in front of several, and of
   // connecting the workspace's directory.
-  console_login: SIGN_INS,
-  console_sign_in_: SIGN_INS,
-  console_directory: SIGN_INS,
+  console_login: COOKIE,
+  console_sign_in_: COOKIE,
+  console_directory: COOKIE,
   // Who somebody signed in as at the address in front of several workspaces.
   console_visitor: MINE,
   "__Host-console_visitor": MINE,
@@ -776,29 +766,19 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
     for (const one of named) {
       expect(ROWS, one).toContain(one);
     }
-    // The log is a file of the deployment's, no table: its row stands alone.
+    // The log is a file of the deployment's and a cookie a browser's, no table of either: their
+    // rows stand alone, and so does who reads what someone outside wrote, which is of the rows
+    // beside it.
     const unplaced = ROWS.filter(
       (one) => !named.has(one) && !one.startsWith(`${kept.readers.title} / `),
     );
-    expect(unplaced).toEqual([person("The log")]);
+    expect(unplaced).toEqual([COOKIE, person("The log"), outside("Who reads it")]);
     // What is said in English is said in Korean, row for row.
     const korean = KOREAN.messages.kept;
-    expect(korean.person.rows).toHaveLength(kept.person.rows.length);
-    for (const key of [
-      "account",
-      "standing",
-      "setup",
-      "machine",
-      "hosted",
-      "signIns",
-      "elsewhere",
-      "transcript",
-      "secrets",
-    ] as const) {
-      expect(korean.agent[key].name).not.toBe("");
-    }
-    for (const key of ["who", "kept", "beside", "goes", "readers", "time", "removal"] as const) {
-      expect(korean.outside[key].name).not.toBe("");
+    for (const group of ["person", "agent", "outside"] as const) {
+      expect(korean[group].rows(KEPT_FIGURES), group).toHaveLength(
+        kept[group].rows(KEPT_FIGURES).length,
+      );
     }
   });
 
@@ -821,10 +801,30 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
         if (label === BARE || label === WORKSPACE) {
           continue;
         }
-        // A row the page has: one of what is kept, which the table stands under too, or one
-        // that says when or how it goes.
-        expect([...rows, ...GOES], `${table}: ${label}`).toContain(label);
+        if (label === SPECIFICATION) {
+          for (const column of placed[label] ?? []) {
+            expect(IN_THE_SPECIFICATION, column).toHaveProperty([`${table}.${column}`]);
+          }
+          continue;
+        }
+        // A row the page has: one of what is kept, which the table stands under too, or the one
+        // that says how a member goes.
+        expect([...rows, ERASED], `${table}: ${label}`).toContain(label);
       }
+    }
+  });
+
+  it("leaves a column to the specification only where that says it", () => {
+    const said = readFileSync(
+      fileURLToPath(new URL(`../../../${SPECIFICATION}`, import.meta.url)),
+      "utf8",
+    );
+    const left = Object.entries(COLUMNS).flatMap(([table, placed]) =>
+      (placed[SPECIFICATION] ?? []).map((column) => `${table}.${column}`),
+    );
+    expect(Object.keys(IN_THE_SPECIFICATION).sort()).toEqual(left.sort());
+    for (const [column, words] of Object.entries(IN_THE_SPECIFICATION)) {
+      expect(said, column).toContain(words);
     }
   });
 
@@ -835,8 +835,9 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where c.relkind in ('r', 'p') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')`);
     expect(found.rows.map((one) => one.key).sort()).toEqual(Object.keys(CONTROL).sort());
-    const said = [...kept.operated.rows, kept.operated.invited].map((one) => operated(one.name));
-    expect(KOREAN.messages.kept.operated.rows).toHaveLength(kept.operated.rows.length);
+    const rows = kept.operated.rows(KEPT_FIGURES);
+    const said = rows.map((one) => operated(one.name));
+    expect(KOREAN.messages.kept.operated.rows(KEPT_FIGURES)).toHaveLength(rows.length);
     for (const [table, placed] of Object.entries(CONTROL)) {
       if ("none" in placed) {
         continue;
@@ -863,7 +864,11 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
       return names;
     });
     expect([...new Set(named)].sort()).toEqual(Object.keys(COOKIES).sort());
-    const said = [...ROWS, ...kept.operated.rows.map((one) => operated(one.name)), OPERATORS];
+    const said = [
+      ...ROWS,
+      ...kept.operated.rows(KEPT_FIGURES).map((one) => operated(one.name)),
+      OPERATORS,
+    ];
     for (const [name, at] of Object.entries(COOKIES)) {
       expect(said, name).toContain(at);
     }

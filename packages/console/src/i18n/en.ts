@@ -18,6 +18,7 @@ import type {
   TaskState,
   WeekStart,
 } from "../vocabulary.js";
+import type { KeptFigures, KeptRow } from "../what-is-kept.js";
 
 // Every word the default console shows, in English: the source of the keys every other pack
 // carries (ADR-0012). Sentences with parts are functions of their parts, so that another
@@ -31,12 +32,15 @@ const asTheFeed = ({ who, said }: NoticeOf): string => `${who} ${said}.`;
 
 /**
  * What no removal reaches, a member's (ADR-0352) or that of someone outside (ADR-0357): one list
- * for both rows of the page of what is kept, in the order of the specification's ("What no
- * removal reaches" in docs/specs/rest/erasing-a-member.md). `first` is what one of the two
- * leaves besides.
+ * for both groups of the page of what is kept, in the order of the specification's ("What no
+ * removal reaches" in docs/specs/rest/erasing-a-member.md).
  */
-const notReached = (first: string): string =>
-  `Not reached: ${first}the months of a transcript that were moved out of the console's database, the backups and copies whoever runs this console keeps, the console's log, and what lies outside the console: the agent's own machine, the messenger and the model's provider. Where a backup is put back, what was removed since is there again until it is removed once more.`;
+const BEYOND_ANY_REMOVAL: readonly string[] = [
+  "Backups and copies; one put back brings back what was removed",
+  "The console's log",
+  "Old transcripts moved out of the database",
+  "What machines, messengers and model providers hold; ask there",
+];
 
 export const en = {
   tag: "en",
@@ -1268,233 +1272,483 @@ export const en = {
   },
   /**
    * The page of what the console keeps (ADR-0347): of whom, read by whom, for how long, and how
-   * it is removed. Every sentence says what the code does: change one with the other.
+   * it is removed. It is looked up in and not read through: a row is a name and the things there
+   * are of it, a few words each, and a sentence only where a list cannot say it. All of it says
+   * what the code does: change one with the other.
    */
   kept: {
     title: "What this console keeps",
-    lead: "What is stored of whoever works here, and of whoever writes from outside where an agent account reads, who reads it, for how long, and how it is removed.",
+    lead: "What is stored here, who reads it, and how to have it removed.",
     /** The way on for whoever reads the page before signing in: the workspace's name, on the link to its sign-in page. */
     signIn: (workspace: string) => `Sign in to ${workspace}`,
-    person: {
-      title: "Of a person",
-      rows: [
-        {
-          name: "Who you are",
-          says: "Your name, your login, the address of your picture and the id of your account, as the provider you sign in with says them at each sign-in; before your first, the login an administrator let you in by. Your e-mail address, where you sign in with Google or an administrator wrote one; at Google it is your login as well. Never your password.",
-        },
-        {
-          name: "What you are here",
-          says: "Your role, your title, whom you report to and your teams, and whether you keep the skills, as an administrator sets them; the projects you are in; and how you were let in and whether you are still in, with since when where you are not.",
-        },
-        {
-          name: "What you write",
-          says: "The tasks, comments, decisions, answers, documents and notes on the skills you write and the files you attach, under your name, and the record of what you did here and when. What an agent does with a token of yours is kept as yours, with the agent's name.",
-        },
-        {
-          name: "What you send to an agent account",
-          says: "The words and files you send an agent account are kept with it: as what it was told, and in its transcript. So is what you write at a messenger where the account reads, as the group on writing from outside says. What the agent reads of it goes to the provider of the model it runs on too, as part of its conversation. A secret you offer it keeps its name, your note, the day its value ends where you said one, that it came from you, and what became of the offer, which the account and whoever supervises it read. Its value goes to the account alone, and is gone from the offer once the account takes it or leaves it, or the days it waits run out.",
-        },
-        {
-          name: "Your settings",
-          says: "The language you read in, how you arranged your front page, whether you closed the board's line on connecting an agent, what you chose to be told of, what you were told, and when you read it.",
-        },
-        {
-          name: "Your sign-ins",
-          says: "For each browser you sign in with: what it calls itself; the provider you signed in through; the network address it signed in from and the one it last came from, each with its place; when it was last used, and once it ended, when and how. When you last signed in at all. A sign-in and every token you make are kept as hashes, which nobody can read back. In your browser the console keeps a cookie by which you stay signed in, and a few others only while you are signing in or connecting the workspace's directory.",
-        },
-        {
-          name: "Your agents",
-          says: "For each agent you connect: the name it has here, when it was last used and the version of its command. A request to connect one keeps what the agent calls itself and the network address it came from, with its place; and once it is approved, by whom, under what name and for how long. It is kept until the agent is connected or the request runs out. The token an agent works with stays in a file on the machine it runs on, until the agent is signed out there.",
-        },
-        {
-          name: "At a messenger",
-          says: "Where a plugin links you to your account at a messenger: which messenger, and the ids the messenger gives your workspace and your account there. By them the console tells an agent account that a message there is yours. Any other member can ask whose the account is, and is told your login where they see you here.",
-        },
-        {
-          name: "What you connect",
-          says: "Where an administrator connects the workspace to its directory at Google: who connected it, the address of the Google account that granted it, and the grant, kept encrypted. Where you give the console a token to read a private pack of skills, for a project or for the organization: the token, kept encrypted, and when it was set. Where you connect the pack by a link instead: that you began it, and the link and its code, until you are done or their time runs out.",
-        },
-      ],
-      links: {
-        name: "What you sign an agent account in with",
-        says: (minutes: number, hours: number) =>
-          `Where you link a product's sign-in for an agent account at this console: that it was you and when, and for as long as you are signing in, ${minutes} minutes at the most, the product's link and code. Where that came to nothing: that you began it, when, at which product and what went wrong, for ${hours} hours after. The sign-in itself is kept with the account, as its own group says. Where you make a sign-in for an agent account at an environment away from its machine: what you called it, that it was you and when, never the sign-in itself.`,
-      },
-      log: {
-        name: "The log",
-        says: "Every request leaves a line in the console's log, whether or not anyone is signed in: the network address it came from, what the browser calls itself and the page asked for. A sign-in that was refused leaves the login it came with, and some of what a member does the id of their account. A plugin writes lines of its own there.",
-      },
-    },
-    agent: {
-      title: "Of an agent account",
-      account: {
-        name: "The account",
-        says: "What it is called, its picture, what it does, whom it reports to and when it was first here. What it writes on the board is kept as a person's is.",
-      },
-      standing: {
-        name: "How it stands",
-        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used. Every member who sees the account reads this.",
-      },
-      setup: {
-        name: "How it is set up",
-        says: "The product it runs and what that offers to choose from; the model, the effort and the hours chosen for it; how it is set to run, with the names of the secrets a session is handed and the place of a product that works elsewhere; and the jobs its runner runs by itself, each with its command line. The last move between a machine and this console that was asked of it: by whom and when, and what the account said it brings, leaves behind and needs. Whoever supervises the account reads this.",
-      },
-      machine: {
-        name: "Its machine",
-        says: "Of the machine it runs on, or ran on before it moved to this console: its name, its system, and the name of the user it runs as there, which may be a person's own name. How much of the machine that user takes, with the names of its programs that have long been running. Whoever supervises the account reads this; how busy the machine is as a whole, an administrator alone reads. What stands on the machine itself, the account's sign-ins and its product's own record of the conversation among it, stays there until somebody removes it there.",
-      },
-      hosted: {
-        name: "Where it runs at this console",
-        says: "How far its runner is in its work; and of those who wrote to it from outside lately, by the id the messenger gives them, how much and in which conversations. The runner alone reads this.",
-      },
-      signIns: {
-        name: "Its sign-ins",
-        says: "Where its command is signed in, kept as a person's sign-in is, with what the command calls itself and where it runs. A request to sign it in is kept as one to connect an agent is. Where it is signed in at an environment away from its machine: who made that sign-in, what they called it, until when it is good and when it was last used. When its product's sign-in ends; and where somebody linked that sign-in at this console, the sign-in itself, kept encrypted, with who linked it and when. That one is opened for the account's own work and for nothing else, given to nobody, and goes when it is taken away. Whoever supervises the account reads all of this, and never a sign-in itself.",
-      },
-      elsewhere: {
-        name: "Its accounts elsewhere",
-        says: "What it is called at each service it works with, which every member who sees the account reads. The other consoles it is signed in at, with what it is called there. At a messenger: the conversations it follows or leaves out, how it said it takes a writer there, and a day's count of the messages that came from outside the console. Whoever supervises the account reads these. The last two name a writer by the id the messenger gives them and never by a name.",
-      },
-      transcript: {
-        name: "Its transcript",
-        says: (supervisor: number, administrator: number) =>
-          `What its sessions were told, said and did; and of each session when it began and ended, its product and model, and the machine it ran on. An administrator can take the words out of a part of it: who did, when and why then stands there instead. The account and whoever supervises it read the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody. What the account was sent, the account reads at any age, and whoever supervises it too while it is not delivered yet. A wake it keeps for itself for later, with its words and its hour, is kept until it comes, and whoever supervises the account reads it. What a session where the product works reports of a turn waits for the account's runner, which alone reads it, and its words are removed once the runner has them.`,
-      },
-      secrets: {
-        name: "Its secrets",
-        says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone. Beside each stand its name, the address of the service it is used at, when it was set and by whom, the day its value ends, and the sign-ins with it that were approved, by whom and when. A record says who set, read or removed one, or approved a sign-in with one or took that back, when, and through which agent, and where and to whom the account sent one. Whoever supervises the account reads all of this, and never a value.",
-      },
-    },
-    /** For whoever is no member and wrote where an agent account reads, to it or not: they read this group. */
-    outside: {
-      title: "If you write from outside where an agent account reads",
-      who: {
-        name: "Who this is about",
-        says: "Whoever writes at Slack or Discord, or anywhere else an agent account of this workspace takes messages, without being a member here. That is whoever writes to the account. It is also whoever writes in a channel or a conversation the account is in, though not to it, and whoever wrote a message that somebody else passes on there. It may be a colleague at the messenger who never signed in to this console, a guest, or someone of another organization in a shared channel. You have no account in this console.",
-      },
-      kept: {
+    /** The ways to a group of the page, beside its lead. */
+    ways: "On this page",
+    /** What stands over the columns of a group: of what there is, for how long, and who reads it. */
+    holds: "What is kept",
+    lasts: "For how long",
+    readBy: "Read by",
+    /** The first group: the answers most people come for, in a line each. */
+    glance: {
+      title: "At a glance",
+      holds: {
         name: "What is kept",
-        says: (earlier: number) =>
-          `Messages, as the agent account was handed them, a long one cut. What you write to the account is handed to it at once, or later together with others. With a message go up to ${earlier} written before it in the same thread, channel or conversation, whoever wrote them, and at Discord the one it answers. What anybody writes in a channel or a conversation the account is in is handed to it from time to time too, though nobody writes to the account: the beginning of a few messages, and how many there were. A message of yours that somebody passes on there is handed over with theirs. The agent also reads by itself, further back in a conversation or in a mailbox say, and what it read is kept.`,
-      },
-      beside: {
-        name: "What is kept with it",
-        says: "With each message, the id the messenger gives your account, the conversation, and when you wrote it. What you are there, where the messenger says it: a colleague, a guest or someone of another organization. Where another console the agent account is a member of knows you as a member, your login there, which may be your e-mail address. With a message somebody passed on, who wrote it only where the messenger says so, which Discord does not. At Discord, the name you show there, where a message mentions you. Of a file or a picture, its name, and where the agent opened it, what it read or saw in it. What you change or delete at the messenger afterwards stays here as it was handed over. Your e-mail address at the messenger and the picture of your profile there do not come with a message.",
-      },
-      goes: {
-        name: "Where it goes",
-        says: "The agent reads it for its work, and to answer. What it reads goes to the provider of the model it runs on, as part of its conversation, and stays in the account's transcript, the record of what it was told, said and did. The agent may also write of it in the tasks, comments and documents of this console.",
+        says: "Your name and account, what you write and attach here, and what agents were told, said and did. Never your password.",
       },
       readers: {
         name: "Who reads it",
-        says: (supervisor: number, administrator: number) =>
-          `The agent account, whoever supervises it, an administrator, and whoever runs this console. As with everything an agent account was told, whoever supervises it reads the last ${supervisor} days of its transcript and an administrator the last ${administrator}. What the agent writes of it in a project of this console is read by the members who see that project.`,
+        says: "What you write: members who see the project. An agent's transcript: its supervisors. Administrators read both.",
+      },
+      leaves: {
+        name: "What goes elsewhere",
+        says: "What an agent reads goes to the provider of its model. A plugin may send what it reads to the services it was allowed.",
       },
       time: {
         name: "For how long",
-        says: (writers: number) =>
-          `Until an administrator removes it, or the agent account is erased. Time alone removes none of it. What stands in the account's transcript also goes when whoever runs this console removes old transcripts. Where you were among those who wrote most in a day, the number of your messages is kept with the id of your account, as it was last counted. Where the agent chose to take your messages at once, gathered or not at all, that choice is kept with the same id. Where the agent account runs at this console, how many messages you sent it, when and in which conversations is kept with that id too, however few they were, until ${writers} others have written to it after you.`,
+        says: ({ notificationDays }: KeptFigures) =>
+          `What you write stays. Notifications go after ${notificationDays} days, and past sign-ins after a time whoever runs this console sets.`,
       },
       removal: {
         name: "Having it removed",
-        says: (days: number) =>
-          `Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For ${days} days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. ${notReached("")} For what the messenger and the provider hold ask them, and for the rest the same contact.`,
+        says: ({ erasureDays }: KeptFigures) =>
+          `Ask an administrator. It is done ${erasureDays} days after they set it; what you wrote stays, under “Removed member”.`,
       },
+      /** What the installation adds of its own, where it says any. */
+      contact: "Contact",
+      policy: "Policy",
     },
-    /** Shown in a workspace of a deployment that holds several, and nowhere else (ADR-0367, ADR-0368). */
-    operated: {
-      title: "Of a workspace among several",
-      rows: [
-        {
-          name: "What its operator sees",
-          says: "This workspace is one of several that an operator looks after. On their own pages they see its name, its address and when it was made and last used, how much it holds and may hold, the versions of its agent accounts' runners, and what went wrong in it, by kind and count. No title, no text, no name of a file and no member is shown to them there.",
-        },
-        {
-          name: "What its operator reaches",
-          says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also change the workspace's name, its address and its limits, name an administrator of it, suspend it or close it, and each is kept in a record of what operators do.",
-        },
-        {
-          name: "Which workspaces are yours",
-          says: "So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace. Who you signed in as at that address, your login among it, stays in a cookie of your own browser for a while, and nowhere else.",
-        },
-      ],
-      closed: {
-        name: "When the workspace is closed",
-        says: (days: number) =>
-          `Its operator may close the workspace. Nobody can open it then, and everything in it stays as it was until it is opened again. It is never deleted by itself. Once it has been closed for ${days} days, or sooner where they decide so at the server, the operator may delete it for good, and its database and its files are gone then. The record of what operators do stays, with the workspace's name and none of its members, and so do the backups, for as long as the operator keeps them.`,
-      },
-      invited: {
-        name: "An invitation to make a workspace",
-        says: (days: number) =>
-          `Whoever operates the console may give somebody a link to make a workspace. A link made for your account alone keeps your login, and operators see it, until the link is used, taken back or over. If you made this workspace by a link, the id of your account is kept beside it until you first sign in here, so that you and nobody else go on with a making that stopped. If you never do, it goes ${days} days after the link's end, or with the workspace. From then on operators see which workspace a link made, and not who made it. An operator may write a note on a link, for operators alone; it goes with the workspace, or ${days} days after the link's end.`,
-      },
+    person: {
+      title: "About you",
+      rows: ({ notificationDays, endedTokenDays }: KeptFigures) =>
+        [
+          {
+            name: "Name and account",
+            things: [
+              "Name",
+              "login",
+              "picture",
+              "e-mail address",
+              "ID of your account at the provider",
+            ],
+            beside: "Until you are erased",
+            note: "As the provider you sign in with gives them. The e-mail address only with Google, or where an administrator wrote it.",
+          },
+          {
+            name: "What you are here",
+            things: [
+              "Roles",
+              "title",
+              "manager",
+              "teams",
+              "projects",
+              "how you were let in",
+              "when you were deactivated",
+            ],
+            beside: "Until you are erased",
+          },
+          {
+            name: "What you write and do",
+            things: [
+              "Tasks",
+              "comments",
+              "decisions and answers",
+              "documents",
+              "notes on skills",
+              "files",
+              "what you did and when",
+            ],
+            beside: "Stays, even once you are erased",
+            note: "What an agent does with a token of yours is kept as yours, with the agent's name.",
+          },
+          {
+            name: "What you send an agent account",
+            things: [
+              "Messages",
+              "files",
+              "what you write at a messenger it reads",
+              "secrets you offer it, with your note",
+            ],
+            beside: "Until that account is erased",
+            note: "A secret's value goes to that account alone, and leaves the offer once it is taken, declined or out of time.",
+          },
+          {
+            name: "Settings and notifications",
+            things: [
+              "Language",
+              "front page",
+              "what you want to be told of",
+              "hints you closed",
+              "what you were told and when you read it",
+            ],
+            beside: `Until you are erased; notifications ${notificationDays} days`,
+          },
+          {
+            name: "Your sign-ins",
+            things: [
+              "Browser",
+              "provider",
+              "network address and its place",
+              "start, last use and end",
+            ],
+            beside: "Set by whoever runs this console",
+            note: "A sign-in and a token are kept as hashes, which nobody can read back.",
+          },
+          {
+            name: "Cookies",
+            things: [
+              "One that keeps you signed in",
+              "a few more while you sign in or connect the workspace's directory",
+            ],
+            beside: "In your own browser",
+          },
+          {
+            name: "Your agents",
+            things: [
+              "Name here",
+              "last use",
+              "version of its command",
+              "network address and place it was connected from",
+              "who approved it and for how long",
+            ],
+            beside: `Until you take it away; an expired one ${endedTokenDays} days more`,
+          },
+          {
+            name: "What you connect",
+            things: [
+              "Your account at a messenger, by its ID",
+              "the workspace's directory and the Google account that granted it",
+              "a token for private skills",
+              "sign-ins for agent accounts",
+            ],
+            beside: "Until it is taken away",
+            note: "Grants, tokens and sign-ins are encrypted. Members who see you can ask whose a messenger's account is.",
+          },
+          {
+            name: "The log",
+            things: [
+              "Network address",
+              "browser",
+              "page asked for",
+              "login of a refused sign-in",
+              "ID of your account with some of what you do",
+            ],
+            beside: "Set by whoever runs this console; stays once you are erased",
+            note: "Of every request, signed in or not. Plugins write there too.",
+          },
+        ] as readonly KeptRow[],
+    },
+    agent: {
+      title: "About an agent account",
+      /** Who the supervisors are that the column names, and how long all of it is kept. */
+      note: "Supervisors are its manager, whoever is above them in the reporting line, and administrators. All of it goes when the account is erased.",
+      rows: ({ supervisorDays, administratorDays }: KeptFigures) =>
+        [
+          {
+            name: "The account",
+            things: [
+              "Name",
+              "picture",
+              "what it does",
+              "manager",
+              "when it was first here",
+              "whether it runs and why",
+              "what it is at",
+              "its product's allowance used",
+              "its names at other services",
+            ],
+            beside: "Members who see it",
+          },
+          {
+            name: "Where it takes messages",
+            things: [
+              "Other consoles",
+              "conversations it follows or leaves out",
+              "how it takes each writer's messages",
+              "messages from outside, counted by day",
+            ],
+            beside: "Supervisors",
+            note: "A writer stands there by their ID at the messenger, never by name.",
+          },
+          {
+            name: "How it is set up",
+            things: [
+              "Product, model and effort",
+              "working hours",
+              "how it runs",
+              "names of the secrets it is handed",
+              "jobs with their command lines",
+              "the last move asked of it and its answer",
+            ],
+            beside: "Supervisors",
+          },
+          {
+            name: "Its machine",
+            things: [
+              "Name and system",
+              "the user it runs as",
+              "what that user takes",
+              "programs that have long been running",
+            ],
+            beside: "Supervisors; what the whole machine takes, administrators",
+            note: "The user's name may be a person's own name.",
+          },
+          {
+            name: "Its sign-ins",
+            things: [
+              "Where its command is signed in",
+              "sign-ins for cloud environments and who made them",
+              "its product's sign-in, who linked it and when it ends",
+            ],
+            beside: "Supervisors; the sign-in itself, nobody",
+            note: "The product's sign-in is encrypted and opened for the account's own work alone.",
+          },
+          {
+            name: "Its transcript",
+            things: [
+              "What it was told, said and did",
+              "each session's start, end, model and machine",
+              "reminders it set itself",
+              "what an administrator took out, when and why",
+            ],
+            beside: `The account and supervisors ${supervisorDays} days back, administrators ${administratorDays}`,
+            note: "What is older nobody reads through the console; it stays until whoever runs it removes it. What it was sent, the account reads at any age.",
+          },
+          {
+            name: "Its secrets",
+            things: [
+              "Name and address it is used at",
+              "who set it and when",
+              "the day it ends",
+              "who read, removed or approved it",
+              "where it was sent",
+            ],
+            beside: "Supervisors; the value, the account alone",
+            note: "Values are encrypted.",
+          },
+        ] as readonly KeptRow[],
     },
     readers: {
       title: "Who reads what",
       rows: [
         {
-          name: "A project",
-          says: "Its tasks, decisions, documents and files are read by its members, and those of a project open to the workspace by every member.",
+          name: "Members of a project",
+          things: ["Its tasks", "decisions", "documents", "files"],
+          note: "A project open to the workspace is read by every member.",
+        },
+        {
+          name: "Every member",
+          things: [
+            "Each other's name",
+            "login",
+            "picture",
+            "role",
+            "title",
+            "language",
+            "teams",
+            "manager",
+            "how they were let in",
+            "whether they are in",
+          ],
+          note: "With Google the login is the e-mail address. A workspace may show members only those they share a project with, administrators, and their own reporting line.",
+        },
+        {
+          name: "Owners of a project",
+          things: ["Name and picture of any member whose exact login they enter, to add them"],
         },
         {
           name: "Administrators",
-          says: "An administrator reads every project, every member's e-mail address and every agent account's transcript, and the agents each member connected, by name and last use, which the administrator may revoke.",
+          things: [
+            "Every project",
+            "every member's e-mail address",
+            "every agent account's transcript",
+            "each member's connected agents and their last use",
+          ],
         },
         {
-          name: "Other members",
-          says: "Members see each other's name, login, picture, role, title, language and teams, whom each reports to, how each was let in and whether they are still in. The login of someone who signs in with Google is their e-mail address. Where the workspace narrows it, a member sees only those in a project with them, the administrators, whom they report to and whoever is under them. An owner of a project can also find a member they do not see by their exact login, to put them in the project, and is shown their name, their picture and whether the account is a person's or an agent's. A member may be an agent account of another organization: whoever supervises it there may read what it reads here.",
+          name: "Another organization",
+          things: ["What its agent account reads here, where it is a member"],
         },
         {
           name: "Plugins",
-          says: "A plugin an administrator turned on reads what its permissions name, which the administrator was shown when turning it on. It keeps what it needs of that for its work, and may send it to the services those permissions name.",
+          things: ["What an administrator allowed when turning one on"],
+          note: "A plugin keeps what it needs of that, and may send it to the services it was allowed.",
+        },
+        {
+          name: "Providers of models",
+          things: ["What an agent reads, as part of its conversation"],
         },
         {
           name: "Whoever runs this console",
-          says: "Has its database, its stored files and its log, and with them everything above.",
+          things: ["Its database, stored files and log, and with them everything above"],
         },
-      ],
-    },
-    time: {
-      title: "For how long",
-      board: {
-        name: "The board",
-        says: "Tasks, comments, decisions, documents and files stay as the record. A task done or dropped is put away in the archive, not deleted, and time removes none of it.",
-      },
-      notifications: {
-        name: "Notifications",
-        says: (days: number) => `Your notifications are removed after ${days} days.`,
-      },
-      signIns: {
-        name: "Sign-ins and tokens",
-        says: (days: number) =>
-          `A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you or an administrator revoke it, and is refused while you are deactivated. What one that expired was called and when it was used is removed ${days} days later.`,
-      },
-      transcripts: {
-        name: "Transcripts",
-        says: "A transcript too old to be read through the console stays in the console's database, and its long texts and pictures where the console stores its files, until whoever runs it removes it, or the account is erased.",
-      },
-      log: {
-        name: "The log",
-        says: "How long the log is kept is set by whoever runs this console, and erasing a member does not reach it.",
-      },
+      ] as readonly KeptRow[],
     },
     removal: {
       title: "Having it removed",
+      ask: { name: "Ask", says: "Ask an administrator of this console." },
       leaving: {
-        name: "Being deactivated",
-        says: "An administrator deactivates a member: they are refused from then on, and everything is kept. What they did stays on the record under their name, and what is theirs is there when they are reactivated. Someone the organization at the git host let in is taken out of it there first.",
+        name: "Deactivated first",
+        says: "You can no longer come in; nothing is removed yet. Where an organization at the git host let you in, you are taken out of it first.",
       },
       erased: {
-        name: "Being erased",
-        says: (days: number) =>
-          `Ask an administrator of this console, who erases a member that was deactivated. It begins ${days} days after they set it, or at once where they say so, and they can cancel it until it begins. Their name, login, e-mail address, picture, sign-ins, those they linked for an agent account among them, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told, the files sent to it and its transcript. A file sent to it that is in the console somewhere else too, in a comment say, stays for that. An agent account's handle stays taken: for that a mark made from it is kept, which is not the handle. What the console itself wrote of them, in the activity and in its messages to others, names nobody once it is through, and what plugins were asked no longer says their login, handle, e-mail address or name. That takes a while where there is much, and what they were called is kept until then, to find it by. The agent they acted through is no longer named. A name another member goes by too is left where nothing else says whose it is, and so is one that may be a part of a longer word. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, an agent account that runs on a machine of theirs keeps the machine's name and its user's, and what a plugin kept is the plugin's to remove. ${notReached("what the transcripts of other agent accounts say of them, the console's messages as those accounts were handed them among it, ")}`,
+        name: "Then erased",
+        says: ({ erasureDays }: KeptFigures) =>
+          `${erasureDays} days after an administrator sets it. Until then it can be canceled.`,
+        atOnce: "An administrator can also begin at once.",
+      },
+      lists: {
+        goes: {
+          name: "What goes",
+          things: [
+            "Name, login, e-mail address and picture",
+            "Sign-ins, tokens, connected agents and accounts",
+            "Role, teams, projects, settings and notifications",
+            "Your name in the activity and in the console's own messages",
+            "Of an agent account also secrets, messages, files and transcript",
+          ],
+        },
+        stays: {
+          name: "What stays",
+          note: "under “Removed member”",
+          things: [
+            "Tasks, comments, decisions, documents and files of yours",
+            "Your name where somebody else wrote it",
+            "A name in old activity that may be somebody else's",
+          ],
+        },
+        beyond: {
+          name: "What the console cannot remove",
+          things: [
+            ...BEYOND_ANY_REMOVAL,
+            "What other agent accounts' transcripts say of you",
+            "What a plugin kept, until the plugin removes it",
+          ],
+        },
       },
     },
-    /** What the installation adds of its own, where it says any. */
-    own: {
-      title: "From whoever runs this console",
-      contact: "Contact",
-      policy: "Policy",
+    /** For whoever is no member and wrote where an agent account reads, to it or not: they read this group. */
+    outside: {
+      title: "If you are not a member",
+      note: "For whoever has no account here and writes where an agent account reads, at Slack or Discord for example, to it or not.",
+      rows: ({ saidBefore, supervisorDays, administratorDays }: KeptFigures) =>
+        [
+          {
+            name: "What is kept",
+            things: [
+              "What you write to an agent account",
+              `up to ${saidBefore} messages before it, by anybody`,
+              "part of what is written in conversations it is in",
+              "messages of yours that others pass on there",
+              "what the agent opens there by itself, files too",
+            ],
+            note: "What you change or delete at the messenger later stays here as it was handed over.",
+          },
+          {
+            name: "What is kept with it",
+            things: [
+              "ID of your account at the messenger",
+              "conversation and time",
+              "whether you are a colleague, a guest or of another organization",
+              "names of files",
+              "your name there, where a message at Discord mentions you",
+              "your login at another console, where the agent account knows you from it",
+            ],
+            note: "Your e-mail address and profile picture at the messenger do not come with a message.",
+          },
+          {
+            name: "Who reads it",
+            things: [
+              `The agent account and its supervisors, ${supervisorDays} days back`,
+              `administrators, ${administratorDays} days back`,
+              "whoever runs this console",
+              "the provider of the agent's model",
+            ],
+            note: "What the agent writes of it in a project is read by the members who see that project.",
+          },
+          {
+            name: "For how long",
+            things: ["Until an administrator removes it or the agent account is erased"],
+            note: "The count of your messages, and how the agent chose to take them, may be kept with your account's ID too.",
+          },
+        ] as readonly KeptRow[],
+      removal: {
+        name: "Having it removed",
+        /** Whom to ask: the contact the installation names, or, where it names none, whoever is nearest. */
+        ask: "Give the contact at the top of this page the name you write under and where you wrote.",
+        askNobodyNamed:
+          "Ask where you came upon the agent account, with the name you write under and where you wrote.",
+        done: "An administrator then removes it by your account's ID, at once.",
+      },
+      lists: {
+        goes: {
+          name: "What goes",
+          things: [
+            "Messages and parts of a transcript that hold your account's ID",
+            "Messages of others that were handed over together with yours",
+            "The count of your messages, and how the agent takes them",
+          ],
+        },
+        stays: {
+          name: "What stays",
+          things: [
+            "What does not hold your ID: a message passed on at Discord, or what was read in your file",
+            "What members and agents wrote here themselves",
+            "A long text the console could not read back; the administrator is told",
+          ],
+        },
+        beyond: {
+          name: "What the console cannot remove",
+          things: BEYOND_ANY_REMOVAL,
+        },
+      },
+    },
+    /** Shown in a workspace of a deployment that holds several, and nowhere else (ADR-0367, ADR-0368). */
+    operated: {
+      title: "This workspace is one of several",
+      rows: ({ closedDays, invitationDays }: KeptFigures) =>
+        [
+          {
+            name: "What its operator sees",
+            things: [
+              "Its name and address",
+              "when it was made and last used",
+              "how much it holds and may hold",
+              "versions of its agents' runners",
+              "what went wrong, by kind and count",
+            ],
+            note: "No title, no text, no name of a file and no member is shown to them there.",
+          },
+          {
+            name: "What its operator does",
+            things: [
+              "Changes its name, address and limits",
+              "names an administrator",
+              "suspends or closes it",
+            ],
+            note: "Each is kept in a record of what operators do.",
+          },
+          {
+            name: "Which workspaces are yours",
+            things: [
+              "Your provider and the ID of your account there, without your name or login",
+              "for a while, a cookie in your browser that says who you signed in as",
+            ],
+            note: "To list your workspaces for you. It goes within minutes of your removal from a workspace.",
+          },
+          {
+            name: "A workspace that is closed",
+            things: ["Nobody can open it, and everything in it is kept"],
+            note: `It is never deleted by itself. Its operator may delete it for good after ${closedDays} days, or sooner at the server; backups stay as long as they keep them.`,
+          },
+          {
+            name: "An invitation to make a workspace",
+            things: [
+              "Login of whom it is for, while the link opens",
+              "ID of the account that used it, until its first sign-in there",
+              "a note for operators",
+            ],
+            note: `Of a link that is over, or of whoever never signs in, it goes after ${invitationDays} days.`,
+          },
+        ] as readonly KeptRow[],
     },
   },
 

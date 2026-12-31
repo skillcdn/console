@@ -222,7 +222,7 @@ Nothing is written to the feed, which would keep the id again; what they write a
 ## What no removal reaches
 
 One list for both, a member who is erased and someone outside whose words are removed.
-The page of what the console keeps, `/kept`, says it in both of its rows, and [deploy/upgrading.md](../../../deploy/upgrading.md#whoever-was-erased-since) and [deploy/moving.md](../../../deploy/moving.md#what-a-copy-does-not-hold) say what whoever runs the console does about it.
+The page of what the console keeps, `/kept`, says it in both of its lists, and [deploy/upgrading.md](../../../deploy/upgrading.md#whoever-was-erased-since) and [deploy/moving.md](../../../deploy/moving.md#what-a-copy-does-not-hold) say what whoever runs the console does about it.
 
 - **The transcripts of other agent accounts.**
   Nobody else's session is written for a member who is erased, since each holds to the chain of its events: what another account was told of them stays there as it was handed over, by the member, by somebody else and by the console itself (`The agent account @<handle>, which reports to you, failed`), and so does what its agent read, did and said of them.

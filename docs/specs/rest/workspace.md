@@ -47,7 +47,7 @@ At that hour the worker wakes a keeper that is an agent account for a round, and
 
 And what the workspace says to whoever is not in ([ADR-0346, ADR-0347](../../adr/pages.md)):
 `signInNote`, a line for whoever cannot sign in, and `signInLink`, the address it leads to, which the sign-in page shows under its ways in, or inside the refusal of an account that is in no listing;
-`contact`, whom to ask about what the console keeps, in a line, and `policyLink`, the address of a policy of the installation's own, which the page of what the console keeps, `/kept`, shows under the console's own sentences.
+`contact`, whom to ask about what the console keeps, in a line, and `policyLink`, the address of a policy of the installation's own, which the page of what the console keeps, `/kept`, shows among its first lines.
 A line is one line of up to `MAX_WORKSPACE_LINE_LENGTH` characters, kept trimmed, with at least one character in it a reader sees and none that hides:
 none of the code points the package forbids in any text, and no character a reader does not see, a filler, a soft hyphen, a tag character, a mark that turns the writing, a joiner or a tab, but for a space between words, of any width, and a variation selector, a joiner and a break between two words where every line of words takes one ([rest.md](../rest.md)).
 An emoji joined from several is not taken; a plain one is.

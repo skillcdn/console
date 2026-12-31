@@ -1,108 +1,166 @@
 import { describe, expect, it } from "vitest";
-import { ENGLISH, KOREAN } from "../i18n/index.js";
+import { ENGLISH, KOREAN, type LanguagePack } from "../i18n/index.js";
 import {
+  ENDED_TOKEN_DAYS,
   ERASURE_WAIT_DAYS,
   INVITATION_KEPT_DAYS,
-  MAX_OUTSIDERS_KEPT,
   MAX_SAID_BEFORE,
-  REMOVED_WRITER_DAYS,
   TRANSCRIPT_CONSOLE_DAYS,
   TRANSCRIPT_READ_DAYS,
   WORKSPACE_CLOSED_DAYS,
 } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
-import { LINK_FAILED_HOURS, LINK_KEPT_MINUTES } from "../product-sign-in.js";
 import { count, drawn, drawnIn, textOf } from "../testing/drawing.js";
+import { KEPT_FIGURES, type KeptFigures, type KeptRow } from "../what-is-kept.js";
 import { WhatIsKept } from "./what-is-kept.js";
+
+/** Figures no sentence of either language has of its own, one apiece. */
+const GIVEN: KeptFigures = {
+  notificationDays: 701,
+  endedTokenDays: 702,
+  supervisorDays: 703,
+  administratorDays: 704,
+  saidBefore: 705,
+  erasureDays: 706,
+  closedDays: 707,
+  invitationDays: 708,
+};
+
+const PACKS = [ENGLISH, KOREAN] as const;
+
+/** Every sentence and every thing under a part of the words, by its path, with the figures given. */
+const sentencesOf = (part: unknown, at = "kept"): readonly (readonly [string, string])[] => {
+  if (typeof part === "string") {
+    return [[at, part]];
+  }
+  if (typeof part === "function") {
+    return sentencesOf(part(GIVEN), at);
+  }
+  return typeof part === "object" && part !== null
+    ? Object.entries(part).flatMap(([name, value]) => sentencesOf(value, `${at}.${name}`))
+    : [];
+};
+
+/** The words but for the one that takes a workspace's name, and no figure. */
+const sayingsOf = (pack: LanguagePack) => {
+  const { signIn, ...said } = pack.messages.kept;
+  return [...sentencesOf(said), ["kept.signIn", signIn("Acme")] as const];
+};
+
+/** The groups that are rows, each as a pack says it with the figures given. */
+const rowsOf = (pack: LanguagePack): Readonly<Record<string, readonly KeptRow[]>> => {
+  const { person, agent, readers, outside, operated } = pack.messages.kept;
+  return {
+    person: person.rows(GIVEN),
+    agent: agent.rows(GIVEN),
+    readers: readers.rows,
+    outside: outside.rows(GIVEN),
+    operated: operated.rows(GIVEN),
+  };
+};
 
 describe("the page of what the console keeps (ADR-0347)", () => {
   const words = ENGLISH.messages.kept;
 
-  it("says what is kept of a person and of an agent account, who reads it, for how long and how it is removed", () => {
-    const html = drawn(<WhatIsKept />);
-    for (const title of [
-      words.person.title,
-      words.agent.title,
-      words.outside.title,
-      words.readers.title,
-      words.time.title,
-      words.removal.title,
-    ]) {
-      expect(html).toContain(`<h2 class="sc-section-title">${title}</h2>`);
+  it("answers at a glance first, and leads to each group under it", () => {
+    for (const pack of PACKS) {
+      const { glance, person, agent, readers, removal, outside } = pack.messages.kept;
+      const html = drawnIn(pack, <WhatIsKept />);
+      const titles = [glance, person, agent, readers, removal, outside].map((group) => group.title);
+      expect(
+        [...html.matchAll(/<h2 class="sc-section-title">([^<]+)<\/h2>/g)].map((one) => one[1]),
+      ).toEqual(titles);
+      expect(count(html, '<section class="sc-panel"')).toBe(titles.length);
+      // The way to each group but the first, which stands right under them: by its name, to a pane that is there.
+      const ways = [...html.matchAll(/<a class="sc-tab" href="#([^"]+)">([^<]+)<\/a>/g)];
+      expect(ways.map((way) => way[2])).toEqual(titles.slice(1));
+      for (const [, id] of ways) {
+        expect(count(html, `<section class="sc-panel" id="${id}"`), id).toBe(1);
+      }
+      // What most come for, a line each: what, by whom, where to, how long, and how it goes.
+      const answers = [glance.holds, glance.readers, glance.leaves, glance.time, glance.removal];
+      const top = html.slice(html.indexOf(glance.title), html.indexOf(`id="${ways[0]?.[1]}"`));
+      expect(count(top, "<dt ")).toBe(answers.length);
+      for (const answer of answers) {
+        expect(top).toContain(`<dt class="sc-name">${answer.name}</dt>`);
+      }
     }
-    // Six groups and no more: the installation says nothing of its own here.
-    expect(count(html, '<section class="sc-panel"')).toBe(6);
-    expect(html).not.toContain(words.own.title);
-    // How it is removed names what an administrator does, and no command.
-    const text = textOf(html);
-    expect(text).toContain("who erases a member that was deactivated");
-    // By the name the People page's button has, in each language.
-    expect(text).toContain("An administrator deactivates a member");
-    const { kept, people } = KOREAN.messages;
-    expect(kept.removal.leaving.name).toBe(people.deactivate);
-    expect(kept.removal.leaving.says).toContain(people.deactivate);
-    expect(html).not.toContain("<code");
+  });
+
+  it("says how a member is removed by what an administrator does, and names no command", () => {
+    const text = textOf(drawn(<WhatIsKept />));
+    expect(text).toContain("Ask an administrator of this console.");
+    expect(text).toContain(`${ERASURE_WAIT_DAYS} days after an administrator sets it.`);
+    expect(drawn(<WhatIsKept />)).not.toContain("<code");
     expect(text).not.toMatch(/console (person|people|member)/);
+    // By the names the People page's buttons have.
+    const { kept, people } = KOREAN.messages;
+    expect(kept.removal.leaving.name).toContain(people.deactivate);
+    expect(kept.removal.erased.name).toContain(people.erase);
+  });
+
+  it("puts what goes, what stays and what it cannot reach side by side, for a member and for someone outside", () => {
+    for (const pack of PACKS) {
+      const { removal, outside } = pack.messages.kept;
+      const html = drawnIn(pack, <WhatIsKept />);
+      const cards = html
+        .split('<section class="sc-sheet sc-sheet-large sc-kept-fate">')
+        .slice(1)
+        .map((card) => card.slice(0, card.indexOf("</section>")));
+      const lists = [removal.lists, outside.lists].flatMap(({ goes, stays, beyond }) => [
+        goes,
+        stays,
+        beyond,
+      ]);
+      expect(cards).toHaveLength(lists.length);
+      for (const [at, list] of lists.entries()) {
+        const card = cards[at] ?? "";
+        expect(card).toContain(`<h3 class="sc-subtitle">${list.name}</h3>`);
+        expect([...card.matchAll(/<li>([^<]+)<\/li>/g)]).toHaveLength(list.things.length);
+      }
+      // What no removal reaches is one list, whoever it is: a member's says what there is besides.
+      expect(removal.lists.beyond.things).toEqual(
+        expect.arrayContaining([...outside.lists.beyond.things]),
+      );
+    }
+    // What stays does so under the name the console gives whoever was erased.
+    expect(words.removal.lists.stays.note).toContain(ENGLISH.messages.people.removed);
+    expect(KOREAN.messages.kept.removal.lists.stays.note).toContain(KOREAN.messages.people.removed);
   });
 
   it("reads its figures from where the code keeps them, never from the words", () => {
+    expect(KEPT_FIGURES).toEqual({
+      notificationDays: NOTIFICATIONS_KEPT_DAYS,
+      endedTokenDays: ENDED_TOKEN_DAYS,
+      supervisorDays: TRANSCRIPT_READ_DAYS,
+      administratorDays: TRANSCRIPT_CONSOLE_DAYS,
+      saidBefore: MAX_SAID_BEFORE,
+      erasureDays: ERASURE_WAIT_DAYS,
+      closedDays: WORKSPACE_CLOSED_DAYS,
+      invitationDays: INVITATION_KEPT_DAYS,
+    } satisfies KeptFigures);
     const text = textOf(drawn(<WhatIsKept operated />));
-    expect(text).toContain(
-      `The account and whoever supervises it read the last ${TRANSCRIPT_READ_DAYS} days of it, and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
-    );
-    expect(text).toContain(`Your notifications are removed after ${NOTIFICATIONS_KEPT_DAYS} days.`);
-    // To someone outside, each figure where it belongs: the days a supervisor reads first, those
-    // an administrator reads after, and how many messages of before it a wake carries.
+    // The days a supervisor reads first, those an administrator reads after, wherever both stand.
     expect(TRANSCRIPT_READ_DAYS).not.toBe(TRANSCRIPT_CONSOLE_DAYS);
     expect(text).toContain(
-      `whoever supervises it reads the last ${TRANSCRIPT_READ_DAYS} days of its transcript and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
+      `The account and supervisors ${TRANSCRIPT_READ_DAYS} days back, administrators ${TRANSCRIPT_CONSOLE_DAYS}`,
     );
-    expect(text).toContain(`With a message go up to ${MAX_SAID_BEFORE} written before it`);
-    // And of what goes by itself, each with the figure that its removal goes by.
-    expect(text).toContain(`you are signing in, ${LINK_KEPT_MINUTES} minutes at the most`);
-    expect(text).toContain(`what went wrong, for ${LINK_FAILED_HOURS} hours after`);
-    expect(text).toContain(`until ${MAX_OUTSIDERS_KEPT} others have written to it after you`);
-    expect(text).toContain(`For ${REMOVED_WRITER_DAYS} days after, a mark`);
-    expect(text).toContain(`it goes ${INVITATION_KEPT_DAYS} days after the link`);
-    expect(text).toContain(`has been closed for ${WORKSPACE_CLOSED_DAYS} days`);
-    expect(text).toContain(`It begins ${ERASURE_WAIT_DAYS} days after they set it`);
+    expect(text).toContain(
+      `The agent account and its supervisors, ${TRANSCRIPT_READ_DAYS} days back`,
+    );
+    expect(text).toContain(`administrators, ${TRANSCRIPT_CONSOLE_DAYS} days back`);
+    expect(text).toContain(`Notifications go after ${NOTIFICATIONS_KEPT_DAYS} days`);
+    expect(text).toContain(`an expired one ${ENDED_TOKEN_DAYS} days more`);
+    expect(text).toContain(`up to ${MAX_SAID_BEFORE} messages before it`);
+    expect(text).toContain(`It is done ${ERASURE_WAIT_DAYS} days after they set it`);
+    expect(text).toContain(`after ${WORKSPACE_CLOSED_DAYS} days`);
+    expect(text).toContain(`it goes after ${INVITATION_KEPT_DAYS} days`);
   });
 
-  it("says that a browser signs a person in, and the command an agent account alone", () => {
-    const { person, agent } = words;
-    const mine = person.rows.find((row) => row.name === "Your sign-ins")?.says;
-    expect(mine).toContain("For each browser you sign in with");
-    expect(mine).not.toContain("command");
-    // Every cookie the row stands for, that of connecting the directory too, which is no sign-in.
-    expect(mine).toContain("while you are signing in or connecting the workspace's directory");
-    const korean = KOREAN.messages.kept.person.rows.find((row) => row.name === "내 로그인")?.says;
-    expect(korean).toContain("로그인하거나 워크스페이스의 디렉터리를 연결하는 동안에만");
-    const agents = person.rows.find((row) => row.name === "Your agents")?.says;
-    expect(agents).not.toContain("signed in as you");
-    expect(agent.signIns.says).toContain("Where its command is signed in");
-  });
-
-  it("writes no figure into a sentence of either language: each takes it as it is given", () => {
-    const GIVEN = [701, 702] as const;
-    /** Every sentence under a part of the words, by its path, with figures no sentence has of its own. */
-    const sentencesOf = (part: unknown, at = "kept"): readonly (readonly [string, string])[] => {
-      if (typeof part === "string") {
-        return [[at, part]];
-      }
-      if (typeof part === "function") {
-        const said = String(part(...GIVEN));
-        for (const figure of GIVEN.slice(0, part.length)) {
-          expect(said, at).toContain(String(figure));
-        }
-        return [[at, said.replace(/70[12]/g, "")]];
-      }
-      return typeof part === "object" && part !== null
-        ? Object.entries(part).flatMap(([name, value]) => sentencesOf(value, `${at}.${name}`))
-        : [];
-    };
+  it("writes no figure into the words of either language: each says every one as it is given", () => {
     // A figure in digits, or a measure in words: "fifteen minutes", "a month after", "이틀 동안".
     const NUMBER = "one|two|three|four|five|six|seven|eight|nine|ten|\\w+teen|\\w+ty|hundred|half";
-    const MEASURED: readonly (readonly [typeof ENGLISH, RegExp, readonly string[]])[] = [
+    const MEASURED: readonly (readonly [LanguagePack, RegExp, readonly string[]])[] = [
       [
         ENGLISH,
         new RegExp(
@@ -110,27 +168,32 @@ describe("the page of what the console keeps (ADR-0347)", () => {
           "i",
         ),
         // What is counted by the day, and no time that something is kept for.
-        ["a day's count", "wrote most in a day"],
+        ["counted by day"],
       ],
       [
         KOREAN,
         /\d|(?:^|[^가-힣])(?:(?:한|두|세|네|다섯|여섯|열|열두|스무|서른) ?(?:시간|주|달|개월|명|개)|[일이삼사오육칠팔구십백]+ ?(?:초|분|일|주|개월|년|명|개))(?:[^가-힣]|동안|뒤|까지|이내|간|이|을|를)|하루|이틀|사흘|나흘|닷새|열흘|보름/,
-        ["메시지의 하루 집계", "하루 동안 메시지를 가장 많이 보낸"],
+        ["메시지의 하루 집계"],
       ],
     ];
     for (const [pack, measured, byTheDay] of MEASURED) {
-      const sentences = sentencesOf(pack.messages.kept);
-      expect(sentences.length).toBeGreaterThan(50);
-      const whole = sentences.map(([, said]) => said).join("\n");
+      const sayings = sayingsOf(pack);
+      expect(sayings.length).toBeGreaterThan(150);
+      const whole = sayings.map(([, said]) => said).join("\n");
       for (const phrase of byTheDay) {
         expect(whole).toContain(phrase);
       }
-      const written = sentences.filter(([, said]) =>
-        measured.test(byTheDay.reduce((left, phrase) => left.replace(phrase, ""), said)),
-      );
+      for (const [name, figure] of Object.entries(GIVEN)) {
+        expect(whole, `${pack.tag}: ${name}`).toContain(String(figure));
+      }
+      const written = sayings
+        .map(([at, said]) => [at, said.replace(/70[1-8]/g, "")] as const)
+        .filter(([, said]) =>
+          measured.test(byTheDay.reduce((left, phrase) => left.replace(phrase, ""), said)),
+        );
       expect(written).toEqual([]);
     }
-    // What the words were before, held to the same rule.
+    // What such words look like, held to the same rule.
     const [english, korean] = MEASURED.map(([, measured]) => measured);
     for (const said of [
       "fifteen minutes at the most",
@@ -144,78 +207,112 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     }
   });
 
+  it("says that a browser signs a person in, and the command an agent account alone", () => {
+    const mine = words.person.rows(GIVEN).find((row) => row.name === "Your sign-ins");
+    expect(mine?.things).toContain("Browser");
+    expect(mine?.things.join()).not.toContain("command");
+    const its = words.agent.rows(GIVEN).find((row) => row.name === "Its sign-ins");
+    expect(its?.things).toContain("Where its command is signed in");
+    // Every cookie there is, that of connecting the directory too, which is no sign-in.
+    const cookies = words.person.rows(GIVEN).find((row) => row.name === "Cookies");
+    expect(cookies?.things.join()).toContain("connect the workspace's directory");
+    const korean = KOREAN.messages.kept.person.rows(GIVEN).find((row) => row.name === "쿠키");
+    expect(korean?.things.join()).toContain(
+      "로그인하거나 워크스페이스의 디렉터리를 연결하는 동안에만",
+    );
+  });
+
+  it("is a page to look something up in: a thing is a few words, and a sentence the exception", () => {
+    // How long the longest of each may be, in either language: about a line of the page for a
+    // thing, and two for a note under a row and for an answer.
+    const AT_MOST = { en: { thing: 100, line: 180 }, ko: { thing: 60, line: 110 } } as const;
+    for (const pack of PACKS) {
+      const most = AT_MOST[pack.tag as keyof typeof AT_MOST];
+      const { removal, outside, operated } = pack.messages.kept;
+      const rows = Object.values(rowsOf(pack)).flat();
+      const lists = [removal.lists, outside.lists].flatMap((three) => Object.values(three));
+      const things = [...rows, ...lists].flatMap((one) => one.things);
+      expect(things.filter((thing) => thing.length > most.thing)).toEqual([]);
+      // No thing is a sentence, which a full stop at its end says.
+      expect(things.filter((thing) => /[.!?]$/.test(thing))).toEqual([]);
+      const lines = sayingsOf(pack).filter(
+        // Of a workspace that is closed there is more to say, to whoever is in one of several.
+        ([, said]) => !operated.rows(GIVEN).some((row) => row.note === said),
+      );
+      expect(lines.filter(([, said]) => said.length > most.line)).toEqual([]);
+    }
+  });
+
   it("says what an operator sees and reaches where the workspace is one of several, and there alone", () => {
-    for (const pack of [ENGLISH, KOREAN]) {
+    for (const pack of PACKS) {
       const { operated } = pack.messages.kept;
       const html = drawnIn(pack, <WhatIsKept operated />);
       expect(count(html, '<section class="sc-panel"')).toBe(7);
-      const text = textOf(html);
-      for (const row of [...operated.rows, operated.closed, operated.invited]) {
-        expect(text).toContain(row.name);
+      for (const row of operated.rows(KEPT_FIGURES)) {
+        expect(html).toContain(`<dt class="sc-name">${row.name}</dt>`);
       }
+      expect(html).toContain(`>${operated.title}</a>`);
       expect(textOf(drawnIn(pack, <WhatIsKept operated={false} />))).not.toContain(operated.title);
     }
   });
 
-  it("adds the installation's own contact and policy where it says any, as text and a link over https", () => {
+  it("adds the installation's own contact and policy at the top where it says any, as text and a link over https", () => {
     const html = drawn(
       <WhatIsKept contact="privacy@acme.example" policyLink="https://acme.example/privacy" />,
     );
-    expect(count(html, '<section class="sc-panel"')).toBe(7);
-    expect(html).toContain(`<h2 class="sc-section-title">${words.own.title}</h2>`);
-    expect(html).toContain("<dt>Contact</dt><dd>privacy@acme.example</dd>");
+    expect(html).toContain('<dt class="sc-name">Contact</dt><dd>privacy@acme.example</dd>');
     expect(html).toContain(
-      '<dt>Policy</dt><dd><a href="https://acme.example/privacy" target="_blank" rel="noopener noreferrer">https://acme.example/privacy</a></dd>',
+      '<dt class="sc-name">Policy</dt><dd><a href="https://acme.example/privacy" target="_blank" rel="noopener noreferrer">https://acme.example/privacy</a></dd>',
     );
+    expect(html.indexOf(">Policy<")).toBeLessThan(html.indexOf(`>${words.person.title}</h2>`));
     // A contact alone, with no policy; and an address that is not one over https is no link and no row.
     const alone = drawn(<WhatIsKept contact="<b>Dana</b>" policyLink="javascript:alert(1)" />);
-    expect(alone).toContain("<dt>Contact</dt><dd>&lt;b&gt;Dana&lt;/b&gt;</dd>");
-    expect(alone).not.toContain("<dt>Policy</dt>");
+    expect(alone).toContain('<dt class="sc-name">Contact</dt><dd>&lt;b&gt;Dana&lt;/b&gt;</dd>');
+    expect(alone).not.toContain(">Policy</dt>");
     expect(alone).not.toContain("javascript:");
-    expect(drawn(<WhatIsKept contact={null} policyLink={null} />)).not.toContain(words.own.title);
+    const neither = drawn(<WhatIsKept contact={null} policyLink={null} />);
+    expect(neither).not.toContain(">Contact</dt>");
+    expect(neither).not.toContain(">Policy</dt>");
   });
 
-  it("draws every row the pack has, each once under its name, in both languages", () => {
-    for (const pack of [ENGLISH, KOREAN]) {
-      const { person, agent, outside, readers, time, removal } = pack.messages.kept;
-      const names = [
-        ...[...person.rows, person.links, person.log].map((row) => row.name),
-        ...[
-          agent.account,
-          agent.standing,
-          agent.setup,
-          agent.machine,
-          agent.hosted,
-          agent.signIns,
-          agent.elsewhere,
-          agent.transcript,
-          agent.secrets,
-        ].map((row) => row.name),
-        ...[
-          outside.who,
-          outside.kept,
-          outside.beside,
-          outside.goes,
-          outside.readers,
-          outside.time,
-          outside.removal,
-        ].map((row) => row.name),
-        ...readers.rows.map((row) => row.name),
-        ...[time.board, time.notifications, time.signIns, time.transcripts, time.log].map(
-          (row) => row.name,
-        ),
-        ...[removal.leaving, removal.erased].map((row) => row.name),
-      ];
+  it("sends someone outside to the contact where there is one, and else to whoever is nearest", () => {
+    for (const pack of PACKS) {
+      const { ask, askNobodyNamed } = pack.messages.kept.outside.removal;
+      const named = drawnIn(pack, <WhatIsKept contact="privacy@acme.example" />);
+      expect(named).toContain(ask);
+      expect(named).not.toContain(askNobodyNamed);
+      const nobody = drawnIn(pack, <WhatIsKept />);
+      expect(nobody).toContain(askNobodyNamed);
+      expect(nobody).not.toContain(ask);
+    }
+  });
+
+  it("draws every row a pack has under its name, with every thing of it and what stands beside it", () => {
+    for (const pack of PACKS) {
+      const { person, agent, readers, outside } = pack.messages.kept;
       const html = drawnIn(pack, <WhatIsKept />);
-      expect(count(html, "<dt>")).toBe(names.length);
-      // A name may stand in two groups, as the log does: what is kept in it, and for how long.
-      for (const name of new Set(names)) {
-        expect(count(html, `<dt>${name}</dt>`), name).toBe(
-          names.filter((other) => other === name).length,
+      const text = textOf(html);
+      const groups = [person.rows(KEPT_FIGURES), agent.rows(KEPT_FIGURES), readers.rows];
+      const rows = [...groups.flat(), ...outside.rows(KEPT_FIGURES)];
+      for (const row of rows) {
+        expect(html, row.name).toContain(`<dt class="sc-name">${row.name}</dt>`);
+        for (const said of [...row.things, row.beside, row.note]) {
+          expect(text, row.name).toContain(textOf(drawn(said)));
+        }
+      }
+      // Rows, the answers at the top, the three steps of a removal and that of someone outside.
+      expect(count(html, "<dt ")).toBe(rows.length + 5 + 3 + 1);
+      expect(html).not.toContain("<dd></dd>");
+      // What stands beside a row has its heading over the column and, on a phone, in the row.
+      for (const [rowsWithIt, heading] of [
+        [person.rows(KEPT_FIGURES), pack.messages.kept.lasts],
+        [agent.rows(KEPT_FIGURES), pack.messages.kept.readBy],
+      ] as const) {
+        expect(rowsWithIt.every((row) => row.beside !== undefined)).toBe(true);
+        expect(count(html, `<span class="sc-kept-label sc-eyebrow">${heading}</span>`)).toBe(
+          rowsWithIt.length,
         );
       }
-      // A row is a sentence or two, never left empty.
-      expect(html).not.toContain("<dd></dd>");
     }
   });
 
@@ -231,12 +328,17 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(drawn(<WhatIsKept />)).not.toContain("sc-doc-crumbs");
   });
 
-  it("is said in Korean too, group for group", () => {
-    const korean = KOREAN.messages.kept;
-    const html = drawnIn(KOREAN, <WhatIsKept contact="privacy@acme.example" />);
-    expect(html).toContain(`<h1 class="sc-page-title">${korean.title}</h1>`);
-    expect(count(html, '<section class="sc-panel"')).toBe(7);
-    expect(korean.person.rows).toHaveLength(words.person.rows.length);
-    expect(korean.readers.rows).toHaveLength(words.readers.rows.length);
+  it("says in Korean what it says in English, row for row and thing for thing", () => {
+    const shapeOf = (pack: LanguagePack) =>
+      Object.entries(rowsOf(pack)).map(([group, rows]) => [
+        group,
+        rows.map((row) => [row.things.length, row.beside !== undefined, row.note !== undefined]),
+      ]);
+    expect(shapeOf(KOREAN)).toEqual(shapeOf(ENGLISH));
+    const fatesOf = (pack: LanguagePack) =>
+      [pack.messages.kept.removal.lists, pack.messages.kept.outside.lists].flatMap((three) =>
+        Object.entries(three).map(([fate, list]) => [fate, list.things.length]),
+      );
+    expect(fatesOf(KOREAN)).toEqual(fatesOf(ENGLISH));
   });
 });

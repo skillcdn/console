@@ -1,0 +1,112 @@
+/* Sources: components/what-is-kept.tsx */
+
+/* What the console keeps: a page looked up in. A row is a name, what there is of it, and what the
+   group says beside each, in columns that stand one under another down the page. */
+
+.sc-kept-ways {
+  /* The first way's words start where the page's do. */
+  margin-inline-start: calc(-1 * var(--sc-space-3));
+  margin-bottom: var(--sc-space-5);
+}
+
+.sc-kept-about {
+  margin-bottom: var(--sc-space-4);
+}
+
+.sc-kept-row,
+.sc-kept-line {
+  display: grid;
+  gap: var(--sc-space-1) var(--sc-space-6);
+  align-items: baseline;
+  padding-block: var(--sc-space-3);
+}
+
+.sc-kept-rows > :last-child {
+  padding-bottom: 0;
+}
+
+.sc-kept-row {
+  grid-template-columns: 11rem minmax(0, 1fr) 12rem;
+}
+
+.sc-kept-line {
+  grid-template-columns: 11rem minmax(0, 1fr);
+}
+
+/* The heads stand over their columns, the first of them over none: the names say themselves. */
+.sc-kept-heads {
+  padding-block: 0;
+}
+
+.sc-kept-what {
+  grid-column: 2;
+}
+
+.sc-kept-things {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-kept-things > li {
+  display: inline;
+}
+
+/* Where the columns have heads, a row says no name of its own for them. */
+.sc-kept-label {
+  display: none;
+}
+
+/* What goes, what stays, what is out of reach: three cards of one height, side by side. */
+.sc-kept-fates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sc-space-4);
+  margin-top: var(--sc-space-4);
+}
+
+.sc-kept-fate {
+  padding: var(--sc-space-4);
+}
+
+.sc-kept-fate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  /* The room of a line with a note, so that the three lists start at one height. */
+  min-height: 1.5rem;
+  gap: 0 var(--sc-space-2);
+}
+
+.sc-kept-fate-things {
+  margin: var(--sc-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-kept-fate-things > li {
+  padding-block: var(--sc-space-2);
+}
+
+.sc-kept-fate-things > li:last-child {
+  padding-bottom: 0;
+}
+
+@media (max-width: 60rem) {
+  .sc-kept-row,
+  .sc-kept-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sc-kept-heads {
+    display: none;
+  }
+
+  .sc-kept-label {
+    display: inline;
+  }
+
+  .sc-kept-fates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

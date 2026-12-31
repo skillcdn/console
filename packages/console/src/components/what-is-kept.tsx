@@ -1,26 +1,18 @@
 import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
-import {
-  ENDED_TOKEN_DAYS,
-  ERASURE_WAIT_DAYS,
-  INVITATION_KEPT_DAYS,
-  MAX_OUTSIDERS_KEPT,
-  MAX_SAID_BEFORE,
-  REMOVED_WRITER_DAYS,
-  TRANSCRIPT_CONSOLE_DAYS,
-  TRANSCRIPT_READ_DAYS,
-  WORKSPACE_CLOSED_DAYS,
-} from "../limits.js";
-import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
-import { LINK_FAILED_HOURS, LINK_KEPT_MINUTES } from "../product-sign-in.js";
+import type { IconName } from "../icons/index.js";
+import { KEPT_FIGURES, type KeptFate, type KeptRow } from "../what-is-kept.js";
 import { outsideHref } from "../workspace-lines.js";
+import { Icon } from "./icon.js";
 
 // What the console keeps (ADR-0347): of a person, of an agent account and of whoever writes
 // where one reads without being a member, who reads it, for how long, and how it is removed,
-// said to whoever is asked to sign in before they do and to every member after. The console's own
-// sentences, each of what the code does, with the figures read from where the code keeps them;
-// under them what the installation adds of its own, a contact and a policy, where it says any.
-// Takes its data as props and nothing from the network.
+// said to whoever is asked to sign in before they do and to every member after. Few read such a
+// page through: the answers most come for stand first, a line each, and below them a thing is
+// found by its name, with what there is of it in a few words and, beside it, for how long or by
+// whom. The console's own words, each of what the code does, with the figures read from where
+// the code keeps them, and with them what the installation adds of its own, a contact and a
+// policy, where it says any. Takes its data as props and nothing from the network.
 
 export interface WhatIsKeptProps {
   /** Whom to ask about it, as the installation says, in a line; nothing where it names nobody. */
@@ -37,25 +29,111 @@ export interface WhatIsKeptProps {
   readonly signIn?: { readonly href: string; readonly workspace: string } | undefined;
 }
 
-interface Row {
-  readonly name: string;
-  readonly says: ReactNode;
+/** The groups that are led to from the top of the page, each by the name in its address. */
+type Group = "person" | "agent" | "readers" | "removal" | "outside" | "operated";
+
+/** The address of a group within the page, which a link from elsewhere may name too. */
+const idOf = (group: Group): string => `kept-${group}`;
+
+/** A group of the page, in a pane of its own. */
+function Pane(props: {
+  readonly title: string;
+  readonly note?: string | undefined;
+  readonly id?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="sc-panel" id={props.id} aria-label={props.title}>
+      <h2 className="sc-section-title">{props.title}</h2>
+      {props.note !== undefined && <p className="sc-note sc-kept-about">{props.note}</p>}
+      {props.children}
+    </section>
+  );
 }
 
-/** A group of what is said, each sentence under its name, in a pane of its own. */
-function Kept(props: { readonly title: string; readonly rows: readonly Row[] }) {
+/** Answers of a sentence each, under their names. */
+function Lines(props: {
+  readonly lines: readonly { readonly name: string; readonly says: ReactNode }[];
+}) {
   return (
-    <section className="sc-panel" aria-label={props.title}>
-      <h2 className="sc-section-title">{props.title}</h2>
-      <dl className="sc-facts sc-facts-plain">
+    <dl className="sc-divided sc-kept-rows">
+      {props.lines.map((line) => (
+        <div key={line.name} className="sc-kept-line">
+          <dt className="sc-name">{line.name}</dt>
+          <dd>{line.says}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * What there is, to be looked up in: each thing by its name, with what it is made of on one
+ * line, what a list cannot say under that, and, where the group has a word for it, what is said
+ * beside every row of it.
+ */
+function Rows(props: { readonly rows: readonly KeptRow[]; readonly beside?: string | undefined }) {
+  const words = useWords().kept;
+  const { beside } = props;
+  return (
+    <>
+      {beside !== undefined && (
+        <div className="sc-kept-row sc-kept-heads sc-eyebrow" aria-hidden="true">
+          <span className="sc-kept-what">{words.holds}</span>
+          <span>{beside}</span>
+        </div>
+      )}
+      <dl className="sc-divided sc-kept-rows">
         {props.rows.map((row) => (
-          <div key={row.name}>
-            <dt>{row.name}</dt>
-            <dd>{row.says}</dd>
+          <div key={row.name} className={beside === undefined ? "sc-kept-line" : "sc-kept-row"}>
+            <dt className="sc-name">{row.name}</dt>
+            <dd>
+              <ul className="sc-kept-things">
+                {row.things.map((thing, at) => (
+                  <li key={thing}>
+                    {thing}
+                    {at < row.things.length - 1 && <span aria-hidden="true">{"\u00a0· "}</span>}
+                  </li>
+                ))}
+              </ul>
+              {row.note !== undefined && <p className="sc-note">{row.note}</p>}
+            </dd>
+            {beside !== undefined && row.beside !== undefined && (
+              <dd className="sc-note">
+                <span className="sc-kept-label sc-eyebrow">{beside}</span> {row.beside}
+              </dd>
+            )}
           </div>
         ))}
       </dl>
-    </section>
+    </>
+  );
+}
+
+/** What a removal takes, what it leaves, and what it does not reach: a card each, side by side. */
+function Fates(props: { readonly lists: Readonly<Record<"goes" | "stays" | "beyond", KeptFate>> }) {
+  const cards: readonly (readonly [IconName, KeptFate])[] = [
+    ["trash", props.lists.goes],
+    ["bookmark", props.lists.stays],
+    ["external-link", props.lists.beyond],
+  ];
+  return (
+    <div className="sc-kept-fates">
+      {cards.map(([icon, list]) => (
+        <section key={list.name} className="sc-sheet sc-sheet-large sc-kept-fate">
+          <div className="sc-kept-fate-head">
+            <Icon name={icon} size="sm" />
+            <h3 className="sc-subtitle">{list.name}</h3>
+            {list.note !== undefined && <p className="sc-note">{list.note}</p>}
+          </div>
+          <ul className="sc-divided sc-small sc-kept-fate-things">
+            {list.things.map((thing) => (
+              <li key={thing}>{thing}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -63,7 +141,16 @@ export function WhatIsKept(props: WhatIsKeptProps) {
   const words = useWords().kept;
   const contact = props.contact ?? null;
   const policy = outsideHref(props.policyLink);
-  const { person, agent, outside, operated, time, removal } = words;
+  const several = props.operated === true;
+  const { glance, person, agent, readers, removal, outside, operated } = words;
+  const groups: readonly (readonly [Group, string])[] = [
+    ["person", person.title],
+    ["agent", agent.title],
+    ["readers", readers.title],
+    ["removal", removal.title],
+    ["outside", outside.title],
+    ...(several ? [["operated", operated.title] as const] : []),
+  ];
   return (
     <>
       {props.signIn !== undefined && (
@@ -75,90 +162,27 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         <h1 className="sc-page-title">{words.title}</h1>
       </div>
       <p className="sc-lead">{words.lead}</p>
-      <Kept
-        title={person.title}
-        rows={[
-          ...person.rows,
-          {
-            name: person.links.name,
-            says: person.links.says(LINK_KEPT_MINUTES, LINK_FAILED_HOURS),
-          },
-          person.log,
-        ]}
-      />
-      <Kept
-        title={agent.title}
-        rows={[
-          agent.account,
-          agent.standing,
-          agent.setup,
-          agent.machine,
-          agent.hosted,
-          agent.signIns,
-          agent.elsewhere,
-          {
-            name: agent.transcript.name,
-            says: agent.transcript.says(TRANSCRIPT_READ_DAYS, TRANSCRIPT_CONSOLE_DAYS),
-          },
-          agent.secrets,
-        ]}
-      />
-      <Kept
-        title={outside.title}
-        rows={[
-          outside.who,
-          { name: outside.kept.name, says: outside.kept.says(MAX_SAID_BEFORE) },
-          outside.beside,
-          outside.goes,
-          {
-            name: outside.readers.name,
-            says: outside.readers.says(TRANSCRIPT_READ_DAYS, TRANSCRIPT_CONSOLE_DAYS),
-          },
-          { name: outside.time.name, says: outside.time.says(MAX_OUTSIDERS_KEPT) },
-          { name: outside.removal.name, says: outside.removal.says(REMOVED_WRITER_DAYS) },
-        ]}
-      />
-      <Kept title={words.readers.title} rows={words.readers.rows} />
-      {props.operated === true && (
-        <Kept
-          title={operated.title}
-          rows={[
-            ...operated.rows,
-            { name: operated.closed.name, says: operated.closed.says(WORKSPACE_CLOSED_DAYS) },
-            { name: operated.invited.name, says: operated.invited.says(INVITATION_KEPT_DAYS) },
-          ]}
-        />
-      )}
-      <Kept
-        title={time.title}
-        rows={[
-          time.board,
-          {
-            name: time.notifications.name,
-            says: time.notifications.says(NOTIFICATIONS_KEPT_DAYS),
-          },
-          { name: time.signIns.name, says: time.signIns.says(ENDED_TOKEN_DAYS) },
-          time.transcripts,
-          time.log,
-        ]}
-      />
-      <Kept
-        title={removal.title}
-        rows={[
-          removal.leaving,
-          { name: removal.erased.name, says: removal.erased.says(ERASURE_WAIT_DAYS) },
-        ]}
-      />
-      {(contact !== null || policy !== undefined) && (
-        <Kept
-          title={words.own.title}
-          rows={[
-            ...(contact === null ? [] : [{ name: words.own.contact, says: contact }]),
+      <nav className="sc-subtabs sc-kept-ways" aria-label={words.ways}>
+        {groups.map(([group, title]) => (
+          <a key={group} className="sc-tab" href={`#${idOf(group)}`}>
+            {title}
+          </a>
+        ))}
+      </nav>
+      <Pane title={glance.title}>
+        <Lines
+          lines={[
+            glance.holds,
+            glance.readers,
+            glance.leaves,
+            { name: glance.time.name, says: glance.time.says(KEPT_FIGURES) },
+            { name: glance.removal.name, says: glance.removal.says(KEPT_FIGURES) },
+            ...(contact === null ? [] : [{ name: glance.contact, says: contact }]),
             ...(policy === undefined
               ? []
               : [
                   {
-                    name: words.own.policy,
+                    name: glance.policy,
                     says: (
                       <a href={policy} target="_blank" rel="noopener noreferrer">
                         {policy}
@@ -168,6 +192,46 @@ export function WhatIsKept(props: WhatIsKeptProps) {
                 ]),
           ]}
         />
+      </Pane>
+      <Pane title={person.title} id={idOf("person")}>
+        <Rows rows={person.rows(KEPT_FIGURES)} beside={words.lasts} />
+      </Pane>
+      <Pane title={agent.title} id={idOf("agent")} note={agent.note}>
+        <Rows rows={agent.rows(KEPT_FIGURES)} beside={words.readBy} />
+      </Pane>
+      <Pane title={readers.title} id={idOf("readers")}>
+        <Rows rows={readers.rows} />
+      </Pane>
+      <Pane title={removal.title} id={idOf("removal")}>
+        <Lines
+          lines={[
+            removal.ask,
+            removal.leaving,
+            {
+              name: removal.erased.name,
+              says: `${removal.erased.says(KEPT_FIGURES)} ${removal.erased.atOnce}`,
+            },
+          ]}
+        />
+        <Fates lists={removal.lists} />
+      </Pane>
+      <Pane title={outside.title} id={idOf("outside")} note={outside.note}>
+        <Rows
+          rows={[
+            ...outside.rows(KEPT_FIGURES),
+            {
+              name: outside.removal.name,
+              things: [contact === null ? outside.removal.askNobodyNamed : outside.removal.ask],
+              note: outside.removal.done,
+            },
+          ]}
+        />
+        <Fates lists={outside.lists} />
+      </Pane>
+      {several && (
+        <Pane title={operated.title} id={idOf("operated")}>
+          <Rows rows={operated.rows(KEPT_FIGURES)} />
+        </Pane>
       )}
     </>
   );
