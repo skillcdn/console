@@ -3744,6 +3744,7 @@ export const ko: Messages = {
             intent_off: "앱의 Message Content Intent가 꺼져 있습니다",
             unreachable: "연결이 끊겨 다시 시도하고 있습니다",
             holds_back: "메신저의 제한을 넘지 않도록 기다렸다가 연결합니다",
+            signed_out: "계정의 로그인을 더는 받지 않는 콘솔이 있습니다",
           },
           jobsTitle: "주기 실행",
           jobEnds: {

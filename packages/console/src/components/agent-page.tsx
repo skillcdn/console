@@ -3316,10 +3316,16 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
   }
   // Why a source does not listen: in the reader's language where the reason has a name the pack
   // has words for, and in the source's own words otherwise.
-  const whyOf = (source: NonNullable<RestAgentRunner["sources"]>[number]): string | undefined =>
-    source.reason !== undefined && Object.hasOwn(words.sourceReasons, source.reason)
-      ? wordOf(words.sourceReasons, source.reason)
-      : source.why;
+  const whyOf = (source: NonNullable<RestAgentRunner["sources"]>[number]): string | undefined => {
+    if (source.reason === undefined || !Object.hasOwn(words.sourceReasons, source.reason)) {
+      return source.why;
+    }
+    const why = wordOf(words.sourceReasons, source.reason);
+    // Of the other consoles the source's own line says which.
+    return source.reason === "signed_out" && source.why !== undefined
+      ? `${why}: ${source.why}`
+      : why;
+  };
   const facts: [string, ReactNode][] = [
     ...(runner.machine === null
       ? []

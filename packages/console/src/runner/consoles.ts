@@ -9,7 +9,7 @@ import {
   notificationWaits,
 } from "../notifications.js";
 import { outsiderBounds } from "./messenger-outsiders.js";
-import type { WakeHost, WakeSource } from "./types.js";
+import type { WakeHost, WakePlace, WakeSource } from "./types.js";
 
 // The other consoles an agent account is signed in at (ADR-0394, docs/specs/runner/other-consoles.md).
 // A member of one is told there of what waits for it, in a list nobody reads by itself, so its
@@ -242,6 +242,10 @@ function unaskedSaid(all: readonly OtherConsole[]): readonly string[] {
   const named = [...hosts.slice(0, shown), ...(more === 0 ? [] : [`+${more}`])];
   return over.length === 0 ? [] : [`not asked (${over[0]?.unasked}): ${named.join(", ")}`];
 }
+
+/** One that lets the account in no more before one that is away, and that before one that answers. */
+const rankOf = ({ state, reason }: Pick<WakePlace, "state" | "reason">): number =>
+  reason !== undefined ? 0 : state === "waiting" ? 1 : 2;
 
 /** Whether what is told under a kind only waits: a kind this package does not have may ask something. */
 const waitsOf = (kind: string): boolean =>
@@ -535,7 +539,16 @@ function passOf(
     const found: Found[] = [];
     const faults: { readonly one: OtherConsole; readonly fault: Fault | typeof DEAF }[] = [];
     const said: string[] = [];
-    let failing = false;
+    /** How each stands, by its host: one that lets the account in no more is what no waiting mends. */
+    const places = new Map<string, WakePlace>();
+    const placed = (one: OtherConsole, state: WakePlace["state"], reason?: "signed_out"): void => {
+      const name = new URL(one.url).host;
+      const before = places.get(name);
+      // Of two accounts at one console the one that stands worse is what is said of it.
+      if (before === undefined || rankOf(before) > rankOf({ state, reason })) {
+        places.set(name, { name, state, ...(reason === undefined ? {} : { reason }) });
+      }
+    };
     for (const one of all) {
       const name = nameOf(one);
       if (off.has(consolePlace(one.url))) {
@@ -568,9 +581,10 @@ function passOf(
         kept.delete(`since:${name}`);
         keep(`agent:${name}`, looked.agent ? "yes" : "no");
         found.push(looked);
+        placed(one, "connected");
         continue;
       }
-      failing = true;
+      placed(one, "waiting", looked === "sign_in" || looked === "out" ? "signed_out" : undefined);
       said.push(standsAs(one, FAULTS[looked][0]));
       if (momentOf(`since:${name}`) === 0) {
         kept.set(`since:${name}`, `${now()}`);
@@ -580,7 +594,13 @@ function passOf(
         faults.push({ one, fault: looked });
       }
     }
-    host.stands(failing ? "waiting" : "connected", standsLine([...unaskedSaid(all), ...said]));
+    const worst = [...places.values()].sort((one, other) => rankOf(one) - rankOf(other));
+    host.stands(
+      worst[0]?.state ?? "connected",
+      standsLine([...unaskedSaid(all), ...said]),
+      worst[0]?.reason,
+      worst,
+    );
 
     const fresh = found.filter((each) => each.fresh.length > 0);
     const kinds = fresh.flatMap((each) => each.fresh.map(({ kind }) => kind));

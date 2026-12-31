@@ -793,6 +793,7 @@ export const agentRunners = pgTable(
           since: string;
           why?: string;
           reason?: string;
+          places?: { name: string; state: string; reason?: string }[];
           gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
           outside?: {
             day: string;

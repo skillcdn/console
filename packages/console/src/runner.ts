@@ -150,6 +150,7 @@ export type {
   WakeHost,
   WakeListen,
   WakePart,
+  WakePlace,
   WakeRead,
   WakeSaid,
   WakeSocket,

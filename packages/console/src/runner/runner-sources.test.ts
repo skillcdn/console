@@ -1,6 +1,7 @@
 import { getEventListeners, once } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
+import { MAX_RUNNER_PLACES } from "../limits.js";
 import { type RestSignal, restRunnerWakeSchema } from "../schemas.js";
 import { UNKNOWN_WRITERS } from "../vocabulary.js";
 import { type OutsiderShape, outsidersOf, writerDigest } from "./messenger-outsiders.js";
@@ -533,7 +534,15 @@ describe.concurrent("the runner", () => {
         host.stands("waiting", "no chat.token in the account's store", "no_token");
         await host.wait(60, signal);
         // A module that is anyone's, with a name for its reason that is none of the console's.
-        host.stands("waiting", "its turn", "Its turn!" as never);
+        host.stands("waiting", "its turn", "Its turn!" as never, [
+          { name: "a.example:8443", state: "waiting", reason: "signed_out" },
+          { name: "b.example", state: "connected", reason: "Ours!" as never },
+          { name: "<b>c</b>", state: "waiting" },
+          ...Array.from({ length: 40 }, (_, at) => ({
+            name: `more-${at}.example`,
+            state: "connected" as const,
+          })),
+        ]);
         await host.wait(60, signal);
         host.stands("connected");
         await host.wait(60_000, signal);
@@ -550,6 +559,16 @@ describe.concurrent("the runner", () => {
     expect(reasons.get("no chat.token in the account's store")).toBe("no_token");
     expect(reasons.has("its turn")).toBe(true);
     expect(reasons.get("its turn")).toBeUndefined();
+    // The places it listens at, each by itself: those whose name reads as one, and no more than a console takes.
+    const places = console.beats
+      .flatMap((beat) => beat.sources ?? [])
+      .find((one) => one.why === "its turn")?.places;
+    expect(places).toHaveLength(MAX_RUNNER_PLACES);
+    expect(places?.slice(0, 3)).toEqual([
+      { name: "a.example:8443", state: "waiting", reason: "signed_out" },
+      { name: "b.example", state: "connected" },
+      { name: "more-0.example", state: "connected" },
+    ]);
     const said = console.beats
       .flatMap((beat) => beat.sources ?? [])
       .map((one) => `${one.name} ${one.state}${one.why === undefined ? "" : `: ${one.why}`}`);
@@ -565,6 +584,33 @@ describe.concurrent("the runner", () => {
     expect(JSON.stringify(console.beats)).not.toContain("hunter2");
     // Since when it stands so is a moment the console takes.
     expect(console.beats.at(-1)?.sources?.[0]?.since).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("says at once that another of the places a wake source listens at fails, where all else of it stays (ADR-0394)", async ({
+    setup,
+  }) => {
+    const places = (...failing: readonly string[]) =>
+      ["a.example", "b.example"].map((name) =>
+        failing.includes(name)
+          ? { name, state: "waiting" as const, reason: "signed_out" as const }
+          : { name, state: "connected" as const },
+      );
+    const source: WakeSource = {
+      name: "consoles",
+      async run(host, signal) {
+        host.stands("waiting", "some refuse", "signed_out", places("a.example"));
+        await host.wait(60, signal);
+        host.stands("waiting", "some refuse", "signed_out", places("a.example", "b.example"));
+        await host.wait(60_000, signal);
+      },
+    };
+    const { console } = setup({ sources: [source] });
+    const failing = () =>
+      console.beats.map(
+        (beat) => beat.sources?.[0]?.places?.filter((one) => one.state === "waiting").length,
+      );
+    await until("the second to be said", () => failing().includes(2));
+    expect(failing()).toContain(1);
   });
 
   it("says with its heartbeat how a wake source's gathering stands, in counts and a moment, while the source listens (ADR-0216)", async ({

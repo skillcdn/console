@@ -129,11 +129,13 @@ interface WakeHost {
   /**
    * Says how the source stands, for the account's page: listening, or not yet, with why in a few words, and as `reason` the name of it where it is one of these.
    * The page says a reason that has a name in its reader's language, and the source's own words where it has none; the command always shows the words.
+   * `places` says how each stands, by its host, where it listens at several of which one can fail alone.
    */
   stands(
     state: "connected" | "waiting",
     why?: string,
-    reason?: "no_token" | "not_a_token" | "token_refused" | "intent_off" | "unreachable" | "holds_back",
+    reason?: "no_token" | "not_a_token" | "token_refused" | "intent_off" | "unreachable" | "holds_back" | "signed_out",
+    places?: readonly { name: string; state: "connected" | "waiting"; reason?: string }[],
   ): void;
   /** Asks an address of the messenger: `body` for a call that writes, and of the answer its status and headers beside its JSON, where the host has them. */
   fetch(

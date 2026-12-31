@@ -321,12 +321,16 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(textOf(drawnIn(KOREAN, facts("no_token")))).not.toContain("discord.bot_token");
     // Each name the package has has words in every language.
     for (const pack of [ENGLISH, KOREAN]) {
-      for (const reason of WAKE_SOURCE_REASONS) {
+      for (const reason of WAKE_SOURCE_REASONS.filter((one) => one !== "signed_out")) {
         const seen = textOf(drawnIn(pack, facts(reason)));
         expect(seen, reason).not.toContain("discord.bot_token");
         expect(seen, reason).not.toContain(reason);
       }
     }
+    // Which of the other consoles it is stands in the source's own line, so both are said.
+    expect(textOf(drawnIn(KOREAN, facts("signed_out")))).toContain(
+      "계정의 로그인을 더는 받지 않는 콘솔이 있습니다: no discord.bot_token in the account",
+    );
     // A name alone is enough.
     const bare = { name: "chat", state: "waiting", since: WHEN, reason: "unreachable" };
     expect(

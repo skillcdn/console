@@ -2,7 +2,7 @@
 "@skillcdn/console": patch
 ---
 
-Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 672 words, lost 1 and takes 3 in another form.
+Breaking: a language pack of your own moves with the pages: against 0.8.3 the English pack gained 673 words, lost 1 and takes 3 in another form.
 
 Whoever hands `createConsole` a pack of their own adds what is gained, or a page throws or leaves a gap where it reads one; nothing reads what is lost. A group marked whole is new, with the number of its words. A pack typed as `Messages` is told each of these by the compiler, and the English pack, `en`, has them all to begin from.
 
@@ -24,6 +24,7 @@ Whoever hands `createConsole` a pack of their own adds what is gained, or a page
 - `agents.page.settings.listens.places`: `console`
 - `agents.page.settings.record.action`: `said`
 - `agents.page.settings.runner`: `atConsole`, `sourceNames` (whole, 1), `outside` (whole, 4)
+- `agents.page.settings.runner.sourceReasons`: `signed_out`
 - `agents.page.start`: `hosted` (whole, 2), `orHosted` (whole, 2)
 - `agents.page.start.account`: `none`, `give`
 - `agents.page.state`: `setting_up`, `notBegun`, `nextSteps` (whole, 2)

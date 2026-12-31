@@ -13,6 +13,13 @@ import type { TurnRead } from "./turn-read.js";
 // runner running, a boundary keeps one agent apart from another on a machine. The runner knows
 // the interfaces and nothing of what is behind them.
 
+/** One of several places a wake source listens at, by its host, and how it stands: a word of no writer's. */
+export interface WakePlace {
+  readonly name: string;
+  readonly state: "connected" | "waiting";
+  readonly reason?: WakeSourceReason;
+}
+
 /** A fact about a block of a transcript: a word, a number, a yes or no. */
 export type Fact = string | number | boolean | null;
 
@@ -939,9 +946,15 @@ export interface WakeHost {
    * Says how the source stands, which the account's page shows (ADR-0144): listening, or not
    * yet, with why in a few words of the source's own. Never what a message says. `reason` is
    * the name of the reason where it is one of these: the page says it in its reader's language
-   * in place of the words, which the command shows.
+   * in place of the words, which the command shows. `places` says how each stands, where it
+   * listens at several of which one can fail alone, those that matter most first.
    */
-  stands(state: "connected" | "waiting", why?: string, reason?: WakeSourceReason): void;
+  stands(
+    state: "connected" | "waiting",
+    why?: string,
+    reason?: WakeSourceReason,
+    places?: readonly WakePlace[],
+  ): void;
   /**
    * Says how the source's gathering stands (ADR-0216), which the heartbeat carries while the
    * source listens and `console agent <handle>` shows: whether the account's store keeps what

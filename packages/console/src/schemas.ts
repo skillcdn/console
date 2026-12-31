@@ -68,6 +68,7 @@ import {
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_RUNNER_OUTSIDE_NAMED,
+  MAX_RUNNER_PLACES,
   MAX_RUNNER_PROGRAM_LENGTH,
   MAX_RUNNER_SOURCES,
   MAX_RUNNER_USAGE_WINDOWS,
@@ -157,6 +158,7 @@ import {
   UNKNOWN_WRITERS,
   WAKE_DAYS,
   WAKE_ENDS,
+  WAKE_PLACE,
   WAKE_SOURCE_STATES,
   WEEK_STARTS,
   WRITER_HOWS,
@@ -1458,6 +1460,8 @@ const runnerOutside = z.object({
     .array(z.object({ writer: writerAccount, messages: outsideCount }))
     .check(z.maxLength(MAX_RUNNER_OUTSIDE_NAMED)),
 });
+/** The name of a reason of one, or of a place it listens at. */
+const sourceReason = z.string().check(z.regex(/^[a-z][a-z0-9_]{0,39}$/));
 /**
  * A wake source as its runner says it stands: by its module's name, since when, and why where it
  * does not listen, in the source's own words and by the name of the reason (`WAKE_SOURCE_REASONS`)
@@ -1468,7 +1472,19 @@ const runnerSource = z.object({
   state: z.enum(WAKE_SOURCE_STATES),
   since: instant,
   why: z.optional(runnerLine),
-  reason: z.optional(z.string().check(z.regex(/^[a-z][a-z0-9_]{0,39}$/))),
+  reason: z.optional(sourceReason),
+  /** How each place stands that it listens at, by its host, where there may be several and one can fail alone (ADR-0394). */
+  places: z.optional(
+    z
+      .array(
+        z.object({
+          name: z.string().check(z.regex(WAKE_PLACE)),
+          state: z.enum(WAKE_SOURCE_STATES),
+          reason: z.optional(sourceReason),
+        }),
+      )
+      .check(z.maxLength(MAX_RUNNER_PLACES)),
+  ),
   /** How its gathering stands, where it gathers and listens; left out otherwise. */
   gathering: z.optional(runnerGathering),
   /** What outsiders wrote to the account there that day, where its source counts it; left out otherwise. */
@@ -2046,6 +2062,12 @@ export const restAgentRunnerSchema = z.object({
         why: z.optional(z.string()),
         /** The name of the reason (`WAKE_SOURCE_REASONS`), where the source has one: a word, as a newer runner may say another. */
         reason: z.optional(z.string()),
+        /** How each place stands that it listens at, by its host, where its runner said it of each. */
+        places: z.optional(
+          z.array(
+            z.object({ name: z.string(), state: z.string(), reason: z.optional(z.string()) }),
+          ),
+        ),
         /** How its gathering stands (ADR-0216), where its runner said: left out otherwise. */
         gathering: z.optional(
           z.object({

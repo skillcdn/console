@@ -9,6 +9,7 @@ import {
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
   MAX_RUNNER_OUTSIDE_NAMED,
+  MAX_RUNNER_PLACES,
   MAX_TRANSCRIPT_ATTACHMENTS,
   MAX_TRANSCRIPT_BATCH,
   MAX_TRANSCRIPT_BATCH_BYTES,
@@ -30,6 +31,7 @@ import {
   type RunnerLine,
   type TranscriptKind,
   UNKNOWN_WRITERS,
+  WAKE_PLACE,
   WAKE_SOURCE_REASONS,
   type WakeSourceReason,
   WRITER_HOWS,
@@ -132,6 +134,7 @@ import type {
   TurnTokens,
   WakeHost,
   WakeListen,
+  WakePlace,
   WakeSource,
   WakeWriterRemoved,
   WakeWriterWord,
@@ -1411,6 +1414,7 @@ export function createRunner(options: RunnerOptions): Runner {
       since: number;
       why: string | undefined;
       reason: WakeSourceReason | undefined;
+      places: readonly WakePlace[] | undefined;
     }
   >();
   /** How each wake source's gathering stands (ADR-0216), by its name, as the source last said. */
@@ -5215,6 +5219,7 @@ export function createRunner(options: RunnerOptions): Runner {
         since: new Date(one.since).toISOString(),
         ...(why === null ? {} : { why }),
         ...(one.reason === undefined ? {} : { reason: one.reason }),
+        ...(one.places === undefined ? {} : { places: [...one.places] }),
         ...(gathering === undefined
           ? {}
           : {
@@ -5254,14 +5259,33 @@ export function createRunner(options: RunnerOptions): Runner {
     state: "connected" | "waiting" | "failing",
     why?: string,
     said?: unknown,
+    of?: readonly WakePlace[],
   ): void => {
-    // A source may be anyone's module: a name that is none of the reasons is left out.
-    const reason = WAKE_SOURCE_REASONS.find((one) => one === said);
+    // A source may be anyone's module: a name that is none of the reasons is left out, and a
+    // place whose name does not read as one.
+    const reasonOf = (word: unknown) => WAKE_SOURCE_REASONS.find((one) => one === word);
+    const reason = reasonOf(said);
+    const places = of
+      ?.filter((one) => WAKE_PLACE.test(one.name))
+      .slice(0, MAX_RUNNER_PLACES)
+      .map((one): WakePlace => {
+        const why = reasonOf(one.reason);
+        return {
+          name: one.name,
+          state: one.state === "connected" ? "connected" : "waiting",
+          ...(why === undefined ? {} : { reason: why }),
+        };
+      });
     const before = sources.get(name);
-    if (before?.state === state && before.why === why && before.reason === reason) {
+    if (
+      before?.state === state &&
+      before.why === why &&
+      before.reason === reason &&
+      JSON.stringify(before.places) === JSON.stringify(places)
+    ) {
       return;
     }
-    sources.set(name, { state, since: options.now(), why, reason });
+    sources.set(name, { state, since: options.now(), why, reason, places });
     if (!stopped) {
       push({ t: "heartbeat" });
     }
@@ -6053,7 +6077,7 @@ export function createRunner(options: RunnerOptions): Runner {
       kept,
       began: beganBy,
       log,
-      stands: (state, why, reason) => sourceStands(source.name, state, why, reason),
+      stands: (state, why, reason, places) => sourceStands(source.name, state, why, reason, places),
       // How its gathering stands (ADR-0216): said with the next heartbeat, since nobody waits
       // for it as for a source that stopped listening.
       gathers: (said) => {

@@ -4133,6 +4133,7 @@ export const en = {
             intent_off: "The app's Message Content Intent is off",
             unreachable: "The connection is down, and it tries again",
             holds_back: "It waits before it connects, to stay within the messenger's limits",
+            signed_out: "One takes its sign-in no more",
           },
           // The jobs the runner runs by itself (ADR-0295): a section of their own.
           jobsTitle: "Jobs",

@@ -18,7 +18,7 @@ import {
   type OtherConsole,
 } from "./consoles.js";
 import { wakeTextOf } from "./message.js";
-import type { RaisedWake, WakeHost } from "./types.js";
+import type { RaisedWake, WakeHost, WakePlace } from "./types.js";
 
 // What a runner's own source asks the other consoles of its account, and what of it the agent is
 // told (ADR-0394): here against consoles a test speaks for; against a real one in `apps/console`.
@@ -131,6 +131,7 @@ function working(
   let waiting: (() => void) | undefined;
   const raised: RaisedWake[] = [];
   const stands: string[] = [];
+  let places: readonly WakePlace[] | undefined;
   const seen = { short: false, off: [] as string[], takes: true, held: new Set<string>() };
   const ended = new AbortController();
   const kept = input.kept ?? new Map<string, string>();
@@ -149,7 +150,10 @@ function working(
     },
     now: () => now,
     kept,
-    stands: (state: string, why?: string) => stands.push(`${state}: ${why ?? ""}`),
+    stands: (state: string, why?: string, reason?: string, of?: readonly WakePlace[]) => {
+      stands.push(`${state}: ${why ?? ""}${reason === undefined ? "" : ` [${reason}]`}`);
+      places = of;
+    },
     wait: (ms: number) =>
       new Promise<void>((resolve) => {
         go = () => {
@@ -178,6 +182,7 @@ function working(
     asks,
     raised,
     stands,
+    places: () => places?.map(({ name, state, reason }) => `${name} ${state} ${reason ?? "-"}`),
     seen,
     kept,
     now: () => now,
@@ -617,6 +622,31 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     );
   });
 
+  it("says each console by itself, those that refuse it first, and none the account left out", async () => {
+    const all = ["a", "b", "c", "d"].map((name) =>
+      another({ ...ALL_ON, url: `https://${name}.example:8443` }),
+    );
+    const [, away, refuses, left] = all;
+    const work = working(() => all.map(({ one }) => one));
+    if (away !== undefined && refuses !== undefined && left !== undefined) {
+      away.at.fails = new TypeError("fetch failed");
+      refuses.at.fails = new ApiError(401, "auth.required", "no");
+      work.seen.off = ["d.example_8443"];
+    }
+    await work.asks();
+    expect(work.places()).toEqual([
+      "c.example:8443 waiting signed_out",
+      "b.example:8443 waiting -",
+      "a.example:8443 connected -",
+    ]);
+    // Two accounts at one console are one place, which refuses where it does one of them.
+    const twice = [another(ALL_ON), another({ ...ALL_ON, account: "juno" })];
+    const second = working(() => twice.map(({ one }) => one));
+    (twice[1] as ReturnType<typeof another>).at.fails = new ApiError(401, "auth.required", "no");
+    await second.asks();
+    expect(second.places()).toEqual(["a.example waiting signed_out"]);
+  });
+
   it("takes a record it could not read for no empty one", async () => {
     const { one, at } = another({ kind: "agent" });
     at.record = new TypeError("fetch failed");
@@ -648,10 +678,11 @@ describe("what other consoles have for an account (ADR-0394)", () => {
     at.fails = new TypeError("fetch failed");
     expect(await work.asks()).toEqual([]);
     expect((await work.asks(CONSOLES_AWAY_MS))[0]).toContain("it gives no answer that reads");
+    // What no waiting mends is said by its name too.
     expect(work.stands).toEqual([
-      "waiting: a.example (mira, 2026-12-01): sign-in refused",
-      "waiting: a.example (mira, 2026-12-01): sign-in refused",
-      "waiting: a.example (mira, 2026-12-01): not a member there",
+      "waiting: a.example (mira, 2026-12-01): sign-in refused [signed_out]",
+      "waiting: a.example (mira, 2026-12-01): sign-in refused [signed_out]",
+      "waiting: a.example (mira, 2026-12-01): not a member there [signed_out]",
       "waiting: a.example (mira, 2026-12-01): another version",
       "connected: a.example (mira, 2026-12-01)",
       "waiting: a.example (mira, 2026-12-01): no answer",

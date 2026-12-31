@@ -144,6 +144,8 @@ export const MAX_RUNNER_PROGRAM_LENGTH = 40;
 export const MAX_RUNNER_LASTING = 20;
 /** How many wake sources a runner says it keeps beside the console's own. */
 export const MAX_RUNNER_SOURCES = 10;
+/** How many places of one source it says apart, those that take the account no more first. */
+export const MAX_RUNNER_PLACES = 20;
 /** The most a runner counts of the conversations a wake source gathers from (ADR-0216): a count past it is said as this many. */
 export const MAX_RUNNER_GATHER_COUNT = 9999;
 /**

@@ -286,8 +286,9 @@ export const UNKNOWN_WRITERS = "*";
  * language: `no_token`, the account's store keeps none for it; `not_a_token`, what it keeps is
  * none by its shape; `token_refused`, the messenger does not take the one kept; `intent_off`, the app may not be sent what messages say;
  * `unreachable`, no connection stands and it tries again; `holds_back`, it waits before it
- * connects again, by the messenger's limits. A source of any other reason says it in its own
- * words alone, which the page then shows.
+ * connects again, by the messenger's limits; `signed_out`, another console the account is a member
+ * of takes its sign-in no more (ADR-0394). A source of any other reason says it in its own words
+ * alone, which the page then shows.
  */
 export const WAKE_SOURCE_REASONS = [
   "no_token",
@@ -296,9 +297,13 @@ export const WAKE_SOURCE_REASONS = [
   "intent_off",
   "unreachable",
   "holds_back",
+  "signed_out",
 ] as const;
 
 export type WakeSourceReason = (typeof WAKE_SOURCE_REASONS)[number];
+
+/** How a place a wake source listens at is called (ADR-0394), a host with its port where it has one: no word anybody wrote. */
+export const WAKE_PLACE = /^[A-Za-z0-9[][A-Za-z0-9.:_[\]-]{0,119}$/;
 
 /**
  * What a job of a runner wakes its agent for (ADR-0295): `failure`, a run that failed; `output`,
