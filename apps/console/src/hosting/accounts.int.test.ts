@@ -136,8 +136,7 @@ async function process_(
   const host: HostedHost = {
     instance: randomUUID(),
     products: {
-      find: async () =>
-        over.found ?? { ok: true, command: "/products/codex", version: "0.180.0-alpha.5.1" },
+      find: async () => over.found ?? { ok: true, command: "/products/codex", version: "0.180.0" },
       still: async () => true,
       close: () => undefined,
     },
@@ -588,7 +587,7 @@ describe("an account whose settings say that it runs at the console", () => {
     const found: ProductFound = {
       ok: true,
       command: "/products/codex",
-      version: "0.180.0-alpha.5.1",
+      version: "0.180.0",
     };
     let finds = 0;
     let over = false;

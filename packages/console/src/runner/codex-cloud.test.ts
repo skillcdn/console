@@ -206,7 +206,7 @@ describe("the codex-cloud driver", () => {
   it("offers the binary's models, and the levels of effort a turn there takes", async () => {
     const { driver } = started();
     expect(await driver.probe?.()).toEqual({
-      version: "0.180.0-alpha.5.1",
+      version: "0.180.0",
       models: ["gpt-6-sol", "gpt-6-luna"],
       // The binary lists a fourth, which it refuses for a turn on its provider's machines.
       efforts: ["low", "medium", "high"],

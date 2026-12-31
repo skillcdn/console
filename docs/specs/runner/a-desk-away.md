@@ -195,4 +195,4 @@ Whoever supervises the account makes it, on the account's page under Settings, f
   taken out of what was sent and of what the agent is at work with; the cool-down, which a supervisor's word does not wait for; the runner's own word owed again.
   Under the `codex-cloud` stand-in, in `runner-codex-cloud.test.ts`: taken out of what a cut had been handed, and said by a session that was ended between the thread and the turn.
 - Not seen: a turn that ran on while its runner was away for longer than a provider keeps a machine; two messages in doubt at once from a product that takes several in one call.
-- Not seen either: the template of a desk away at work in a real environment, its hook and the script its `README.md` names, which tests hold as text alone.
+- Seen in a real environment of each product (2026-12-31): the template written and pushed by the agent there, and at Claude Code its hook, which reported the turns.

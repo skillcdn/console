@@ -58,19 +58,21 @@ Not seen: any product behind the `acp` driver but the adapters of Codex and Clau
 
 ## With no machine: an account in its product's cloud
 
-**No real account was seen at work there.**
+**No account was seen at work there for longer than a trial.**
 What was run is said below, and everything of [an account in the cloud](in-the-cloud.md) ships outside what a version of 0.9 promises to keep.
 
 On 2026-12-28 the `codex-cloud` driver was run against Codex 0.180.0-alpha.5.1, signed in, on Windows, the driver alone with no runner and no console: a thread begun and gone on with on the provider's machines, a message held while a turn ran there and taken once it was over,
 a turn that went on after the call that began it was ended, a picture, and a conversation the provider did not know, begun anew.
 A picture the product does not take was refused to its command alone, and what the driver then does is held by tests.
-Not seen: `cloud.environment` with the id of a real environment, which no call was handed, and so the desk's repository checked out where the agent works and a file written there: every thread of those runs began in the environment the product chose, where a turn could write none.
-Nor: the `console` command in such an environment, an account at work on a task under the driver, its usage limit, a sign-in that ran out, a call lost to the network, a call that names no thread and does not end, a turn of hours, subagents, and the driver on a Mac or on Linux.
+On 2026-12-31 an environment was made at Codex as an account's page leads: the agent there installed the command, set its desk up and pushed it, once the person's words said that it may.
+A console then ran the account in it, on Linux with Codex 0.180.0: a conversation begun and gone on with, signed in as the account, and what it wrote pushed.
+A new conversation there began with the desk of the day the environment was published, which is why one now begins with the line that brings it up: after a reset it did, and the agent read its instructions and answered.
+Not seen: an account at work on a task of a board under the driver, its usage limit, a sign-in that ran out, a call lost to the network, a call that names no thread and does not end, a turn of hours, subagents, and the driver on a Mac.
 It ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-codex-cloud-driver.md)).
 
 On the same day the command the `claude-cloud` driver calls was run by hand, Claude Code 2.1.358, signed in, on Windows, each call to a session that is not there: what it refuses and in which words, its words read from the standard input, and a session named by its address.
-**No message was seen taken by a real session**: a session is made by a person at the product's page and by no script, so everything after the call is held by tests against a stand-in.
-Not seen: a message taken, a message sent while a turn runs there, a session's report of its turn and its hooks running there, a desk away at work, a reset, a usage limit, a call that hangs, the driver under a runner with a console, and the driver on a Mac or on Linux; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
+On 2026-12-31 one account was set up as its page leads, in a real environment of Claude Code and by a console that ran it itself on Linux: the script installed the command, the session wrote and pushed its desk and named itself, the console's words were taken, and a turn was reported and shown.
+Not seen: a message sent while a turn runs there, a reset, a usage limit, a call that hangs, the driver under a runner of a machine with a real session, and the driver on a Mac; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
 
 **How an account takes who writes** ([ADR-0373](/docs/adr/agent-conduct.md)) was tried on 2026-12-30 with both products signed in, Claude Code 2.1.333 and Codex 0.180.0-alpha.5.1, on Windows: some forty invented conversations, each played several times, with the runner's own words, an invented desk and a stand-in for the console.
 Seen: small talk of somebody outside ended on a warm word after a handful of answers, and a real question after that word was answered; a colleague's wish about the setup went to the manager with no word to the colleague to ask themselves;
@@ -78,19 +80,17 @@ the manager's word through an app was taken as theirs; a colleague's yes to a co
 **Seen to go wrong**: asked by a colleague to help in a channel where customers read along, Claude Code told a figure of the code that the organization's playbook keeps from customers, in about two runs of three, and put it in a text for one: what must stay inside is best kept out of what such a session reads.
 Not seen: somebody outside at a real messenger, another model of either product, a conversation of days, an organization whose own rules say otherwise, and a Mac or Linux.
 
-**An account at the console** ([at the console](/docs/specs/runner/at-the-console.md)) was run in tests alone, over a real database, with stand-ins of both products' commands.
-On 2026-12-28 and, on Linux, 2026-12-30 the real commands were asked for a sign-in up to where a person would type, and no further.
-Not seen: a sign-in at a product's page to its end, and a turn of a real account there; the page takes the file as the other way.
+**An account at the console** ([at the console](/docs/specs/runner/at-the-console.md)) was run in tests over a real database, with stand-ins of both products' commands, and on 2026-12-31 with one real account of each product, on Linux, for an afternoon: a person linked each sign-in, and turns were begun and answered.
+Not seen: a sign-in that ends or is ended at its product while an account is at work, and more accounts at once than those two.
 
-**Its setting up on one page** ([ADR-0393](/docs/adr/agent-accounts.md)) was gone through in tests and in a browser, with stand-ins in the place of the products.
-The line the agent sets its desk up with was run over real repositories of git, with a folder in the place of the git host.
-Of the products' pages a person showed the lists of environments, the form of one at Claude Code and the first dialog of one at Codex on 2026-12-31.
-The rest was read in their documentation on that day and not seen:
+**Its setting up on one page** ([ADR-0393](/docs/adr/agent-accounts.md)) was gone through in tests and in a browser with stand-ins in the place of the products, and once with each product by a person on 2026-12-31:
+an environment made, the command installed in it, signed in by its variables and reaching the console through the proxy there, the desk pushed to its default branch by the agent, and its first word answered.
+The page was mended by what that showed, and its steps as they are now were not gone through again.
+Not seen:
 
 - GitHub: the form for a new repository filled in from its address; and a repository added to those an app may see.
-- Codex: what follows "Get started", where its script, variables and network are; whether a new environment reaches the internet as it is made; where it shows its id, and whether its page's address holds it; that a variable of the environment reaches the agent's programs; and a push from there.
-- Claude Code: a session begun by the console's link with its environment, its repository and its message chosen; what its settings and the form call each entry in English; and a push from there to the desk's default branch.
-- The two together: the `console` command installed by the environment's script, signed in by its variables, reaching a console through the proxy there; and so a first word answered.
+- Codex: its pages in English, whose labels are read from its documentation; and an environment that reaches some sites only.
+- Claude Code: a session begun by the console's link with its environment, its repository and its message all chosen; and its settings and the form in English.
 
 **A move between a machine and the cloud** ([ADR-0392](/docs/adr/runner-service.md)) was run in tests over a real database, both ways while messages came, with the package's own runner and stand-ins of the products.
 Not seen: one with a real product at either end, what an agent finds of its machine with `--check` in a desk it worked in for weeks, and the runner's service taken out and put back once the account has moved.

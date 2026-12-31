@@ -218,6 +218,5 @@ Every call runs as the console's own user, so this keeps a product from meeting 
 - Seen with the real commands (0.180.0-alpha.5.1 of Codex, 2.1.358 of Claude Code), on Linux in the image's own base, fetched to a folder and started there by the role's code as the image's user: what `codex login --device-auth` and `claude auth login --claudeai` print up to where a person would sign in, and what the second says of a code cut short and of one that is nobody's.
   And, with invented files and no network, which of them `codex login status` and `claude auth status` take for a sign-in.
   Waiting for a person, the first held 60 MB and the second 100 MB.
-- **Not seen**: a turn of a real account at the console, and a sign-in at a product's page to its end, the file it leaves among it.
-  The page says so, and that the file is the other way.
+- Seen with real accounts (2026-12-31), one of each product, run by a console on Linux with 0.180.0 of Codex: a sign-in of each linked by a person, an environment made as the page leads, the desk written and pushed by the agent there, words taken and answered.
 - All that was never seen of an account in the cloud stands in one place: [what-was-not-seen-run-yet.md](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).

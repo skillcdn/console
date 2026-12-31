@@ -9,7 +9,7 @@ The desk's repository is checked out where the agent works, by the environment t
 That environment is the account's to make ready: its settings name it, and the `console` command is installed in it and signed in as the account, since every message names commands of it and nothing on the runner's machine reaches there.
 
 The driver ships **outside what a version of 0.9 promises to keep**.
-It was written from one build of the binary, an alpha of its maker's (0.180.0-alpha.5.1), and from what that build did when it was run signed in, on Windows (2026-12-28): its name, its keys among the account's settings, its lines on the record and what it reads may change in a patch release, with the product.
+It goes with 0.180.0 of the binary, which a console's own runner ran signed in (2026-12-31), and was written from what an alpha of the same did, 0.180.0-alpha.5.1, run by hand on Windows (2026-12-28): its name, its keys among the account's settings, its lines on the record and what it reads may change in a patch release, with the product.
 What was seen and what was not is [at the end of this page](#what-was-seen-run-and-what-was-not).
 
 ## A call a turn
@@ -95,7 +95,7 @@ Read as the third, every signal of an account whose settings name an environment
 - **`turn.completed`** ends the turn, and the driver says it over, for the messages of that call and those before it: what waits is the next turn's.
   The command ends with its turn; one that stays is ended ten seconds after, so that the next message is not kept behind it, which was not seen.
   A call is ended by being asked to, and by force two seconds after where it has not: the command may be a script in front of the program, as a registry installs it, which passes on what it is asked and cannot pass on that it was ended by force.
-  The counts it carried were zero in every turn that was run: the driver then says no count, never zero ([ADR-0391](../../adr/transcript-and-usage.md)), and says nothing of an allowance, of which the runner then knows nothing.
+  The counts it carried were zero in every turn that was run, 0.180.0 among them: the driver then says no count, never zero ([ADR-0391](../../adr/transcript-and-usage.md)), and says nothing of an allowance, of which the runner then knows nothing.
   Nor does it say which tools were called: the driver says that (`tools: "unsaid"`), so that no turn is counted as one that called none.
 - **`turn.failed`** after a turn began is said in the product's words, and is no end of what the turn was given: `failed` with `sign_in` or `usage_limit` where the words say so, and with `crashed` for any other, a model the provider does not have say.
   The session stays for the last two, the driver forgets what waited, and the runner brings the agent back to all of it ([a desk away](a-desk-away.md#a-message-a-turn-began-with)).
@@ -186,7 +186,13 @@ What the real command answered, each with nothing printed on its standard output
 - **Read again**, byte for byte, for the stand-in (the same build, the same day, each refused before a thread opened): nobody signed in, `-m` beside `resume`, an `--env` the provider does not know, and a picture that is not there.
   Each stood on one line that begins `Error: `; the last is the system's own words, in its language, before `(os error 2)`.
   And a day later: a file that holds no picture, the signature of a PNG alone, a PNG whose data does not unpack, and one with too few rows, in the two forms of the table above; a whole PNG, JPEG, GIF and WebP each got past them, to the refusal of the environment.
-- **Not seen**: `cloud.environment` with the id of a real environment, which no call was ever handed.
-  Every thread of the real runs began in the environment the product chose, and the row of the table above is the refusal of an id the provider does not know: that the desk's repository is there, and that the agent can write in it, is what the product's own pages say.
-  Nor: an environment with the `console` command in it; a usage limit, and what the product says of one; a sign-in that ran out; a call lost to the network, whose words are not known; a call that names no thread and does not end; a turn of hours; subagents; the driver on a Mac or on Linux; an agent account at work on a task under it, with a console.
+- **Seen in a real environment** (2026-12-31), made at the product's page as the account's page leads: the agent there installed the command, on Node.js 24.22.3, and put the line into the environment's install script as a draft;
+  it stopped before the line's second half, a push to a default branch that the person's words did not speak of, and did all of it once they did: the desk pushed, its repository named at the console.
+  The product's network answers for an address of a tunnel (`*.trycloudflare.com`) itself, `Your request was blocked.` with 403, whether every site is open or the address is named among the additional domains: a console is reached from there at a domain of its own.
+- **Run by a console** that keeps the runner itself, on Linux, with 0.180.0 (2026-12-31), for an account whose settings named that environment by its whole id:
+  a thread begun and gone on with, the first answer after a minute and the next after twenty seconds; the agent signed in as the account by the environment's variables, a file written, committed and pushed to the default branch with the product's own right to it, and there in the next turn of the thread.
+  A new thread began in `/workspace`, beside the desk and with none of its instructions, on the machine as it had been published: the desk at that day's commit, on a branch `work` that followed none, without what was pushed since.
+  Half of the environment's id, and the running machine's `CODEX_ENVIRONMENT_ID`, another in every thread, were refused as the table says; with an id the driver dropped then, a turn ran to its end in the product's default machine.
+  After a reset a new thread began with the line that brings its desk up: the desk stood on `main` with the last push in it and its `AGENTS.md` was read, the first answer after 80 seconds with the install among them, the next after ten.
+- **Not seen**: a usage limit, and what the product says of one; a sign-in that ran out; a call lost to the network, whose words are not known; a call that names no thread and does not end; a turn of hours; subagents; the driver on a Mac; an agent account at work on a task of a board under it.
   The words of the unknown outcome that the tests use are invented.

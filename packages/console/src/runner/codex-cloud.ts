@@ -42,7 +42,8 @@ import { saysUsageLimit } from "./usage.js";
 // 2026-12-28): a thread begun and gone on with, the words on standard input, a picture with a
 // thread begun and with one gone on with, a turn that failed for its model, a call ended in a
 // turn and the thread gone on with after, and each refusal the driver reads, in the product's
-// own words. What the binary prints is data: read by shape, never run, and shown through the
+// own words. 0.180.0 since, on Linux under a console's own runner (2026-12-31), in an
+// environment of an account's. What the binary prints is data: read by shape, never run, and shown through the
 // session's cut.
 
 /** The words every call begins with: the product's own run of one turn, on its provider's machines. */
@@ -1120,11 +1121,8 @@ function sessionOf(
   };
 }
 
-/**
- * The builds of the binary the driver was run against, signed in, each turn on the provider's
- * machines (2026-12-28, on Windows).
- */
-const TRIED: readonly string[] = ["0.180.0-alpha.5.1"];
+/** The builds of the binary the driver is said to go with: run against it signed in, each turn on the provider's machines (2026-12-31, on Linux). */
+const TRIED: readonly string[] = ["0.180.0"];
 
 export function createCodexCloudDriver(host: DriverHost): Driver {
   const command = host.command ?? "codex";

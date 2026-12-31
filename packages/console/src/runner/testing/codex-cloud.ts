@@ -210,7 +210,7 @@ export function codexCloud(
     };
     const run = (): void => {
       if (args[0] === "--version") {
-        child.says("codex-cli 0.180.0-alpha.5.1");
+        child.says("codex-cli 0.180.0");
         child.exits(0);
         return;
       }

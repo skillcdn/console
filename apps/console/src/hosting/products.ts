@@ -43,21 +43,21 @@ export interface ProductPin {
 export const PRODUCTS: Readonly<Record<HostedDriver, ProductPin>> = {
   "codex-cloud": {
     name: "codex",
-    version: "0.180.0-alpha.5.1",
+    version: "0.180.0",
     builds: {
       "linux-x64": {
-        file: "@openai/codex/-/codex-0.180.0-alpha.5.1-linux-x64.tgz",
+        file: "@openai/codex/-/codex-0.180.0-linux-x64.tgz",
         sha512:
-          "RGTXHim36ObcUaJ/f/DQdER2dOrQN33z5sD7cDX8iLYWxozLGdDLfrjwNteX/YlUcWP6MVGyaMCiw5dr+fogIQ==",
+          "J4NDVus5omTCK+onN+a8KFUcXmP2ddc3FB/FPikrGQfIU5eJyMZ/5gu5bvp49+9pbbvx2YwO6VDMqmT+arcyQg==",
         command: "vendor/x86_64-unknown-linux-musl/bin/codex",
-        sha256: "80b151d2cfd5870be61ffc168c2b001fa34cd10ed6421e3416f9bb70e82e2ceb",
+        sha256: "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
       },
       "linux-arm64": {
-        file: "@openai/codex/-/codex-0.180.0-alpha.5.1-linux-arm64.tgz",
+        file: "@openai/codex/-/codex-0.180.0-linux-arm64.tgz",
         sha512:
-          "1/CiLC0Ri4OhoKEXrESEzZv8x2nGDNvlBAqHdqqV0TD4kvoYZ6BTelP4voRpiuvuKqpsj6H+YLxZ21waKDd9Zw==",
+          "8biBqj5XLrjfB1PKB5/WlZjKUGhQ8koRBVi5CIRwg97ZXlcd039vizJ3gOfr/3z/0sUaI+9Rx8GVEtS+fsQ5sA==",
         command: "vendor/aarch64-unknown-linux-musl/bin/codex",
-        sha256: "2cfd2b33d90a85f06ed96bb2de8cb4f8132adca8fb120c0b13c26cef367eaeae",
+        sha256: "d18547f82cd1c96d6610efd397cf313a64da3803bc2ee037fe20002ff65d624e",
       },
     },
   },
