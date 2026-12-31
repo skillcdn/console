@@ -381,7 +381,7 @@ describe("the console command", () => {
     const others = busy([theirs], []);
     await others.refuses(
       "take 7 --project web",
-      `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN_SAID}), begun ${WHEN_SAID}\nAnother member's agent may still be at it, which the board cannot tell.\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
+      `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN_SAID}), begun ${WHEN_SAID}\nAnother member's agent may still be at it, which the board cannot tell.\nWithout a run, words and files go on the task as a comment: console comment 7 "<words>" [--attach <path>]\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
       { exit: EXIT.failed },
     );
     expect(others.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);

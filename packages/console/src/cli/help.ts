@@ -208,7 +208,7 @@ const AGENT_SECRET: PageHelp = {
     'agent secret <handle> <name> [--set] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
   synopsis: "Gives it a secret, or takes one away.",
   about:
-    "A person does this on the account's page, <console>/agents/<handle>/settings: hand them that address, not this command. The value is typed unseen, piped in or read from --file, never an argument. The account is told, and nobody but the account reads a value afterwards.",
+    "Where a person has the value still, hand them the account's page, <console>/agents/<handle>/settings, and not this command. Where it was given to you, in a file say, you hand it on with this. The value is typed unseen, piped in or read from --file, never an argument. The account is told, and nobody but the account reads a value afterwards.",
   options: [
     "--set, --remove: for a supervisor: into the account's store at once, or out of it.",
     `--offer: for anyone who sees the account: it takes the secret into its store itself, or leaves it; after ${SECRET_OFFER_DAYS} days it is gone. --note: what it is for, which the account reads as your words.`,

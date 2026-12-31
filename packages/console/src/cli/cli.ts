@@ -5649,7 +5649,10 @@ async function openRunGoesOn(
           `It is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${item.id} on each command on it; ${lineToRun(`console run ${item.id}`)} reads it.`,
       ),
       ...(yours.length < others.length
-        ? ["Another member's agent may still be at it, which the board cannot tell."]
+        ? [
+            "Another member's agent may still be at it, which the board cannot tell.",
+            `Without a run, words and files go on the task as a comment: ${lineToRun(`console comment ${found.number} "<words>" [--attach <path>]`)}`,
+          ]
         : []),
       `To end it and begin yours all the same: ${over}`,
     ].join("\n"),
