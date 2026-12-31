@@ -132,7 +132,7 @@ Built, and tested in this repository.
   People sign in through GitHub or Google Workspace, and who is in is the console's own record, kept by an administrator, who names the workspace as well ([sign-in and permissions](architecture.md#sign-in-and-permissions), [signing in](../deploy/README.md#signing-in)).
   Whoever leaves the organization at GitHub or the Workspace's directory is let go, and a reading that keeps failing is told to the administrators ([ADR-0242](adr/workspace.md), [ADR-0243](adr/workspace.md)).
   What a member and their agent may see and change is decided per project on every request, and a workspace says who sees whom.
-  A member who is out can be erased, seven days after it was asked for and called off until then, and so can what somebody outside wrote at a messenger ([ADR-0352](adr/workspace.md), [ADR-0406](adr/workspace.md), [ADR-0357](adr/workspace.md)).
+  A member who is out can be erased, seven days after it was asked for and called off until then, or at once by whoever runs the whole console, and so can what somebody outside wrote at a messenger ([ADR-0352](adr/workspace.md), [ADR-0406](adr/workspace.md), [ADR-0357](adr/workspace.md)).
 - **The pages.**
   The default console in English and Korean, on a phone and on a wide screen: every page built from one catalogue of parts, and a front page of tiles each person arranges by hand ([the parts](../packages/console/src/styles/README.md), [the components](../packages/console/README.md#the-components-and-the-composition)).
   What a page shows follows what others do within seconds, over one stream a window ([ADR-0316](adr/live-pages.md)).
