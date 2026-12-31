@@ -124,11 +124,15 @@ A person makes an environment at the product's page and begins a session in it w
   The second is read wherever a session began, and by one at work already: written during a turn, it ran as that same turn ended.
   Where both run, a turn is reported twice by one name, and the console keeps it once.
 
-Read in the product's documentation on 2026-12-28 and 2026-12-31 and not run: that a setup script runs as a machine is made, before the environment's variables are set, so that it can install and cannot sign in;
-that a session there runs the hooks of the repository's `.claude/settings.json`; that a link to a new session takes its first message, its repository and its environment by name; and that a push from there is let through to any branch of a repository the session has.
+Seen in a real environment on 2026-12-31, an account's of a console on the internet:
+
+- The script ran and installed before the session began, without the environment's variables, which reach every command of the session and not the script.
+- The link to a new session brought its first message and its environment, and its repository where it named one. Begun without one, the session stood in a folder with no checkout; it added the repository itself, by a tool of its product's, asked first, and ran the line again.
+- The push to the default branch was let through, and `CLAUDE_CODE_REMOTE_SESSION_ID` names the session as the console has it named.
+- Node.js 22.24.0 is the first in the path there, older than the package asks for, and 24.24.0 lies beside it. The command did all of this on the first.
+
 The documentation has a network secret too, which the product's proxy puts into requests to a domain and no program there reads.
 The token is not kept so: a new environment's form offers none, its fields differ by a person's role there, and whether it takes the place of a header the command sends is not said.
-Not seen: the pair made on the account's page at work in a real environment.
 
 ## What the command refuses
 
@@ -157,7 +161,12 @@ Where the answer is JSON, the same words follow `Error: failed to send message t
 - **Seen of a second session**, started by the agent in the desk (`claude -p`, on this machine with an invented name in the variable): the `Stop` hook runs in both, each under the first one's `CLAUDE_CODE_REMOTE_SESSION_ID`, and nothing else the hook is handed says which of the two is the account's.
   Its turn would be reported as the account's own, and its end taken for the end of the turn it was started in; no message is lost by it, since what an end counts was taken.
   So the desk's `AGENTS.md` has the agent start one without that variable ([The desk](the-desk.md)), and `console agent record` then sends nothing of it.
-- **Not seen**: that same second session at the provider's; a message taken by a session, whose answer the tests invent; a message sent while a turn runs there, and whether the session puts it into that turn; a report of a real session there, and its hooks running there at all; the environment the desk's `README.md` describes, of which nothing was run;
+- **Seen under a console that runs the account itself**, on Linux (2026-12-31), with one session in an environment made as above: its words handed over and taken, answered `"ok": true`; a turn's report by the `Stop` hook, whose lines, counts and context were those of the product's own record;
+  and a turn nobody told the end of, let go, after which the next message named what the session had been handed and asked it to go on with what was not done, and it did.
+  That turn was not told because the session had begun beside its desk, whose hook it did not read; put into the machine's settings meanwhile, the hook ran as that turn ended.
+  A session begun beside its desk later had the line put the hook there itself, commit nothing, and name the `AGENTS.md` to read; its turns were reported whole.
+- **The console sets no window for its context**, and none was found set there: the session says `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=92` by itself, and its `~/.claude/settings.json` holds the hook alone (2.1.358, 2026-12-31).
+  So the product's own default stands, by which it compacts near 400,000 tokens on a model whose window is a million, and whoever chose the whole million at their product account has that in their cloud sessions too.
+- **Not seen**: that same second session at the provider's; a message sent while a turn runs there, and whether the session puts it into that turn;
   a call that hangs, and one ended by an interrupt; a reset under a real session; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
-  the driver through the runner with a console; the driver on a Mac or on Linux; an agent account at work on a task under it.
-  To see the first: make one session at the product's page, in an environment with the desk's repository, say its address as `cloud.session` in the account's settings, start the runner, and send the account a word from its page.
+  the driver under a runner of a machine with a real session; the driver on a Mac; an agent account at work on a task under it for longer than a trial.

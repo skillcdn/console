@@ -96,6 +96,7 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 - **Until it began**, the account's page and the list of accounts say that it is being set up, and not that no runner was heard of, since there is none for anybody to connect: the page with the step that is next and the way to it. Nothing is said of its allowance.
   It is not counted among those that wait for something, which an administrator is shown, and one that is out is said to be out alone.
 - **The product's computers reach the console over the internet**: at an address that is good on one computer alone, `localhost` say, the step says that no answer would come.
+  A tunnel's address is refused by Codex's own network ([the driver](the-codex-cloud-driver.md#what-was-seen-run-and-what-was-not)): for a trial too the console has a domain of its own.
 - **An account at work on a machine** opens the same page from its settings: the first step names what stays behind, and offers to have the account look at its machine itself; the place is named and the account moved by one press at the fourth, and until then its runner goes on.
 - **The way back** stands at the page's end, with what stays at the product; an account with no login is given one there first, by an administrator.
 

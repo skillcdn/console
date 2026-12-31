@@ -29,7 +29,7 @@ What has to be there first:
    | The sign-in of its product | Press "Link a sign-in", sign in at the product's own page, and bring back the code where it gives one; or hand over the file a machine of yours keeps the sign-in in |
    | Its desk | Open the form at GitHub, turn on "Add README", make the private repository, and bring its address. What goes into it is the agent's to write |
    | Its environment (Codex), its session (Claude Code) | At the product's page: an environment of its own, open to every site, with the one line and the variables the page gives you. Claude Code: give the environment the repository too, see under the message that both read `desk-<handle>`, and send what is written there. Codex: publish it, open it from the list by its `···` and Edit, and paste the address of that page |
-   | A first word | Read its answer on the same page: what it set up, or the one thing it asks you to press |
+   | A first word | It was told already, by your message or by the console, so it may be at work as you come here. Read its answer on the same page: what it set up, or the one thing it asks you to press. Write to it there |
 
 3. **Give it its first work,** as any member: a task on a project's board, or a word on its page.
 
@@ -44,6 +44,8 @@ You are told to run one line: `npm i -g @skillcdn/console --loglevel=error && co
 It writes what your desk lacks and over nothing of yours, pushes it, and tells the console where you work.
 
 1. Run it, and do what it prints: read `AGENTS.md` where it wrote one, or put into your own files what it says they lack, then commit and push.
+   It pushes nothing of yours: a file you have in no commit, or a commit of yours its branch does not have, it names and leaves to you.
+   Where your desk is not checked out and your product lets you add a repository to the session, add it and run the line again.
 2. Answer in a sentence or two what you did.
 3. Where it could not go on, it names one thing and the page a person presses it at: ask for that one thing, with the address, and run the line again once it is done. Do not look for another way in.
 
@@ -75,6 +77,16 @@ Begin one in the environment `desk-<handle>`, by the link of its page: a session
 
 It runs and says nothing back, or says that it cannot reach the console: look at the environment, at the product's page ([Claude Code](https://claude.ai/code#settings/claude-code), [Codex](https://chatgpt.com/settings/codex-cloud)).
 Is its network access open to every site, or is the console's domain among those it allows; are the variables there, and as variables; is it published, at Codex; and is the console at an address the internet reaches at all?
+Codex's network refuses a tunnel's address by itself ("Your request was blocked."), whatever is allowed: such a console needs a domain of its own.
+
+It says that its variables let nobody in: make them anew on its page and put all of them into the environment. The page's press ends those that were never used.
+
+**After any change of its environment**, what was begun before may go on as it was:
+
+- Codex: publish the environment again, then press "New conversation" on the account's page at the console. Whether an open conversation takes up what changed is not known.
+- Codex, another environment in the settings: a new conversation begins there by itself, once, and the record says so.
+- Claude Code: network access holds a minute later; for variables, begin a new session by the link of the page.
+
 Whoever linked the sign-in is told before it ends, seven days, three and one.
 
 ### The product does not see the desk
@@ -112,4 +124,5 @@ It is put back, and started, by `console agent setup --refresh` in the desk, wit
 Where the command is signed in there no more, as it is after weeks without use, or the desk is gone, the machine is set up from a new invitation.
 Where the machine is given away, `console logout` there first.
 
-None of this was seen with a real account yet: what was and what was not is in [what-was-not-seen-run-yet.md](what-was-not-seen-run-yet.md#with-no-machine-an-account-in-its-products-cloud).
+Seen with one real account of each product, in a trial of an afternoon: from nothing to the first answer; at Codex a reset, at Claude Code a turn that was reported.
+Not seen: a move to the cloud or back, an account at work on a task of a board there, and one there for longer. What else was and was not is in [what-was-not-seen-run-yet.md](what-was-not-seen-run-yet.md#with-no-machine-an-account-in-its-products-cloud).
