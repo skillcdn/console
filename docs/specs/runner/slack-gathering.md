@@ -38,12 +38,13 @@ A page of [the runner's specification](../runner.md); what every wake source is 
 
     ```
     # Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>
-    # In the channel C0123ABCD, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages slack:C0123ABCD
+    # In the channel C0123ABCD, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages slack:C0123ABCD --limit 7
     # 42 minutes ago, from the member U0123ABCD (@kim in the console, a supervisor of yours: your manager), the message 1762800000.000100, with 2 replies under it
     > Shipping at noon.
     ```
 
     A conversation begins with a line of the source's own: what it is, a channel, an externally shared channel, a group conversation, or a conversation where no event of this run said which; how many messages were written there, `and more before them` where the read did not reach the first; and the command that reads it.
+    The command carries `--limit` where more than the five it reads of itself were written, a hundred at the most.
     Then three messages at the most, a person's before an app's and of either the latest, the oldest first, each behind a line that says how long ago it was written by the messenger's clock, as a late wake says it, by whom as a wake says who wrote, under which moment, how many replies stand under it where the messenger says, and where its words were cut, after four hundred characters.
     The conversation's line says which they are: `the latest 3 of them here`, or `3 of them here, a person's taken before an app's` where a later one of an app was left out for a person's.
     What hangs under a message is marked in its words and not carried.
@@ -66,7 +67,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     One the messenger refuses stays noted until the console took the wake that says so.
     One whose read failed for now, no answer in time or a limit on requests, stays noted.
     So does one the messenger answers an error of its own for (`internal_error`, `fatal_error`, `service_unavailable`, `request_timeout`), for three hand-overs: at the fourth in a row it is said once, as a refused one is and under the same name kept,
-    in a line of its own (`Written in too, and not read, the messenger having answered an error of its own there 4 times in a row: C0123ABCD (internal_error). Read one: console agent messages slack:<conversation>`).
+    in a line of its own (`Written in too, and not read, the messenger having answered an error of its own there 4 times in a row: C0123ABCD (internal_error). Read one: console agent messages slack:<conversation> --limit 20`).
     The hand-overs are counted in memory, across a socket that breaks, so only a runner started again counts anew.
     Its note stays: it is read on at every hand-over, after the others and in no other's place, with nothing said of it whichever of those errors it answers, until a read of it is answered.
     Then what was written there since is handed over whole, and a later spell is said anew, at its fourth hand-over.

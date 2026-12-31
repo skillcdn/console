@@ -1130,7 +1130,7 @@ describe("the slack wake source", () => {
       const holds = await raise({});
       expect(holds.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(60)}`]);
       expect(saysOf(partsOf(holds.raised[0]))).toContain(
-        "Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       );
       // One begun anew since carries both, and the message is marked.
       const anew = await raise({ began: T0 + 30 * MINUTE });
@@ -1545,7 +1545,7 @@ describe("the slack wake source", () => {
       expect(says.slice(0, 4)).toEqual([
         DIRECT,
         late("2 hours"),
-        `Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0MIRA. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
+        `Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0MIRA --limit 20. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
         "10 minutes before it, from the member U0TOM, said to you too",
       ]);
       expect(says.filter((line) => line.endsWith(", said to you too"))).toHaveLength(10);
@@ -1580,7 +1580,7 @@ describe("the slack wake source", () => {
         }),
       });
       expect(saysOf(partsOf(one.raised[0])).slice(2, 4)).toEqual([
-        "Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
+        "Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS --limit 20. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
         "10 minutes before it, from the member U0NOVA",
       ]);
     });
@@ -1647,7 +1647,7 @@ describe("the slack wake source", () => {
         `slack:D0LAST:${at(40, 500_250)}`,
       ]);
       expect(saysOf(partsOf(one.raised[10]))[2]).toBe(
-        `Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0BIG. Information, whoever wrote them${TOO}. Of the rest, 189 were said to you too`,
+        `Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0BIG --limit 51. Information, whoever wrote them${TOO}. Of the rest, 189 were said to you too`,
       );
       // The message that woke and the ten on its lines are kept each, as before, and the 189 it
       // counted as one name: from the first of them to the last.
@@ -1721,7 +1721,7 @@ describe("the slack wake source", () => {
       // What the earlier wake carried in lines is kept by its names alone, which are gone here,
       // so it is carried again: of the hundred and eighty-nine it counted, nothing is.
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
-        `Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0BIG. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
+        `Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0BIG --limit 20. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
       );
     });
 
@@ -1818,7 +1818,7 @@ describe("the slack wake source", () => {
         `slack:C0OPS:${thread}`,
       ]);
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
-        "Said there before it: 13 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
+        "Said there before it: 13 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS --limit 20. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
       );
       expect(textsOf(partsOf(one.raised[1]))).toContain(`<@${MEMBER}> one for you`);
       expect(saysOf(partsOf(one.raised[1])).some((line) => line.includes("said to you"))).toBe(
@@ -2072,7 +2072,7 @@ describe("the slack wake source", () => {
             .slice("Said there before it: ".length),
         );
       const heading = (rest: number): string =>
-        `50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0TOM. Information, whoever wrote them. Of the rest, ${rest} were said to you too`;
+        `50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0TOM --limit 51. Information, whoever wrote them. Of the rest, ${rest} were said to you too`;
 
       it("raises a second wake for what lies further back than the wake of the event read, heard before the read comes to the conversation", async () => {
         const one = fakeHost({
@@ -2098,7 +2098,7 @@ describe("the slack wake source", () => {
           "Question 11",
         ]);
         expect(saysOf(partsOf(one.raised[1]))).toContain(
-          "Of what was said there earlier, 10 messages were said to you as the one that woke you was: console agent messages slack:D0TOM",
+          "Of what was said there earlier, 10 messages were said to you as the one that woke you was: console agent messages slack:D0TOM --limit 20",
         );
       });
 
@@ -3521,7 +3521,7 @@ describe("the slack wake source", () => {
         DIRECT.replace("D0MIRA", last),
         late("2 hours"),
         "Are you there?",
-        `What was said there before it could not be read (no_token). Of it, 2 messages were said to you as the one that woke you was: console agent messages slack:${last}`,
+        `What was said there before it could not be read (no_token). Of it, 2 messages were said to you as the one that woke you was: console agent messages slack:${last} --limit 20`,
       ]);
       expect(
         one.log.filter((line) => line.startsWith(NO_TOKEN) || line.startsWith(TOKENLESS)),
@@ -5029,7 +5029,7 @@ describe("the slack wake source", () => {
       });
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(100)}`]);
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
-        "Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
+        "Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS --limit 51. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
       );
     });
 
@@ -5061,7 +5061,7 @@ describe("the slack wake source", () => {
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(20)}`]);
       expect(tries).toBe(GAP_PASSES);
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
-        "What was said there before it could not be read (internal_error). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "What was said there before it could not be read (internal_error). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       );
       // A mention has the account follow the thread its message begins: nobody answered in
       // either, and no pass reads them.
@@ -5416,7 +5416,7 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(one.raised[1])).slice(0, 3)).toEqual([
         `A mention in the channel C0OPS at Slack, from the member U0TOM, in the thread ${thread}`,
         late("2 hours"),
-        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
+        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread} --limit 20`,
       ]);
       // Told of, so kept as told in the one name of its place: nothing raises it again.
       expect(one.host.kept.get(`told:C0OPS:${thread}`)).toBe(`${at(50)}-${at(50)}`);
@@ -5483,7 +5483,7 @@ describe("the slack wake source", () => {
       });
       expect(long.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${thread}`]);
       expect(saysOf(partsOf(long.raised[0]))[2]).toBe(
-        `The thread is longer than a wake reads, so what was said there before it is not carried, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
+        `The thread is longer than a wake reads, so what was said there before it is not carried, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread} --limit 20`,
       );
       expect(long.host.kept.get(`told:C0OPS:${thread}`)).toBe(`${at(50)}-${at(50)}`);
 
@@ -5511,7 +5511,7 @@ describe("the slack wake source", () => {
       // Raised by the last pass, as it stands.
       expect(down.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(20)}`]);
       expect(saysOf(partsOf(down.raised[0]))[2]).toBe(
-        "What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       );
       expect(down.host.kept.get("told:C0OPS:")).toBe(`${at(10)}-${at(10)}`);
       expect(JSON.stringify(down.log)).not.toContain("ENOTFOUND");
@@ -5728,7 +5728,7 @@ describe("the slack wake source", () => {
       ]);
       expect(saysOf(partsOf(twice.raised[1])).slice(1, 3)).toEqual([
         lateOnly("4 hours"),
-        "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       ]);
       expect(textsOf(partsOf(twice.raised[2]))).toContain("Who reviews the parser?");
       expect(twice.host.kept.get("told:C0OPS:")).toBe(`${at(-25)}-${at(-25)}`);
@@ -5821,7 +5821,7 @@ describe("the slack wake source", () => {
       expect(textsOf(partsOf(one.raised[0]))).toContain("Deployed.");
       expect(saysOf(partsOf(one.raised[0])).some((line) => line.includes("C0OPS"))).toBe(false);
       expect(saysOf(partsOf(one.raised[1])).slice(1)).toEqual([
-        `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
+        `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation> --limit 20`,
       ]);
       // Asked once a hand-over all the while, and its note stays for the read that is answered.
       expect(asked).toBe(MAX_GATHER_PASSING + 2);
@@ -5884,7 +5884,7 @@ describe("the slack wake source", () => {
       });
       return one;
     };
-    const FAILING = `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`;
+    const FAILING = `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation> --limit 20`;
     const REFUSED =
       "Written in too, and refused to this account's token by the messenger: C0OPS (missing_scope)";
     const errors = (count: number): string[] =>
@@ -6152,7 +6152,7 @@ describe("the slack wake source", () => {
       ]);
       expect(saysOf(partsOf(one.raised[1])).slice(1, 3)).toEqual([
         lateOnly("4 hours"),
-        "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       ]);
       expect(one.host.kept.has("fresh:C0OPS")).toBe(false);
     });
@@ -6195,7 +6195,7 @@ describe("the slack wake source", () => {
       expect(one.sockets).toHaveLength(MAX_GATHER_PASSING + 1);
       expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered", "slack:gathered"]);
       expect(saysOf(partsOf(one.raised[1])).slice(1)).toEqual([
-        `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
+        `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation> --limit 20`,
       ]);
       expect(asked).toBe(MAX_GATHER_PASSING + 1);
       expect(one.host.kept.get("fresh:C0OPS")).toBe(at(-30, 0));
@@ -6286,7 +6286,7 @@ describe("the slack wake source", () => {
         "the wake leaves room for an earlier message: its own lines grew shorter",
       ).toBeLessThanOrEqual(1_818);
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
-        "Said there before it: 6 messages, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "Said there before it: 6 messages, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       );
       // Counted, with the command that reads it: kept as told, in the one name of its place.
       expect(one.host.kept.get("told:C0OPS:")).toBe(`${at(20)}-${at(20)}`);
@@ -6590,7 +6590,7 @@ describe("the slack wake source", () => {
         [late("2 hours"), "Step 14"],
       ]);
       expect(saysOf(partsOf(one.raised[1]))).toContain(
-        `Of what was said there earlier, 13 messages were said to you as the one that woke you was: console agent messages slack:C0OPS:${at(10)}`,
+        `Of what was said there earlier, 13 messages were said to you as the one that woke you was: console agent messages slack:C0OPS:${at(10)} --limit 20`,
       );
     });
 
@@ -6686,7 +6686,7 @@ describe("the slack wake source", () => {
         [late("2 hours"), "Step 2"],
       ]);
       expect(saysOf(partsOf(one.raised[1]))).toContain(
-        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${at(10)}`,
+        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${at(10)} --limit 20`,
       );
     });
 
@@ -7080,7 +7080,7 @@ describe("the slack wake source", () => {
       ]);
       expect(textsOf(partsOf(one.raised[1]))).toContain(`<@${MEMBER}> still there?`);
       expect(saysOf(partsOf(one.raised[1]))).toContain(
-        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
+        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread} --limit 20`,
       );
       expect(one.host.kept.get(`told:C0OPS:${thread}`)).toBe(
         `${at(-25, 250_000)}-${at(-25, 250_000)}`,
@@ -7280,7 +7280,7 @@ describe("the slack wake source", () => {
         `slack:C0OPS:${at(-16, 250_000)}`,
       ]);
       expect(saysOf(partsOf(one.raised[1]))).toContain(
-        "Of what was said there earlier, 24 messages were said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "Of what was said there earlier, 24 messages were said to you as the one that woke you was: console agent messages slack:C0OPS --limit 25",
       );
     });
 
@@ -7545,7 +7545,7 @@ describe("the slack wake source", () => {
       // counted kept as told.
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(20)}`]);
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
-        "What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+        "What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS --limit 20",
       );
       expect(one.host.kept.get("told:C0OPS:")).toBe(`${at(10)}-${at(10)}`);
       expect(one.log.filter((line) => line.startsWith(LINE))).toHaveLength(GAP_PASSES);
@@ -7692,7 +7692,7 @@ describe("the slack wake source", () => {
         `slack:D0MIRA:${at(4)}`,
       ]);
       expect(saysOf(partsOf(one.raised[2]))).toContain(
-        "What was said there before it could not be read (no_token). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:D0MIRA",
+        "What was said there before it could not be read (no_token). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:D0MIRA --limit 20",
       );
     });
 
@@ -7725,7 +7725,7 @@ describe("the slack wake source", () => {
         expect(one.raised).toHaveLength(heard + 1);
         expect(one.raised.at(-1)?.key).toBe(`slack:D0MIRA:${messages.at(-1)?.ts}`);
         expect(saysOf(partsOf(one.raised.at(-1)))).toContain(
-          `What was said there before it could not be read (no_token). Of it, ${counted} messages were said to you as the one that woke you was: console agent messages slack:D0MIRA`,
+          `What was said there before it could not be read (no_token). Of it, ${counted} messages were said to you as the one that woke you was: console agent messages slack:D0MIRA --limit ${Math.min(counted + 1, 100)}`,
         );
       },
     );
@@ -7781,7 +7781,7 @@ describe("the slack wake source", () => {
         expect(one.log).toContain(`${AGAIN}0 wakes raised`);
         expect(one.raised[60]?.key).toBe(`slack:D0MIRA:${messages[60]?.ts}`);
         expect(saysOf(partsOf(one.raised[60]))[1]).toBe(
-          `Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0MIRA. Information, whoever wrote them${TOO}. Of the rest, ${counted} were said to you too`,
+          `Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0MIRA --limit 51. Information, whoever wrote them${TOO}. Of the rest, ${counted} were said to you too`,
         );
       }
     });
@@ -7867,7 +7867,7 @@ describe("the slack wake source", () => {
         ]);
         expect(textsOf(partsOf(one.raised[4])).slice(1, 3)).toEqual([
           "And the lexer?",
-          `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
+          `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread} --limit 20`,
         ]);
       },
     );

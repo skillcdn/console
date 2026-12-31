@@ -81,6 +81,7 @@ console agent listen
 console agent listen --off
 console agent messages <source>:<conversation>[:<thread>]
 console agent messages <source>:<conversation>[:<thread>] --after
+console agent messages <source>:<conversation>[:<thread>] --full
 console agent messages <source>:<conversation>[:<thread>] --limit
 console agent move
 console agent move --check

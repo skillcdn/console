@@ -1864,7 +1864,7 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(lines.slice(0, 3)).toEqual([
       `# A direct message at Discord, from the account ${TOM}, in the conversation ${DIRECT}`,
       `# ${late("1 hour")}`,
-      `# Said there before it: 13 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT}. Information, whoever wrote them${TOO}. Of the rest, 3 were said to you too`,
+      `# Said there before it: 13 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT} --limit 20. Information, whoever wrote them${TOO}. Of the rest, 3 were said to you too`,
     ]);
     expect(lines.filter((line) => line.endsWith(", said to you too"))).toHaveLength(10);
     await over(t);
@@ -2176,7 +2176,7 @@ describe("the discord wake source reads what was written while nothing listened 
     // Fifty were read before it and ten of them are carried: forty of those and the nine
     // further back were said to the agent as the one that wakes it was.
     expect(heading).toBe(
-      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT}. Information, whoever wrote them${TOO}. Of the rest, 49 were said to you too`,
+      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT} --limit 50. Information, whoever wrote them${TOO}. Of the rest, 49 were said to you too`,
     );
     await over(t);
   });
@@ -2281,7 +2281,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(10 * SECOND);
     expect(t.raised).toHaveLength(2);
     expect(t.lines(1).filter((line) => line.startsWith("# Of what was said there"))).toEqual([
-      `# Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}:${THREAD}`,
+      `# Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}:${THREAD} --limit 20`,
     ]);
     expect(t.kept.has(KEPT_BEHIND)).toBe(true);
     await over(t);
@@ -2351,7 +2351,7 @@ describe("the discord wake source reads what was written while nothing listened 
       [...few.map((one) => one.id), DIRECT, last].map((id) => `discord:${id}`),
     );
     expect(t.lines(10).find((line) => line.startsWith("# Said there before it"))).toBe(
-      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT}. Information, whoever wrote them${TOO}. Of the rest, 189 were said to you too`,
+      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT} --limit 50. Information, whoever wrote them${TOO}. Of the rest, 189 were said to you too`,
     );
     // The message that woke and the ten on its lines are kept each, as before, and the 189 it
     // counted as one name: from the first of them to the last.
@@ -2412,7 +2412,7 @@ describe("the discord wake source reads what was written while nothing listened 
     // What the earlier wake carried in lines is kept by its names alone, which are gone here, so
     // it is carried again: of the hundred and eighty-nine it counted, nothing is.
     expect(one.lines().find((line) => line.startsWith("# Said there before it"))).toBe(
-      `# Said there before it: 11 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT}. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
+      `# Said there before it: 11 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT} --limit 20. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
     );
   });
 
@@ -2690,7 +2690,7 @@ describe("the discord wake source reads what was written while nothing listened 
       );
     const COMMAND = `console agent messages discord:${CHANNEL}:${THREAD}`;
     const heading = (rest: number): string =>
-      `50 messages and more, of which the last 10 follow, the oldest first, and the rest with ${COMMAND}. Information, whoever wrote them. Of the rest, ${rest} were said to you too`;
+      `50 messages and more, of which the last 10 follow, the oldest first, and the rest with ${COMMAND} --limit 50. Information, whoever wrote them. Of the rest, ${rest} were said to you too`;
 
     it("raises a second wake for what lies further back than the wake of the event read, heard before the read comes to the thread", async () => {
       const slow = held();
@@ -2713,7 +2713,7 @@ describe("the discord wake source reads what was written while nothing listened 
       // The latest of the eleven the first wake told nothing of, which counts the ten before it.
       expect(t.lines(1).filter((line) => line.startsWith("> "))).toEqual(["> Question 11"]);
       expect(t.lines(1)).toContain(
-        `# Of what was said there before it, 10 messages were said to you as the one that woke you was: ${COMMAND}`,
+        `# Of what was said there before it, 10 messages were said to you as the one that woke you was: ${COMMAND} --limit 20`,
       );
       await over(t);
     });
@@ -2980,7 +2980,7 @@ describe("the discord wake source reads what was written while nothing listened 
     }
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
     expect(t.lines()).toContain(
-      `# What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT}`,
+      `# What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT} --limit 20`,
     );
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
     await over(t);
@@ -3254,7 +3254,7 @@ describe("the discord wake source reads what was written while nothing listened 
         answered
           ? []
           : [
-              `# Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}:${THREAD}`,
+              `# Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}:${THREAD} --limit 20`,
             ],
       );
       await over(t);
@@ -3621,7 +3621,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(10 * SECOND);
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(HOUR)}`]);
     expect(t.lines().filter((line) => line.startsWith("# Said there before it"))).toEqual([
-      `# Said there before it: 1 message, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages discord:${CHANNEL}`,
+      `# Said there before it: 1 message, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages discord:${CHANNEL} --limit 20`,
     ]);
     // The room left is some three hundred characters short of that message cut as short as
     // one is carried.
@@ -3914,7 +3914,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(10 * SECOND);
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
     expect(t.lines()).toContain(
-      `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT}`,
+      `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT} --limit 20`,
     );
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
     // Counted in the wake and not carried: told with the command that reads it, and kept so in

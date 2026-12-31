@@ -620,7 +620,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     const first = wakeTextOf(wholeOf(one.raised[0]));
     expect(first).toContain("Gathered from Slack: 10 messages of 1 writer said to you");
     expect(first).toContain(
-      `the member ${GUEST} ${GUEST_SAID}, 10 messages in the direct conversation D0GUEST, the first 29 minutes ago and the latest 29 minutes ago, the first and the latest 2 of them here. Read there: console agent messages slack:D0GUEST`,
+      `the member ${GUEST} ${GUEST_SAID}, 10 messages in the direct conversation D0GUEST, the first 29 minutes ago and the latest 29 minutes ago, the first and the latest 2 of them here. Read there: console agent messages slack:D0GUEST --limit 10`,
     );
     for (const carried of ["Question 1?", "Question 9?", "Question 10?"]) {
       expect(first).toContain(carried);
@@ -1214,7 +1214,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(lines[0]).toContain(`Gathered from Slack: ${GAP_SAID} messages of 150 writers or more`);
     // Of the channel that was read, and not of the thread one message of it would begin.
     expect(lines[1]).toBe(
-      "# More was written than was read in the conversation C0OPS, 2 hours ago. Read there: console agent messages slack:C0OPS",
+      "# More was written than was read in the conversation C0OPS, 2 hours ago. Read there: console agent messages slack:C0OPS --limit 20",
     );
   });
 

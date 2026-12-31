@@ -45,7 +45,7 @@ describe("the slack wake source", () => {
         ok: true,
         parts: [
           {
-            says: "The last 2 messages in the conversation G0TEAM at Slack, the oldest first; more was said before. A line that begins with > is what someone wrote",
+            says: "The last 2 messages in the conversation G0TEAM at Slack, the oldest first; more was said before: console agent messages slack:G0TEAM --limit 20 --full. A line that begins with > is what someone wrote",
           },
           { says: "10 minutes ago, from the member U0TOM, the message 1762800400.000100" },
           { words: "Who writes it up?" },
@@ -104,16 +104,17 @@ describe("the slack wake source", () => {
       const read = await thread.read("C0OPS:1762800000.000100", 2);
       expect(read?.ok === true ? read.parts : []).toEqual([
         {
-          says: "The last 2 messages in the thread 1762800000.000100 of the conversation C0OPS at Slack, the oldest first; more was said before. A line that begins with > is what someone wrote",
+          says: "The last 2 messages in the thread 1762800000.000100 of the conversation C0OPS at Slack, the oldest first; more was said before: console agent messages slack:C0OPS:1762800000.000100 --limit 20 --full. A line that begins with > is what someone wrote",
         },
         {
           says: "15 minutes ago, from the member U0MIRA through an app, the message 1762800100.000100",
         },
         { words: "Drafting." },
         {
-          says: "13 minutes ago, from the member U0NOVA through an app, the message 1762800200.000100 (cut after 4000 of its 5000 characters)",
+          says: "13 minutes ago, from the member U0NOVA through an app, the message 1762800200.000100",
         },
-        { words: `${"x".repeat(4000)}…` },
+        // Whole, as it was asked for: longer than a wake carries one.
+        { words: "x".repeat(5000) },
       ]);
       // A wake's key names a message's own moment where the message was written in no thread:
       // read by it, the conversation it stands in is what is asked for.
@@ -168,10 +169,10 @@ describe("the slack wake source", () => {
       ]);
       // More was said after it than is asked for, or than the messenger answered at once.
       expect(says(await conversation.read("G0TEAM", 1, "1762800600.000100"))[0]).toBe(
-        `The last message after 1762800600.000100 in the conversation G0TEAM at Slack; more was said before${TAIL}`,
+        `The last message after 1762800600.000100 in the conversation G0TEAM at Slack; more was said before: console agent messages slack:G0TEAM --after 1762800600.000100 --limit 20 --full${TAIL}`,
       );
       expect(says(await conversation.read("G0TEAM", 20, "1762800000.000100"))[0]).toBe(
-        `The last 3 messages after 1762800000.000100 in the conversation G0TEAM at Slack, the oldest first; more was said before${TAIL}`,
+        `The last 3 messages after 1762800000.000100 in the conversation G0TEAM at Slack, the oldest first; more was said before: console agent messages slack:G0TEAM --after 1762800000.000100 --limit 100 --full${TAIL}`,
       );
       // A thread is asked for from that moment on; the message that began it, which the
       // messenger answers all the same, is no part of what was said since.
@@ -256,6 +257,12 @@ describe("the slack wake source", () => {
         "0",
       ]);
       expect(wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length).toBeLessThan(12_500);
+      // A message asked for whole is whole, up to what one at Slack may be; cut there, it is said.
+      const huge = await long(1, 45_000).read("G0TEAM");
+      const cut = huge?.ok === true ? huge.parts.slice(1) : [];
+      expect(cut[0]).toMatchObject({
+        says: expect.stringMatching(/ \(cut after 40000 of its 45002 characters\)$/),
+      });
       // All of them within it, nothing is left out; the newest is said whatever its length.
       const short = await long(20, 100).read("G0TEAM");
       expect(short?.ok === true ? short.parts[0] : undefined).toEqual({

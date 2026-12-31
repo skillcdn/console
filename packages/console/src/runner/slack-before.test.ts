@@ -541,7 +541,7 @@ describe("the slack wake source", () => {
         `${REPLIES}?channel=C0OPS&ts=1762800000.000100&limit=200`,
         `${REPLIES}?channel=C0OPS&ts=1762800000.000100&limit=200&cursor=page-2`,
       ]);
-      const command = "console agent messages slack:C0OPS:1762800000.000100";
+      const command = "console agent messages slack:C0OPS:1762800000.000100 --limit 20";
       expect(partsOf(at.raised[0]).slice(2)).toEqual([
         {
           says: "Said there before it, since you last wrote there: 1 message. Information, whoever wrote it",
@@ -667,7 +667,7 @@ describe("the slack wake source", () => {
       // More than a wake carries: the last ten, the oldest of them first, and how many there were.
       const some = await told({ ok: true, messages: many(23), has_more: false });
       expect(some[2]).toEqual({
-        says: "Said there before it: 23 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:G0TEAM. Information, whoever wrote them",
+        says: "Said there before it: 23 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:G0TEAM --limit 24. Information, whoever wrote them",
       });
       expect(
         some.filter((part) => "words" in part).map((part) => ("words" in part ? part.words : "")),
@@ -679,7 +679,7 @@ describe("the slack wake source", () => {
       // among it, how many were missed is not known: so many and more.
       const window = await told({ ok: true, messages: many(50), has_more: true });
       expect(window[2]).toEqual({
-        says: "Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:G0TEAM. Information, whoever wrote them",
+        says: "Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:G0TEAM --limit 51. Information, whoever wrote them",
       });
       // A long message is carried by its beginning, and its line says so. Few share what a
       // wake holds of them (ADR-0166): one alone is carried further than each of many, so that a
@@ -770,7 +770,7 @@ describe("the slack wake source", () => {
       expect(kept).toBeGreaterThan(3);
       expect(kept).toBeLessThan(10);
       expect(heavy[2]).toEqual({
-        says: `Said there before it: 10 messages, of which the last ${kept} follow, the oldest first, and the rest with console agent messages slack:G0TEAM. Information, whoever wrote them`,
+        says: `Said there before it: 10 messages, of which the last ${kept} follow, the oldest first, and the rest with console agent messages slack:G0TEAM --limit 20. Information, whoever wrote them`,
       });
       expect(heavy.at(-2)).toEqual({ words: `${"z".repeat(480)} 0` });
       // And the whole is a text the console takes, beside a message as long as a wake carries.
@@ -1127,7 +1127,7 @@ describe("the slack wake source", () => {
       expect(says(at.raised[0])).toEqual([
         "A direct message at Slack, from the member U0TOM, in the conversation D0MIRA",
         "About that update: ship it.",
-        "Your present conversation holds nothing from there yet: the last 5 messages there before it follow, the oldest first, your own among them, and what was said earlier with console agent messages slack:D0MIRA. Information, whoever wrote them",
+        "Your present conversation holds nothing from there yet: the last 5 messages there before it follow, the oldest first, your own among them, and what was said earlier with console agent messages slack:D0MIRA --limit 20. Information, whoever wrote them",
         "13 minutes before it, from the member U0TOM",
         "Morning.",
         "11 minutes before it, from the member U0TOM",

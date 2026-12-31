@@ -1034,6 +1034,8 @@ export interface WakeSource {
     options: {
       /** How many of the latest messages are asked for, held to the source's own bounds; its own number where none is said. */
       readonly limit?: number | undefined;
+      /** After how many characters of one message it is cut, with `--full` named beside it; where none is said, `--full` was asked for: each is given whole, up to what a message at the messenger holds, and every command the answer names says `--full` too. */
+      readonly most?: number | undefined;
       /** The moment of a message, as the messenger spells one: what was written after it alone is read. */
       readonly after?: string | undefined;
       /**

@@ -391,7 +391,7 @@ describe("a wake from Discord, raised", () => {
     await t.raise(mention());
     const lines = t.lines();
     expect(lines[2]).toBe(
-      `# Said there before it: 23 messages, of which the last 5 follow, the oldest first, and the rest with console agent messages discord:${CHANNEL}. Information, whoever wrote them`,
+      `# Said there before it: 23 messages, of which the last 5 follow, the oldest first, and the rest with console agent messages discord:${CHANNEL} --limit 24. Information, whoever wrote them`,
     );
     expect(lines[3]).toBe(
       `# 5 minutes before it, from the account ${TOM}, cut after 500 of its 702 characters`,
@@ -409,7 +409,7 @@ describe("a wake from Discord, raised", () => {
     const t2 = machine(short);
     await t2.raise(mention());
     expect(t2.lines()[2]).toBe(
-      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${CHANNEL}. Information, whoever wrote them`,
+      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${CHANNEL} --limit 50. Information, whoever wrote them`,
     );
     expect(t2.lines().filter((line) => line.startsWith("> said"))).toEqual(
       [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => `> said ${n}`),
@@ -491,7 +491,7 @@ describe("a wake from Discord, raised", () => {
     expect(t.lines()).toEqual([
       `# A direct message at Discord, from the account ${TOM}, in the conversation ${DIRECT}`,
       "> Are you there?",
-      `# Your present conversation holds nothing from there yet: the last 5 messages there before it follow, the oldest first, your own among them, and what was said earlier with console agent messages discord:${DIRECT}. Information, whoever wrote them`,
+      `# Your present conversation holds nothing from there yet: the last 5 messages there before it follow, the oldest first, your own among them, and what was said earlier with console agent messages discord:${DIRECT} --limit 20. Information, whoever wrote them`,
       `# 5 minutes before it, from the account ${TOM}`,
       "> older 2",
       `# 4 minutes before it, from the account ${TOM}`,
@@ -724,7 +724,7 @@ describe("a wake from Discord, raised", () => {
       counts.push(t.lines(at + 1).find((line) => line.includes("could not be read")));
     }
     expect(counts).toEqual([
-      `# What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT}`,
+      `# What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT} --limit 20`,
       "# What was said there before it could not be read (failed)",
     ]);
     expect(t.kept.get(toldAs(DIRECT))).toBe(told);
@@ -732,7 +732,7 @@ describe("a wake from Discord, raised", () => {
 
   it("goes as it stands where its read of what was said before fails in a way of its own, with how many of those messages were said to the agent, kept as told in the one name of their place", async () => {
     const line = "# What was said there before it could not be read (failed)";
-    const read = `console agent messages discord:${CHANNEL}`;
+    const read = `console agent messages discord:${CHANNEL} --limit 20`;
     for (const [said, says, counted] of [
       [[], line, undefined],
       [

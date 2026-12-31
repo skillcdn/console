@@ -616,7 +616,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       const at = await again([undefined, FILTER], { reply });
       const { channel, place, first } = at;
       const second = at.last();
-      const read = `console agent messages ${channel} --after ${first}`;
+      const read = `console agent messages ${channel} --after ${first} --full`;
       expect(at.said.out()).toBe(
         [
           `Sent in part: 1 of the 2 messages the words kept go as stands at ${channel}, the last the message ${second}. The next was not sent (blocked_by_moderation): the server's own moderation refused the words. Say it otherwise.`,
@@ -672,7 +672,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const parts = discordCut(LONG) ?? [];
     const more = { unsent: full({ rest: LONG.slice(parts[1]?.from) }) };
     const refused = await again([undefined, refuses(403, 50013)], { more });
-    const read = `console agent messages ${refused.channel} --after ${refused.first}`;
+    const read = `console agent messages ${refused.channel} --after ${refused.first} --full`;
     const STALE = `The words kept for ${refused.channel} could not be taken away on this machine: send none there with --again until another sending there is refused.`;
     expect(refused.said.out()).toBe(
       [
@@ -692,7 +692,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(unknown.said.out()).toBe(
       [
         `Sent in part: 1 of the 2 messages the words kept go as stands at ${unknown.channel}, the last the message ${unknown.last()}. It is not known whether the next was sent: the messenger gave the discord wake source no answer to read (failed), and it may stand there. Read what stands there before you send again:`,
-        `console agent messages ${unknown.channel} --after ${unknown.first}`,
+        `console agent messages ${unknown.channel} --after ${unknown.first} --full`,
         STALE,
         "Send what is left of your words on standard input, by the moment of the last message that stands:",
         `console agent say ${unknown.channel} --seen <moment>`,
@@ -700,7 +700,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       ].join("\n"),
     );
     const left = await unknown.left(
-      `console agent messages ${unknown.channel} --after ${unknown.first}`,
+      `console agent messages ${unknown.channel} --after ${unknown.first} --full`,
     );
     await unknown.run(["agent", "say", unknown.channel, "--seen", unknown.last()], left);
     expect(unknown.own().join("\n")).toBe(LONG);
@@ -2883,7 +2883,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         `Sent in part: 1 of the 3 messages the words kept go as stands at ${place}, the last the message ${first}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
         `The words kept for ${place} could not be taken away on this machine: send none there with --again until another sending there is refused.`,
         HOW_FAR,
-        `console agent messages ${place} --after ${question}`,
+        `console agent messages ${place} --after ${question} --full`,
         "To send what is left of your words after what stands, on standard input:",
         `console agent say ${place} --seen ${first}`,
         "",

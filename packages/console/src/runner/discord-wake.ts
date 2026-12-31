@@ -46,6 +46,8 @@ import {
 import { DISCORD_OUTSIDE } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
+  DISCORD_MESSAGES_DEFAULT,
+  DISCORD_MESSAGES_MOST,
   type DiscordClient,
   type DiscordRefusal,
   discordForNow,
@@ -59,11 +61,13 @@ import { within } from "./messenger-reads.js";
 import {
   carriedOf,
   earlierWithin,
+  furtherBackOf,
   leadOf,
   MAX_BEFORE,
   MAX_BEFORE_ANEW,
   MAX_BEFORE_TEXT,
   partsOf,
+  readLine,
   roomBefore,
   stretchOf,
 } from "./messenger-words.js";
@@ -287,6 +291,10 @@ const saidBefore = (
 const unreadOf = (why: string, said: number, command: string): string =>
   `What was said there before it could not be read (${why})${said === 0 ? "" : `. Of it, ${said} ${said === 1 ? "message was" : "messages were"} said to you as the one that woke you was: ${command}`}`;
 
+/** The command a wake names for what was said before it, of which it counts so many (`furtherBackOf`). */
+const furtherBackIn = (place: string, said: number): string =>
+  readLine(place, furtherBackOf(said, DISCORD_MESSAGES_DEFAULT, DISCORD_MESSAGES_MOST));
+
 /**
  * What a wake carries of the place it was raised in, after the message itself (ADR-0163,
  * ADR-0166), read with the bot's own token:
@@ -379,7 +387,7 @@ async function beforeOf(
             : `To answer there, pipe your words to: ${lineToRun(`console agent say discord:${where.id}:${message.id} --seen ${message.id}`)}${fuller ? `, a reply to the message; with --thread "<name>" they begin a thread on it instead` : ""}`,
         },
       ];
-  const command = lineToRun(`console agent messages ${place}`);
+  const furtherBack = (said: number): string => furtherBackIn(place, said);
   // The message it answers came with the event: it is read whether or not the place is.
   const replied = message.reference?.forward === true ? undefined : message.referenced;
   const answer =
@@ -403,7 +411,7 @@ async function beforeOf(
         ...(answer === undefined
           ? []
           : earlierOf(answer, heard, who, servers, MAX_BEFORE_TEXT, true)),
-        { says: unreadOf(read.why, saidToo.length, command) },
+        { says: unreadOf(read.why, saidToo.length, furtherBack(saidToo.length)) },
         ...sending,
       ],
       carried: answer === undefined ? [] : [answer.id],
@@ -573,7 +581,7 @@ async function beforeOf(
       parts: [
         ...answered,
         // Nothing to carry, and still something said to the agent that nothing woke for.
-        ...(beyond === 0 ? [] : [{ says: `${saidTooAlone(beyond)}: ${command}` }]),
+        ...(beyond === 0 ? [] : [{ says: `${saidTooAlone(beyond)}: ${furtherBack(beyond)}` }]),
         ...answering,
       ],
       upTo,
@@ -595,14 +603,14 @@ async function beforeOf(
     const told = `Information, whoever wrote ${them}${saidTooOf(marked, rest)}`;
     if (anew) {
       return carried === 0
-        ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake${saidTooUnfit(rest)}: ${command}`
-        : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${own ? `, your own among ${them}` : ""}${carried < since.length || more ? `, and what was said earlier with ${command}` : ""}. ${told}`;
+        ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake${saidTooUnfit(rest)}: ${furtherBack(since.length)}`
+        : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${own ? `, your own among ${them}` : ""}${carried < since.length || more ? `, and what was said earlier with ${furtherBack(since.length)}` : ""}. ${told}`;
     }
     return carried === 0
-      ? `${said}, none of which fits in this wake${saidTooUnfit(rest)}: ${command}`
+      ? `${said}, none of which fits in this wake${saidTooUnfit(rest)}: ${furtherBack(since.length)}`
       : carried === since.length && whole
         ? `${said}${carried === 1 ? "" : ", the oldest first"}. ${told}`
-        : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${command}. ${told}`;
+        : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${furtherBack(since.length)}. ${told}`;
   };
   // What a wake holds of them together: three thousand characters, or less where the message
   // itself and the lines around them leave less of a signal's text; shared among them as
@@ -859,9 +867,9 @@ export async function raiseDiscordWake(
         return { parts: [], carried: [], unread: true };
       }
       const said = saidBefore(host, heard, gap, state?.awaited);
-      const command = lineToRun(`console agent messages ${discordPlaceNamed(heard.where)}`);
+      const furtherBack = furtherBackIn(discordPlaceNamed(heard.where), said.length);
       return {
-        parts: [{ says: unreadOf("failed", said.length, command) }],
+        parts: [{ says: unreadOf("failed", said.length, furtherBack) }],
         carried: [],
         counted: [said],
       };

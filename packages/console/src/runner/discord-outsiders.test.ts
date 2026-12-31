@@ -429,7 +429,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
         expect(keysOf(t)).toEqual(["discord:outside"]);
         expect(t.lines(0)[0]).toContain(`${GAP_SAID} messages of 150 writers or more said to you`);
         expect(t.lines(0)[1]).toBe(
-          `# More was written than was read in the channel ${CHANNEL}, 2 hours ago. Read there: console agent messages discord:${CHANNEL}`,
+          `# More was written than was read in the channel ${CHANNEL}, 2 hours ago. Read there: console agent messages discord:${CHANNEL} --limit 20`,
         );
         t.stop.abort();
         await t.ended;

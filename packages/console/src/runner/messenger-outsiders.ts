@@ -8,7 +8,7 @@ import { gapReading, gapsHeard } from "./messenger-gap.js";
 import { GATHER_MARGIN } from "./messenger-gather.js";
 import { GATHER_LEAST_MS } from "./messenger-queue.js";
 import { ENDED, unlessEnded, within } from "./messenger-reads.js";
-import { stretchOf } from "./messenger-words.js";
+import { asksFor, readLine, stretchOf } from "./messenger-words.js";
 import {
   accountKey,
   eachOnce,
@@ -113,6 +113,8 @@ export interface OutsiderShape {
   /** The source's name, as a wake's key begins with it, and its messenger as a line names it. */
   readonly source: string;
   readonly messenger: string;
+  /** How many messages of a place it reads for the account's own command, where nothing says how many and at the most. */
+  readonly reads: { readonly usual: number; readonly most: number };
   /**
    * What a writer is who is outside the agent's organization, as far as the messenger tells
    * (ADR-0373): whoever another console alone knows among them, a member there and a guest of
@@ -1532,7 +1534,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       const more: WakePart[] = marked.slice(0, MORE_NAMED).map(([name, at]) => {
         const place = name.slice(MORE.length);
         return {
-          says: `More was written than was read in ${whereOf(place)}, ${ago(Number(at))}. Read there: ${lineToRun(`console agent messages ${shape.source}:${place}`)}`,
+          says: `More was written than was read in ${whereOf(place)}, ${ago(Number(at))}. Read there: ${readLine(`${shape.source}:${place}`, shape.reads.usual)}`,
         };
       });
       if (marked.length > MORE_NAMED) {
@@ -1552,7 +1554,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
             one.count === 1 || one.first === latest
               ? ago(shape.writtenAt(one.first))
               : `the first ${ago(shape.writtenAt(one.first))} and the latest ${ago(shape.writtenAt(latest))}`
-          }${here}. Read there: ${lineToRun(`console agent messages ${shape.source}:${place}`)}`,
+          }${here}. Read there: ${readLine(`${shape.source}:${place}`, asksFor(one.count, shape.reads.most))}`,
         );
       };
       const said = order.map((entry) => {

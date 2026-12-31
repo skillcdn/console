@@ -1,7 +1,13 @@
 import type { DiscordHeard } from "./discord-event.js";
 import { directAs } from "./discord-kept.js";
 import { discordAccountsOf, discordWriterOf, wordsAmong } from "./discord-message.js";
-import { isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
+import {
+  DISCORD_MESSAGES_DEFAULT,
+  DISCORD_MESSAGES_MOST,
+  isSnowflake,
+  momentOfSnowflake,
+  snowflakeBefore,
+} from "./discord-rest.js";
 import {
   consoleStands,
   type OutsideGap,
@@ -32,6 +38,7 @@ const DIRECTLY = "direct";
 export const DISCORD_OUTSIDE: OutsiderShape = {
   source: "discord",
   messenger: "Discord",
+  reads: { usual: DISCORD_MESSAGES_DEFAULT, most: DISCORD_MESSAGES_MOST },
   outside: ["nobody", "elsewhere"],
   writer: isSnowflake,
   place: isSnowflake,

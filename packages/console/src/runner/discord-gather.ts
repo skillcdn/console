@@ -31,6 +31,8 @@ import {
 import { DISCORD_OUTSIDE, discordWakesAmong } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
+  DISCORD_MESSAGES_DEFAULT,
+  DISCORD_MESSAGES_MOST,
   type DiscordClient,
   type DiscordRefusal,
   discordFails,
@@ -59,7 +61,7 @@ import {
 } from "./messenger-gather.js";
 import { lineBy } from "./messenger-outsiders.js";
 import { within } from "./messenger-reads.js";
-import { stretchOf } from "./messenger-words.js";
+import { asksFor, readLine, stretchOf } from "./messenger-words.js";
 import { type Writers, writersOf } from "./messenger-writers.js";
 import type { WakeHost, WakePart } from "./types.js";
 
@@ -535,7 +537,7 @@ export async function raiseDiscordGathered(
       }
       const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
       const since = one.found ? " since the last a wake brought you from there" : "";
-      const command = lineToRun(`console agent messages discord:${one.channel}`);
+      const command = readLine(`discord:${one.channel}`, asksFor(count, DISCORD_MESSAGES_MOST));
       const here = hereSaid(one.fresh, one.picked, one.more);
       channels.push({
         channel: one.channel,
@@ -603,7 +605,7 @@ export async function raiseDiscordGathered(
           .map((one) => one.channel)
           .join(
             ", ",
-          )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: ${lineToRun("console agent messages discord:<channel>")}`,
+          )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: ${readLine("discord:<channel>", DISCORD_MESSAGES_DEFAULT)}`,
       });
     }
     const unanswered = refused.filter((one) => one.why === NO_MESSAGES);
@@ -616,7 +618,7 @@ export async function raiseDiscordGathered(
     const notRead = refused.filter((one) => one.lasting === true);
     if (notRead.length > 0) {
       rest.push({
-        says: `Written in too, and not read ${MAX_GATHER_PASSING} times in a row: ${whys(notRead)}. Read one: ${lineToRun("console agent messages discord:<channel>")}`,
+        says: `Written in too, and not read ${MAX_GATHER_PASSING} times in a row: ${whys(notRead)}. Read one: ${readLine("discord:<channel>", DISCORD_MESSAGES_DEFAULT)}`,
       });
     }
     if (unanswered.length > 0) {

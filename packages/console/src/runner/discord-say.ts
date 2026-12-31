@@ -15,6 +15,8 @@ import {
   DISCORD_BOT_TOKEN,
   DISCORD_CHANNEL,
   DISCORD_MESSAGE_MOST,
+  DISCORD_MESSAGES_DEFAULT,
+  DISCORD_MESSAGES_MOST,
   DISCORD_READ_MOST,
   type DiscordAsk,
   type DiscordChannel,
@@ -31,8 +33,9 @@ import { wakeTextOf } from "./message.js";
 import {
   asItIs,
   carriedOf,
+  cutSaid,
+  furtherThan,
   MAX_BEFORE_MOST,
-  MAX_WAKE_TEXT,
   partsOf,
   stretchOf,
 } from "./messenger-words.js";
@@ -53,9 +56,6 @@ import type { WakeAccount, WakeHost, WakePart, WakeRead, WakeSaid, WakeSource } 
 export const DISCORD_SAY_MOST = 12_000;
 /** In how many messages one sending goes at the most: what twelve thousand characters come to, cut as they are here, and one to spare. */
 export const DISCORD_PARTS_MOST = 10;
-/** How many messages a read prints where none is said, and at the most. */
-export const DISCORD_MESSAGES_DEFAULT = 20;
-export const DISCORD_MESSAGES_MOST = 50;
 /** How near the end of what a message holds a line's end, or a space, is cut at, in characters. */
 const CUT_NEAR = 500;
 /** How far the cut of a message that is full backs off, in characters, to keep a mark or an address whole. */
@@ -64,6 +64,8 @@ const BACK_OFF_MOST = 300;
 const FENCE = "```";
 /** How long a limit on requests is waited out for one call, in milliseconds: the parts of one sending go within Discord's count of a channel's messages. */
 const PATIENCE_MS = 15_000;
+/** The longest a message at Discord is, in characters, its words with what it embeds: what a read that is asked for them whole prints of one. */
+const DISCORD_WHOLE_MOST = 10_000;
 /** The most a read prints, in characters, and how many of the messages written since a sending shows. */
 const MAX_READ_LENGTH = 12_000;
 const MAX_SINCE = 5;
@@ -713,9 +715,9 @@ const foundSaid = (place: Place): string =>
   `A thread hangs from the message now, opened by the asking Discord gave no answer to read for or by someone else meanwhile: it is written in as discord:${place.channel}:${place.reply ?? ""}, without --thread.`;
 
 /** The command that reads a place at Discord, and what was written there after a message of it. */
-const readWith = (where: string, after?: string): string =>
+const readWith = (where: string, after?: string, limit?: number, full = false): string =>
   lineToRun(
-    `console agent messages discord:${where}${after === undefined ? "" : ` --after ${after}`}`,
+    `console agent messages discord:${where}${after === undefined ? "" : ` --after ${after}`}${limit === undefined ? "" : ` --limit ${limit}`}${full ? " --full" : ""}`,
   );
 
 /** What is said where a forum itself was read: Discord answers that with no message, and with no refusal. */
@@ -891,6 +893,7 @@ function shownMessage(
   who: Who,
   most: number,
   note = "",
+  asked = true,
 ): WakePart[] {
   const carried = carriedOf(discordSaidOf(message.shown), most);
   const answers =
@@ -905,7 +908,7 @@ function shownMessage(
   return [
     {
       says: `${stretchOf(Math.max(0, Math.floor((now - message.at) / 1000)))} ago, from ${from}, the message ${message.id}${note}${answers}${
-        carried.length > most ? ` (cut after ${most} of its ${carried.length} characters)` : ""
+        carried.length > most ? cutSaid(most, carried.length, asked) : ""
       }`,
     },
     ...partsOf(carried),
@@ -1636,11 +1639,13 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
   );
   // Read onward, the oldest are kept and the rest is read next; of the latest, the newest are.
   const onward = from !== undefined;
+  const whole = options.most === undefined;
+  const most = options.most ?? DISCORD_WHOLE_MOST;
   const shown: WakePart[][] = [];
   let length = 0;
   let last: string | undefined;
   for (const one of onward ? said : said.toReversed()) {
-    const parts = shownMessage(one.message, options.now, who, MAX_WAKE_TEXT, one.note);
+    const parts = shownMessage(one.message, options.now, who, most, one.note, whole);
     length += wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length + 1;
     if (shown.length > 0 && length > MAX_READ_LENGTH) {
       break;
@@ -1654,6 +1659,7 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
   }
   const left = said.length - shown.length;
   const count = shown.length;
+  const further = furtherThan(limit, DISCORD_MESSAGES_DEFAULT, DISCORD_MESSAGES_MOST);
   const messages = count === 1 ? "message" : `${count} messages`;
   // Where every message of a full answer was shown, the next is after the newest read, which
   // may be one that is nobody's words.
@@ -1663,12 +1669,12 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
         after === undefined ? `from the message ${from} on` : `after ${after}`
       } ${placeSaid(place)} at Discord${count < 2 ? "" : ", the oldest first"}${
         (full || left > 0) && next !== undefined
-          ? `; read on with ${line(readWith(where, next))}`
+          ? `; read on with ${line(readWith(where, next, undefined, whole))}`
           : ""
       }`
     : `${count === 0 ? "Nothing is said" : `The last ${messages}`} ${placeSaid(place)} at Discord${
         count < 2 ? "" : ", the oldest first"
-      }${full ? "; there may be more before" : ""}${
+      }${full ? `; there may be more before${further === undefined ? "" : `: ${line(readWith(where, undefined, further, whole))}`}` : ""}${
         left === 0
           ? ""
           : `; ${left} before ${count === 1 ? "it" : "these"} left out, past what one reading holds`

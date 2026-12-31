@@ -3015,7 +3015,7 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
     expect(await limits(undefined)).toEqual([
       "20",
       {
-        says: `The last 20 messages in the conversation ${DIRECT} at Discord, the oldest first; there may be more before. ${LINE}`,
+        says: `The last 20 messages in the conversation ${DIRECT} at Discord, the oldest first; there may be more before: console agent messages discord:${DIRECT} --limit 50 --full. ${LINE}`,
       },
     ]);
     expect(await limits(500)).toEqual([
@@ -3027,7 +3027,7 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
     expect(await limits(0)).toEqual([
       "1",
       {
-        says: `The last message in the conversation ${DIRECT} at Discord; there may be more before. ${LINE}`,
+        says: `The last message in the conversation ${DIRECT} at Discord; there may be more before: console agent messages discord:${DIRECT} --limit 20 --full. ${LINE}`,
       },
     ]);
     expect(await limits(Number.NaN)).toEqual(["20", expect.anything()]);
@@ -3114,7 +3114,11 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
     const none = await read(at, CHANNEL, { limit: 2 });
     expect(at.asked.length - before).toBe(3);
     expect(none.ok ? none.parts : none).toEqual([
-      { says: expect.stringMatching(/^Nothing is said .*; there may be more before\. /) },
+      {
+        says: expect.stringMatching(
+          /^Nothing is said .*; there may be more before: console agent messages \S+ --limit \d+ --full\. /,
+        ),
+      },
     ]);
   });
 
@@ -3188,7 +3192,7 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
       ok: true,
       parts: [
         {
-          says: `The first message from the message ${asked} on in the conversation ${CHANNEL} at Discord; read on with console agent messages discord:${CHANNEL}:${asked} --after ${asked}. ${LINE}`,
+          says: `The first message from the message ${asked} on in the conversation ${CHANNEL} at Discord; read on with console agent messages discord:${CHANNEL}:${asked} --after ${asked} --full. ${LINE}`,
         },
         {},
         { words: "Who writes it up?" },
@@ -3215,7 +3219,7 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
     const some = await read(at, `${CHANNEL}:${THREAD}`, { after: seen, limit: 10 });
     expect(some.ok ? some.parts.slice(0, 3) : some).toEqual([
       {
-        says: `The first 10 messages after ${seen} in the thread ${THREAD} of the conversation ${CHANNEL} at Discord, the oldest first; read on with console agent messages discord:${CHANNEL}:${THREAD} --after ${since[9]}. ${LINE}`,
+        says: `The first 10 messages after ${seen} in the thread ${THREAD} of the conversation ${CHANNEL} at Discord, the oldest first; read on with console agent messages discord:${CHANNEL}:${THREAD} --after ${since[9]} --full. ${LINE}`,
       },
       { says: `13 minutes ago, from the account ${NOVA} through an app, the message ${since[0]}` },
       { words: "Word 0." },
@@ -3270,22 +3274,14 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
     expect(latest.ok ? latest.parts.at(-1) : latest).toEqual({ words: `11 ${"w".repeat(1500)}` });
     const onward = await read(at, CHANNEL, { after: seen });
     expect(onward.ok ? onward.parts[0] : onward).toEqual({
-      says: `The first 7 messages after ${seen} in the conversation ${CHANNEL} at Discord, the oldest first; read on with console agent messages discord:${CHANNEL} --after ${long[6]}. ${LINE}`,
+      says: `The first 7 messages after ${seen} in the conversation ${CHANNEL} at Discord, the oldest first; read on with console agent messages discord:${CHANNEL} --after ${long[6]} --full. ${LINE}`,
     });
     expect(onward.ok ? onward.parts[2] : onward).toEqual({ words: `0 ${"w".repeat(1500)}` });
-    // Words longer than a wake carries are cut, and the line says of how many.
-    const huge = discordPlaces();
-    const one = huge.wrote(CHANNEL, TOM, "h".repeat(5000), 60);
-    expect(await read(huge, CHANNEL)).toEqual({
-      ok: true,
-      parts: [
-        { says: `The last message in the conversation ${CHANNEL} at Discord. ${LINE}` },
-        {
-          says: `1 minute ago, from the account ${TOM}, the message ${one} (cut after 4000 of its 5000 characters)`,
-        },
-        { words: `${"h".repeat(4000)}…` },
-      ],
-    });
+    // A message asked for whole is whole, longer than a wake carries one.
+    const whole = discordPlaces();
+    whole.wrote(CHANNEL, TOM, "h".repeat(5000), 60);
+    const words = await read(whole, CHANNEL);
+    expect(words.ok ? words.parts.at(-1) : words).toEqual({ words: "h".repeat(5000) });
   });
 
   it("says who wrote by what the console knows of the account in any server the bot is in", async () => {

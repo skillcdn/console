@@ -87,6 +87,7 @@ describe("what a wake source kept, as its file says it", () => {
       {
         source: "chat",
         messenger: "Chat",
+        reads: { usual: 20, most: 50 },
         outside: ["nobody"],
         writer: (text) => /^[0-9]{19}$/.test(text),
         place: (text) => /^[0-9]{19}$/.test(text),

@@ -19,8 +19,8 @@ interface WakeSource {
   read?(
     host: Pick<WakeHost, "secret" | "fetch" | "writers">,
     where: string,
-    /** `line` makes a command the account runs next of the one it is given, with the console and the account as they were named. */
-    options: { limit?: number; after?: string; line?(command: string): string; now: number; signal: AbortSignal },
+    /** `most` characters of each message, whole where nothing says it; `line` makes a command the account runs next of the one it is given, with the console and the account as they were named. */
+    options: { limit?: number; after?: string; most?: number; line?(command: string): string; now: number; signal: AbortSignal },
   ): Promise<{ ok: true; parts: WakePart[] } | { ok: false; why: string; says?: string }>;
   /** Sends the account's words where one of its wakes was raised, for `console agent say`, and checks first where it is told the last message read there. */
   say?(
@@ -302,6 +302,8 @@ Until the record is read, the source is handed no place, and leaves no conversat
 **A source may read** (`read`), for the account's own command `console agent messages` ([cli/agent-signals.md](../cli/agent-signals.md#commands-for-an-agent-accounts-signals-and-messages)):
 the latest of what was said where one of its wakes was raised, named as the wake's key names it after the source's name, answered as parts, or as why nothing was read in a short name, `no_token` where the account keeps nothing to read with, `not_a_conversation` and `not_a_moment` where what was named is none, and otherwise the messenger's own word or a short name of the source's.
 With the short name a source may give a sentence of its own (`says`), what is so and what the account can do, which the command prints in place of its own; never a word the messenger wrote.
+The command asks for the latest five where nothing says how many (`limit`) and for six hundred characters of each (`most`), and with `--full` for each whole (no `most`).
+A line of the source's that reads on or further back carries `--full` where it was read so, and one of a wake `--limit`, as many as the line counts.
 
 **A source may send** (`say`), for the account's own command `console agent say` ([cli/agent-signals.md](../cli/agent-signals.md#commands-for-an-agent-accounts-signals-and-messages), [ADR-0192](../../adr/messenger.md)): the account's words to the place a wake's key names after the source's name, as the account itself.
 Told the last message the account read there (`seen`), it checks at the moment of sending and sends nothing where anyone else wrote there since.

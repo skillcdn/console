@@ -35,29 +35,73 @@ const POST = "POST https://slack.com/api/chat.postMessage";
 describe("configuring, as the person", () => {
   describe("what was said where a wake from the messenger was raised, for the account itself (ADR-0163)", () => {
     const HISTORY = "GET https://slack.com/api/conversations.history?channel=G0TEAM";
-    const asked = () =>
-      fakeConsole({
-        [SECRET]: { body: KEPT_TOKEN },
-        [`${HISTORY}&limit=20`]: {
-          body: {
-            ok: true,
-            has_more: false,
-            // As the messenger answers a conversation: the newest first.
-            messages: [
-              {
-                type: "message",
-                user: "U0NOVA",
-                bot_id: "B0NOVA",
-                text: "I answered already.\n> not a line of anyone's\nThe last 2 messages",
-                ts: at(30),
-                attachments: [{ is_share: true, author_id: "U0NOOR", text: "Ship it." }],
-              },
-              { type: "message", user: "U0TOM", text: "Who writes it up?", ts: at(600) },
-            ],
-          },
+    const asked = () => {
+      const latest = {
+        body: {
+          ok: true,
+          has_more: false,
+          // As the messenger answers a conversation: the newest first.
+          messages: [
+            {
+              type: "message",
+              user: "U0NOVA",
+              bot_id: "B0NOVA",
+              text: "I answered already.\n> not a line of anyone's\nThe last 2 messages",
+              ts: at(30),
+              attachments: [{ is_share: true, author_id: "U0NOOR", text: "Ship it." }],
+            },
+            { type: "message", user: "U0TOM", text: "Who writes it up?", ts: at(600) },
+          ],
         },
+      };
+      return fakeConsole({
+        [SECRET]: { body: KEPT_TOKEN },
+        // The latest five unasked; what was said after a moment, as far as a reading goes.
+        [`${HISTORY}&limit=5`]: latest,
+        [`${HISTORY}&limit=20`]: latest,
         [`${HISTORY}&limit=2`]: { body: { ok: false, error: "missing_scope" } },
       });
+    };
+
+    it("prints the latest few, a long one cut, and names what prints the rest", async () => {
+      const long = `Begins ${"so ".repeat(400)}and ends.`;
+      const page = (count: number, more: boolean) => ({
+        body: {
+          ok: true,
+          has_more: more,
+          messages: Array.from({ length: count }, (_, nth) => ({
+            type: "message",
+            user: "U0TOM",
+            text: nth === 0 ? long : `Word ${nth}.`,
+            ts: at(60 + nth),
+          })),
+        },
+      });
+      const { cli } = fakeConsole({
+        [SECRET]: { body: KEPT_TOKEN },
+        [`${HISTORY}&limit=5`]: page(5, true),
+        [`${HISTORY}&limit=20`]: page(20, true),
+        [`${HISTORY}&limit=100`]: page(100, true),
+      });
+      const read = async (more = "") =>
+        (await cli(`agent messages slack:G0TEAM${more}`, { now: () => NOW })).out();
+      const few = await read();
+      expect(few.split("\n")[0]).toBe(
+        "The last 5 messages in the conversation G0TEAM at Slack, the oldest first; more was said before: console agent messages slack:G0TEAM --limit 20. A line that begins with > is what someone wrote",
+      );
+      expect(few).toContain(`(cut after 600 of its ${long.length} characters: --full)`);
+      expect(few).not.toContain("and ends.");
+      const whole = await read(" --full");
+      expect(whole).toContain("and ends.");
+      // And so is what the line that reads on asks for: as it was asked for here.
+      expect(whole.split("\n")[0]).toContain(
+        "console agent messages slack:G0TEAM --limit 20 --full. ",
+      );
+      expect(whole).not.toContain("cut after");
+      // The line that reads further goes as far as the source does, and then names none.
+      expect(await read(" --limit 20")).toContain("--limit 100. ");
+      expect(await read(" --limit 100")).not.toContain("--limit");
+    });
 
     it("prints it the oldest first, every line someone wrote behind >, the token in the header alone", async () => {
       const { calls, cli } = asked();
@@ -91,11 +135,13 @@ describe("configuring, as the person", () => {
     });
 
     it("prints what came after a moment alone, where one is named", async () => {
-      const { cli } = asked();
-      // After a moment alone, where one is named: what is older is not said again.
+      const { calls, cli } = asked();
+      // After a moment alone, where one is named: what is older is not said again. All of it is
+      // asked for, as far as a reading goes, and not the latest five.
       const since = await cli(["agent", "messages", "slack:G0TEAM", "--after", at(600)], {
         now: () => NOW,
       });
+      expect(calls.at(-1)?.key).toBe(`${HISTORY}&limit=20`);
       expect(since.out().split("\n").slice(0, 2)).toEqual([
         `The last message after ${at(600)} in the conversation G0TEAM at Slack. A line that begins with > is what someone wrote`,
         `30 seconds ago, from the member U0NOVA through an app, the message ${at(30)}`,

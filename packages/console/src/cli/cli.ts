@@ -8548,7 +8548,16 @@ const agentTurns = async (args: readonly string[], io: CliIo): Promise<number> =
 };
 
 const agentMessagesUsage = (): string =>
-  `Say where, as a wake's header names it after messenger: ${lineToRun("console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]")}`;
+  `Say where, as a wake's header names it after messenger: ${lineToRun("console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>] [--full]")}`;
+
+/**
+ * How much of a place is read where the command says nothing of it: the latest few messages, and
+ * the beginning of a long one. An account that looks what was said last read twenty, whole, and
+ * cut the answer itself, then read again for what it had cut off. What was written after a
+ * moment is asked for as all of it, and is read as far as the source reads.
+ */
+const MESSAGES_UNLESS_SAID = 5;
+const MESSAGE_CUT_AT = 600;
 
 // What was said where a wake from the messenger was raised (ADR-0163): the latest messages of the
 // conversation, or of the thread, that the wake's key names, read by the wake source the key
@@ -8560,6 +8569,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   const { values, positionals } = parse(args, {
     limit: { type: "string" },
     after: { type: "string" },
+    full: { type: "boolean" },
   });
   const key = theOne(positionals, agentMessagesUsage());
   const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
@@ -8577,8 +8587,13 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   const after = text(values, "after");
   const session = await openOwn(io, values);
   const read = await source.read(await messengerHost(session, io, named[1] ?? ""), named[2], {
-    ...(limit === undefined ? {} : { limit: Number(limit) }),
+    ...(limit !== undefined
+      ? { limit: Number(limit) }
+      : after === undefined
+        ? { limit: MESSAGES_UNLESS_SAID }
+        : {}),
     ...(after === undefined ? {} : { after }),
+    ...(on(values, "full") ? {} : { most: MESSAGE_CUT_AT }),
     line: lineToRun,
     now: io.now(),
     signal: AbortSignal.timeout(30_000),
@@ -9108,8 +9123,9 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // was checked by, which is before the first of its messages.
     const cuts = stands.parts > 0 && (!keeps || stands.otherwise === true);
     const reads = cuts && kept !== undefined;
+    // Read for how far the words went, the messages are read whole: cut, none shows its end.
     const readFrom = (after: string | undefined): string =>
-      lineToRun(`console agent messages ${there} --after ${after}`);
+      lineToRun(`console agent messages ${there} --after ${after}${reads ? " --full" : ""}`);
     const why =
       said.unknown === true
         ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\n${readFrom(reads ? seen : stands.seen)}`

@@ -64,7 +64,7 @@ const noMessage = (...channels: readonly string[]): string =>
   `# Written in too, and read as holding no message at all: ${channels.join(", ")}. Discord answers so where a bot may see a channel and not read its history (the permission Read Message History)`;
 /** What a wake says of channels whose read was answered, so many times in a row, by what passes and may last. */
 const notRead = (...channels: readonly (readonly [string, string])[]): string =>
-  `# Written in too, and not read 4 times in a row: ${channels.map(([channel, why]) => `${channel} (${why})`).join(", ")}. Read one: console agent messages discord:<channel>`;
+  `# Written in too, and not read 4 times in a row: ${channels.map(([channel, why]) => `${channel} (${why})`).join(", ")}. Read one: console agent messages discord:<channel> --limit 20`;
 /** What is no refusal of Discord's, and may last: a failure of Discord's own, by its status or by a number of its, what a door before Discord answers, which carries no code of Discord's, and what is no answer of a read. */
 const PASSING: readonly (readonly [string, DiscordAnswer])[] = [
   ["unavailable", { status: 503, json: {} }],
@@ -471,7 +471,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     const t = machine({ [CHANNEL]: page }, { kept: noted([CHANNEL, 3 * HOUR]) });
     await t.gather();
     expect(t.lines().slice(1)).toEqual([
-      `# In the channel ${CHANNEL}, 50 messages and more before them, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:${CHANNEL}`,
+      `# In the channel ${CHANNEL}, 50 messages and more before them, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:${CHANNEL} --limit 50`,
       `# 6 minutes ago, from the account ${TOM}, the message ${idAt(6 * MINUTE)}`,
       "> word 5",
       `# 4 minutes ago, from the account ${TOM}, the message ${idAt(4 * MINUTE)}`,
@@ -527,7 +527,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     );
     expect(lines[3]).toBe(`${`> 2 ${long}`.slice(0, 402)}…`);
     expect(lines.at(-1)).toBe(
-      `# Written in too, and not read for this wake: ${names[12]}, ${names[13]}. Read one: console agent messages discord:<channel>`,
+      `# Written in too, and not read for this wake: ${names[12]}, ${names[13]}. Read one: console agent messages discord:<channel> --limit 20`,
     );
     // Read or named, none waits to be handed over again; only what the wake carries is kept as carried.
     expect(discordNotedOf(t.kept).noted).toEqual([]);
@@ -740,7 +740,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     await some.pass(5000);
     await gathering;
     expect(some.lines().at(-1)).toBe(
-      `# Written in too, and not read for this wake: ${names[12]}, ${names[13]}. Read one: console agent messages discord:<channel>`,
+      `# Written in too, and not read for this wake: ${names[12]}, ${names[13]}. Read one: console agent messages discord:<channel> --limit 20`,
     );
     // Read or named, a channel waits no more; one whose read came to nothing for now does.
     expect(discordNotedOf(some.kept).noted.map((one) => one.channel)).toEqual(names.slice(1, 12));
@@ -763,7 +763,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     await t.gather();
     expect(t.asked).toHaveLength(12);
     expect(t.lines().at(-1)).toBe(
-      `# Written in too, and not read for this wake: ${names.slice(12, 32).join(", ")} and 8 more, left for the next. Read one: console agent messages discord:<channel>`,
+      `# Written in too, and not read for this wake: ${names.slice(12, 32).join(", ")} and 8 more, left for the next. Read one: console agent messages discord:<channel> --limit 20`,
     );
     // Twelve read and twenty named: the eight after them wait on, and are read the next time.
     expect(discordNotedOf(t.kept).noted.map((one) => one.channel)).toEqual(names.slice(32));
@@ -1111,7 +1111,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     await t.gather();
     expect(t.lines(1)).toEqual([
       FIRST,
-      `# Written in too, and not read for this wake: ${failing[12]}, ${failing[13]}. Read one: console agent messages discord:<channel>`,
+      `# Written in too, and not read for this wake: ${failing[12]}, ${failing[13]}. Read one: console agent messages discord:<channel> --limit 20`,
       notRead(...failing.slice(0, 12).map((channel, index) => [channel, whyOf(index)] as const)),
     ]);
     expect(t.lines(0)).toEqual(t.lines(1));
@@ -2025,7 +2025,7 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
       KEY,
     ]);
     expect(t.lines(0)).toContain(
-      `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}`,
+      `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL} --limit 20`,
     );
     // Nothing of the channel was carried by that wake: what woke nobody there is news still.
     expect(t.lines(1).join("\n")).toContain("> Standup moved to ten.");

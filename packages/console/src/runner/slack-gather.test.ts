@@ -566,11 +566,12 @@ describe("the slack wake source", () => {
         { length: 14 },
         (_, index) => `C0A${String(index).padStart(2, "0")}`,
       );
-      // The first six are an app's posts alone, the rest a person's, five messages each.
+      // The first six are an app's posts alone, the rest a person's, five messages each, and
+      // seven in one: more than the command reads where nothing says how many.
       const by = Object.fromEntries(
         names.map((channel, index) => [
           channel,
-          Array.from({ length: 5 }, (_, nth) => {
+          Array.from({ length: index === 5 ? 7 : 5 }, (_, nth) => {
             const ts = `17627${String(index).padStart(2, "0")}${String(nth).padStart(3, "0")}.000100`;
             return index < 6
               ? posted(ts, `${nth} ${long}`, { channel })
@@ -598,7 +599,7 @@ describe("the slack wake source", () => {
         "In the channel C0A06, 5 messages, the latest 3 of them here, the oldest first. Read there: console agent messages slack:C0A06",
       );
       expect(places.at(-1)).toBe(
-        "In the channel C0A05, 5 messages, none of them here. Read there: console agent messages slack:C0A05",
+        "In the channel C0A05, 7 messages, none of them here. Read there: console agent messages slack:C0A05 --limit 7",
       );
       expect(places.filter((line) => line.includes(", the latest 3 of them here"))).toHaveLength(3);
       expect(lines.filter((line) => line.startsWith("> "))).toHaveLength(9);
@@ -607,7 +608,7 @@ describe("the slack wake source", () => {
       );
       expect(lines[3]).toBe(`${`> 2 ${long}`.slice(0, 402)}…`);
       expect(lines.at(-1)).toBe(
-        "Written in too, and not read for this wake: C0A12, C0A13. Read one: console agent messages slack:<conversation>",
+        "Written in too, and not read for this wake: C0A12, C0A13. Read one: console agent messages slack:<conversation> --limit 20",
       );
       // Read or named, none waits to be handed over again.
       expect([...at.host.kept.keys()].filter((name) => name.startsWith("fresh:"))).toEqual([]);

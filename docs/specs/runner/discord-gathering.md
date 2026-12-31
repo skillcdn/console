@@ -33,12 +33,12 @@ Written from Discord's documentation and tested against invented events and answ
 
     ```
     # Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>
-    # In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:700000000000000001
+    # In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:700000000000000001 --limit 7
     # 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with a thread under it
     > Shipping at noon.
     ```
 
-    A channel begins with a line of the source's own: how many messages were written there, and the command that reads it.
+    A channel begins with a line of the source's own: how many messages were written there, and the command that reads it, with `--limit` where more than the five it reads of itself were written, fifty at the most.
     It says which of them stand here where not all do: `the latest 3 of them here`, or `3 of them here, a person's taken before an app's` where a later one of an app was left out for a person's.
     Then those few, the oldest first, each behind a line that says how long ago it was written, by Discord's clock, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
     A thread begun from a message has the message's id at Discord, so the line names no second one: the thread is read as `discord:<channel>:<message>`.
@@ -65,7 +65,7 @@ Written from Discord's documentation and tested against invented events and answ
     where Discord, or something before it, fails for now (`unavailable`, any 5xx); where Discord refuses whatever is asked for now (`request_blocked`, `overloaded`, `disabled_for_now`);
     where the answer carries no code of Discord's (`http_<status>`), as a door before Discord gives; and where it is no page of messages, or one in which nothing reads as a message (`unreadable`).
     At the fourth hand-over in a row, whichever of them each was, that is said once, by the latest reason and in a line of its own that says of nobody that it refused or failed:
-    `Written in too, and not read 4 times in a row: 700000000000000001 (unavailable). Read one: console agent messages discord:<channel>`.
+    `Written in too, and not read 4 times in a row: 700000000000000001 (unavailable). Read one: console agent messages discord:<channel> --limit 20`.
     Where it goes on, whoever keeps the machine is to know: the skill's page has the agent tell them.
     The channel stays noted, and the reason is kept as a refusal's is (`refused:<channel>`), across a runner started again too.
     It is read on, one read a hand-over, after the channels that wait their turn and in the place of none, the one read longest ago first, with nothing more said of it, by whatever it fails; past what one wake reads it waits, and is not named among those not read.

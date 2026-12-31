@@ -47,6 +47,7 @@ import type {
 const SHAPE: OutsiderShape = {
   source: "chat",
   messenger: "Chat",
+  reads: { usual: 20, most: 50 },
   outside: ["guest"],
   writer: (text) => /^W[0-9]{1,6}$/.test(text),
   place: (text) => /^P[0-9]{1,6}$/.test(text),
@@ -381,7 +382,7 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
       "Gathered from Chat: 10 messages of 1 writer said to you since the last time, none of which woke you: people outside the console, and whoever you take so. Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear chat:<account> --now | --gathered | --off",
     );
     expect(lines[1]).toBe(
-      "the account W7, outside the console, 10 messages in the direct conversation P7, the first 10 minutes ago and the latest 1 minute ago, the first and the latest 2 of them here. Read there: console agent messages chat:P7",
+      "the account W7, outside the console, 10 messages in the direct conversation P7, the first 10 minutes ago and the latest 1 minute ago, the first and the latest 2 of them here. Read there: console agent messages chat:P7 --limit 10",
     );
     // The first and the latest two, each behind the line that says when it came.
     expect(lines.slice(2).map((line) => line.replace(/the message [0-9]+/, "the message"))).toEqual(
@@ -903,7 +904,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(t.outside.waits("W1", "P1", String(T0 - 4500))).toBe(false);
     await t.outside.handOver(t.host);
     expect(t.lines(t.raised[0]).slice(1)).toEqual([
-      "the account W1, 6 messages in the direct conversation P1, the first 6 seconds ago and the latest 1 second ago, the first and the latest 2 of them here. Read there: console agent messages chat:P1",
+      "the account W1, 6 messages in the direct conversation P1, the first 6 seconds ago and the latest 1 second ago, the first and the latest 2 of them here. Read there: console agent messages chat:P1 --limit 6",
       `6 seconds ago, the message ${T0 - 6000}`,
       `2 seconds ago, the message ${T0 - 2000}`,
       `1 second ago, the message ${T0 - 1000}`,
@@ -1419,7 +1420,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
 
   it("says of a place that more was written there than the read reached, once, however many wrote there", async () => {
     const more =
-      "More was written than was read in the channel P1, 9 days ago. Read there: console agent messages chat:P1";
+      "More was written than was read in the channel P1, 9 days ago. Read there: console agent messages chat:P1 --limit 20";
     for (const many of [1, 140, 160, 230]) {
       let takes = false;
       const t = desk({ takes: () => takes });
@@ -1466,7 +1467,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(lines).toEqual([
       ...[1, 3, 4, 5, 6].map(
         (place) =>
-          `More was written than was read in the place P${place}, 1 second ago. Read there: console agent messages chat:P${place}`,
+          `More was written than was read in the place P${place}, 1 second ago. Read there: console agent messages chat:P${place} --limit 20`,
       ),
       "More was written than was read in 2 places more, not named here: read them at the messenger",
     ]);

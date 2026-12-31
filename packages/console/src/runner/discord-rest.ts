@@ -71,6 +71,9 @@ export const snowflakeBefore = (one: string, other: string): boolean =>
 export const DISCORD_MESSAGE_MOST = 2000;
 /** The most messages a read is answered at once. */
 export const DISCORD_READ_MOST = 100;
+/** How many messages of a place the account's own command is answered where none is said, and at the most. */
+export const DISCORD_MESSAGES_DEFAULT = 20;
+export const DISCORD_MESSAGES_MOST = 50;
 /** The kinds of channel the source tells apart, by Discord's numbers. */
 export const DISCORD_CHANNEL = {
   text: 0,

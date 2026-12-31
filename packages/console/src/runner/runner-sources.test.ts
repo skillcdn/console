@@ -28,6 +28,7 @@ ownClock();
 const SLACK_LIKE: OutsiderShape = {
   source: "slack",
   messenger: "Slack",
+  reads: { usual: 20, most: 50 },
   outside: ["guest"],
   writer: (text) => /^U0[A-Z0-9]+$/.test(text),
   place: (text) => /^D0[A-Z0-9]+$/.test(text),

@@ -1,3 +1,4 @@
+import { lineToRun } from "../cli/to-run.js";
 import { MAX_SAID_BEFORE, MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf } from "../text.js";
 import { wakeTextOf } from "./message.js";
@@ -76,6 +77,43 @@ export function carriedOf(said: Said, most: number): Said & { readonly length: n
     length: said.under.reduce((sum, one) => sum + one.words.length, said.words.length),
   };
 }
+
+/**
+ * What the line that leads a message says where its words were cut: after how many, of how many,
+ * and, where the account's own command was not asked for them whole, the flag that does.
+ */
+export const cutSaid = (most: number, length: number, asked = true): string =>
+  ` (cut after ${most} of its ${length} characters${asked ? "" : ": --full"})`;
+
+/**
+ * How many messages the line that reads further back asks for, after a read of `limit`: as many
+ * as a source reads where nothing is said, then as many as it reads at the most; none past those.
+ */
+export const furtherThan = (limit: number, usual: number, most: number): number | undefined =>
+  limit < usual ? usual : limit < most ? most : undefined;
+
+/** How many messages of a place `console agent messages` reads where nothing says how many. */
+export const MESSAGES_UNLESS_SAID = 5;
+
+/**
+ * How many messages a line that counted some names to its command, so that who runs it reads
+ * what the line counts and does not ask twice: as many, up to what a source reads at the most;
+ * none where the command reads as many unasked.
+ */
+export const asksFor = (count: number, most: number): number | undefined =>
+  count <= MESSAGES_UNLESS_SAID ? undefined : Math.min(count, most);
+
+/**
+ * How many messages the line of a wake asks for, which counted so many said before the message
+ * that woke: those and that one, up to what a source reads at the most, and never as few as the
+ * wake carries itself, since what it only counts may lie behind those.
+ */
+export const furtherBackOf = (said: number, usual: number, most: number): number =>
+  Math.min(Math.max(usual, said + 1), most);
+
+/** The command that reads a place, named as a wake's key names it, and how many of its messages where that is said. */
+export const readLine = (place: string, limit?: number): string =>
+  lineToRun(`console agent messages ${place}${limit === undefined ? "" : ` --limit ${limit}`}`);
 
 /** A message's parts as a wake carries them, after the line of the source's own that leads them. */
 export const partsOf = (said: Said): WakePart[] => [

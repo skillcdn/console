@@ -124,7 +124,7 @@ describe("what the slack wake source keeps noted of what it gathers (ADR-0216)",
     await run(some.host);
     expect(some.raised).toHaveLength(1);
     expect(linesOf(some.raised[0]).at(-1)).toBe(
-      "Written in too, and not read for this wake: C0A12, C0A13. Read one: console agent messages slack:<conversation>",
+      "Written in too, and not read for this wake: C0A12, C0A13. Read one: console agent messages slack:<conversation> --limit 20",
     );
     expect(notedIn(some.host.kept)).toEqual(channels.slice(1, 12));
   });
@@ -148,7 +148,7 @@ describe("what the slack wake source keeps noted of what it gathers (ADR-0216)",
     });
     await run(at.host);
     expect(linesOf(at.raised[0]).at(-1)).toBe(
-      `Written in too, and not read for this wake: ${channels.slice(12, 32).join(", ")} and 8 more, left for the next. Read one: console agent messages slack:<conversation>`,
+      `Written in too, and not read for this wake: ${channels.slice(12, 32).join(", ")} and 8 more, left for the next. Read one: console agent messages slack:<conversation> --limit 20`,
     );
     // Twelve read and twenty named: the eight after them wait on, and are read the next time.
     expect(noted).toEqual([channels.slice(32)]);

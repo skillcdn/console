@@ -80,15 +80,18 @@ import {
 import { ENDED, endedBy, unlessEnded, within } from "./messenger-reads.js";
 import {
   asItIs,
+  asksFor,
   carriedOf,
+  cutSaid,
   earlierWithin,
   everyWords,
+  furtherBackOf,
+  furtherThan,
   leadOf,
   MAX_BEFORE,
   MAX_BEFORE_ANEW,
   MAX_BEFORE_MOST,
   MAX_BEFORE_TEXT,
-  MAX_WAKE_TEXT,
   partsOf,
   roomBefore,
   type Said,
@@ -180,6 +183,8 @@ const MAX_OTHERS = 5;
 /** What the command reads of a conversation where nothing says how much, and at the most. */
 export const SLACK_READ_DEFAULT = 20;
 export const SLACK_READ_MOST = 100;
+/** The longest a message at Slack is, in characters: what is printed of one where whole messages are asked for. */
+const SLACK_MESSAGE_MOST = 40_000;
 /** How long what the command reads is at the most, every message of it together: the newest are kept. */
 const MAX_READ_LENGTH = 12_000;
 /** The deepest a list of a message is indented in a wake. */
@@ -1527,9 +1532,24 @@ const wordsAmong = (said: Said): string =>
     .join("\n");
 
 /** The command that reads on where a wake was raised: the conversation, or the thread in it. */
-const readWith = (channel: string, thread: string | undefined, after?: string): string =>
+const readWith = (
+  channel: string,
+  thread: string | undefined,
+  after?: string,
+  limit?: number,
+  full = false,
+): string =>
   lineToRun(
-    `console agent messages slack:${channel}${thread === undefined ? "" : `:${thread}`}${after === undefined ? "" : ` --after ${after}`}`,
+    `console agent messages slack:${channel}${thread === undefined ? "" : `:${thread}`}${after === undefined ? "" : ` --after ${after}`}${limit === undefined ? "" : ` --limit ${limit}`}${full ? " --full" : ""}`,
+  );
+
+/** The command a wake names for what was said before it, of which it counts so many (`furtherBackOf`). */
+const furtherBackIn = (heard: Pick<Heard, "channel" | "thread">, said: number): string =>
+  readWith(
+    heard.channel,
+    heard.thread,
+    undefined,
+    furtherBackOf(said, SLACK_READ_DEFAULT, SLACK_READ_MOST),
   );
 
 /**
@@ -2132,7 +2152,7 @@ async function beforeOf(
       : {
           parts: [
             {
-              says: `What was said there before it could not be read (no_token)${saidOfIt(said.size, readWith(heard.channel, heard.thread))}`,
+              says: `What was said there before it could not be read (no_token)${saidOfIt(said.size, furtherBackIn(heard, said.size))}`,
             },
           ],
           read: false,
@@ -2181,7 +2201,7 @@ async function beforeOf(
           { after: upTo, beginning: true },
           until,
         );
-  const command = readWith(heard.channel, heard.thread);
+  const furtherBack = (said: number): string => furtherBackIn(heard, said);
   // What the read that found the message judged said to the agent there before it, for which
   // nothing woke yet: a wake that waits wakes nobody (ADR-0214), and says of none that it was.
   const foundToo = saidBefore(host.kept, heard, told?.said);
@@ -2193,7 +2213,7 @@ async function beforeOf(
     return {
       parts: [
         {
-          says: `What was said there before it could not be read (${read.why})${saidOfIt(foundToo.size, command)}`,
+          says: `What was said there before it could not be read (${read.why})${saidOfIt(foundToo.size, furtherBack(foundToo.size))}`,
         },
         ...sending,
       ],
@@ -2235,7 +2255,7 @@ async function beforeOf(
     return {
       parts: [
         {
-          says: `The thread is longer than a wake reads, so what was said there before it is not carried${saidTooUnfit(saidToo.size)}: ${command}`,
+          says: `The thread is longer than a wake reads, so what was said there before it is not carried${saidTooUnfit(saidToo.size)}: ${furtherBack(saidToo.size)}`,
         },
         ...sending,
       ],
@@ -2395,7 +2415,7 @@ async function beforeOf(
       ? []
       : [
           {
-            says: `Of what was said there earlier, ${apart.length} ${apart.length === 1 ? "message was" : "messages were"} said to you as the one that woke you was: ${command}`,
+            says: `Of what was said there earlier, ${apart.length} ${apart.length === 1 ? "message was" : "messages were"} said to you as the one that woke you was: ${furtherBack(apart.length)}`,
           },
         ];
   // What the line of such a message ends with: in a channel outside any thread, where the
@@ -2487,14 +2507,14 @@ async function beforeOf(
       // Not how many there were, which nothing says of a conversation read from its end: the
       // last of them, and that the agent's conversation is why they are said.
       return carried === 0
-        ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake${saidTooUnfit(rest)}: ${command}`
-        : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${mine ? `, your own among ${them}` : ""}${carried < since.length || read.more ? `, and what was said earlier with ${command}` : ""}. ${told}`;
+        ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake${saidTooUnfit(rest)}: ${furtherBack(since.length)}`
+        : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${mine ? `, your own among ${them}` : ""}${carried < since.length || read.more ? `, and what was said earlier with ${furtherBack(since.length)}` : ""}. ${told}`;
     }
     return carried === 0
-      ? `${said}, none of which fits in this wake${saidTooUnfit(rest)}: ${command}`
+      ? `${said}, none of which fits in this wake${saidTooUnfit(rest)}: ${furtherBack(since.length)}`
       : carried === since.length && whole
         ? `${said}${carried === 1 ? "" : ", the oldest first"}. ${told}`
-        : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${command}. ${told}`;
+        : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${furtherBack(since.length)}. ${told}`;
   };
   // What a wake holds of them together: three thousand characters, or less where the message
   // itself and the lines after them leave less of a signal's text. The heading is counted at
@@ -2605,7 +2625,7 @@ async function raiseOf(
       return {
         parts: [
           {
-            says: `What was said there before it could not be read (failed)${saidOfIt(said.size, readWith(heard.channel, heard.thread))}`,
+            says: `What was said there before it could not be read (failed)${saidOfIt(said.size, furtherBackIn(heard, said.size))}`,
           },
         ],
         read: false,
@@ -2732,6 +2752,7 @@ const outsideWriter = (heard: Pick<Heard, "user" | "from" | "own">): string | un
 const OUTSIDE: OutsiderShape = {
   source: "slack",
   messenger: "Slack",
+  reads: { usual: SLACK_READ_DEFAULT, most: SLACK_READ_MOST },
   outside: ["guest", "foreign", "elsewhere"],
   writer: isWriter,
   place: (text) => NAMED.test(text),
@@ -3078,17 +3099,16 @@ async function readOf(
   const latest = said.slice(-limit);
   const now = Math.floor(options.now / 1000);
   const { own, who } = await whoReads(host, token, latest, options.signal);
+  const most = options.most ?? SLACK_MESSAGE_MOST;
   // The newest first, for as long as there is room: the oldest are what is left out.
   const shown: WakePart[][] = [];
   let length = 0;
   for (const message of latest.toReversed()) {
-    const carried = carriedOf(saidOf(message), MAX_WAKE_TEXT);
+    const carried = carriedOf(saidOf(message), most);
     const parts: WakePart[] = [
       {
         says: `${stretchOf(Math.max(0, now - secondsOf(message.ts)))} ago, from ${writerOf(message, own, who).says}, the message ${message.ts}${
-          carried.length > MAX_WAKE_TEXT
-            ? ` (cut after ${MAX_WAKE_TEXT} of its ${carried.length} characters)`
-            : ""
+          carried.length > most ? cutSaid(most, carried.length, options.most === undefined) : ""
         }`,
       },
       ...partsOf(carried),
@@ -3105,12 +3125,13 @@ async function readOf(
   const more =
     latest.length < said.length ||
     (thread === undefined && read.more && said.length === read.messages.length);
+  const further = furtherThan(limit, SLACK_READ_DEFAULT, SLACK_READ_MOST);
   const rest =
     thread !== undefined && read.more
       ? // A thread that goes on past what was read is said so: its latest are not these.
         "; the thread is longer than a read takes, and goes on after these"
       : more
-        ? "; more was said before"
+        ? `; more was said before${further === undefined ? "" : `: ${(options.line ?? asItIs)(readWith(channel, thread, after, further, options.most === undefined))}`}`
         : "";
   return {
     ok: true,
@@ -4359,7 +4380,7 @@ async function raiseGathered(
             : `${one.about.shared ? "externally shared " : ""}channel`;
       const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
       const since = one.found ? " since the last a wake brought you from there" : "";
-      const command = readWith(one.channel, undefined);
+      const command = readWith(one.channel, undefined, undefined, asksFor(count, SLACK_READ_MOST));
       const here = hereSaid(one.fresh, one.picked, one.more);
       places.push({
         channel: one.channel,
@@ -4478,7 +4499,7 @@ async function raiseGathered(
         .map((one) => one.channel)
         .join(
           ", ",
-        )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: ${lineToRun("console agent messages slack:<conversation>")}`,
+        )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: ${readWith("<conversation>", undefined, undefined, SLACK_READ_DEFAULT)}`,
     });
   }
   const named_ = (those: typeof refused): string =>
@@ -4495,7 +4516,7 @@ async function raiseGathered(
   const passing = refused.filter((one) => one.passing);
   if (passing.length > 0) {
     rest.push({
-      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(passing)}. Read one: ${lineToRun("console agent messages slack:<conversation>")}`,
+      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(passing)}. Read one: ${readWith("<conversation>", undefined, undefined, SLACK_READ_DEFAULT)}`,
     });
   }
   // The conversations a person wrote in first, whole for as many as fit, and a line for each
