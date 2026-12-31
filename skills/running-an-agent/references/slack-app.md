@@ -100,10 +100,10 @@ Until then the messenger refuses what a scope you lack is for (`missing_scope`),
 
 ## The runner
 
-Add the source to `wake` in the account's settings at the console, by the account's own command, beside what `console agent settings` shows there, every source named:
+Add the source to `wake` in the account's settings at the console, by the account's own command:
 
 ```
-console agent settings --set wake=console,slack
+console agent settings --set wake=+slack
 ```
 
 The runner takes the change by itself once the agent's turn is over, with the same conversation ([ADR-0144](/docs/adr/runner.md)): nothing is restarted.

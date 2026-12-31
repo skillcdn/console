@@ -114,7 +114,7 @@ describe("the onboarding of an agent account", () => {
     it("has it woken by the messenger, and send there as the member it is", () => {
       // The wake source is taken by the runner by itself, and where to see that it is.
       expect(own).toContain(
-        "add slack to wake, keeping the others (console agent settings --set wake=console,slack). The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected.",
+        "add slack to wake (console agent settings --set wake=+slack). The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected.",
       );
       // It sends as the member it is: with its own member's token, kept beside the one that
       // wakes it, and never through the server, which signs what it sends with a product's name.
@@ -278,12 +278,8 @@ describe("the onboarding of an agent account", () => {
       "An app at Discord for mira",
     ]);
     // Each is woken by its own source, and keeps its own secrets.
-    expect(body).toContain(
-      "add slack to wake, keeping the others (console agent settings --set wake=console,slack)",
-    );
-    expect(body).toContain(
-      "add discord to wake, keeping the others (console agent settings --set wake=console,discord)",
-    );
+    expect(body).toContain("add slack to wake (console agent settings --set wake=+slack)");
+    expect(body).toContain("add discord to wake (console agent settings --set wake=+discord)");
     expect(body).toContain("slack.app_token");
     expect(body).toContain("discord.bot_token");
     expect(named([discord, slack]).indexOf("Set up your app at Discord")).toBeLessThan(

@@ -101,10 +101,10 @@ Your runner goes by what your store keeps: it listens with the new one within a 
 
 ## The runner
 
-Add the source to `wake` in your settings at the console, beside what `console agent settings` shows there, every source named:
+Add the source to `wake` in your settings at the console:
 
 ```
-console agent settings --set wake=console,discord
+console agent settings --set wake=+discord
 ```
 
 The runner takes the change by itself once your turn is over, with the same conversation: nothing is restarted.
