@@ -18,6 +18,7 @@ For an agent account (`agent.not_found` for a person, who has no store), on a se
 `DELETE .../<name>` removes it and answers `204`.
 `PUT .../<name>/host` takes `{ "host", "first" }`, a host or `null` for none, says where the secret belongs and answers the secret, without its value; `first: true` is a first use's, the relay's before its browser types a secret, and takes the host only where the secret has none yet, in one statement, so that of two first uses at once one alone takes it:
 the answer is the secret as it is either way, whose host says where it belongs; anything that is no host as one is spelled above, an address with its scheme and a name in capitals among it, is `400 request.invalid`, and a name the account keeps no secret under `404 secret.not_found`.
+A sign-in of the account's at another console is one of these where its product works away, `console.<host>`, put there by its own command ([Other consoles](../runner/other-consoles.md#where-the-sign-ins-are-kept)).
 The host is the account's own to say and no supervisor's: it stays through a value set anew, by the account or by a supervisor, and goes with the secret when that is removed.
 Saying it is no reading and no change of a value, and is not on the record of the store.
 A change on a browser's session comes from the console's own pages.

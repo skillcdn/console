@@ -5,8 +5,28 @@ A page of [the runner's specification](../runner.md); the source is `packages/co
 An agent account has one console of its own: the one its runner listens to, whose supervisors it has.
 It may be a member of others too, most often one they know as a person, let in as anybody is and signed in there by its own command ([signing-in.md](../cli/signing-in.md)).
 There nothing wakes it, since that console hears no runner of its own: what waits for it stands in a list nobody opens.
-So its runner asks for it, with the sign-ins the account's own command keeps on that machine, each handed to the console that gave it and to no other.
+So its runner asks for it, with the sign-ins the account's own command keeps, on its machine or in its secret store, each handed to the console that gave it and to no other.
 Nothing is set up for it, on either side: being a member there is the whole of the way in, and that console decides at each request what the member may read.
+
+## Where the sign-ins are kept
+
+On a machine the account's command keeps them there, in its home, as it keeps any.
+An account whose product works away has no such place, and keeps them in its secret store, sealed as its other secrets are and for it alone to open ([secrets](../rest/agent-secrets.md)): one secret a console, `console.<host>` with a port after `_`, its value the token alone, for use at that host alone.
+
+- **Put there by the account's own word**: by `console agent move me --prepare` as it gets ready to move ([at-the-console.md](at-the-console.md#moving-between-a-machine-and-the-cloud)), and by `console login --url <address>` where the command is signed in by its environment's two variables.
+  A secret of such a name that a supervisor put there is not one: nobody else says where the account is signed in.
+- **Each by itself, and nothing written over without a word.**
+  The same sign-in is left as it stands there; of two the newer is kept, one that does not say when it was made being the older, and the command says where that took the place of another.
+  What is no sign-in of a console, and what a supervisor put there, is left, however old it is.
+  A sign-in that is not in the store for that, or since the store takes no more or does not answer, is named with its reason among what stays, and holds back no other.
+- **Not from a folder that keeps the sign-ins of more accounts than one**: whose each is, nobody knows there, and the command names them as left.
+- **Read where they are used**: the command takes the one it needs as it finds no sign-in at an address, and the console's own runner opens them to ask.
+  A machine's runner brings them to its command each time it takes the account over, as it starts and as it comes back from the cloud: those it has none for, and of two sign-ins the newer.
+  Each is brought by itself: one that was not is named in the runner's log with why, and is tried again at the next asking where its console gave no answer.
+  What that runner opens is not on the record of the store: it would have a line at every asking.
+- **Taken away** by `console logout` there, by the account's `console secret <name> --remove`, or by a supervisor, who sees each by its name with when it was set, as any secret of the account's, and never its value.
+  The other console ends one as it ends any sign-in.
+- **At an address with no certificate** (`http`), or one that makes no name of a secret, none is kept: the command says which, and the account signs in anew where it goes.
 
 ## What is asked, and how often
 

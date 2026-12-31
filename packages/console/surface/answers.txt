@@ -127,18 +127,17 @@ console agent say, sent in part, its stands --json: kept
 console agent say, sent in part, its stands --json: under (may be left out)
 console agent say, sent in part, its stands --json: still (may be left out)
 console agent move --json: handle
-console agent move --json: to
-console agent move --json: driver
-console agent move --json: ready
-console agent move --json: needs
-console agent move --json: leaves
+console agent move --json: move
 console agent move --json: moved
-console agent move --json: revision
-console agent move, one of needs --json: need
-console agent move, one of needs --json: ready
-console agent move, one of leaves --json: what
-console agent move, one of leaves --json: looked
-console agent move, one of leaves --json: found (may be left out)
+console agent move --prepare --json: to
+console agent move --prepare --json: asked
+console agent move --prepare --json: left
+console agent move --prepare --json: repository
+console agent move --prepare --json: consoles
+console agent move --prepare, one of left --json: what
+console agent move --prepare, one of left --json: looked
+console agent move --prepare, one of left --json: found (may be left out)
+console agent move --prepare, one of left --json: missed (may be left out)
 console agent secret --remove --json: handle
 console agent secret --remove --json: removed
 console agent secret --revoke --json: handle

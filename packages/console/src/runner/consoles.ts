@@ -123,6 +123,12 @@ const faultOf = (error: unknown): Fault => {
   return Object.hasOwn(FAULT_OF, code) ? (FAULT_OF[code] ?? "away") : "away";
 };
 
+/** Why a console gave nothing, in this package's words and none of its own, and whether it stays so until the account signs in anew. */
+export function whyNothing(error: unknown): { readonly why: string; readonly stays: boolean } {
+  const fault = faultOf(error);
+  return { why: FAULTS[fault][1], stays: fault !== "away" };
+}
+
 /**
  * What a console had for the account as the agent was last told of it, or had nothing new to be
  * told: what is not among it is new, whatever its date, since a notification is made a while

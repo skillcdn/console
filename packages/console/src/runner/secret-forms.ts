@@ -261,6 +261,17 @@ const PRIVATE_KEY = new RegExp(
 );
 
 /**
+ * A sign-in of a console: a token of a person's agent, a session of the pages or of a command, the
+ * secret a connection is claimed with. `cns_`, a letter for what it is, and 32 random bytes in the
+ * base64 of a URL, as the console makes every one (a test of the app holds the two together).
+ */
+const CONSOLE_SIGN_IN = /cns_[a-z]_[A-Za-z0-9_-]{43}/;
+
+/** Whether a text is a sign-in of a console, this one or another, and nothing beside it. */
+export const readsAsSignIn = (text: string): boolean =>
+  new RegExp(`^${CONSOLE_SIGN_IN.source}$`).test(text);
+
+/**
  * The credentials that are certain by their form, and no others: what signs in to this console,
  * a private key, and the tokens whose makers begin them with a word of their own, at the git
  * hosts, the clouds and the messengers accounts work with and at the products they run on. An
@@ -271,12 +282,9 @@ const CREDENTIAL_FORMS: readonly (CredentialForm & {
   readonly anywhere: RegExp;
 })[] = [
   {
-    // A token of a person's agent, a session of the pages or of a command, the secret a
-    // connection is claimed with: `cns_`, a letter for what it is, and 32 random bytes in the
-    // base64 of a URL, as the console makes every one (a test of the app holds the two together).
     name: "console-token",
     what: "a sign-in of a console",
-    shape: /cns_[a-z]_[A-Za-z0-9_-]{43}/,
+    shape: CONSOLE_SIGN_IN,
     holds: isDrawn,
   },
   { name: "private-key", what: "a private key", shape: PRIVATE_KEY, holds: isDrawn },

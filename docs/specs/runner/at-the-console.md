@@ -102,7 +102,52 @@ What is left is one page, `/agents/<handle>/cloud`, for whoever supervises it: f
 
 ## Moving between a machine and the cloud
 
-An account moves by one change of its settings, `runs`, `driver` and `cloud` together, by a supervisor of it: on its page, or with `console agent move <handle> --to cloud|machine` ([ADR-0392](../../adr/runner-service.md), [cli/agent-accounts.md](../cli/agent-accounts.md)).
+A supervisor asks for it once, *Move it to the cloud* on the account's page or `console agent move <handle> --to cloud|machine`, and the account gets ready by itself ([ADR-0412](../../adr/agent-accounts.md), [cli/agent-accounts.md](../cli/agent-accounts.md)).
+
+1. **The account is woken** by the console (`console:move`, which no setting turns off) and runs `console agent move me --prepare` in its desk.
+   That looks at what would be lost there, reads no file, and answers with what is left to do, a line each and nothing of what there is none of:
+
+   | Found | What the agent does about it |
+   |---|---|
+   | work at no remote, in the desk, in every checkout under `work/`, and in their worktrees, their submodules, one that was taken out among them, and the clones in folders they leave out | commits and pushes it, what is not finished on a branch of its own |
+   | files git leaves out | a secret goes into its secret store, notes into the desk, what is large or odd to where the agent judges right |
+   | what its product remembers outside the desk, and what was added to it there | what should last goes into the desk's own files |
+   | jobs of `runner.json` | each comes again as a wake of its own (`console agent wake me --every`) |
+   | a desk that is at no repository of GitHub, on the way to the cloud | makes a private one and pushes the desk, or asks for one |
+
+   What a command does better than words it does there itself: it names the desk's repository in the account's settings, and keeps the account's sign-ins at other consoles in its secret store ([Other consoles](other-consoles.md#where-the-sign-ins-are-kept)).
+   On the way back to a machine it looks at the first three in the environment.
+2. **It says how it stands**: `--ready`, with what it brought and where that lies (`--brought`) and what stays behind (`--stays`); or `--needs`, everything it needs a person for at once.
+   What it said it brought, and what stays, belongs to the move until its first word where it works then was read.
+   A later word of its own takes the place only of what it names again; asked again, given a hand, moved back or called off, the rest stands, and each answer of the command prints it.
+   It is not ready while work of its is at no remote, or was not looked at, unless it says so (`--anyway`); each of these, and what the command still finds there, is then named among what stays.
+   A line with a value of its secret store in it is not taken, as nothing it writes is ([ADR-0398](../../adr/agent-secrets.md)): it names the secret and where it is.
+3. **Whoever asked is told** where it needs a hand, where it is ready and something is missing where it goes, and once it moved ([agent-accounts.md](../rest/agent-accounts.md), `agent.move_changed`).
+   Having seen to what it needs they press again, and it goes on getting ready; to name its place meanwhile leaves the list as it is.
+4. **The console moves it** within seconds, once it is ready and what it needs there is there: to the cloud, the role that runs accounts, a good sign-in of its product and a place; to a machine, a login and a command there that is signed in as the account and asked something within the last hour.
+   Where it worked on after it said so, it is woken once more as its place is there, to look again, and goes once it says again that it is ready: by a turn that began since, or in the rest of that one by a message it was handed or by a call after the one it said so by.
+   Whoever asks again while it is to look wakes it with the same words.
+   The move is made of what stands as it is made: called off at that moment, or given up for a hand, nothing is moved.
+5. **It is told first**, as the runner where it works now begins to take what waits for it, and ahead of all that: what it brought, so that it puts that back and clears what was only for the move, what stays behind, and what it had asked for that nobody saw to.
+   What is asked or called off before it began there is told with that, and by no word of its own: the runner it leaves, at its last turn still, would take it.
+   Moved back before it began, it is told what it brought alone; and moved on once more, what it left where it last began.
+   Whatever it had been told of its move and not read as it was moved says so by then, and begins no turn.
+
+The page and `console agent move <handle>` say where it is with that: getting ready, in need of help and with what, or ready and what is missing there; and of one that looks again, since when nothing was looked at.
+
+- **At once**, by *Move it now* or `--now`: the change of the settings alone, and what was not brought along is left behind.
+  Where it was asked to move, the account's first word says that it was moved before it was ready, and names with the page and the command what it had asked a hand for.
+- **Called off**, by *Call it off* or `--off`, at any time before; and by itself where whoever asked supervises the account no more by the time it is ready.
+  The word that says so names what it had brought.
+- **An account no runner of which was ever heard** has nothing to bring: it is ready for as long as that is so, and gets ready as any other where it is set up on a machine meanwhile.
+- **Asked back before it began** where it works now, it has nothing there to get ready, and goes back as it stands.
+- **A machine that is off or gone** gets nothing ready.
+  The page says so: the account gets ready once its machine is back, or is moved at once and leaves behind what is on that machine alone.
+  One that was ready and worked on is not moved by itself then either, and its first word says since when nothing was looked at.
+
+### One runner lets go, the other goes on
+
+The move itself is one change of the account's settings, `runs`, `driver` and `cloud` together ([ADR-0392](../../adr/runner-service.md)).
 
 1. The runner that has the account takes the change between two turns, as any change of the settings: a turn at work is waited for, and is not cut.
    At a product away the turn is not the runner's to end: it goes on there, and what the agent does in it stands.
@@ -117,9 +162,8 @@ An account moves by one change of its settings, `runs`, `driver` and `cloud` tog
   So a message that comes while it moves is handed over once, by whichever runner has the account then.
   A turn that may go on at a product away is said to be one that may, by the runner of a machine too, and one that ended with its machine is said to have been cut there.
   Where the account listens, its secrets, its settings and its record are the console's and stay as they are.
-- **What does not**: the conversation, which is the product's at the place that is left; the limit of a sign-in and the state of the product's command, which are of the runner that saw them; and what follows is said of each account by `console agent move --check`:
-  work that was not committed and pushed, files git leaves out, what the product remembers outside the desk, what was added to the product there, the jobs of `runner.json`,
-  what a browser on the machine is signed in at, the other consoles the account is signed in at ([Other consoles](other-consoles.md)), secrets handed to a session as variables or files, and, on the way back, what was not pushed in the cloud and the environment with its sign-in as the account.
+- **What does not**: the conversation, which is the product's at the place that is left; the limit of a sign-in and the state of the product's command, which are of the runner that saw them; and what the account did not bring along as it got ready, which its page and its first word name.
+  What a browser on the machine is signed in at stays there, and so does the environment, on the way back, with the sign-in made for it.
 - **Where the machine is gone**, nothing is waited for: ninety seconds after its runner was last heard the console's own begins from the console's record, which is how far the account's runner last said it was.
   What that runner had put by for its agent, and what its agent was at work with, it alone knows: it leaves them once it is back, and the console's own takes them between two turns, once, up to the signal it began after.
   Where the account moved back to that machine before, its runner takes them from its own file.

@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { access, chmod, mkdir, readdir, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { dirname, isAbsolute, type PlatformPath, posix, resolve, win32 } from "node:path";
+import { dirname, isAbsolute, join, type PlatformPath, posix, resolve, win32 } from "node:path";
 import process from "node:process";
 import { readFileAt } from "./terminal.js";
 
@@ -16,6 +16,13 @@ export interface Ran {
   readonly code: number | null;
   readonly out: string;
   readonly err: string;
+}
+
+/** One thing a directory holds: its name, what it is, and of a link whether it leads to a directory. */
+export interface Held {
+  readonly name: string;
+  readonly is: "folder" | "link" | "file";
+  readonly toFolder?: boolean | undefined;
 }
 
 export interface SetupMachine {
@@ -43,19 +50,19 @@ export interface SetupMachine {
   read(path: string): Promise<string | undefined>;
   /** Whether a directory holds anything; false for one that is not there. */
   holds(path: string): Promise<boolean>;
-  /** What a directory holds, each by its name and what it is; nothing for one that is not there or does not read. */
-  list(
-    path: string,
-  ): Promise<
-    readonly { readonly name: string; readonly is: "folder" | "link" | "file" }[] | undefined
-  >;
+  /** What a directory holds; nothing for one that is not there or does not read. */
+  list(path: string): Promise<readonly Held[] | undefined>;
   /** Writes a whole file, its folders made on the way: in a mode where one is said, whatever it had; else one that is there keeps its own. */
   write(path: string, text: string, mode?: number): Promise<void>;
   /** Runs a program to its end, with what is added to the environment; never a shell. */
   run(
     command: string,
     args: readonly string[],
-    options?: { readonly env?: Readonly<Record<string, string>> | undefined },
+    options?: {
+      readonly env?: Readonly<Record<string, string>> | undefined;
+      /** The most of its words that is kept, their end: `MAX_OUTPUT` where left out. */
+      readonly most?: number | undefined;
+    },
   ): Promise<Ran>;
   /** Opens an address in the machine's browser; whether it seems to have. */
   open(url: string): Promise<boolean>;
@@ -243,7 +250,7 @@ export function createSetupMachine(
       let out = "";
       let err = "";
       const keep = (kept: string, chunk: Buffer): string =>
-        `${kept}${chunk.toString("utf8")}`.slice(-MAX_OUTPUT);
+        `${kept}${chunk.toString("utf8")}`.slice(-(options?.most ?? MAX_OUTPUT));
       let child: ReturnType<typeof spawn>;
       try {
         child = spawn(command, [...args], {
@@ -331,10 +338,17 @@ export function createSetupMachine(
     },
     async list(path) {
       try {
-        return (await readdir(path, { withFileTypes: true })).map((one) => ({
-          name: one.name,
-          is: one.isDirectory() ? "folder" : one.isSymbolicLink() ? "link" : "file",
-        }));
+        const held = await readdir(path, { withFileTypes: true });
+        return await Promise.all(
+          held.map(async (one): Promise<Held> => {
+            const { name } = one;
+            if (!one.isSymbolicLink()) {
+              return { name, is: one.isDirectory() ? "folder" : "file" };
+            }
+            const to = await stat(join(path, name)).catch(() => undefined);
+            return { name, is: "link", toFolder: to?.isDirectory() === true };
+          }),
+        );
       } catch {
         return undefined;
       }

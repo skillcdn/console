@@ -7,12 +7,14 @@ import type { ToolWords } from "@skillcdn/core";
 import { HOSTED_DRIVERS, worksInCloud } from "../agent-hosting.js";
 import {
   AGENT_MOVES,
+  type AgentMoveTo,
+  MAX_MOVE_LINES,
   type MoveNeed,
-  type MoveNeeded,
   machineNeeds,
   moveChange,
   moveNeeds,
-  staysBehind,
+  type RestAgentMove,
+  type RestAgentMovePreparedInput,
 } from "../agent-move.js";
 import {
   AGENT_SETTING_KEYS,
@@ -122,7 +124,9 @@ import {
   consolePlace,
   type OtherConsole,
   type OtherConsoles,
+  whyNothing,
 } from "../runner/consoles.js";
+import { type KeptConsole, keptConsoleName, keptConsoles } from "../runner/consoles-kept.js";
 import { alsoElsewhere, askingElsewhere } from "../runner/consoles-writers.js";
 import {
   AWAY_HOOKS_FILE,
@@ -230,6 +234,7 @@ import { joined, own } from "./answers.js";
 import { allKept, callsCameTo } from "./calls.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import { rhythmOf } from "./comes-again.js";
+import { type KeptInStore, keepConsoles, madeAt, notKept, reasonOf } from "./consoles-kept.js";
 import {
   accountNamedAt,
   type CredentialStore,
@@ -241,6 +246,7 @@ import {
   EMPTY_CREDENTIALS,
   fitsFile,
   keepsNothing,
+  type Login,
   type Lookup,
   lasts,
   loginsAt,
@@ -377,7 +383,16 @@ import {
   standsInTheWay,
   systemPageWords,
 } from "./machine-check.js";
-import { deskAt, leftWords, lookBehind } from "./move.js";
+import {
+  deskAt,
+  lineOf,
+  notReady,
+  prepareLines,
+  repositoryOfDesk,
+  STILL_THERE,
+  stillThere,
+  toPrepare,
+} from "./move.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
@@ -1018,6 +1033,27 @@ async function open(io: CliIo, values: Values): Promise<Session> {
   if (!resolved.ok) {
     if ("url" in resolved) {
       goingTo(resolved.url);
+    }
+    // Where an agent account's command is itself, its store may have what is not kept here.
+    if (
+      resolved.reason === "no_login" &&
+      !(credentials?.logins ?? []).some(({ url }) => url === resolved.url)
+    ) {
+      const home = homeOf(io, credentials);
+      if (home !== undefined && home.url !== resolved.url) {
+        const { brought, not } = await bringConsoles(io, home, (url) => url === resolved.url).catch(
+          () => ({ brought: false, not: [] }),
+        );
+        if (brought) {
+          return await open(io, values);
+        }
+        const [left] = not;
+        if (left !== undefined) {
+          throw failed(
+            `${wordsOf(resolved)}\nThe sign-in there in your secret store: ${left.why}.`,
+          );
+        }
+      }
     }
     throw failed(wordsOf(resolved));
   }
@@ -1775,6 +1811,16 @@ async function keep(
       });
   }
   const kept = await io.store.save(keeping);
+  // Where the environment's pair signs an agent account in, at its product's cloud, no file
+  // lasts: its own sign-in at another console goes into its store, for its runner and for the
+  // sessions after this one (ADR-0394). Whoever has no store is told nothing of one.
+  const homeHere = homeOf(io, undefined);
+  const stored: KeptInStore =
+    homeHere === undefined || homeHere.url === url
+      ? NOTHING_KEPT
+      : await keepConsoles(homeHere.client, [
+          { url, token, since: new Date(io.now()).toISOString() },
+        ]);
   // A machine signed in to another console before goes on working at that one, and a command
   // typed next without `--url` goes there: said here, and carried by the lines below.
   goingTo(url, person.login);
@@ -1800,10 +1846,17 @@ async function keep(
   // an agent reads them, and the path of the one file it must never open is not handed to it.
   const where =
     io.terminal === false ? "on this machine by the command, and never shown" : `in ${kept}`;
+  const [left] = stored.not;
+  const inStore =
+    left !== undefined
+      ? `It is not in your secret store (${left.why}): where you work next you sign in there anew.\n`
+      : stored.kept.length === 0
+        ? ""
+        : `It is in your secret store too, as ${keptConsoleName(url)}${stored.renewed.length === 0 ? "" : ", in the place of the older sign-in there"}: your runner asks that console with it, and your command finds it wherever you work next.\n`;
   say(
     self
-      ? `Signed in to ${me.workspace.name} at ${url} as ${whoOf(person)}, the account itself${standing}: what this command does, ${person.login} does, and no agent is named beside it. The session is kept while it is used; its secret is kept ${where}.\n${binding}\n`
-      : `${agent === undefined ? "Signed in" : `Connected as "${agent}"`} to ${me.workspace.name} at ${url} as ${whoOf(person)}${standing}. The token is kept ${where}.\n${binding}\n`,
+      ? `Signed in to ${me.workspace.name} at ${url} as ${whoOf(person)}, the account itself${standing}: what this command does, ${person.login} does, and no agent is named beside it. The session is kept while it is used; its secret is kept ${where}.\n${inStore}${binding}\n`
+      : `${agent === undefined ? "Signed in" : `Connected as "${agent}"`} to ${me.workspace.name} at ${url} as ${whoOf(person)}${standing}. The token is kept ${where}.\n${inStore}${binding}\n`,
   );
   return EXIT.ok;
 }
@@ -2106,6 +2159,15 @@ const logout: Command = async (args, io) => {
     } else if (!(error instanceof ApiError && error.code === "auth.required")) {
       outcome = "left";
     }
+  }
+  // What an agent account's store has of it is good for nothing with it, and goes too.
+  const home = homeOf(io, credentials);
+  const name = keptConsoleName(url);
+  if (outcome !== "kept" && home !== undefined && home.url !== url && name !== undefined) {
+    await home.client
+      .secret(name)
+      .then(async ({ value }) => value === login.token && (await home.client.removeSecret(name)))
+      .catch(() => undefined);
   }
   // A connection that waited at this console goes with its login (ADR-0129), as does any
   // whose code ran out: signing out leaves no secret of the console here.
@@ -7287,8 +7349,40 @@ const runner: Command = async (args, io) => {
   const typing = atHand();
   const inSessions = typing && { ...typing, env: { ...typing.env, ...handed } };
   let sharedSaid = false;
+  /** Whether the account's store may have a sign-in that is not here: each time a runner takes the account over. */
+  let storeUnseen = true;
+  /** The consoles whose sign-in was not brought, to be tried again, and what was read of the store for them. */
+  let again: ReadonlySet<string> = new Set();
+  const readOfStore = new Map<string, string>();
+  const unbrought = new Set<string>();
+  const bring = async (): Promise<boolean> => {
+    if (!storeUnseen && again.size === 0) {
+      return false;
+    }
+    const { brought, not } = await bringConsoles(
+      io,
+      session,
+      storeUnseen ? undefined : (url) => again.has(url),
+      readOfStore,
+    );
+    storeUnseen = false;
+    again = new Set(not.filter(({ stays }) => !stays).map(({ one }) => one.url));
+    for (const { one, why, stays } of not) {
+      const line = `the sign-in at ${new URL(one.url).host} in the account's secret store was not brought here: ${why}`;
+      if (!unbrought.has(line)) {
+        unbrought.add(line);
+        io.stdout(
+          `${new Date(io.now()).toISOString()} ${line}${stays ? `. Its agent signs in there again: ${lineToRun(`console login --url ${one.url}`)}` : ", and it is tried again"}\n`,
+        );
+      }
+    }
+    return brought;
+  };
   const consoles: OtherConsoles = async () => {
-    const others = await otherConsolesOf(io, session.url);
+    let others = await otherConsolesOf(io, session.url);
+    if (others !== undefined && (await bring().catch(() => false))) {
+      others = await otherConsolesOf(io, session.url);
+    }
     if (others === undefined && !sharedSaid) {
       sharedSaid = true;
       io.stdout(
@@ -7505,6 +7599,8 @@ const runner: Command = async (args, io) => {
    */
   const readMine = (found?: Good) => {
     let first = found;
+    // Where the console's own had the account meanwhile, it may have signed in elsewhere.
+    storeUnseen = true;
     return onceAtMachine({
       read: async () => {
         if (first !== undefined) {
@@ -9914,39 +10010,88 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
 };
 
 const agentMoveUsage = (): string =>
-  `Say whom and where to: ${lineToRun("console agent move <handle> --to cloud|machine [--check]")}; an account asks for itself with ${lineToRun("console agent move me --to cloud --check")}, at its desk.`;
+  `Say whom and where to: ${lineToRun("console agent move <handle> --to cloud|machine")}. An account that was asked to move gets ready with ${lineToRun("console agent move me --prepare")}, at its desk.`;
 
-/** What is said of each thing a move needs: that it is there, and what brings it about where it is not. */
-const moveNeedLine = (
-  one: MoveNeeded,
+/** What is missing where an account goes, and what brings it about, by what `agent-move.ts` calls it. */
+const moveLackLine = (
+  need: string,
   of: { readonly driver: string; readonly page: string; readonly handle: string },
 ): string => {
-  const words: Record<MoveNeed, readonly [is: string, missing: string]> = {
-    hosting: [
-      "accounts run at this console itself",
-      "no accounts run at this console itself: whoever operates it starts its runner role",
-    ],
-    sign_in: [
-      "a sign-in of the product is linked",
-      `no sign-in of the product is linked, or it is out: whoever supervises the account links one, signed in at ${of.page}`,
-    ],
-    place: [
-      "the place it works in is named",
+  const words: Readonly<Record<MoveNeed, string>> = {
+    hosting: "no accounts run at this console itself: whoever operates it starts its runner role",
+    sign_in: `no sign-in of its product is linked, or it is out: whoever supervises it links one, signed in at ${of.page}`,
+    place:
       of.driver === "claude-cloud"
-        ? "no session is named: make one at the product's page, as the desk's README.md says, and say its address with --session"
-        : "no environment is named: make one at the product's page, as the desk's README.md says, and say its id with --environment",
-    ],
-    machine: [
-      "a runner of it stands by on a machine",
-      `no runner of it stands by on a machine: ${lineToRun(`console agent invite ${of.handle}`)} leads one to it`,
-    ],
-    login: [
-      "the account has a login of its own to sign in with there",
-      `the account has no login, and a machine's command signs in with one: an administrator gives it one with ${lineToRun(`console agent ${of.handle} --login <login>`)}`,
-    ],
+        ? `no session is named: begin one at the product's page, as ${of.page} says, and name it with --session where its agent does not`
+        : `no environment is named: one is made at the product's page, as ${of.page} says, and its id said with --environment`,
+    login: `it has no login, and a machine's command signs in with one: an administrator gives it one with ${lineToRun(`console agent ${of.handle} --login <login>`)}`,
+    machine: `no runner of it stands by on a machine: ${lineToRun(`console agent invite ${of.handle}`)} leads one to it`,
   };
-  return one.ready ? `there: ${words[one.need][0]}` : `needed: ${words[one.need][1]}`;
+  return Object.hasOwn(words, need) ? words[need as MoveNeed] : need;
 };
+
+/** Where an account goes, in words. */
+const MOVES_TO: Readonly<Record<AgentMoveTo, string>> = {
+  cloud: "its product's cloud",
+  machine: "a machine",
+};
+
+/** How it stands with a move that was asked for, for whoever supervises the account. */
+function moveLines(
+  handle: string,
+  move: RestAgentMove | null,
+  at: { readonly page: string },
+): readonly string[] {
+  if (move === null) {
+    return [`Nobody asks @${handle} to move.`];
+  }
+  const listed = (title: string, lines: readonly string[]): readonly string[] =>
+    lines.length === 0 ? [] : [title, ...lines.map((line) => `  - ${line}`)];
+  const { stands, askedBy, to } = move;
+  const there = `${MOVES_TO[to]}, with the driver ${move.driver}`;
+  const asked = `Asked by ${calledOf(askedBy)} at ${moment(move.askedAt)}.`;
+  const brought = [
+    ...listed("It brought:", move.brought),
+    ...listed("This stays behind:", move.stays),
+  ];
+  if (stands === "moved") {
+    return [
+      `@${handle} moved to ${there}${move.movedAt === null ? "" : ` at ${moment(move.movedAt)}`}. ${asked}`,
+      ...listed("Asked for, and nobody saw to it before it moved:", move.needs),
+      ...brought,
+    ];
+  }
+  const word = lineToRun(`console agent move ${handle}`);
+  return [
+    `@${handle} is to move to ${there}. ${asked}`,
+    ...(stands === "help"
+      ? [
+          ...listed("It cannot do this by itself:", move.needs),
+          `Once that is seen to: ${word} --to ${to}`,
+        ]
+      : stands === "ready"
+        ? [
+            move.waits.length === 0
+              ? "It is ready, and moves in a moment."
+              : "It is ready, and moves by itself once nothing is missing there.",
+          ]
+        : [
+            move.saidAt === null
+              ? "It gets ready by itself, and says what it needs a hand with."
+              : `It worked on after it said that it is ready, and looks again before it goes: nothing was looked at since ${moment(move.saidAt)}.`,
+          ]),
+    ...listed(
+      "Missing there still:",
+      move.waits.map((need) => moveLackLine(need, { driver: move.driver, handle, ...at })),
+    ),
+    ...brought,
+    ...(stands === "ready" && move.waits.length === 0
+      ? []
+      : [
+          `At once, without what it has not brought along: ${word} --to ${to} --now. Called off: ${word} --off`,
+        ]),
+  ];
+}
 
 /** What a change says other than the settings do, each by its name as they have it and what it becomes. */
 const movedKeys = (
@@ -9962,10 +10107,16 @@ const movedKeys = (
       })),
 ];
 
-// An agent account moved between its machine and its product's cloud (ADR-0392): what is
-// needed first and what stays behind, and then the settings that say it, all in one change, so
-// that no runner works by half of them. Where an account runs is its supervisors' to say; the
-// account itself looks with --check at its desk, where alone its own work can be looked at.
+/** Where no sign-in was to be put into the account's store. */
+const NOTHING_KEPT: KeptInStore = { kept: [], renewed: [], not: [] };
+
+/** What the account itself says of its move, and nobody for it. */
+const OF_ITS_MOVE = ["prepare", "ready", "needs", "brought", "stays", "anyway"] as const;
+
+// An agent account moved between a machine and its product's cloud (ADR-0392). A supervisor asks
+// once: the account gets ready by itself, at its desk and with what is beside this function, and
+// the console moves it once it said so and its place there is made; or at once, with --now, by
+// one change of its settings, so that no runner works by half of them.
 const agentMove = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {
     to: { type: "string" },
@@ -9973,33 +10124,73 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
     environment: { type: "string" },
     session: { type: "string" },
     repository: { type: "string" },
-    check: { type: "boolean" },
+    now: { type: "boolean" },
+    off: { type: "boolean" },
+    prepare: { type: "boolean" },
+    ready: { type: "boolean" },
+    needs: { type: "string", multiple: true },
+    brought: { type: "string", multiple: true },
+    stays: { type: "string", multiple: true },
+    anyway: { type: "boolean" },
   });
   const said = text(values, "to");
   const to = AGENT_MOVES.find((where) => where === said);
-  if (to === undefined || positionals.length > 1) {
+  const itsOwn = OF_ITS_MOVE.some((flag) => values[flag] !== undefined);
+  const placed = (["driver", "environment", "session", "repository"] as const).filter(
+    (flag) => text(values, flag) !== undefined,
+  );
+  if (
+    positionals.length > 1 ||
+    (said !== undefined && to === undefined) ||
+    (to === undefined && (placed.length > 0 || on(values, "now"))) ||
+    (on(values, "off") && (to !== undefined || itsOwn)) ||
+    (on(values, "now") && itsOwn)
+  ) {
     throw misuse(agentMoveUsage());
   }
-  const cloud = {
-    ...(text(values, "environment") === undefined
-      ? {}
-      : { environment: text(values, "environment") }),
-    ...(text(values, "session") === undefined ? {} : { session: text(values, "session") }),
-    ...(text(values, "repository") === undefined ? {} : { repository: text(values, "repository") }),
-  };
-  if (to === "machine" && Object.keys(cloud).length > 0) {
-    throw misuse(
-      "--environment, --session and --repository say where the product works in the cloud: a move to a machine takes none.",
-    );
-  }
-  const session = await open(io, values);
+  const session = await openAbout(io, values, positionals[0] ?? "me");
   const handle = await ownOrNamedAccountOf(session, positionals[0] ?? "me");
   const { person } = await session.client.me();
   const itself = person?.kind === "agent" && person.handle === handle;
-  const check = on(values, "check");
-  if (itself && !check) {
+  if (itsOwn) {
+    if (!itself) {
+      throw failed(
+        `Only the account itself gets ready, at its desk, with ${OF_ITS_MOVE.map((flag) => `--${flag}`).join(", ")}. Have it asked: ${lineToRun(`console agent move ${handle} --to cloud|machine`)}`,
+      );
+    }
+    return await movePrepared(io, session, { handle, to, values });
+  }
+  if (itself && (to !== undefined || on(values, "off"))) {
     throw failed(
-      `Where an account runs is for a supervisor of it to say. Look with --check at what stays behind, see to it, and tell them: ${lineToRun(`console agent move me --to ${to} --check`)}`,
+      `Where an account runs is for a supervisor of it to say. What you get ready before a move: ${lineToRun("console agent move me --prepare")}`,
+    );
+  }
+  const page = `${session.url}${agentHref(handle, "cloud")}`;
+  const answered = (
+    move: RestAgentMove | null,
+    moved: boolean,
+    lines: readonly string[],
+  ): number => {
+    answer(io, session, own("console agent move", { handle, move, moved }), () => lines.join("\n"));
+    return EXIT.ok;
+  };
+  if (to === undefined) {
+    const { move } = on(values, "off")
+      ? await session.client.callOffAgentMove(handle)
+      : await session.client.agentMove(handle);
+    return answered(move, false, [
+      ...moveLines(handle, move, { page }),
+      ...(itself && move !== null && move.stands !== "moved"
+        ? [`Get ready: ${lineToRun("console agent move me --prepare")}`]
+        : []),
+    ]);
+  }
+  const cloud = Object.fromEntries(
+    placed.filter((flag) => flag !== "driver").map((flag) => [flag, text(values, flag) ?? ""]),
+  );
+  if (to === "machine" && Object.keys(cloud).length > 0) {
+    throw misuse(
+      "--environment, --session and --repository say where the product works in the cloud: a move to a machine takes none.",
     );
   }
   const kept = await session.client.agentSettings(handle);
@@ -10014,140 +10205,332 @@ const agentMove = async (args: readonly string[], io: CliIo): Promise<number> =>
     const issue = read.error.issues[0];
     throw misuse(`${issue?.path.slice(1).join(".") ?? "It"}: ${issue?.message ?? "does not read"}`);
   }
-  const root =
-    itself && io.machine !== undefined && io.runner !== undefined
-      ? await deskAt(io.machine, io.runner.cwd)
-      : undefined;
-  const desk =
-    root === undefined || io.machine === undefined ? undefined : { machine: io.machine, root };
-  const [agentRead, hosting, signIns, environments] = await Promise.all([
-    session.client.agent(handle),
-    session.client.agentHosting(handle),
-    session.client.productSignIns(handle),
-    session.client.agentEnvironments(handle).catch(() => undefined),
-  ]);
   const { driver } = change;
+  /** Whether its runner is there as it is: another place or product is then all that changes. */
+  const already = (kept.settings.runs === "hosted") === (to === "cloud");
+  if (!already && !on(values, "now")) {
+    // Its place is named first, where it is: the account goes there once it is ready.
+    const names = Object.keys(cloud).length > 0;
+    const { move: stands } = names ? await session.client.agentMove(handle) : { move: null };
+    if (names) {
+      await session.client.setAgentSettings(
+        handle,
+        settingsSaid(kept, { cloud: { ...kept.settings.cloud, ...cloud } }),
+      );
+    }
+    // One that was asked for that very move was waited for with the place alone: it is asked
+    // nothing again, and what it needs a hand with stands until somebody says that it is seen to.
+    const product = text(values, "driver");
+    const waited =
+      stands?.to === to &&
+      stands.stands !== "moved" &&
+      (product === undefined || product === stands.driver);
+    const { move } = waited
+      ? await session.client.agentMove(handle)
+      : await session.client.askAgentMove(handle, {
+          to,
+          ...(product === undefined ? {} : { driver: product }),
+        });
+    return answered(move, false, moveLines(handle, move, { page }));
+  }
   const inCloud = worksInCloud(driver);
   // By where its runner is to be: one on a machine speaks to a product in the cloud by itself.
   const needs =
     to === "cloud" && inCloud
-      ? moveNeeds({ driver, cloud: change.cloud ?? undefined }, { up: hosting.up, signIns })
-      : machineNeeds(agentRead.person.login);
-  const leaves = await lookBehind({
-    to: inCloud ? "cloud" : "machine",
-    leaves: staysBehind(kept.settings, change),
-    settings: kept.settings,
-    agent: agentRead,
-    environments,
-    desk,
-    // Its command's sign-ins are kept beside its desk: anywhere else none of them is looked at.
-    consoles:
-      desk === undefined
-        ? undefined
-        : (await otherConsolesOf(io, session.url))?.map(({ url }) => new URL(url).host),
-  });
-  /** Whether its runner is there as it is: another place or product is then all that changes. */
-  const already = (kept.settings.runs === "hosted") === (to === "cloud");
-  const ready = needs.every((one) => one.ready);
-  const page = `${session.url}${agentHref(handle, "settings")}`;
-  const there = to === "cloud" ? "the cloud" : "a machine";
-  // Of a move to a machine only what is missing is said: it needs nothing but a login.
-  const needed = needs
-    .filter((one) => to === "cloud" || !one.ready)
-    .map((one) => `  ${moveNeedLine(one, { driver, page, handle })}`);
-  if (!check && !ready) {
+      ? await Promise.all([
+          session.client.agentHosting(handle),
+          session.client.productSignIns(handle),
+        ]).then(([{ up }, signIns]) =>
+          moveNeeds({ driver, cloud: change.cloud ?? undefined }, { up, signIns }),
+        )
+      : machineNeeds((await session.client.agent(handle)).person.login);
+  const lacks = needs.filter((one) => !one.ready);
+  if (lacks.length > 0) {
     throw failed(
-      [`@${handle} was not moved to ${there}: something is needed first.`, ...needed].join("\n"),
+      [
+        `@${handle} was not moved to ${MOVES_TO[to]}: something is needed first.`,
+        ...lacks.map(({ need }) => `  - ${moveLackLine(need, { driver, page, handle })}`),
+      ].join("\n"),
     );
   }
-  const answered = check
-    ? undefined
-    : await session.client.setAgentSettings(handle, settingsSaid(kept, read.data.settings));
+  await session.client.setAgentSettings(handle, settingsSaid(kept, read.data.settings));
+  const changed = movedKeys(kept.settings, change);
+  const place = [
+    inCloud ? "in its product's cloud" : "on a machine",
+    ...(inCloud ? [`run by ${to === "cloud" ? "this console" : "the runner of a machine"}`] : []),
+    `with the driver ${driver}`,
+  ].join(", ");
+  return answered(null, !already, [
+    already
+      ? `@${handle} works there already: ${place}. ${changed.length === 0 ? "Nothing of it changes." : `Changed: ${changed.join(", ")}. Its runner goes on with that between two turns, within half a minute.`}`
+      : `@${handle} works ${place}. The runner it leaves ends once no turn is under way, and what the account had not brought along stays there.`,
+    ...(!already && to === "machine"
+      ? [`Where no machine is set up for it: ${lineToRun(`console agent invite ${handle}`)}`]
+      : []),
+  ]);
+};
+
+/** The sign-ins kept here beside the account's at `home`, and whether they are the account's alone. */
+async function signInsBeside(
+  io: CliIo,
+  home: string,
+): Promise<readonly (Login & { readonly shared: boolean })[]> {
+  const its = await otherLoginsOf(io, home);
+  const all = its ?? (await io.store.load())?.logins.filter(({ url }) => url !== home) ?? [];
+  return all.map((login) => ({ ...login, shared: its === undefined }));
+}
+
+/** Puts those into the account's store, but where the folder keeps other accounts' too: whose each is then nobody knows. */
+async function keepBeside(
+  store: ConsoleClient,
+  beside: Awaited<ReturnType<typeof signInsBeside>>,
+): Promise<KeptInStore> {
+  const why = "this folder keeps the sign-ins of more accounts than one";
+  const shared = new Set(beside.filter((one) => one.shared).map(({ url }) => new URL(url).host));
+  return shared.size > 0
+    ? { ...NOTHING_KEPT, not: [...shared].map((host) => ({ host, why })) }
+    : await keepConsoles(store, beside);
+}
+
+/** What the command's own lines begin with, among what the account says of its move. */
+const ITS_LINES = {
+  kept: "Its sign-ins at ",
+  notKept: "Sign-ins that are not in its store: ",
+} as const;
+
+/** What a line is about, its words up to the first colon: said again by those, a thing takes the place of what was said of it. */
+const aboutOf = (line: string): string => line.split(": ", 1)[0]?.trim().toLowerCase() ?? "";
+
+/** Whether a line is the command's own, said beside the account's: what it found by a look. */
+const ofTheCommand = (line: string): boolean =>
+  [...Object.values(ITS_LINES), ...STILL_THERE].some((begins) => line.startsWith(begins));
+
+type OfItsMove = Pick<RestAgentMovePreparedInput, "brought" | "stays">;
+/**
+ * What stands of what the account brings and leaves: what it says now, and whatever it said
+ * before of anything else. What the command itself said beside that is found anew.
+ */
+const standing = (before: OfItsMove | undefined, now: OfItsMove): OfItsMove => {
+  const anew = new Set([...now.brought, ...now.stays].map(aboutOf));
+  const its = (line: string): boolean => !ofTheCommand(line) && !anew.has(aboutOf(line));
+  return {
+    brought: [...(before?.brought ?? []).filter(its), ...now.brought],
+    stays: [...(before?.stays ?? []).filter(its), ...now.stays],
+  };
+};
+const standsSo = (title: string, { brought, stays }: OfItsMove): readonly string[] =>
+  brought.length + stays.length === 0
+    ? []
+    : [
+        title,
+        ...brought.map((line) => `  - brought: ${line}`),
+        ...stays.map((line) => `  - stays: ${line}`),
+      ];
+
+/** What the command does by itself once somebody asked the account to move, and not before. */
+function doneOnceAsked(
+  repository: string | undefined,
+  beside: Awaited<ReturnType<typeof signInsBeside>>,
+): readonly string[] {
+  const hosts = beside.filter((one) => !one.shared).map(({ url }) => new URL(url).host);
+  const does = [
+    ...(repository === undefined ? [] : [`${repository} is named as your desk's repository`]),
+    ...(hosts.length === 0 ? [] : [`your sign-ins at ${hosts.join(", ")} go into your store`]),
+  ];
+  return does.length === 0
+    ? []
+    : [`Done by this command once you are asked: ${does.join(", and ")}.`];
+}
+
+/**
+ * The account's own part of its move: a look at what it has to get ready, with what the command
+ * does of it by itself; or its word that it is ready, or what it needs somebody for.
+ */
+async function movePrepared(
+  io: CliIo,
+  session: Session,
+  asked: { readonly handle: string; readonly to: AgentMoveTo | undefined; readonly values: Values },
+): Promise<number> {
+  const { handle, values } = asked;
+  const [needs, brought, stays] = (["needs", "brought", "stays"] as const).map((flag) =>
+    texts(values, flag),
+  ) as [string[], string[], string[]];
+  const looks = on(values, "prepare");
+  const ready = on(values, "ready");
+  if (
+    (looks ? 1 : 0) + (ready ? 1 : 0) + (needs.length > 0 ? 1 : 0) !== 1 ||
+    (looks && brought.length + stays.length > 0) ||
+    (!ready && on(values, "anyway")) ||
+    (!looks && asked.to !== undefined)
+  ) {
+    throw misuse(
+      `One at a time: ${lineToRun("console agent move me --prepare")} says what is left to do; --needs "<what>", as often as needed, asks for a hand with all of it at once; --ready says that nothing is left. --brought and --stays go with either of the last two.`,
+    );
+  }
+  const many = Object.entries({ needs, brought, stays }).find(
+    ([, said]) => said.length > MAX_MOVE_LINES,
+  );
+  if (many !== undefined) {
+    throw misuse(
+      `--${many[0]} is said ${MAX_MOVE_LINES} times at the most: put what belongs together in one.`,
+    );
+  }
+  const { client } = session;
+  const [{ move }, kept] = await Promise.all([
+    client.agentMove(handle),
+    client.agentSettings(handle),
+  ]);
+  const { settings } = kept;
+  const pending = move !== null && move.stands !== "moved" ? move : undefined;
+  const stands = standing(pending, { brought, stays });
+  const over = (["brought", "stays"] as const).find((list) => stands[list].length > MAX_MOVE_LINES);
+  if (over !== undefined) {
+    throw failed(
+      `That makes ${stands[over].length} lines of --${over} with what you said before, and ${MAX_MOVE_LINES} is the most: say several things in one, by the words before the colon of one that stands.`,
+    );
+  }
+  const to = pending?.to ?? asked.to ?? (settings.runs === "hosted" ? "machine" : "cloud");
+  const { machine, runner } = io;
+  const root =
+    machine === undefined || runner === undefined ? undefined : await deskAt(machine, runner.cwd);
+  const desk = machine === undefined || root === undefined ? undefined : { machine, root };
+  // An asking for a hand says nothing of what is there, and looks at none of it.
+  const left = desk === undefined || needs.length > 0 ? undefined : await toPrepare(to, desk);
+  const why = ready && !on(values, "anyway") ? notReady(left) : undefined;
+  if (why !== undefined) {
+    throw failed(`You are not ready: ${why}`);
+  }
+  // What is kept of its own beside its desk goes into its store with every look: nothing asks
+  // the account to carry a sign-in by hand.
+  const others =
+    session.via === "login" && needs.length === 0 ? await signInsBeside(io, session.url) : [];
+  const consoles = pending === undefined ? NOTHING_KEPT : await keepBeside(client, others);
+  const lines: string[] = [];
+  if (looks) {
+    const repository =
+      to === "cloud" && desk !== undefined && settings.cloud?.repository === undefined
+        ? await repositoryOfDesk(desk)
+        : undefined;
+    if (repository !== undefined && pending !== undefined) {
+      await client.setAgentSettings(
+        "me",
+        settingsSaid(kept, { cloud: { ...settings.cloud, repository } }),
+      );
+    }
+    const handed = [
+      ...Object.keys(settings.secrets?.env ?? {}),
+      ...Object.keys(settings.secrets?.files ?? {}),
+    ];
+    const does = left === undefined ? [] : prepareLines(left);
+    lines.push(
+      pending === undefined
+        ? `Nobody asks you to move. This is what you would get ready for ${MOVES_TO[to].replace("its", "your")}:`
+        : `You move to ${MOVES_TO[to].replace("its", "your")}, asked by ${calledOf(pending.askedBy)}. Get ready:`,
+      ...(left === undefined
+        ? [
+            "This folder is in no desk, and nothing was looked at: run it in the desk, the folder your runner is started in.",
+          ]
+        : [
+            ...(does.length === 0 ? ["- Nothing of your desk is left behind."] : does),
+            "- Only your desk was looked at: what you keep elsewhere is yours to see to.",
+          ]),
+      "- What should last of this conversation, which begins anew there: write it into the desk, and push it.",
+      ...(to === "cloud"
+        ? [
+            "- What your browser here is signed in at: there you sign in anew, with what your store has.",
+          ]
+        : []),
+      ...(handed.length === 0 || to !== "cloud"
+        ? []
+        : [
+            `- Secrets handed to your sessions (${handed.join(", ")}): there you read each yourself, ${lineToRun("console secret <name>")}.`,
+          ]),
+      ...(pending === undefined ? doneOnceAsked(repository, others) : []),
+      ...(repository === undefined || pending === undefined
+        ? []
+        : [`Done: ${repository} is named as your desk's repository in your settings.`]),
+      ...(consoles.kept.length === 0
+        ? []
+        : [
+            `Done: your sign-ins at ${consoles.kept.join(", ")} are in your store; your command finds them there.${consoles.renewed.length === 0 ? "" : ` Written over there, as older: ${consoles.renewed.join(", ")}.`}`,
+          ]),
+      ...(consoles.not.length === 0
+        ? []
+        : [`Not in your store, so you sign in there anew: ${notKept(consoles.not)}.`]),
+    );
+    lines.push(
+      ...standsSo(
+        "What you said before stands, and goes along with what you say next. A thing said again by its words before the colon takes the place of that:",
+        stands,
+      ),
+    );
+    if (pending !== undefined) {
+      lines.push(
+        `What you cannot do, ask for in one go: ${lineToRun('console agent move me --needs "<what, and why>" --needs "<what else>"')}`,
+        `Then: ${lineToRun('console agent move me --ready --brought "<what>: <where it lies>" --stays "<what>: <why>"')}, each as often as needed. What lies somewhere for the move alone, name with --brought: it is the first you read there, to put it back.`,
+      );
+    }
+    answer(
+      io,
+      session,
+      own("console agent move --prepare", {
+        to,
+        asked: pending !== undefined,
+        left: (left ?? []).map((one) => own("console agent move --prepare, one of left", one)),
+        repository: repository ?? settings.cloud?.repository ?? null,
+        consoles: {
+          kept: [...consoles.kept],
+          renewed: [...consoles.renewed],
+          not: consoles.not.map(({ host, why }) => ({ host, why })),
+        },
+      }),
+      () => lines.join("\n"),
+    );
+    return EXIT.ok;
+  }
+  // The command's own lines, for which the console has room beside the account's twenty: found
+  // anew, or as they stand where nothing was looked at.
+  const stood = (list: "brought" | "stays"): readonly string[] =>
+    needs.length > 0 ? (pending?.[list] ?? []).filter(ofTheCommand) : [];
+  const answered = await client.prepareAgentMove({
+    needs,
+    brought: [
+      ...stood("brought"),
+      ...(consoles.kept.length === 0
+        ? []
+        : [
+            lineOf(
+              `${ITS_LINES.kept}${consoles.kept.join(", ")}, in its secret store: the command finds them there`,
+            ),
+          ]),
+      ...stands.brought,
+    ],
+    stays: [
+      ...stands.stays,
+      ...stood("stays"),
+      ...(ready ? stillThere(left) : []),
+      ...(consoles.not.length === 0
+        ? []
+        : [lineOf(`${ITS_LINES.notKept}${notKept(consoles.not)}`)]),
+    ],
+  });
+  const waits = answered.move?.waits ?? [];
   answer(
     io,
     session,
-    own("console agent move", {
-      handle,
-      to,
-      driver,
-      ready,
-      needs: needs.map((one) => own("console agent move, one of needs", one)),
-      leaves: leaves.map((one) => own("console agent move, one of leaves", one)),
-      moved: answered !== undefined,
-      revision: answered?.revision ?? kept.revision,
-    }),
-    () => {
-      const looked = {
-        found: "found",
-        none: "none found",
-        not_looked_at: "not looked at",
-      } as const;
-      const behind = leaves.flatMap((one) => {
-        const words = leftWords()[inCloud ? "cloud" : "machine"][one.what];
-        return words === undefined
-          ? []
-          : [
-              `  ${looked[one.looked]}: ${words.is}${one.found === undefined ? "" : ` (${one.found})`}${one.looked === "none" ? "" : `. ${words.do}`}`,
-            ];
-      });
-      const place = [
-        inCloud ? "in its product's cloud" : "on a machine",
-        ...(inCloud
-          ? [`run by ${to === "cloud" ? "this console" : "the runner of a machine"}`]
-          : []),
-        `with the driver ${driver}`,
-      ].join(", ");
-      const changed = movedKeys(kept.settings, change);
-      return [
-        already
-          ? `@${handle} works there already: ${place}. ${changed.length === 0 ? "Nothing of it changes." : `${answered === undefined ? "It would change" : "Changed"}: ${changed.join(", ")}.`}`
-          : `@${handle} ${answered === undefined ? "would work" : "works"} ${place}.`,
-        ...(needed.length === 0 ? [] : ["What it needs there:", ...needed]),
-        ...(behind.length === 0
-          ? []
-          : [
-              `What stays ${worksInCloud(kept.settings.driver) && !inCloud ? "in the cloud it leaves" : already ? "behind" : "on the machine it leaves"}:`,
-              ...behind,
-            ]),
-        ...(already
-          ? []
-          : [
-              "What goes along: how far it is in its signals and which its agent has not read, where it listens, its secrets, its settings and its record.",
-            ]),
-        ...(answered === undefined
-          ? [
-              ...(to === "cloud" && leaves.some((one) => one.looked === "not_looked_at") && !itself
-                ? [
-                    `What was not looked at, the account itself looks at: have it run ${lineForAnother("console agent move me --to cloud --check")} at its desk.`,
-                  ]
-                : []),
-              ...(itself && desk === undefined && leaves.some((one) => one.what === "work")
-                ? [
-                    "This folder is in no desk, and nothing was looked at: run it in the desk, the folder the account's runner is started in.",
-                  ]
-                : []),
-              "Nothing was changed: this was a look.",
-            ]
-          : already
-            ? [
-                ...(changed.length === 0
-                  ? []
-                  : ["Its runner goes on with that between two turns, within half a minute."]),
-              ]
-            : [
-                to === "cloud"
-                  ? agentRead.state === null
-                    ? "No runner of it was heard of yet: the console's own begins within half a minute."
-                    : agentRead.state.state === "unheard"
-                      ? "Its machine is not heard of: the console's own begins without what the runner there keeps, messages put by for later among it, and is left them once that machine is back."
-                      : "The runner on its machine ends within half a minute, or once the turn under way is over, and leaves what it keeps to the console's own, which begins with it."
-                  : `The runner at the console ends within half a minute, or once the turn under way is over. One on a machine goes on from there by itself; where none is set up, make its invitation: ${lineToRun(`console agent invite ${handle}`)}`,
-              ]),
-      ].join("\n");
-    },
+    own("console agent move", { handle, move: answered.move, moved: false }),
+    () =>
+      [
+        needs.length > 0
+          ? `${pending === undefined ? "They" : calledOf(pending.askedBy)} was told. You are woken once it is seen to: go on with your work until then.`
+          : waits.length === 0
+            ? "You are ready, and the console moves you once this turn is over: end it now."
+            : `You are ready, and move once nothing is missing there (${waits.join(", ")}): whoever asked was told. End this turn now. What you work on after that is asked about before you go: push it.`,
+        ...standsSo("So it stands:", answered.move ?? { brought: [], stays: [] }),
+      ].join("\n"),
   );
   return EXIT.ok;
-};
+}
 
 const agentHearUsage = (): string =>
   `Name the writer by the account a wake names them by, or a messenger alone for whoever the console can say nothing of there: ${lineToRun("console agent hear [<source>[:<account>]] [--now | --gathered | --off | --default]")}`;
@@ -10320,7 +10703,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, found, () =>
       off
         ? `Your runner asks the console at ${where.place} nothing more: what waits for you there wakes you no longer, and stays in your notifications there. ${taken}\nHave it asked again: ${lineToRun(`console agent listen ${key}`)}`
-        : `Your runner asks the console at ${where.place} what it has for you, for as long as you are signed in there on its machine: a review or a decision wakes you soon, the rest gathered. In the cloud it asks no other console. ${taken}\nHave it asked nothing: ${lineToRun(`console agent listen ${key} --off`)}`,
+        : `Your runner asks the console at ${where.place} what it has for you, for as long as you are signed in there: a review or a decision wakes you soon, the rest gathered. ${taken}\nHave it asked nothing: ${lineToRun(`console agent listen ${key} --off`)}`,
     );
     return EXIT.ok;
   }
@@ -13412,27 +13795,144 @@ function formsAfter(name: string, rest: readonly string[], said: string): string
 }
 
 /**
- * The other consoles an agent account is signed in at (ADR-0394), by the sign-ins its own command
- * keeps here beside the one at `home`, each handed to the console that gave it alone. A folder
- * that keeps more sign-ins there than the account's, or none, is not known to be its own: none of
- * what else it keeps is used, and nothing is answered.
+ * The sign-ins at other consoles that an agent account's own command keeps here beside the one at
+ * `home` (ADR-0394). A folder that keeps more sign-ins there than the account's, or none, is not
+ * known to be its own: none of what else it keeps is used, and nothing is answered.
  */
+async function otherLoginsOf(io: CliIo, home: string): Promise<readonly Login[] | undefined> {
+  const { logins } = (await io.store.load()) ?? EMPTY_CREDENTIALS;
+  const others = logins.filter((login) => login.url !== home);
+  return others.length > 0 && logins.length - others.length !== 1 ? undefined : others;
+}
+
+/** The other consoles an agent account is signed in at, each asked with the sign-in it gave alone. */
 async function otherConsolesOf(
   io: CliIo,
   home: string,
 ): Promise<readonly OtherConsole[] | undefined> {
-  const { logins } = (await io.store.load()) ?? EMPTY_CREDENTIALS;
-  const others = logins.filter((login) => login.url !== home);
-  if (others.length > 0 && logins.length - others.length !== 1) {
-    return undefined;
-  }
-  return others.map(({ url, account, since, self, token }) => ({
+  return (await otherLoginsOf(io, home))?.map(({ url, account, since, self, token }) => ({
     url,
     account,
     since,
     self,
-    client: clientOf({ ...io, fetch: io.fetchApart?.() ?? answeredWithin(io.fetch) }, url, token),
+    client: clientOf(apart(io), url, token),
   }));
+}
+
+/** The command's fetch as another console is asked with it: apart from its own, and bounded. */
+const apart = (io: CliIo): CliIo => ({
+  ...io,
+  fetch: io.fetchApart?.() ?? answeredWithin(io.fetch),
+});
+
+/**
+ * The account's own console, where a command typed here is the account itself (ADR-0394): by the
+ * pair of the environment, by the word of its runner, or as the one sign-in kept here that is.
+ */
+function homeOf(
+  io: CliIo,
+  credentials: Credentials | undefined,
+): { readonly url: string; readonly client: ConsoleClient } | undefined {
+  const { CONSOLE_URL: pair, CONSOLE_TOKEN: its } = io.env;
+  if (pair !== undefined && its !== undefined) {
+    const url = originOf(pair);
+    return { url, client: clientOf(io, url, its) };
+  }
+  const { defaultUrl, defaultAccount } = handedDefault(io.env);
+  const those = (credentials?.logins ?? []).filter(({ url, account, self }) =>
+    defaultUrl === undefined
+      ? self === true
+      : url === defaultUrl && (defaultAccount === undefined || account === defaultAccount),
+  );
+  // Itself at several, it is at home where a command goes that names none.
+  const usual = those.filter(({ url }) => url === credentials?.default);
+  const [home, ...more] = those.length > 1 ? usual : those;
+  return home === undefined || more.length > 0
+    ? undefined
+    : { url: home.url, client: clientOf(io, home.url, home.token) };
+}
+
+/** A sign-in of the account's store that was not brought here: why, and whether it stays so until it is another. */
+interface NotBrought {
+  readonly one: KeptConsole;
+  readonly why: string;
+  readonly stays: boolean;
+}
+
+/**
+ * Keeps here a sign-in at another console that stands in the account's own store: the command
+ * here signs in with it as it did where it was put there. Answers why not, where it did not.
+ */
+async function bringConsole(
+  io: CliIo,
+  { url, since }: KeptConsole,
+  token: string,
+): Promise<Omit<NotBrought, "one"> | undefined> {
+  const credentials = (await loadCredentials(io)) ?? EMPTY_CREDENTIALS;
+  const same = loginsAt(credentials, url).find((login) => login.token === token);
+  let login: Login;
+  if (same !== undefined) {
+    login = { ...same, since };
+  } else {
+    let me: Awaited<ReturnType<ConsoleClient["me"]>>;
+    try {
+      me = await clientOf(apart(io), url, token).me();
+    } catch (error) {
+      return whyNothing(error);
+    }
+    if (me.person === null) {
+      return whyNothing({ code: "auth.required" });
+    }
+    login = {
+      url,
+      account: me.person.login,
+      token,
+      agent: undefined,
+      since,
+      ...(me.session?.kind === "command" ? { self: true } : {}),
+      timeZone: me.workspace.timeZone ?? undefined,
+    };
+  }
+  await io.store.save(fitting(withLogin(credentials, login, io.now()), url));
+  return undefined;
+}
+
+/**
+ * Brings the sign-ins the account's store has and nothing here does, or an older one, of those
+ * that are `asked` for: each by itself, so that one console that does not answer holds back no
+ * other. `values` keeps what was read of the store for one that is tried again, since each
+ * reading is a line of the account's record.
+ */
+async function bringConsoles(
+  io: CliIo,
+  home: { readonly url: string; readonly client: Pick<ConsoleClient, "secrets" | "secret"> },
+  asked: (url: string) => boolean = () => true,
+  values: Map<string, string> = new Map(),
+): Promise<{ readonly brought: boolean; readonly not: readonly NotBrought[] }> {
+  const here = (await loadCredentials(io)) ?? EMPTY_CREDENTIALS;
+  let brought = false;
+  const not: NotBrought[] = [];
+  for (const one of keptConsoles((await home.client.secrets()).items)) {
+    const newest = Math.max(...loginsAt(here, one.url).map(({ since }) => madeAt(since)), -1);
+    if (one.url === home.url || !asked(one.url) || !(Date.parse(one.since) > newest)) {
+      continue;
+    }
+    const of = `${one.name} ${one.since}`;
+    try {
+      const token = values.get(of) ?? (await home.client.secret(one.name)).value;
+      values.set(of, token);
+      const left = await bringConsole(io, one, token);
+      if (left === undefined) {
+        brought = true;
+        values.delete(of);
+      } else {
+        not.push({ one, ...left });
+      }
+    } catch (error) {
+      not.push({ one, why: reasonOf(error), stays: false });
+    }
+  }
+  return { brought, not };
 }
 
 /**

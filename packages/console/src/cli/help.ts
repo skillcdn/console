@@ -1,3 +1,4 @@
+import { MAX_MOVE_LINE_LENGTH, MAX_MOVE_LINES } from "../agent-move.js";
 import {
   DEFAULT_DAY_START,
   DEFAULT_PACK_ROUND,
@@ -988,15 +989,16 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       move: {
         usage:
-          "agent move [<handle>] --to cloud|machine [--driver <name>] [--environment <id>] [--session <id>] [--repository <owner/name>] [--check]",
+          'agent move [<handle>] [--to cloud|machine] [--driver <name>] [--environment <id>] [--session <id>] [--repository <owner/name>] [--now] [--off]  |  agent move [me] --prepare [--to cloud|machine]  |  agent move [me] --ready | --needs "<what>" [--brought "<what>"] [--stays "<what>"] [--anyway]',
         synopsis: "Moves it between a machine and its product's cloud.",
         about:
-          "Moves an agent account between a machine and its product's cloud, for a supervisor. All its settings say of where it works changes at once, and its runner goes over between two turns. The conversation, and what is only on its machine, stay behind.",
+          "Moves an agent account between a machine and its product's cloud. A supervisor says where to; the account gets ready by itself, asks for what it needs a hand with, and says when it is; then the console moves it, between two turns. Alone, it says how that stands.",
         options: [
-          "--check: changes nothing, and says what is needed first and what stays behind. Run by the account in its desk (console agent move me --to cloud --check) it looks there itself: work not pushed, files git leaves out, what the product remembers, jobs. It names files and reads none.",
-          "--driver: another product than its own.",
+          "A supervisor's. --to: where to; said again, that you saw to what it asked for. --off: calls it off. --now: moves it at once and leaves behind what it has not brought. --driver: another product than its own.",
           "The cloud needs a sign-in of the product, linked on the account's page, and a place made at the product's: --environment for codex-cloud, --session for claude-cloud. A machine needs a runner there: console agent invite.",
+          "The account's own. --prepare: looks at its desk and says what is left to do. --needs: asks a hand of whoever asked it to move, for all of it in one go. --ready: it may be moved; not while work is at no remote, unless --anyway. --brought, --stays: what comes along and where it lies, and what does not.",
         ],
+        limits: `${MAX_MOVE_LINES} each of --needs, --brought and --stays, of ${MAX_MOVE_LINE_LENGTH} characters at most.`,
       },
       secrets: AGENT_SECRETS,
       secret: AGENT_SECRET,

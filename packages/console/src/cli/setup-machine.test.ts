@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import process from "node:process";
@@ -362,6 +362,34 @@ describe("createSetupMachine", () => {
     await mkdir(join(dir, "empty"));
     expect(await machine.holds(join(dir, "empty"))).toBe(false);
   });
+
+  // A link to a file is made on Windows by an administrator alone.
+  it.skipIf(process.platform === "win32")(
+    "says of each thing in a folder what it is, and of a link whether it leads to a folder",
+    async () => {
+      const at = join(dir, "linked");
+      await mkdir(join(at, "folder"), { recursive: true });
+      await machine.write(join(at, "file"), "", 0o600);
+      for (const [name, to] of [
+        ["to-folder", "folder"],
+        ["to-file", "file"],
+        ["to-nothing", "gone"],
+      ] as const) {
+        await symlink(to, join(at, name));
+      }
+      const held = [...((await machine.list(at)) ?? [])].sort((one, other) =>
+        one.name.localeCompare(other.name),
+      );
+      expect(held).toEqual([
+        { name: "file", is: "file" },
+        { name: "folder", is: "folder" },
+        { name: "to-file", is: "link", toFolder: false },
+        { name: "to-folder", is: "link", toFolder: true },
+        { name: "to-nothing", is: "link", toFolder: false },
+      ]);
+      expect(await machine.list(join(at, "gone"))).toBeUndefined();
+    },
+  );
 
   it("runs a program through no shell, with what is added to its environment, and keeps the end of what it says", async () => {
     const says =
