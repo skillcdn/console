@@ -76,5 +76,6 @@ that the repository is checked out on its product's own machine, which may be a 
 where the desk holds the hook, that a second session of the product, started from the first, is given no `CLAUDE_CODE_REMOTE_SESSION_ID`, since the hook runs in it too and would report its turns as the account's own;
 that what must go on into a new conversation is put on the board or in the desk; and that a secret is read each time it is needed.
 It says nothing of a tool's sign-in that stays, of keeping a product current or of a browser, none of which is the agent's own there.
-Its `README.md` says besides what a person makes once at the product's page, an environment with the desk's repository and a session in it, as the block they paste there ([the driver's page](the-claude-cloud-driver.md#the-place-a-person-makes)).
-A desk that is there is left as it is by a setup, as under every driver: one moved from a machine is given the sixth file and those sentences by whoever moves it.
+Its `README.md` says besides what a person makes once at the product's page, an environment with the desk's repository and, for Claude Code, a session in it, and what that environment holds ([the driver's page](the-claude-cloud-driver.md#the-place-a-person-makes)).
+It is written where the agent works by the agent itself, with `console agent setup --cloud`, which leaves every file that is there and says what the account's own instructions and hooks lack.
+A desk that is there is left as it is by a setup, as under every driver: one moved from a machine is given the sixth file by the same line, and those sentences by the agent, whom the line tells them.

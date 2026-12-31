@@ -87,7 +87,7 @@ export const PRODUCTS: readonly Product[] = [
     elsewhere: {
       place: CLAUDE_PLACE,
       needs:
-        "Claude Code works on its provider's machines under this driver, in a session a person makes at the product's page: name it as cloud.session in the account's settings. The console command is needed there too, with the agent account's own sign-in in CONSOLE_URL and CONSOLE_TOKEN: the README.md of a desk this setup writes says how the environment is made.",
+        "Claude Code works on its provider's machines under this driver, in a session a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there names its session and sets its desk up itself.",
     },
   },
   {
@@ -106,7 +106,7 @@ export const PRODUCTS: readonly Product[] = [
     elsewhere: {
       place: CODEX_PLACE,
       needs:
-        "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the account's settings: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
+        "Codex works on its provider's machines under this driver, in an environment a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there sets its desk up itself. With no environment named in the account's settings the product chooses one, and in the one turn that was tried so the agent could write no file there.",
     },
   },
 ];

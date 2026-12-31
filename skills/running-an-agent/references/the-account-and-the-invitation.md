@@ -32,4 +32,4 @@ By hand the steps are the same:
 ## With no machine
 
 An account whose product works in the cloud, where the console runs accounts itself, takes no login, no invitation and no machine: [in-the-cloud.md](in-the-cloud.md).
-It is also what to read where a runner on a machine speaks to a product in the cloud, for the environment the agent works in there and its two lines.
+It is also what to read where a runner on a machine speaks to a product in the cloud, for the environment the agent works in there and its variables.

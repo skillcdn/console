@@ -151,7 +151,7 @@ describe("a person's desk on the command line (ADR-0115)", () => {
   /** The files of a machine in memory, with the directory the command is run in. */
   function fakeFiles(cwd: string, initial: Readonly<Record<string, string>> = {}) {
     const files = new Map(Object.entries(initial));
-    const written: { path: string; mode: number }[] = [];
+    const written: { path: string; mode: number | undefined }[] = [];
     const under = (path: string) => [...files.keys()].some((file) => file.startsWith(`${path}/`));
     const machine: SetupMachine = {
       platform: "linux",

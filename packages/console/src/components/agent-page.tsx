@@ -450,8 +450,8 @@ export function AgentStateBadge(props: {
 export function AgentBeingSetUp(props: {
   /** What it waits for before it can begin; left out while it is not read. */
   readonly waits?: string | null | undefined;
-  /** Where its steps are. */
-  readonly href: string;
+  /** Where its steps are; left out on that page itself. */
+  readonly href?: string | undefined;
 }) {
   const words = useWords().agents.page;
   const next: Readonly<Record<string, string>> = words.state.nextSteps;
@@ -464,8 +464,13 @@ export function AgentBeingSetUp(props: {
       <span className="sc-note">
         {waits !== null && waits !== undefined && Object.hasOwn(next, waits)
           ? next[waits]
-          : words.state.notBegun}{" "}
-        <a href={props.href}>{words.start.hosted.goOn}</a>
+          : words.state.notBegun}
+        {props.href !== undefined && (
+          <>
+            {" "}
+            <a href={props.href}>{words.start.hosted.goOn}</a>
+          </>
+        )}
       </span>
     </span>
   );

@@ -25,9 +25,34 @@ describe("what is pasted from a provider's page", () => {
     expect(
       environmentPasted("https://chatgpt.com/codex/settings/environment/68f1a2b3c4d5/edit?x=1"),
     ).toBe("68f1a2b3c4d5");
-    // The list of them, and the form for a new one, name none.
-    expect(environmentPasted("https://chatgpt.com/codex/settings/environments")).toBeUndefined();
-    expect(environmentPasted("https://chatgpt.com/codex/settings/environment/new")).toBeUndefined();
+    const id = "68f1".repeat(8);
+    for (const text of [
+      `https://chatgpt.com/settings/codex-cloud/environments/${id}`,
+      `https://chatgpt.com/settings/codex-cloud/environments/${id}/edit?tab=setup`,
+      `https://chatgpt.com/settings/codex-cloud/${id}`,
+      `https://chatgpt.com/settings/codex-cloud?tab=environments&environment=${id}`,
+      `https://chatgpt.com/settings/codex-cloud?environmentId=${id}#top`,
+      `chatgpt.com/settings/codex-cloud#env_id=${id}`,
+    ]) {
+      expect(environmentPasted(text), text).toBe(id);
+    }
+    // The list of them, the form for a new one, and what else is under them name none.
+    for (const text of [
+      "https://chatgpt.com/codex/settings/environments",
+      "https://chatgpt.com/codex/settings/environment/new",
+      "https://chatgpt.com/settings/codex-cloud",
+      "https://chatgpt.com/settings/codex-cloud?tab=environments",
+      "https://chatgpt.com/settings/codex-cloud/environments",
+      "https://chatgpt.com/settings/codex-cloud/environments/new",
+      "https://chatgpt.com/settings/codex-cloud/personal-vault",
+      `https://chatgpt.com/c/${id}`,
+      // The chat an environment is made in has an address of its own, by the chat's id.
+      "https://chatgpt.com/local/0190a000-0000-7000-8000-00000000c0de?hostId=local",
+      `https://chatgpt.com/settings/codex-cloud?chat=${id}`,
+      `https://chatgpt.com.example.com/settings/codex-cloud/${id}`,
+    ]) {
+      expect(environmentPasted(text), text).toBeUndefined();
+    }
   });
 
   it("reads a session by its address, and by the name such an address ends with", () => {

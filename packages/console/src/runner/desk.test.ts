@@ -16,6 +16,7 @@ import {
   PERSON_DESK_SECTIONS,
   type PersonDeskInput,
   personDeskFiles,
+  withAwayHook,
 } from "./desk.js";
 import { introOf } from "./message.js";
 import { ownRunnerModules } from "./modules.js";
@@ -590,6 +591,21 @@ describe("the template of a desk away", () => {
     expect(JSON.parse(named.get("runner.json") ?? "")).toEqual({ autosave: false });
   });
 
+  it("puts its hook beside whatever a turn's end runs already, and once", () => {
+    const Stop = [
+      null,
+      { matcher: "" },
+      { hooks: [null, { type: "command", command: "say done" }] },
+    ];
+    const given = withAwayHook(JSON.stringify({ hooks: { Stop } }));
+    const text = given !== undefined && "text" in given ? given.text : "";
+    expect(JSON.parse(text).hooks.Stop).toEqual([
+      ...Stop,
+      { hooks: [{ type: "command", command: "console agent record", timeout: 30 }] },
+    ]);
+    expect(withAwayHook(text)).toBeUndefined();
+  });
+
   it("says in the same eight sections, within the same bound, what a machine that may be a new one asks", () => {
     const here = deskFiles(MIRA).get("AGENTS.md") ?? "";
     const away = awayDeskFiles(MIRA).get("AGENTS.md") ?? "";
@@ -599,15 +615,15 @@ describe("the template of a desk away", () => {
     expect(away).toContain(SHAPED_BY);
     // Pushed as every turn ends, since nothing else is kept; memory in the desk.
     expect(away).toContain(
-      "This repository is mine, checked out on my product's own machine, which may be new at any turn. Only what I pushed is kept, here and under `work/`: what should last lives here, my memory too, and I commit and push before every turn ends. I give a second `claude` there no `CLAUDE_CODE_REMOTE_SESSION_ID`, or its turns count as mine. What I keep lives under",
+      "This repository is mine, checked out on my product's own machine, which may be new at any turn. Only what I pushed is kept, here and under `work/`: what should last lives here, my memory too, and I commit and push before every turn ends, this desk to its default branch. I give a second `claude` there no `CLAUDE_CODE_REMOTE_SESSION_ID`, or its turns count as mine. What I keep lives under",
     );
     // The desk's hook runs in every session begun there, and the name it reports by is handed
     // on to what a session starts: a product whose desk holds no hook is told nothing of it.
     const hookless = awayDeskFiles({
       ...MIRA,
-      place: { what: "environment", setting: "cloud.environment", value: "its id", hooks: false },
+      place: CODEX_PLACE,
     }).get("AGENTS.md");
-    expect(hookless).toContain("before every turn ends. What I keep lives under");
+    expect(hookless).toContain("this desk to its default branch. What I keep lives under");
     expect(hookless).not.toContain("CLAUDE_CODE_REMOTE_SESSION_ID");
     expect(away).toContain(
       "I put what must go on where the next one finds it, on the board or in this desk, and begin a new conversation",
@@ -636,7 +652,7 @@ describe("the template of a desk away", () => {
     expect(differ).toHaveLength(6);
   });
 
-  it("gives in its README the block a person pastes at the product's page, with a place for the sign-in and no sign-in", () => {
+  it("says in its README what its place was made with, for whoever looks into it later, and hands nobody a file or a sign-in", () => {
     const own = deskFiles(MIRA).get("README.md") ?? "";
     const readme = awayDeskFiles(MIRA).get("README.md") ?? "";
     // The desk's own README, with a line for the sixth file and what follows it.
@@ -644,26 +660,23 @@ describe("the template of a desk away", () => {
       "- `.claude/settings.json`: the hook that sends what a turn did to my record on the console, for Claude Code.\n";
     expect(readme.startsWith(own.replace("- `records/`", `${hook}- \`records/\``))).toBe(true);
     expect(readme).toContain("\n## Where I work\n");
-    // The setup script installs the command and signs nothing in.
-    expect(readme).toContain("```sh\nnpm install -g @skillcdn/console\n```");
-    // The two variables the command reads at every call: the console's address, and a place
-    // for the account's own sign-in, never a sign-in.
+    // The one line that has the command and what the desk lacks, by the place's script or by the
+    // agent: a session begins also where it failed.
     expect(readme).toContain(
-      "```sh\nCONSOLE_URL=https://console.acme.example\nCONSOLE_TOKEN=<this account's own sign-in, made for this environment>\n```",
+      "```sh\nnpm i -g @skillcdn/console --loglevel=error && console agent setup --cloud || true\n```",
     );
-    expect(readme).not.toMatch(/cns_[a-z]_/);
-    expect(readme).toContain(
-      "it is kept with the environment at the product's page, and never in this desk",
-    );
-    expect(readme).toContain(
-      "```sh\nconsole agent settings mira --set cloud.session=<the session's address>\n```",
-    );
+    // The variables by their names: the token is a secret, and in no file.
+    expect(readme).toContain("`CONSOLE_URL` and `CONSOLE_TOKEN`, the command's sign-in");
+    expect(readme).not.toMatch(/cns_[a-z]_|CONSOLE_TOKEN=/);
+    expect(readme).toContain("it is kept with the environment, and never in this desk");
+    // The agent names its session and its repository itself.
+    expect(readme).not.toContain("console agent settings");
     // Whose runner it is it leaves open, since an account moves with the file as it is, and it
     // names the page that leads through the place (ADR-0393).
     expect(readme).toContain("my runner, the console's own or one on a machine of mine,");
     expect(readme).toContain("\nhttps://console.acme.example/agents/mira/cloud\n");
-    expect(readme).toContain("The environment's setup script installs");
-    expect(readme).not.toContain("not as secrets of the environment");
+    expect(readme).toContain("The environment's setup script is one line");
+    expect(readme).not.toContain("no secret of the environment");
     // For a product whose settings name an environment, and which reads no hooks of a desk: that
     // is what a person makes and names, and the desk holds no file of hooks and speaks of none.
     const other = awayDeskFiles({
@@ -673,11 +686,11 @@ describe("the template of a desk away", () => {
     expect([...other.keys()]).toEqual([...deskFiles(MIRA).keys()]);
     expect(other.get(".gitignore")).toBe(deskFiles(MIRA).get(".gitignore"));
     expect(other.get("README.md")).toContain(
-      "```sh\nconsole agent settings mira --set cloud.environment=<the environment's id>\n```",
+      "```sh\nnpm i -g @skillcdn/console --loglevel=error && console agent setup --cloud\n```",
     );
     expect(other.get("README.md")).not.toMatch(/session|\.claude/);
-    expect(other.get("README.md")).toContain("The environment's install script installs");
-    expect(other.get("README.md")).toContain("not as secrets of the environment");
+    expect(other.get("README.md")).toContain("The environment's install script is one line");
+    expect(other.get("README.md")).toContain("no secret of the environment");
     // A name is written as text there too, and the desk's own README says none of it.
     expect(own).not.toContain("CONSOLE_TOKEN");
     expect(own).not.toContain(".claude/settings.json");

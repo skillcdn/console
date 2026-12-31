@@ -1,3 +1,4 @@
+import type { HostedDriver } from "./agent-hosting.js";
 import { agentSettingsSchema, cloudSessionAddress } from "./agent-settings.js";
 
 // What a person brings back from a provider's page as they set an account up in its product's
@@ -6,6 +7,16 @@ import { agentSettingsSchema, cloudSessionAddress } from "./agent-settings.js";
 // it is none, so that a wrong paste is told under its field and never sent.
 
 type CloudKey = "repository" | "environment" | "session";
+
+/**
+ * Where a person makes the environments of each product's cloud, and changes them: one of
+ * Claude Code's is under the cloud environments at the end of its page, one of Codex's under
+ * its environments.
+ */
+export const ENVIRONMENT_PAGES: Readonly<Record<HostedDriver, string>> = {
+  "claude-cloud": "https://claude.ai/code#settings/claude-code",
+  "codex-cloud": "https://chatgpt.com/settings/codex-cloud",
+};
 
 const taken = (key: CloudKey, value: string): string | undefined =>
   agentSettingsSchema.safeParse({ cloud: { [key]: value } }).success ? value : undefined;
@@ -22,20 +33,30 @@ export function repositoryPasted(text: string): string | undefined {
   return taken("repository", named.replace(/\/$/, "").replace(/\.git$/i, ""));
 }
 
+/** How a provider spells what it counts: a run of hexadecimal digits, or a name that says it is an environment's. */
+const COUNTED =
+  /^(?:env[_-][\w-]*\d[\w-]*|[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+
 /**
- * An environment's name at the provider, by itself or from the address of its page there, whose
- * last word it is after `environment`. A word with no digit in such an address is a page of the
- * product's and no environment's.
+ * An environment's name at the provider, by itself or from an address there that says which it
+ * is: after `environment`, as the word of that name in its query, or right after the page of the
+ * environments where it is spelled as one is. A word with no digit in such an address is a page
+ * of the product's and no environment's, and whatever else is there is not guessed at.
  */
 export function environmentPasted(text: string): string | undefined {
   const said = text.trim();
   if (!said.includes("/")) {
     return taken("environment", said);
   }
-  const named = /^https:\/\/(?:www\.)?chatgpt\.com\/\S*?\benvironments?\/([^/\s?#]+)/i.exec(
-    said,
-  )?.[1];
-  return named === undefined || !/\d/.test(named) ? undefined : taken("environment", named);
+  const at = /^(?:https:\/\/)?(?:www\.)?chatgpt\.com\/(\S*)$/i.exec(said)?.[1];
+  const named =
+    /\benvironments?\/([^/\s?&#]+)/i.exec(at ?? "")?.[1] ??
+    /[?&#]env(?:ironment)?(?:[_-]?id)?=([^/\s?&#]+)/i.exec(at ?? "")?.[1];
+  if (named !== undefined && /\d/.test(named)) {
+    return taken("environment", named);
+  }
+  const under = /\bcodex-cloud\/([^/\s?&#]+)/i.exec(at ?? "")?.[1];
+  return under !== undefined && COUNTED.test(under) ? taken("environment", under) : undefined;
 }
 
 /** A session's address at the product's page, or its name as such an address ends with it. */

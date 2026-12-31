@@ -23,6 +23,22 @@ import type { ProviderKey, ServiceRole } from "./vocabulary.js";
 /** How the console's command gets onto a machine. */
 export const SETUP_INSTALL = "npm i -g @skillcdn/console";
 
+/**
+ * The one line an account's place in its product's cloud is begun with (ADR-0393), the same for
+ * every account and without a secret: the command, and then what the desk there still lacks. The
+ * place's own script runs it as a machine is made, and the agent as its first word, whichever
+ * of the two could do what. The Node.js of such a place is its product's to choose, and npm says
+ * of one older than a package asks for so a screen long; what fails is said all the same.
+ */
+export const CLOUD_SETUP = `${SETUP_INSTALL} --loglevel=error && console agent setup --cloud`;
+
+/**
+ * That line as the script of a place at Claude Code. A session does not begin where its script
+ * fails, and says so to nobody but its page: with this the agent begins all the same, runs the
+ * line itself and says what is wrong. At Codex the product writes the script itself, from the line.
+ */
+export const CLOUD_SCRIPT = `${CLOUD_SETUP} || true`;
+
 /** The command that sets a machine up for the account a code is the invitation of. */
 export function setupCommandOf(origin: string, code: string): string {
   return `console agent setup --console ${origin} --code ${code}`;

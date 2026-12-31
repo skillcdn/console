@@ -398,6 +398,7 @@ import {
   RecordsRootError,
 } from "./serve.js";
 import { keptPath, servicePath, serviceProgram, shortened } from "./service-path.js";
+import { setUpInCloud, variablesAnew } from "./setup-cloud.js";
 import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
 import {
@@ -10473,6 +10474,7 @@ const SETUP_FLAGS: OptionSpec = {
   code: { type: "string" },
   desk: { type: "string" },
   guide: { type: "boolean" },
+  cloud: { type: "boolean" },
   refresh: { type: "boolean" },
   "new-desk": { type: "boolean" },
   "no-service": { type: "boolean" },
@@ -10915,7 +10917,7 @@ async function settleDesk(
   );
   if (place !== undefined) {
     io.stdout(
-      `Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the ${place.what} in the account's settings (${lineToRun(`console agent settings --set ${place.setting}=<${place.value}>`)}).\n`,
+      `Its product works on its provider's machines: push this desk to its git host. A supervisor then makes the ${place.what} there with that repository, as the account's page says, ${url}${agentHref(handle, "cloud")}, and the agent does the rest there itself.\n`,
     );
   }
   if (missing !== undefined) {
@@ -11507,6 +11509,41 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
   return EXIT.ok;
 };
 
+/** What `--cloud` is said with besides, of the setup's own words: the desk's folder, and nothing of a machine that is kept. */
+const NOT_IN_CLOUD = Object.keys(SETUP_FLAGS).filter((flag) => flag !== "cloud" && flag !== "desk");
+
+// The desk of an account whose product works on its provider's machines (ADR-0393), made by the
+// one line its place there runs and its agent says again: `setup-cloud.ts` has what it does. With
+// no sign-in at all it is the place's script that runs it, before the place's variables are set.
+const agentSetupInCloud = async (values: Values, io: CliIo): Promise<number> => {
+  const machine = io.machine;
+  if (machine === undefined) {
+    throw failed("A desk cannot be set up from here.");
+  }
+  const other = NOT_IN_CLOUD.find((flag) => values[flag] !== undefined);
+  if (other !== undefined) {
+    throw misuse(`--cloud goes with --desk alone, and not with --${other}.`);
+  }
+  const { CONSOLE_URL: at, CONSOLE_TOKEN: token } = io.env;
+  if ((at === undefined) !== (token === undefined)) {
+    const says = `This environment has ${at === undefined ? "CONSOLE_TOKEN and no CONSOLE_URL" : "CONSOLE_URL and no CONSOLE_TOKEN"}: the command signs in by both.`;
+    throw failed(variablesAnew(says, readsAsOrigin(at), io.env));
+  }
+  const nobody =
+    at === undefined &&
+    text(values, "url") === undefined &&
+    ((await loadCredentials(io))?.logins ?? []).length === 0;
+  const { done, says } = await setUpInCloud(
+    { machine, env: io.env, named: text(values, "desk") },
+    nobody ? undefined : await openOwn(io, values),
+  );
+  if (!done) {
+    throw failed(says);
+  }
+  io.stdout(`${says}\n`);
+  return EXIT.ok;
+};
+
 // Sets a machine up for an agent account (ADR-0088), from the line of its invitation: prints the
 // guide the code opens, which is asked of the console the line names without a sign-in, since
 // the command is signed in nowhere there yet; then signs the command in as the account, settles
@@ -11515,6 +11552,9 @@ const agentSetup = async (args: readonly string[], asked: CliIo): Promise<number
   // A setup is not begun again for one request too many: its code and its sign-in are used once.
   const io = patiently(asked);
   const { values } = parse(args, SETUP_FLAGS, false);
+  if (on(values, "cloud")) {
+    return agentSetupInCloud(values, io);
+  }
   if (on(values, "refresh")) {
     return agentRefresh(values, io);
   }

@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import process from "node:process";
 import {
   agentPath,
@@ -7,6 +6,7 @@ import {
   restAgentSchema,
   restAgentSessionSchema,
   restAgentSettingsSchema,
+  restSignalsSchema,
 } from "@skillcdn/console/api";
 import type { Page } from "playwright";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -128,17 +128,18 @@ describe("an agent account made for its product's cloud", () => {
     await page.reload();
     await standsAt(page, DESK);
 
-    const files = page.waitForEvent("download");
-    await step(page, DESK).getByRole("button", { name: "Download all of them" }).click();
-    const download = await files;
-    expect(download.suggestedFilename()).toBe("desk-mira.zip");
-    const archive = await readFile(await download.path());
-    expect(archive.subarray(0, 2).toString("latin1")).toBe("PK");
-    expect(archive.includes("AGENTS.md")).toBe(true);
+    // Nothing is taken from the page to be put anywhere: a form that is filled in, and one press.
+    const form = step(page, DESK).getByRole("link", { name: "Open the form at GitHub" });
+    expect(await form.getAttribute("href")).toBe(
+      "https://github.com/new?name=desk-mira&visibility=private",
+    );
+    // The steps after it are of that repository: it is asked for, and not left for later.
+    const made = pasted(page, DESK).getByRole("button", { name: "It is made" });
+    expect(await made.isDisabled()).toBe(true);
     await page.context().close();
   });
 
-  it("tells a wrong paste under its field, sends none of it, and keeps what an address names", async () => {
+  it("tells a wrong paste under its field, and takes an address to the steps after it and to another page and back, sending neither", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     const changes: string[] = [];
     page.on("request", (request) => {
@@ -150,7 +151,7 @@ describe("an agent account made for its product's cloud", () => {
     await standsAt(page, DESK);
     const form = pasted(page, DESK);
     const field = form.locator("input");
-    const keep = form.getByRole("button", { name: "Keep it" });
+    const keep = form.getByRole("button", { name: "It is made" });
     for (const rubbish of [
       "hello there",
       "https://example.com/acme/desk",
@@ -164,43 +165,75 @@ describe("an agent account made for its product's cloud", () => {
       // Sent by the Enter key it goes no further either.
       await field.press("Enter");
     }
-    expect(changes).toEqual([]);
     await field.fill("https://github.com/acme/desk-mira/tree/main");
     await keep.click();
     await standsAt(page, PLACE);
-    expect(changes).toHaveLength(1);
-    expect((await settingsOf(page, "mira")).settings.cloud).toEqual({
-      repository: "acme/desk-mira",
-    });
+    expect(await step(page, PLACE).textContent()).toContain(
+      "Choose the repository acme/desk-mira,",
+    );
     // Whoever pressed goes on at the step that is next, by the keyboard too.
     expect(
       await page.evaluate(
         "document.activeElement.closest('.sc-step')?.getAttribute('aria-current')",
       ),
     ).toBe("step");
+    // Whoever looks at another page of the console and comes back is where they were.
+    await page.getByRole("link", { name: "Its settings" }).click();
+    await page.waitForURL(/\/agents\/mira\/settings/);
+    await page.goBack();
+    await standsAt(page, PLACE);
+    expect(await step(page, PLACE).textContent()).toContain(
+      "Choose the repository acme/desk-mira,",
+    );
+    await step(page, DESK).locator("summary").first().click();
+    expect(await field.inputValue()).toBe("acme/desk-mira");
+    await field.fill("https://github.com/acme/desk-mira.git");
+    await keep.click();
+    await standsAt(page, PLACE);
+    // The browser keeps nothing of it: a page that is loaded anew asks for it.
+    expect(await page.evaluate("localStorage.length + sessionStorage.length")).toBe(0);
+    await page.reload();
+    await standsAt(page, DESK);
+    expect(await field.inputValue()).toBe("");
+    // Which repository its desk is in is the agent's own to say, once the desk is there.
+    expect(changes).toEqual([]);
+    expect((await settingsOf(page, "mira")).settings.cloud).toBeUndefined();
     await page.context().close();
   });
 
-  it("makes the environment's sign-in on the way, shown this once, and is refused aloud where the line breaks", async () => {
+  it("makes the environment's variables by one press, shown this once, is refused aloud where the line breaks, and has the agent begin", async () => {
     const page = await signedIn(BROWSER_ADMIN);
-    await page.goto(`${console_.origin}/agents/mira/cloud`);
-    await standsAt(page, PLACE);
     const place = step(page, PLACE);
-    await place.locator(".sc-field-row input").first().fill("Desk");
-    await place.getByRole("button", { name: "Make a sign-in" }).click();
     const lines = place.locator("pre.sc-code", { hasText: "CONSOLE_TOKEN=" });
-    await lines.waitFor();
-    expect(await lines.textContent()).toContain(`CONSOLE_URL=${console_.origin}`);
-    // Read again as it was made, the page still shows what is shown this once.
-    await expect.poll(() => place.textContent()).toContain("never used");
-    expect(await lines.count()).toBe(1);
+    const environments = async () =>
+      restAgentEnvironmentsSchema.parse(await sent(page, "GET", agentPath("mira", "environments")))
+        .items;
+    const made: string[] = [];
+    // Made, never put anywhere, and made anew: what was good for nobody is ended.
+    for (const press of ["Make the variables", "Make them anew"]) {
+      await page.goto(`${console_.origin}/agents/mira/cloud`);
+      await step(page, SIGN_IN).waitFor();
+      if ((await nextOf(page)) !== PLACE) {
+        await pasted(page, DESK).locator("input").fill("acme/desk-mira");
+        await pasted(page, DESK).getByRole("button", { name: "It is made" }).click();
+      }
+      await standsAt(page, PLACE);
+      await place.getByRole("button", { name: press }).click();
+      await lines.waitFor();
+      made.push((await lines.textContent()) ?? "");
+      expect(made.at(-1)).toContain(`CONSOLE_URL=${console_.origin}\n`);
+      expect(made.at(-1)).toMatch(/\nNODE_USE_ENV_PROXY=1\nNODE_NO_WARNINGS=1$/);
+      expect((await environments()).map(({ name }) => name)).toEqual(["desk-mira"]);
+      expect(await lines.count()).toBe(1);
+    }
+    expect(made[1]).not.toBe(made[0]);
 
     const form = pasted(page, PLACE).last();
     const field = form.locator("input");
-    const keep = form.getByRole("button", { name: "Keep it" });
+    const keep = form.getByRole("button", { name: "Keep it and begin" });
     for (const rubbish of [
       "<script>alert(1)</script>",
-      "https://chatgpt.com/codex/settings/environments",
+      "https://chatgpt.com/settings/codex-cloud",
       "https://example.com/codex/settings/environment/68a1b2c3d4e5",
       "two words",
       "e".repeat(400),
@@ -210,24 +243,40 @@ describe("an agent account made for its product's cloud", () => {
       expect(await field.getAttribute("aria-invalid"), rubbish).toBe("true");
       expect(await keep.isDisabled(), rubbish).toBe(true);
     }
-    await field.fill("https://chatgpt.com/codex/settings/environment/68a1b2c3d4e5/edit");
+    await field.fill("https://chatgpt.com/settings/codex-cloud/environments/68a1b2c3d4e5/edit");
     await page.route("**/api/v1/agents/mira/settings", (route) =>
       route.request().method() === "PATCH" ? route.abort() : route.fallback(),
     );
-    await form.getByRole("button", { name: "Keep it" }).click();
+    const told = async () =>
+      restSignalsSchema
+        .parse(await sent(page, "GET", agentPath("mira", "signals")))
+        .items.filter((signal) => signal.text.includes("console agent setup --cloud"));
+    await keep.click();
     await page.locator(".sc-callout-danger").first().waitFor();
     expect(await field.inputValue()).toContain("68a1b2c3d4e5");
     expect(await lines.count()).toBe(1);
+    expect(await told()).toHaveLength(0);
     await page.unroute("**/api/v1/agents/mira/settings");
-    await form.getByRole("button", { name: "Keep it" }).click();
+    await keep.click();
     await standsAt(page, FIRST);
+    // The agent has its first word already: it sets its desk up, and nobody else does.
+    await step(page, FIRST).getByText("It was asked. Its answer comes here.").waitFor();
+    expect(await told()).toHaveLength(1);
     // The step is done and folds; what is shown this once is still there to be opened.
     expect(await lines.count()).toBe(1);
     expect((await settingsOf(page, "mira")).settings).toMatchObject({
       runs: "hosted",
       driver: "codex-cloud",
-      cloud: { repository: "acme/desk-mira", environment: "68a1b2c3d4e5" },
+      cloud: { environment: "68a1b2c3d4e5" },
     });
+    // Once the agent said where its desk is, the step says so, and there is nothing to ask it.
+    await change(page, "mira", {
+      cloud: { environment: "68a1b2c3d4e5", repository: "acme/desk-mira" },
+    });
+    await expect
+      .poll(() => step(page, DESK).textContent())
+      .toContain("The account has set it up: acme/desk-mira");
+    expect(await page.getByRole("button", { name: "Have it set up its desk" }).count()).toBe(0);
     await page.context().close();
   });
 
@@ -238,21 +287,21 @@ describe("an agent account made for its product's cloud", () => {
     await page.goto(`${console_.origin}/agents/mira/cloud`);
     await standsAt(page, FIRST);
     await change(page, "mira", { cloud: { repository: "acme/elsewhere", environment: "e1" } });
-    await step(page, DESK).locator("summary").first().click();
-    const form = pasted(page, DESK);
-    await form.locator("input").fill("acme/mine");
-    await form.getByRole("button", { name: "Keep it" }).click();
+    await step(page, PLACE).locator("summary").first().click();
+    const form = pasted(page, PLACE).last();
+    await form.locator("input").fill("mine");
+    await form.getByRole("button", { name: "Keep it and begin" }).click();
     await page.locator(".sc-callout-danger").first().waitFor();
     expect((await settingsOf(page, "mira")).settings.cloud).toEqual({
       repository: "acme/elsewhere",
       environment: "e1",
     });
-    await expect.poll(() => step(page, DESK).textContent()).toContain("It is acme/elsewhere.");
-    expect(await form.locator("input").inputValue()).toBe("acme/mine");
-    await form.getByRole("button", { name: "Keep it" }).click();
+    await expect.poll(() => step(page, PLACE).textContent()).toContain("It is e1.");
+    expect(await form.locator("input").inputValue()).toBe("mine");
+    await form.getByRole("button", { name: "Keep it and begin" }).click();
     await expect
       .poll(async () => (await settingsOf(page, "mira")).settings.cloud, { timeout: 15_000 })
-      .toEqual({ repository: "acme/mine", environment: "e1" });
+      .toEqual({ repository: "acme/elsewhere", environment: "mine" });
     await page.context().close();
   });
 
@@ -358,12 +407,9 @@ describe("an account that moves", () => {
     await standsAt(page, DESK);
     const desk = pasted(page, DESK);
     await desk.locator("input").fill("git@github.com:acme/desk-nell.git");
-    await desk.getByRole("button", { name: "Keep it" }).click();
+    await desk.getByRole("button", { name: "Go on" }).click();
     await standsAt(page, PLACE);
-    expect((await settingsOf(page, "nell")).settings).toEqual({
-      driver: "codex",
-      cloud: { repository: "acme/desk-nell" },
-    });
+    expect((await settingsOf(page, "nell")).settings).toEqual({ driver: "codex" });
     expect(await form.locator("input").inputValue()).toBe("e2e-environment");
     changes.length = 0;
     await move.click();
@@ -372,7 +418,7 @@ describe("an account that moves", () => {
     expect((await settingsOf(page, "nell")).settings).toEqual({
       runs: "hosted",
       driver: "codex-cloud",
-      cloud: { repository: "acme/desk-nell", environment: "e2e-environment" },
+      cloud: { environment: "e2e-environment" },
     });
     await page.context().close();
   });
@@ -387,8 +433,8 @@ describe("an account that moves", () => {
     const { settings } = await settingsOf(page, "nell");
     expect(settings.runs).not.toBe("hosted");
     expect(settings.driver).toBe("codex");
-    // The desk's repository is told of still: it is the account's wherever it works.
-    expect(settings.cloud).toMatchObject({ repository: "acme/desk-nell" });
+    // The place it had is told of still, for the day it goes there again.
+    expect(settings.cloud).toEqual({ environment: "e2e-environment" });
     await page.context().close();
   });
 

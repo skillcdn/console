@@ -70,7 +70,7 @@ A call that waits at the console for its process to begin is not ended by either
 The call ends when the session took the message, and the turn then runs where nobody here reads it.
 
 - **A report of the session** says what it did and that its turn is over ([A desk away](a-desk-away.md#what-the-products-own-session-reports)).
-  A hook of the product makes it there, as a turn ends: `console agent record`, run by the `Stop` hook the desk away carries in `.claude/settings.json`, reads the product's own record of the conversation and sends the turn it ends with.
+  A hook of the product makes it there, as a turn ends: `console agent record`, run by the `Stop` hook of [the place](#the-place-a-person-makes), reads the product's own record of the conversation and sends the turn it ends with.
   The driver reads one by a schema (`agentReportSchema`), as untrusted data, and says its lines on the record: what the agent said and thought, its tool calls and their results, each cut to the record's bound, then the turn's end with the counts the report carries.
   A report that carries no count says none, never zero ([ADR-0391](../../adr/transcript-and-usage.md)).
   A report says which session it is of, and the driver reads those of the session the settings name, by its id under either tag, `cse_` as the product tells it to the session or `session_` as its page's address does.
@@ -102,22 +102,32 @@ With no report the model, the effort, the turns' ends, the tools they called and
 The binary signs itself in on the runner's machine by a person's `claude auth login`, and the runner holds no credential of the provider's.
 The driver asks the command when that sign-in ends (`claude auth status --json`), as the `claude` driver does, with no variable.
 `console agent setup --driver claude-cloud` looks for the `claude` command, and for no browser; a setup that is told no driver never chooses this one.
-It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that the account's settings are to name the session, and that the `console` command is needed where the agent works, with the account's own sign-in in the two variables below.
-Where no desk is there it writes the desk away ([the-desk.md](the-desk.md)), and says in a line what a person does next: push the desk to its git host, make the place below, and name the session in the account's settings (`console agent settings --set cloud.session=<its address>`).
+It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that the account's settings are to name the session, and that the `console` command is needed where the agent works, with the account's own sign-in in the variables below.
+Where no desk is there it writes the desk away ([the-desk.md](the-desk.md)), and says in a line what comes next: the desk is pushed to its git host, a supervisor makes the place below as the account's page leads, and the agent does the rest there itself.
 
 ## The place a person makes
 
-A person makes the session at the product's page, in an environment that checks out the desk's repository, and the desk's `README.md` says what that environment is made with.
+A person makes an environment at the product's page and begins a session in it with the desk's repository, as the account's page leads ([Setting an account up](at-the-console.md#setting-an-account-up)).
 
-- **A setup script** that installs the console's command, `npm install -g @skillcdn/console`, and no more.
-- **Two variables**, `CONSOLE_URL` and `CONSOLE_TOKEN`, which the command reads as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): nothing signs in there, and no sign-in is written on a machine.
-  `CONSOLE_TOKEN` is a sign-in of the account itself, kept with the environment and never in the desk, whose `README.md` holds a place for it.
+- **Its name** is `desk-<handle>`, by which the console's link to a new session has it chosen.
+- **A setup script** of one line, which installs the console's command and has it write what the desk lacks: `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud || true`.
+  The last word is for the product, which begins no session where a script fails: the agent runs the line again, and says itself what it could not do.
+- **Variables**, `CONSOLE_URL` and `CONSOLE_TOKEN`, which the command reads as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)), and `NODE_USE_ENV_PROXY` with `NODE_NO_WARNINGS`: nothing signs in there, and no sign-in is written on a machine.
+  `CONSOLE_TOKEN` is a sign-in of the account itself, kept with the environment and never in the desk.
   Whoever supervises the account makes it on the account's page, for this environment ([a-desk-away.md](a-desk-away.md#the-sign-in-an-environment-is-given)).
   A token the account made is not one: the console refuses it where a secret is read and where a turn is reported (`agent.own_command`, [REST](../rest/agent-runner.md)).
-- **Network access** that reaches the console's address and the package registry.
-- **The hook** is the desk's own file, `.claude/settings.json`, read from the repository the session works in.
+- **Network access** to every site ("Full"), or at the least to the console's domain ("Allowed domains") with the package managers allowed.
+  An environment begins without the console's, and the one called Default stays so.
+- **The session names itself**: the agent's first word there is the same line, by which `cloud.session` and `cloud.repository` are said in the account's settings.
+  A session keeps the environment it began in.
+- **The hook** is in two files: the desk's own `.claude/settings.json`, which the product reads where a session begins in the desk and nowhere else, and `~/.claude/settings.json` of the machine, into which the line merges it.
+  The second is read wherever a session began, and by one at work already: written during a turn, it ran as that same turn ended.
+  Where both run, a turn is reported twice by one name, and the console keeps it once.
 
-Read in the product's documentation on 2026-12-28 and not run: that a setup script runs as a machine is made, before the environment's variables are set, so that it can install and cannot sign in; and that a session there runs the hooks of the repository's `.claude/settings.json`.
+Read in the product's documentation on 2026-12-28 and 2026-12-31 and not run: that a setup script runs as a machine is made, before the environment's variables are set, so that it can install and cannot sign in;
+that a session there runs the hooks of the repository's `.claude/settings.json`; that a link to a new session takes its first message, its repository and its environment by name; and that a push from there is let through to any branch of a repository the session has.
+The documentation has a network secret too, which the product's proxy puts into requests to a domain and no program there reads.
+The token is not kept so: a new environment's form offers none, its fields differ by a person's role there, and whether it takes the place of a header the command sends is not said.
 Not seen: the pair made on the account's page at work in a real environment.
 
 ## What the command refuses

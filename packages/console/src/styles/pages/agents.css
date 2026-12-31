@@ -1838,6 +1838,12 @@
   gap: var(--sc-space-2);
 }
 
+/* A press over the talk it begins keeps apart from it. */
+.sc-step details > .sc-agent-invitation-actions {
+  align-items: center;
+  margin-block: var(--sc-space-2) var(--sc-space-3);
+}
+
 /* A line to say or to run breaks between its words, and within one only where it must. */
 .sc-agent-hand-over .sc-code,
 .sc-agent-invitation .sc-code,

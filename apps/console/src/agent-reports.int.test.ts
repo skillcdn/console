@@ -297,6 +297,18 @@ describe("what a session of an account's product reports through the console (AD
     ).toEqual({ known: true });
   });
 
+  it("is kept once where both the desk's hook and the machine's report a turn, at one moment", async () => {
+    // Each hook runs the command for itself, over one record of the conversation: two reports, one name.
+    const [desk, machine] = [reportOf("turn-of-two-hooks"), reportOf("turn-of-two-hooks")];
+    const both = await Promise.all([desk, machine].map((one) => post(bearer(command), one)));
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 201]);
+    const kept = (await rows()).filter((row) => row.key === "turn-of-two-hooks");
+    expect(kept).toHaveLength(1);
+    await drizzleOf(h.database)
+      .delete(agentReports)
+      .where(eq(agentReports.key, "turn-of-two-hooks"));
+  });
+
   it("holds nothing that signs in to the console: not the credential it was sent with, in any form, and none of another's", async () => {
     // Beside the hook, the session's environment holds what its command signs in with.
     const another = newToken(SESSION_TOKEN_PREFIX);

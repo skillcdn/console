@@ -38,8 +38,8 @@ After the guide:
    Otherwise the template is written ([runner.md](../runner/the-desk.md)), over no file that is there, its `runner.json` naming the browser looked for and found, `"browser": "headless"` or, where `--browser chrome` said so, `"browser": "chrome"`, and `"browser": "none"` where `--no-browser` said that;
    `"browser": "none"` too where the product is started with no browser of the kind asked for, since a desk that said nothing would mean the one with no window;
    and for a product the setup looks for no browser of, behind `acp`, no `browser` at all.
-   Under a driver whose product works on its provider's machines, `claude-cloud` and `codex-cloud`, the template is that of a desk away, a file more ([runner/the-desk.md](../runner/the-desk.md)), and the setup says in a line what a person does next:
-   push the desk to its git host, make the environment at the product's page as the desk's `README.md` says, and name in the account's settings what the driver takes of it, `cloud.session` under `claude-cloud` and `cloud.environment` under `codex-cloud`.
+   Under a driver whose product works on its provider's machines, `claude-cloud` and `codex-cloud`, the template is that of a desk away, a file more ([runner/the-desk.md](../runner/the-desk.md)), and the setup says in a line what comes next:
+   the desk is pushed to its git host, a supervisor makes the environment at the product's page as the account's page leads, and the agent does the rest there itself ([below](#where-the-product-works-at-its-provider)).
    Where the folder holds a `.claude/settings.json` of its own, that file is left as it is, and the setup says that the hook which reports a turn is not in it and what to add.
    A desk it wrote or cloned is then made a repository where it is none (`git init`) and given, in its own configuration and for the origin of the workspace's git host alone, an empty credential helper followed by one that asks this command for the secret `git.token` (`<runtime> <command> secret git.token --url <origin> --account <login>`):
    the agent's own pushes are handed the token from its store, and the machine's helpers, a keychain among them, are left out.
@@ -94,3 +94,41 @@ It runs none of the commands that load the service and unloads nothing, since it
 The service it writes is the one the account is kept by: a service written only where it is named, `launchd-daemon`, is that where its file is in the account's home, so that an account moved to it is not written a launch agent again; `--service <name>` names another, which is how an account moves.
 Where the service leaves a line to an administrator, a refresh prints it while the file the system reads does not hold what was written, and says that nothing is left to do once it does.
 Where the system reads a file only once it is told to and telling it ends nothing, as on Linux and on Windows, a refresh that wrote one tells it ([runner.md](../runner/the-service.md)).
+
+## Where the product works at its provider
+
+`console agent setup --cloud [--desk <dir>]` sets the desk up where the account's product works on its provider's machines ([ADR-0393](../../adr/agent-accounts.md)), and takes no other word of a setup.
+It is run twice as a rule: by the script of the environment, and by the agent as its first word. Run again it finds nothing to do.
+
+- **Signed in as nobody**, as a script is, which runs before the environment's variables are set, it puts the hook that reports a turn into the product's settings of the OS account, `~/.claude/settings.json`, and touches no checkout; it ends well.
+  What the file holds stays as it is, and so does who may read it; a hook that is there is put in no second time.
+  A file that does not read as settings is left alone, and what to add to it is said.
+  In a session of Claude Code, which says so of itself in the environment, nobody signed in means that the session began in another environment than the account's own: the command does nothing, says so with where the account's own is made, and fails.
+- **Signed in as the agent account**, by `CONSOLE_URL` and `CONSOLE_TOKEN`, it puts the hook there too where the product is Claude Code, and writes each file of the template of a desk away that is not there, and over none that is, but for a `README.md` that holds a heading and nothing else, as the git host's form writes it.
+  Of a hooks file and an `AGENTS.md` of the account's own it says what they lack, word for word.
+  It then commits what it wrote, as the account where git was told no name, pushes to the default branch, `main` where the repository has none yet, and says in the account's settings which repository that is (`cloud.repository`) and, for Claude Code, which session (`cloud.session`), each only where it is not named so already.
+  Its address there is the account's login where that is one, and else its handle at the console's host, which is nobody's.
+- **It brings the desk up first**, before it writes anything: a checkout with no commit the default branch lacks is put on that branch as the git host has it, with the branch to push to set, so that `git push` alone goes there; the answer says by how many commits it was behind.
+  It goes by the commit the host named, whatever another run of the line does meanwhile, and waits a few seconds for one that holds the checkout.
+  In a session of Claude Code the branch the session was given is moved on where it is behind, and stays the branch. So does that of a checkout beside another tree of the desk that has the default branch checked out: it is not moved under that one.
+  A checkout with commits of its own beside new ones at the host is left as it is, with nothing written into it, and the answer names `git pull --rebase`, and what to move away before it, since a rebase writes over a file git is told to ignore; one that is only ahead is said to be, by how many commits, with the push that brings them there.
+  A change in no commit is carried along where git can, and where it cannot nothing is changed, and git's own words say which file stands in the way, one git is told to ignore among them.
+  In the middle of a rebase, a merge, a cherry-pick or a revert nothing is changed either, and the answer says what ends it.
+- **It ends with the `AGENTS.md` to read**, by its path, where the session has not: it was written or brought up just now, or the session began outside the desk, which it is then told to work in, whatever else went wrong.
+- **What the agent had under way in the desk stays its own.** A file is committed only where its text is the template's; one the agent wrote and has in no commit is named as its own to push.
+  Where the desk at its host lacks a file and the checkout holds commits that the default branch does not, and that are not this command's by their name and by what they touch, it commits and pushes nothing, names them, and has the agent push them itself and run the line again.
+- **Which checkout is the desk**: the one the command is run in, or one beside it, in the home directory or where a provider keeps them.
+  Where the account's settings name a repository it is the checkout of that one, else one with a `runner.json` and an `AGENTS.md` that says it is this account's, else the one called `desk-<handle>`.
+  Where they name none it is the one with those two files, else the one called so, else one with nothing in it, which a project that was made a moment ago looks like too.
+  A project's checkout is taken for none, whatever it is called, and two that are alike are named and neither is taken; of two of the repository the settings name, the one the command is run in is.
+  One whose `AGENTS.md` says it is another account's is not written into, named or not, and the answer says whose it is.
+  `--desk <dir>` is taken at its word otherwise.
+  Where none is there, the answer names the repository of the settings, that of each checkout it found, and what an agent can do by itself first, where its product lets it: add the repository to the session.
+- **What it cannot do it says with the one thing that mends it**, exit 1, and names the session all the same, desk or none, since a word sent there reaches the agent. What goes wrong in a desk begins with its folder.
+  A push that is not taken is told by what the git host said, which is printed, with no credential of the remote's address in it: a rule of the branch leads to a pull request or to the repository's rules, a host that was not reached to the environment's network access, and any other refusal to the page where the product's app is let see the repository. The desk is committed on the machine in each.
+  A console that does not answer leads to the environment's network access too.
+  Variables that let nobody in, one of the two alone or a token that ended, lead to the account's page, where a person makes them anew: a sign-in on the machine would be gone with it.
+  At Codex what a person changed of an environment is there surely in a new conversation, which the console begins at a press on that page, and the answer says so.
+  A file that cannot be written, a machine with no git, and a checkout git does not read because another user owns it are said in a sentence, the last two before anything is written.
+- **Which product's desk it writes** goes by the machine it runs on, which says so of itself, and by the account's settings where it does not: one that is about to move has its machine's product there still.
+- **A desk at another git host than github.com** is written and pushed the same, and the answer says that the settings do not name its repository, since they take none of another.

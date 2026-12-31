@@ -2,6 +2,7 @@ import type { HostedDriver } from "../agent-hosting.js";
 import { agentHref } from "../router.js";
 import type { RestWorkspace } from "../schemas.js";
 import { describeService, namedServicesOf, serviceNamesOf } from "../services.js";
+import { CLOUD_SCRIPT, CLOUD_SETUP } from "../setup-guide.js";
 import { DEFAULT_RUNNER_CONFIG, type MACHINE_CONFIG_KEYS, type RunnerConfig } from "./config.js";
 
 // The desk (ADR-0088): an agent account's own repository, where who it is, how it works and
@@ -21,32 +22,19 @@ import { DEFAULT_RUNNER_CONFIG, type MACHINE_CONFIG_KEYS, type RunnerConfig } fr
 
 /**
  * The place a person makes at the page of a product that works on its provider's machines, as a
- * setup and the desk name it: what of it the account's settings name, and whether the product
- * runs there the hooks the desk carries in `.claude/settings.json`.
+ * setup and the desk name it, and whether the product runs there the hooks the desk carries in
+ * `.claude/settings.json`.
  */
 export interface AwayPlace {
   readonly what: "session" | "environment";
-  /** The setting that names it, as `console agent settings --set` takes it, and what is said in its value's place. */
-  readonly setting: "cloud.session" | "cloud.environment";
-  readonly value: string;
   readonly hooks: boolean;
 }
 
 /** The place of Claude Code: what a desk away is written for where nothing else is said. */
-export const CLAUDE_PLACE: AwayPlace = {
-  what: "session",
-  setting: "cloud.session",
-  value: "the session's address",
-  hooks: true,
-};
+export const CLAUDE_PLACE: AwayPlace = { what: "session", hooks: true };
 
 /** The place of Codex: an environment, whose id the account's settings name. */
-export const CODEX_PLACE: AwayPlace = {
-  what: "environment",
-  setting: "cloud.environment",
-  value: "the environment's id",
-  hooks: false,
-};
+export const CODEX_PLACE: AwayPlace = { what: "environment", hooks: false };
 
 /** The place of each product the console runs in its cloud, by the driver's name. */
 export const AWAY_PLACES: Readonly<Record<HostedDriver, AwayPlace>> = {
@@ -153,10 +141,11 @@ ${place === undefined ? "" : awayPlace(input, place)}`;
 
 /**
  * What the README of a desk away says besides: the place a person makes once at the product's
- * page, as the block they paste there. The setup script installs the command and signs nothing
- * in, since the command reads its sign-in from the two variables at every call; the second is
- * a place for that sign-in, and never the sign-in. Whose runner it is it leaves open, since an
- * account moves between the console's and a machine's with this file as it is (ADR-0392).
+ * page, which the account's page at the console leads through, and what of it stands there for
+ * whoever looks into the environment later. The desk is the agent's to write and to push
+ * (ADR-0393), so nothing here is for a person to put anywhere. The second variable is named and
+ * never said. Whose runner it is it leaves open, since an account moves between the console's
+ * and a machine's with this file as it is (ADR-0392).
  */
 function awayPlace(input: DeskInput, place: AwayPlace): string {
   const session = place.what === "session";
@@ -164,30 +153,18 @@ function awayPlace(input: DeskInput, place: AwayPlace): string {
     "",
     "## Where I work",
     "",
-    `I work in a checkout of this repository on a machine of my product's provider, and my runner, the console's own or one on a machine of mine, hands each message to my ${session ? "session" : "product"} there. A person makes that place once, at the product's page: an environment with this repository${session ? ", and a session in it" : ""}. My page at the console leads through it:`,
+    `I work in a checkout of this repository on a machine of my product's provider, and my runner, the console's own or one on a machine of mine, hands each message to my ${session ? "session" : "product"} there. A person makes that place once, an environment with this repository${session ? " and a session in it" : ""}, as my page at the console says:`,
     "",
     `${input.console.url}${agentHref(input.agent.handle, "cloud")}`,
     "",
-    `The environment's ${session ? "setup" : "install"} script installs the console's command as a machine is made:`,
+    `The environment's ${session ? "setup" : "install"} script is one line. It installs the console's command and writes what this desk lacks, and does no harm run again:`,
     "",
     "```sh",
-    "npm install -g @skillcdn/console",
+    session ? CLOUD_SCRIPT : CLOUD_SETUP,
     "```",
     "",
-    "Its environment variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:",
-    "",
-    "```sh",
-    `CONSOLE_URL=${input.console.url}`,
-    "CONSOLE_TOKEN=<this account's own sign-in, made for this environment>",
-    "```",
-    "",
-    `Whoever supervises me makes the pair on my page at the console for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk.${session ? "" : " Both are put in as variables there and not as secrets of the environment, which may reach its setup and not my programs."} The environment's network access reaches the console's address and the package registry.`,
-    "",
-    `${place.value.charAt(0).toUpperCase()}${place.value.slice(1)} is then said in my settings at the console, by me or by a supervisor:`,
-    "",
-    "```sh",
-    `console agent settings ${input.agent.handle} --set ${place.setting}=<${place.value}>`,
-    "```",
+    `Its environment variables are made on that page for this environment alone: \`CONSOLE_URL\` and \`CONSOLE_TOKEN\`, the command's sign-in, and \`NODE_USE_ENV_PROXY\` with \`NODE_NO_WARNINGS\`, which have it go through the proxy of such a machine and say nothing of it. The token is a secret: it is kept with the environment, and never in this desk.${session ? "" : " It is a variable there all the same and no secret of the environment, which would reach my programs as a placeholder."}`,
+    "The environment's network access is open to every site, or at the least to the console's address and the package registry.",
     "",
   ].join("\n");
 }
@@ -227,7 +204,7 @@ const HERE: Place = {
 // browser, none of which is the agent's own there.
 const AWAY: Place = {
   carried: "on the board or in this desk",
-  desk: "This repository is mine, checked out on my product's own machine, which may be new at any turn. Only what I pushed is kept, here and under `work/`: what should last lives here, my memory too, and I commit and push before every turn ends.",
+  desk: "This repository is mine, checked out on my product's own machine, which may be new at any turn. Only what I pushed is kept, here and under `work/`: what should last lives here, my memory too, and I commit and push before every turn ends, this desk to its default branch.",
   read: "reads one, each time I need it",
   tool: "",
   current: "I keep the `console` command current, since an old one is refused.",
@@ -240,6 +217,13 @@ const AWAY: Place = {
  */
 const ONE_REPORTS =
   " I give a second `claude` there no `CLAUDE_CODE_REMOTE_SESSION_ID`, or its turns count as mine.";
+
+/**
+ * What the instructions of a desk that was there are to say besides once its agent works away:
+ * the sentences on what is kept there; nothing where they say when it is pushed already.
+ */
+export const awayWordMissing = (instructions: string): string | undefined =>
+  /before every turn ends/i.test(instructions) ? undefined : AWAY.desk;
 
 function agents(input: DeskInput, away?: AwayPlace): string {
   const said = away === undefined ? HERE : AWAY;
@@ -396,14 +380,58 @@ const AWAY_HOOKS = {
 /** Where a product reads those hooks from, in the desk. */
 export const AWAY_HOOKS_FILE = ".claude/settings.json";
 
+type Held = Readonly<Record<string, unknown>>;
+const isHeld = (value: unknown): value is Held =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What a settings file holds, its hooks, and those of a turn's end; nothing where it does not read as such a file. */
+function hooksOf(
+  settings: string,
+): { readonly held: Held; readonly hooks: Held; readonly stop: readonly unknown[] } | undefined {
+  let held: unknown = {};
+  try {
+    held = settings.trim() === "" ? {} : JSON.parse(settings);
+  } catch {
+    return undefined;
+  }
+  const hooks = isHeld(held) ? (held.hooks ?? {}) : undefined;
+  const stop = isHeld(hooks) ? (hooks.Stop ?? []) : undefined;
+  return isHeld(held) && isHeld(hooks) && Array.isArray(stop) ? { held, hooks, stop } : undefined;
+}
+
 /**
- * What a settings file of the desk's own is to be given for a session there to report its turns,
- * as the key and its value under its `hooks`; nothing where it names the command already.
+ * What a settings file is to be given for a session there to report its turns, as the key and its
+ * value under its `hooks`; nothing where a turn's end runs the command already. The command
+ * named elsewhere, in what is allowed as a rule, reports none.
  */
 export function awayHookMissing(settings: string): string | undefined {
-  return settings.includes(AWAY_COMMAND)
-    ? undefined
-    : `"Stop": ${JSON.stringify(AWAY_HOOKS.hooks.Stop)}`;
+  const runs = hooksOf(settings)?.stop.some(
+    (one) =>
+      isHeld(one) &&
+      Array.isArray(one.hooks) &&
+      one.hooks.some((hook) => isHeld(hook) && String(hook.command).includes(AWAY_COMMAND)),
+  );
+  return runs === true ? undefined : `"Stop": ${JSON.stringify(AWAY_HOOKS.hooks.Stop)}`;
+}
+
+/**
+ * A settings file with the hook in it, whatever else it holds: nothing where a turn's end runs the
+ * command already, and what is to be added by hand where it does not read as such a file.
+ */
+export function withAwayHook(
+  settings: string | undefined,
+): { readonly text: string } | { readonly missing: string } | undefined {
+  const missing = awayHookMissing(settings ?? "");
+  if (missing === undefined) {
+    return undefined;
+  }
+  const read = hooksOf(settings ?? "");
+  if (read === undefined) {
+    return { missing };
+  }
+  const Stop = [...read.stop, ...AWAY_HOOKS.hooks.Stop];
+  const merged = { ...read.held, hooks: { ...read.hooks, Stop } };
+  return { text: `${JSON.stringify(merged, null, 2)}\n` };
 }
 
 /**

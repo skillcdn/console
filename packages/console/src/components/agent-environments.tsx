@@ -5,6 +5,7 @@ import {
   type RestAgentEnvironmentMade,
 } from "../agent-environment.js";
 import { useWords } from "../i18n/index.js";
+import { Line } from "./setup.js";
 import { TokenForm } from "./tokens.js";
 import { Button, Callout, CopyButton, shownName, Time } from "./ui.js";
 
@@ -24,9 +25,15 @@ export interface AgentEnvironmentsProps {
   readonly onEnd: (environment: RestAgentEnvironment) => void;
 }
 
-/** The pair of variables, as an environment's page takes them: a line each. */
+/**
+ * The variables, as an environment's page takes them, a line each: the command's sign-in, and
+ * the word that has it, a program of Node.js, go through the proxy by which such a machine
+ * reaches anything. Where there is no proxy that word says nothing. Node.js 22 warns of it in two
+ * lines at every start of every program, before any line of one runs, and the last word keeps
+ * that from what an agent reads of each command.
+ */
 export const environmentLines = (made: Pick<RestAgentEnvironmentMade, "url" | "secret">): string =>
-  `CONSOLE_URL=${made.url}\nCONSOLE_TOKEN=${made.secret}`;
+  `CONSOLE_URL=${made.url}\nCONSOLE_TOKEN=${made.secret}\nNODE_USE_ENV_PROXY=1\nNODE_NO_WARNINGS=1`;
 
 /** What is put into the environment, this once. */
 function JustMade(props: { readonly made: RestAgentEnvironmentMade; readonly onDone: () => void }) {
@@ -50,6 +57,44 @@ function JustMade(props: { readonly made: RestAgentEnvironmentMade; readonly onD
       </div>
       <p>{words.once}</p>
     </Callout>
+  );
+}
+
+export interface PlaceVariablesProps {
+  readonly environments: readonly RestAgentEnvironment[];
+  readonly changes: boolean;
+  /** Those just made, for as long as the page is open. */
+  readonly made?: RestAgentEnvironmentMade | undefined;
+  readonly busy?: boolean | undefined;
+  readonly onMake: () => void;
+}
+
+/** The variables of the place an account is set up at (ADR-0393): made by one press, for whoever is at the product's page just then. */
+export function PlaceVariables(props: PlaceVariablesProps) {
+  const words = useWords().agents.page.cloud.place;
+  const { made } = props;
+  if (made !== undefined) {
+    return (
+      <>
+        <Line text={environmentLines(made)} />
+        <p className="sc-note">{words.once}</p>
+      </>
+    );
+  }
+  const good = props.environments.find((environment) => environment.standing === "good");
+  return (
+    <div className="sc-agent-invitation-actions">
+      {good !== undefined && (
+        <span className="sc-note">
+          {words.made} <Time iso={good.createdAt} />
+        </span>
+      )}
+      {props.changes && (
+        <Button size="sm" disabled={props.busy === true} onClick={props.onMake}>
+          {good === undefined ? words.make : words.again}
+        </Button>
+      )}
+    </div>
   );
 }
 

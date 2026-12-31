@@ -147,11 +147,12 @@ What a runner leaves undone is done where the agent works, and the desk says how
 - **Secrets read, never kept.**
   The agent reads a secret with `console secret` each time it needs one, and keeps none on the machine; a tool's own sign-in is gone with a machine too.
 - **The command signed in by the environment.**
-  The command reads `CONSOLE_URL` and `CONSOLE_TOKEN` as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): the environment holds them, its setup script installs the command and signs nothing in, and no sign-in is written on a machine.
+  The command reads `CONSOLE_URL` and `CONSOLE_TOKEN` as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): the environment holds them, its script installs the command and signs nothing in, and no sign-in is written on a machine.
   A person makes the pair on the account's page ([below](#the-sign-in-an-environment-is-given)).
-- **The report's hook**, for a product that reads one from the repository it works in: `.claude/settings.json` for Claude Code ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end)).
-- **The block a person pastes** at the product's page is in the desk's `README.md`: the setup script, the two variables with a place for the sign-in, and the network access the command needs ([the driver's page](the-claude-cloud-driver.md#the-place-a-person-makes)).
-  The account's own page leads through the same, with each to copy ([Setting an account up](at-the-console.md#setting-an-account-up)).
+- **The report's hook**, for a product that reads one from the repository it works in: `.claude/settings.json` for Claude Code, and the same in the machine's own settings, since a session that did not begin in the desk reads no file of it ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end)).
+- **How its place is made** is in the desk's `README.md`, for whoever looks into the environment later: the one line of its script, the variables by their names, and the account's page, which leads through it with each to copy ([Setting an account up](at-the-console.md#setting-an-account-up)).
+
+All of it is written and pushed by the account itself, where it works, by `console agent setup --cloud` ([Setting a machine up](../cli/setting-a-machine-up.md#where-the-product-works-at-its-provider)).
 
 ## The sign-in an environment is given
 
@@ -161,7 +162,9 @@ Whoever supervises the account makes it, on the account's page under Settings, f
   Whoever holds it is the account, in the projects it is in, whose work they read in its transcript already, and with every role it has or is given later: a role given to an account is given to whoever supervises it, and no role of the maker's is asked for.
 - It has a name, which marks the runs begun there, and an end: ninety days where nobody says another, a year at the most.
   The end stands whatever use is made of it.
-- Its secret is shown once, as the two lines the environment's page takes, and kept as a hash.
+- Its secret is shown once, within the lines the environment's page takes, and kept as a hash.
+  With `CONSOLE_URL` and `CONSOLE_TOKEN` stands `NODE_USE_ENV_PROXY=1`, which is no secret: such a machine reaches the internet through a proxy its environment names, and Node.js, which the command runs on, goes by it only where that word says so.
+  `NODE_NO_WARNINGS=1` stands beside it: Node.js 22, which a provider may have first in the path, warns of that word at every start of a program, before a line of the program runs, and an agent would read two lines more of every command.
 - It is good while whoever made it supervises the account: they alone were shown it.
   Once they do not, or are out, it lets nobody in, the page says so (`left`), and whoever does now makes one of their own.
   Once they are erased it is gone, and the page lists it no more ([Erasing a member](../rest/erasing-a-member.md)).
@@ -187,4 +190,4 @@ Whoever supervises the account makes it, on the account's page under Settings, f
   taken out of what was sent and of what the agent is at work with; the cool-down, which a supervisor's word does not wait for; the runner's own word owed again.
   Under the `codex-cloud` stand-in, in `runner-codex-cloud.test.ts`: taken out of what a cut had been handed, and said by a session that was ended between the thread and the turn.
 - Not seen: a turn that ran on while its runner was away for longer than a provider keeps a machine; two messages in doubt at once from a product that takes several in one call.
-- Not seen either: the template of a desk away at work in a real environment, its hook and the block its `README.md` gives a person, which tests hold as text alone.
+- Not seen either: the template of a desk away at work in a real environment, its hook and the script its `README.md` names, which tests hold as text alone.

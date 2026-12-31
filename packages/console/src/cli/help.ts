@@ -119,7 +119,7 @@ export const HELP_BOUNDS = {
   /** `console help <command>` and `console help <command> <form>`. */
   page: 1_500,
   /** The pages that take more to be clear, each with its bound. */
-  longer: { agent: 1_900, task: 1_700 } as Readonly<Record<string, number>>,
+  longer: { agent: 1_900, "agent setup": 1_700, task: 1_700 } as Readonly<Record<string, number>>,
 } as const;
 
 /** A number as a reader takes it in at once. */
@@ -1011,7 +1011,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       setup: {
         usage:
-          "agent setup --console <origin> --code <code> [--guide] [--desk <dir>] [--new-desk] [--service <name>|--no-service] [--driver <name>] [--browser headless|chrome] [--no-browser]  |  agent setup --refresh [--desk <dir>] [--service <name>]",
+          "agent setup --console <origin> --code <code> [--guide] [--desk <dir>] [--new-desk] [--service <name>|--no-service] [--driver <name>] [--browser headless|chrome] [--no-browser]  |  agent setup --refresh [--desk <dir>] [--service <name>]  |  agent setup --cloud [--desk <dir>]",
         synopsis: "Sets it up on this machine, from that line.",
         about:
           "Sets an agent account up on this machine, in the OS account it is to work in, from the line of its invitation. It prints its guide; says what the machine lacks, and goes on once that is there; opens the page where the account, signed in, says that this command is it; settles its desk; and writes the service that keeps its runner running.",
@@ -1022,6 +1022,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "--desk: where its desk is or will be; this folder where it is one, else desk in the home folder. --new-desk: a new one, though it pushed one before.",
           "--service: launchd, systemd-user or task-scheduler, by the platform unless said; launchd-daemon runs with nobody logged in, and needs an administrator once. --no-service: none.",
           "--refresh, by the account in its desk: writes what the desk and the service lack since something changed.",
+          "--cloud, in the desk's checkout at its product's provider: writes what the desk lacks, pushes it, and names repository and session in its settings.",
         ],
       },
     },

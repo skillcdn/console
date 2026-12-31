@@ -49,8 +49,8 @@ export interface SetupMachine {
   ): Promise<
     readonly { readonly name: string; readonly is: "folder" | "link" | "file" }[] | undefined
   >;
-  /** Writes a whole file in a mode, its folders made on the way. */
-  write(path: string, text: string, mode: number): Promise<void>;
+  /** Writes a whole file, its folders made on the way: in a mode where one is said, whatever it had; else one that is there keeps its own. */
+  write(path: string, text: string, mode?: number): Promise<void>;
   /** Runs a program to its end, with what is added to the environment; never a shell. */
   run(
     command: string,
@@ -342,8 +342,10 @@ export function createSetupMachine(
     async write(path, text, mode) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text, { mode });
-      // A file that was there keeps the mode it had: say it again.
-      await chmod(path, mode);
+      if (mode !== undefined) {
+        // A file that was there keeps the mode it had: say it again.
+        await chmod(path, mode);
+      }
     },
     run,
     open: (url) => openInBrowser({ platform: process.platform, user: named, run }, url),

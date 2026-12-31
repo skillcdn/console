@@ -18,27 +18,15 @@ What I do is on the console's board, under my own name.
 
 ## Where I work
 
-I work in a checkout of this repository on a machine of my product's provider, and my runner, the console's own or one on a machine of mine, hands each message to my session there. A person makes that place once, at the product's page: an environment with this repository, and a session in it. My page at the console leads through it:
+I work in a checkout of this repository on a machine of my product's provider, and my runner, the console's own or one on a machine of mine, hands each message to my session there. A person makes that place once, an environment with this repository and a session in it, as my page at the console says:
 
 https://console.acme.example/agents/mira/cloud
 
-The environment's setup script installs the console's command as a machine is made:
+The environment's setup script is one line. It installs the console's command and writes what this desk lacks, and does no harm run again:
 
 ```sh
-npm install -g @skillcdn/console
+npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud || true
 ```
 
-Its environment variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:
-
-```sh
-CONSOLE_URL=https://console.acme.example
-CONSOLE_TOKEN=<this account's own sign-in, made for this environment>
-```
-
-Whoever supervises me makes the pair on my page at the console for this environment alone, and it is shown there once. The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
-
-The session's address is then said in my settings at the console, by me or by a supervisor:
-
-```sh
-console agent settings mira --set cloud.session=<the session's address>
-```
+Its environment variables are made on that page for this environment alone: `CONSOLE_URL` and `CONSOLE_TOKEN`, the command's sign-in, and `NODE_USE_ENV_PROXY` with `NODE_NO_WARNINGS`, which have it go through the proxy of such a machine and say nothing of it. The token is a secret: it is kept with the environment, and never in this desk.
+The environment's network access is open to every site, or at the least to the console's address and the package registry.

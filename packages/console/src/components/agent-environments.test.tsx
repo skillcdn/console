@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { RestAgentEnvironment } from "../agent-environment.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
-import { drawnIn, textOf } from "../testing/drawing.js";
+import { drawer, drawnIn, textOf } from "../testing/drawing.js";
 import { ALICE } from "../testing/fixtures.js";
 import {
   AgentEnvironments,
   type AgentEnvironmentsProps,
   environmentLines,
+  PlaceVariables,
 } from "./agent-environments.js";
 
 // The environments an agent account's command is signed in at, as its page shows them: the one
@@ -85,7 +86,36 @@ describe("the environments an agent account's command is signed in at", () => {
       expect(textOf(html)).toContain(`CONSOLE_TOKEN=${secret}`);
       expect(html).not.toContain("<form");
     }
-    expect(environmentLines(made).split("\n")).toHaveLength(2);
+    // The others are no secret: the command goes by the proxy such a machine has, and Node.js says nothing of it.
+    expect(environmentLines(made).split("\n").slice(2)).toEqual([
+      "NODE_USE_ENV_PROXY=1",
+      "NODE_NO_WARNINGS=1",
+    ]);
     expect(page({ environments: [cloud] })).not.toContain("cns_a_");
+  });
+});
+
+describe("the variables of the place an account is set up at", () => {
+  const its = ENGLISH.messages.agents.page.cloud.place;
+  const drawPlace = drawer(PlaceVariables, { environments: [], changes: true, onMake: nothing });
+
+  it("are made by one press with nothing to fill in, and say when they were where they are there", () => {
+    expect(textOf(drawPlace({})).trim()).toBe(its.make);
+    const again = textOf(drawPlace({ environments: [cloud] }));
+    expect(again).toContain(its.made);
+    expect(again).toContain(its.again);
+    // One that lets nobody in any more is none, and whoever may make none is offered no press.
+    expect(textOf(drawPlace({ environments: [{ ...cloud, standing: "left" }] })).trim()).toBe(
+      its.make,
+    );
+    expect(drawPlace({ environments: [cloud], changes: false })).not.toContain("<button");
+  });
+
+  it("are shown as they are put there, with whose they are to be", () => {
+    const secret = `cns_a_${"x".repeat(43)}`;
+    const made = { environment: cloud, url: "https://console.example.com", secret };
+    const page = drawPlace({ environments: [cloud], made });
+    expect(page).toContain(`<pre class="sc-code">${environmentLines(made)}</pre>`);
+    expect(textOf(page)).toContain(its.once);
   });
 });

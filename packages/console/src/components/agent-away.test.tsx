@@ -68,6 +68,8 @@ describe("an account that works in its product's cloud, among the accounts", () 
       expect(readOf(head(waits)), String(waits)).toContain("It has not begun");
     }
     expect(head("sign_in")).toContain('<a href="/agents/mira/cloud">Go on with setting it up</a>');
+    // On the page of the steps itself there is nowhere to go.
+    expect(drawn(<AgentBeingSetUp waits="sign_in" />)).not.toContain("<a ");
   });
 
   it("says a window its product did tell, whoever told it", () => {

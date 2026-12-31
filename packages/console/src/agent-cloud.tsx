@@ -5,16 +5,13 @@ import { settingsSaid } from "./agent-settings.js";
 import { finishedWith } from "./agent-turns.js";
 import type { ConsoleClient } from "./client.js";
 import { AgentCloud } from "./components/agent-cloud.js";
-import { AgentEnvironments } from "./components/agent-environments.js";
-import { saveBlob } from "./components/agents.js";
+import { AgentEnvironments, PlaceVariables } from "./components/agent-environments.js";
 import { ProductSignInPanel } from "./components/product-sign-in.js";
 import { Callout, Spinner } from "./components/ui.js";
-import { archiveOf } from "./desk-archive.js";
 import { useWords } from "./i18n/index.js";
 import { keeperOf } from "./kept.js";
 import type { RestProductSignIns } from "./product-sign-in.js";
-import { AWAY_PLACES, awayDeskFiles, deskServicesOf } from "./runner/desk.js";
-import { hasLogin, type RestAgent, type RestWorkspace } from "./schemas.js";
+import type { RestAgent } from "./schemas.js";
 import { useAction } from "./use-action.js";
 import { useRead } from "./use-read.js";
 
@@ -97,6 +94,48 @@ export function KeptEnvironments(props: {
   );
 }
 
+/**
+ * The variables of the one place an account is set up at, by one press: a sign-in of its command
+ * called as its desk is. One that was made before and never used was not put anywhere, and is
+ * ended as another is made.
+ */
+function KeptVariables(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  readonly environments: readonly RestAgentEnvironment[];
+  readonly changes: boolean;
+  readonly onChanged: () => void;
+}) {
+  const { client, handle, environments, onChanged } = props;
+  const { busy, error, act } = useAction();
+  const [made, setMade] = useState<RestAgentEnvironmentMade | undefined>(undefined);
+  const name = `desk-${handle}`;
+  return (
+    <>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      <PlaceVariables
+        environments={environments}
+        changes={props.changes}
+        made={made}
+        busy={busy}
+        onMake={() =>
+          void act(() =>
+            (async () => {
+              const unused = environments.filter(
+                (environment) => environment.name === name && environment.lastUsedAt === null,
+              );
+              for (const { id } of unused) {
+                await client.endAgentEnvironment(handle, id);
+              }
+              setMade(await client.makeAgentEnvironment(handle, { name }));
+            })().finally(onChanged),
+          )
+        }
+      />
+    </>
+  );
+}
+
 /** How many of an account's last turns, and of its last sessions, are looked through for one it finished in the cloud. */
 const LAST_LOOKED_AT = 20;
 
@@ -104,8 +143,6 @@ export interface AgentCloudPageProps {
   readonly client: ConsoleClient;
   readonly agent: RestAgent;
   readonly handle: string;
-  /** The workspace, by which the desk says what the account's services are called. */
-  readonly workspace: RestWorkspace | undefined;
   /** The name of what says that something of the account changed (ADR-0316). */
   readonly on: string;
   /** Its conversation, with the box a word is written in. */
@@ -169,22 +206,6 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
   }
   const { person } = agent;
   const here = typeof window === "undefined" ? undefined : window.location;
-  const services =
-    props.workspace === undefined ? [] : deskServicesOf(props.workspace, person.handle ?? handle);
-  const filesFor = (driver: HostedDriver) =>
-    awayDeskFiles({
-      agent: {
-        name: person.name ?? handle,
-        handle: person.handle ?? handle,
-        title: person.title,
-      },
-      console: { url: here?.origin ?? "", workspace: props.workspace?.name ?? "" },
-      // One with no login anywhere is called nothing at a service either.
-      services: hasLogin(person.login)
-        ? services
-        : services.map((service) => ({ ...service, account: undefined })),
-      place: AWAY_PLACES[driver],
-    });
   const found = signIns.value;
   return (
     <>
@@ -201,7 +222,6 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
         hosting={hosting.value}
         signIns={found}
         answered={answered.value?.has(kept.settings.driver ?? "") === true}
-        files={filesFor}
         host={here?.host ?? ""}
         origin={here?.origin ?? ""}
         environments={
@@ -219,13 +239,13 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
             onChanged={signIns.again}
           />
         )}
-        environment={
+        variables={
           environments.value === undefined ? (
             environments.failed !== undefined && (
               <Callout tone="danger">{words.live.couldNotLoad}</Callout>
             )
           ) : (
-            <KeptEnvironments
+            <KeptVariables
               client={client}
               handle={handle}
               environments={environments.value.items}
@@ -251,9 +271,6 @@ export function AgentCloudPage(props: AgentCloudPageProps) {
           act(async () => {
             await client.sendSignal(handle, { kind: "tell", text });
           })
-        }
-        onArchive={(driver) =>
-          saveBlob(new Blob([archiveOf(filesFor(driver))]), `desk-${handle}.zip`)
         }
       />
     </>

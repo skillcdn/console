@@ -124,9 +124,9 @@ describe("the look at a machine before a setup", () => {
       });
       expect(placeOf(name) !== undefined, name).toBe(driver?.desk === "away");
     }
-    expect(["claude-cloud", "codex-cloud"].map((name) => placeOf(name)?.setting)).toEqual([
-      "cloud.session",
-      "cloud.environment",
+    expect(["claude-cloud", "codex-cloud"].map((name) => placeOf(name)?.what)).toEqual([
+      "session",
+      "environment",
     ]);
     expect(placeOf(undefined)).toBeUndefined();
     expect(placeOf("lathe")).toBeUndefined();
@@ -149,7 +149,7 @@ describe("the look at a machine before a setup", () => {
     // Nor is the place the agent works in seen from here: what it needs is said once, and
     // nothing is refused for it.
     expect(cloud.notes).toContain(
-      "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the account's settings: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
+      "Codex works on its provider's machines under this driver, in an environment a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there sets its desk up itself. With no environment named in the account's settings the product chooses one, and in the one turn that was tried so the agent could write no file there.",
     );
     // A setup that was told no driver takes the binary for the driver that runs it here.
     const plain = machineOf("linux", {
@@ -157,7 +157,7 @@ describe("the look at a machine before a setup", () => {
     });
     const beside = await lookAtMachine(plain.machine, { browser: "none" });
     expect(beside).toMatchObject({ driver: "codex" });
-    expect(beside.notes.join(" ")).not.toContain("cloud.environment");
+    expect(beside.notes.join(" ")).not.toContain("its provider's machines");
     expect(plain.asked.filter((line) => line === "codex --version")).toHaveLength(1);
     const absent = machineOf("linux", { ran: () => NOT_THERE });
     const none = await lookAtMachine(absent.machine, { driver: "codex-cloud", browser: "none" });
@@ -179,7 +179,7 @@ describe("the look at a machine before a setup", () => {
     );
     // The place its agent works in is not seen from here either: what it needs is said once.
     expect(session.notes).toContain(
-      "Claude Code works on its provider's machines under this driver, in a session a person makes at the product's page: name it as cloud.session in the account's settings. The console command is needed there too, with the agent account's own sign-in in CONSOLE_URL and CONSOLE_TOKEN: the README.md of a desk this setup writes says how the environment is made.",
+      "Claude Code works on its provider's machines under this driver, in a session a person makes once at the product's page: the account's own page at the console leads through it, under its settings. The agent there names its session and sets its desk up itself.",
     );
     const gone = await lookAtMachine(absent.machine, { driver: "claude-cloud", browser: "none" });
     expect(gone.missing.join(" ")).toContain("Claude Code: its command claude does not answer");

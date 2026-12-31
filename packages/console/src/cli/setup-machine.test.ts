@@ -355,6 +355,9 @@ describe("createSetupMachine", () => {
     // Windows has no such mode.
     if (process.platform !== "win32") {
       expect((await stat(path)).mode & 0o777).toBe(0o600);
+      // With none said it is as it was.
+      await machine.write(path, "the third");
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
     }
     await mkdir(join(dir, "empty"));
     expect(await machine.holds(join(dir, "empty"))).toBe(false);

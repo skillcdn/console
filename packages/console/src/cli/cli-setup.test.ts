@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 import { launchdDaemon } from "../runner/launchd-daemon.js";
+import { CLOUD_SETUP } from "../setup-guide.js";
 import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
 import { type Ran, type SetupMachine, startedBy } from "./setup-machine.js";
@@ -446,7 +447,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         ...over.files,
       }),
     );
-    const written: { path: string; mode: number }[] = [];
+    const written: { path: string; mode: number | undefined }[] = [];
     const runs: {
       command: string;
       args: readonly string[];
@@ -757,7 +758,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         "A new desk is written at /Users/mira/desk (README.md, AGENTS.md, CLAUDE.md, runner.json, .gitignore, .claude/settings.json).",
       );
       expect(set.out()).toContain(
-        "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in the account's settings (console agent settings --set cloud.session=<the session's address>).\n",
+        `Its product works on its provider's machines: push this desk to its git host. A supervisor then makes the session there with that repository, as the account's page says, ${ORIGIN}/agents/mira/cloud, and the agent does the rest there itself.\n`,
       );
       const at = (name: string): string => cloud.files.get(`/Users/mira/desk/${name}`) ?? "";
       // The driver is the account's setting (ADR-0385), and no browser of this machine is its.
@@ -771,11 +772,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(at(".gitignore")).toContain(".claude/*\n!.claude/settings.json\n");
       expect(at("AGENTS.md")).toContain("@mira");
       expect(at("AGENTS.md")).toContain("I commit and push before every turn ends");
-      expect(at("README.md")).toContain(`CONSOLE_URL=${ORIGIN}\n`);
+      expect(at("README.md")).toContain(CLOUD_SETUP);
       expect(at("README.md")).not.toMatch(/cns_[a-z]_/);
-      expect(at("README.md")).toContain("--set cloud.session=<the session's address>\n");
-      // Under the driver whose settings name an environment, that is what is named, there and in
-      // the desk's README; its product reads no hooks of this desk, which holds none.
+      // Under the driver whose product works in an environment, that is what is named; its product
+      // reads no hooks of this desk, which holds none.
       const codex = fakeMachine();
       const environment = await consoleOf().cli([...LINE, "--driver", "codex-cloud"], {
         machine: codex.machine,
@@ -785,12 +785,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         "A new desk is written at /Users/mira/desk (README.md, AGENTS.md, CLAUDE.md, runner.json, .gitignore).",
       );
       expect(environment.out()).toContain(
-        "make the environment there as the desk's README.md says, and name the environment in the account's settings (console agent settings --set cloud.environment=<the environment's id>).\n",
+        "A supervisor then makes the environment there with that repository",
       );
-      expect(environment.out()).not.toContain("cloud.session");
       const place = codex.files.get("/Users/mira/desk/README.md") ?? "";
-      expect(place).toContain("--set cloud.environment=<the environment's id>\n");
-      expect(place).not.toContain("cloud.session");
+      expect(place).toContain("The environment's install script is one line.");
       expect(place).not.toContain(".claude/settings.json");
       expect(codex.files.has("/Users/mira/desk/.claude/settings.json")).toBe(false);
       // The desk is written for the driver the account's settings name, where a supervisor said

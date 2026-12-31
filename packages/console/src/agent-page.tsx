@@ -477,14 +477,24 @@ function AgentStart(props: {
 }
 
 /** The state of an account that is being set up at the console: with the step that is next, as the console says what it waits for. */
-function AgentSettingUp(props: { readonly client: ConsoleClient; readonly handle: string }) {
+function AgentSettingUp(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  /** Whether the page of the steps is the one shown. */
+  readonly atSteps: boolean;
+}) {
   const { client, handle } = props;
   const readHosting = useCallback(
     (signal: AbortSignal) => client.agentHosting(handle, signal),
     [client, handle],
   );
   const hosting = useRead(keeperOf(client), readHosting, { on: agentName(handle) });
-  return <AgentBeingSetUp waits={hosting.value?.waits} href={agentHref(handle, "cloud")} />;
+  return (
+    <AgentBeingSetUp
+      waits={hosting.value?.waits}
+      href={props.atSteps ? undefined : agentHref(handle, "cloud")}
+    />
+  );
 }
 
 /** How an account stands that works in its product's cloud (ADR-0391), beside what it is doing. */
@@ -1823,7 +1833,7 @@ export function AgentPage(props: AgentPageProps) {
             </div>
             {(person.title ?? "") !== "" && <p className="sc-lead">{person.title}</p>}
             {isBeingSetUp(agent) ? (
-              <AgentSettingUp client={client} handle={handle} />
+              <AgentSettingUp client={client} handle={handle} atSteps={view === "cloud"} />
             ) : (
               <AgentStateBadge state={agent.state} work={agent.work} usage={agent.usage} full />
             )}
@@ -1942,7 +1952,6 @@ export function AgentPage(props: AgentPageProps) {
             client={client}
             agent={agent}
             handle={handle}
-            workspace={props.workspace}
             on={agentName(handle)}
             talk={
               <AgentLive

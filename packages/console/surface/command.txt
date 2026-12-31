@@ -133,6 +133,7 @@ console agent settings --default
 console agent settings --set
 console agent setup
 console agent setup --browser
+console agent setup --cloud
 console agent setup --code
 console agent setup --console
 console agent setup --desk

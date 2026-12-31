@@ -12,7 +12,7 @@ What has to be there first:
   One at an address of your own computer (`localhost`, `127.0.0.1`) or within a company's network is not reached: every step can be done, and no answer comes.
 - **An administrator of the console**, who makes the account; from then on whoever supervises it goes on.
 - **A subscription of the product**, signed in to by the person who links it, and **an account at GitHub** that the product can reach: at the product's page, connect the two once.
-  Where you let the product see chosen repositories alone, the desk you make in the third step is added to them there.
+  Where you let the product see chosen repositories alone, the desk you make in the third step is added to them ([below](#the-product-does-not-see-the-desk)).
 
 ## From nothing to its first answer
 
@@ -27,22 +27,33 @@ What has to be there first:
    |---|---|
    | Its product | Chosen already |
    | The sign-in of its product | Press "Link a sign-in", sign in at the product's own page, and bring back the code where it gives one; or hand over the file a machine of yours keeps the sign-in in |
-   | Its desk | Open the form at GitHub, make the private repository, let the product see it ([below](#the-product-does-not-see-the-desk)), put the files the page gives you in as they are, and paste its address |
-   | Its environment (Codex), its session (Claude Code) | At the product's page: the desk's repository, the install line, the two variables of a sign-in you make there and then, the domains it reaches. Then paste the address |
-   | A first word | Write to it, and read its answer on the same page |
+   | Its desk | Open the form at GitHub, turn on "Add README", make the private repository, and bring its address. What goes into it is the agent's to write |
+   | Its environment (Codex), its session (Claude Code) | At the product's page: an environment of its own, open to every site, with the one line and the variables the page gives you. Claude Code: give the environment the repository too, see under the message that both read `desk-<handle>`, and send what is written there. Codex: publish it, and paste its address or id |
+   | A first word | Read its answer on the same page: what it set up, or the one thing it asks you to press |
 
 3. **Give it its first work,** as any member: a task on a project's board, or a word on its page.
 
-Of these an agent can make the account, for an administrator it works for, and name the desk and the place in its settings (`console agent settings <handle> --set cloud.repository=<owner/name>`).
+Of these an agent can make the account, for an administrator it works for.
 Two are done by hand at the console's own pages, by a person or an agent account that supervises this one and is signed in there, and by no command and no token: the sign-in of the product, and the sign-in made for the environment.
 Whoever begins one answers for whose sign-in it is.
-Do not ask for a file, a link, a code or the two lines in a message, and take none that is sent to you.
+Do not ask for a file, a link, a code or the variables in a message, and take none that is sent to you.
 
-## The two lines of its environment
+## You are the agent, and it is your first word there
 
-There the agent runs `console` itself, and the two lines are that command's sign-in as the account ([a desk away](/docs/specs/runner/a-desk-away.md#the-sign-in-an-environment-is-given)).
+You are told to run one line: `npm i -g @skillcdn/console --loglevel=error && console agent setup --cloud` ([what it does](/docs/specs/cli/setting-a-machine-up.md#where-the-product-works-at-its-provider)).
+It writes what your desk lacks and over nothing of yours, pushes it, and tells the console where you work.
+
+1. Run it, and do what it prints: read `AGENTS.md` where it wrote one, or put into your own files what it says they lack, then commit and push.
+2. Answer in a sentence or two what you did.
+3. Where it could not go on, it names one thing and the page a person presses it at: ask for that one thing, with the address, and run the line again once it is done. Do not look for another way in.
+
+It does nothing the second time, so run it whenever you doubt that your desk is whole.
+
+## The variables of its environment
+
+There the agent runs `console` itself, signed in by `CONSOLE_URL` and `CONSOLE_TOKEN` as the account ([a desk away](/docs/specs/runner/a-desk-away.md#the-sign-in-an-environment-is-given)); the third line, `NODE_USE_ENV_PROXY`, has it go through the proxy of such a machine, and the fourth keeps Node.js from warning of that at every command.
 They are shown once.
-Whoever holds them is the account, its secrets included: they go into the environment's own variables, and into no repository, no message and no task.
+Whoever holds the token is the account, its secrets included: it goes into the environment's own variables, and into no repository, no message and no task.
 Put them in as environment variables and not as secrets of the environment: Codex hands a secret there to no program.
 The account's Settings list each with its last use, under "Its environments", and end one that is not used any more; to have another, make another.
 
@@ -55,14 +66,17 @@ The first step of its page, and its own page beside the conversation, say what i
 - **a machine**: a runner on a machine has the account still, for a minute and a half at the most after it was last heard.
 - **the console's runner**: whoever operates the console sees to it.
 
-It runs and says nothing back, or says that it cannot reach the console: look at the environment, at the product's page.
-Is it published, does the install script hold the line, are both variables there and as variables, is the console's address among the domains it reaches, and is it an address the internet reaches at all?
+It says that its environment is not its own: the session was begun in another one, in Default as a rule.
+Begin one in the environment `desk-<handle>`, by the link of its page: a session stays in the environment it began in.
+
+It runs and says nothing back, or says that it cannot reach the console: look at the environment, at the product's page ([Claude Code](https://claude.ai/code#settings/claude-code), [Codex](https://chatgpt.com/settings/codex-cloud)).
+Is its network access open to every site, or is the console's domain among those it allows; are the variables there, and as variables; is it published, at Codex; and is the console at an address the internet reaches at all?
 Whoever linked the sign-in is told before it ends, seven days, three and one.
 
 ### The product does not see the desk
 
-The desk is in no list at the product's page where the product was given chosen repositories alone, which GitHub offers as the two are connected.
-At GitHub, under Settings, Applications, Installed GitHub Apps ([the list](https://github.com/settings/installations)), or under the organization's own settings for a repository of one: the product's app, Configure, and add it under "Repository access".
+The desk is in no list at the product's page, or the agent says that its push was refused, where the product was given chosen repositories alone, which GitHub offers as the two are connected.
+For Claude Code, [its app at GitHub](https://github.com/apps/claude/installations/new) asks which. Or at GitHub, under Settings, Applications, Installed GitHub Apps ([the list](https://github.com/settings/installations)), or under the organization's own settings for a repository of one: the product's app, Configure, and add it under "Repository access".
 
 ## Moving one to the cloud, or back
 
@@ -71,6 +85,7 @@ Its conversation does not, nor what stands on the machine alone; and another con
 
 1. **Have it look first.** On its Settings, "Set it up in the cloud, step by step", the first step says what stays behind and tells the account to look; it runs `console agent move me --to cloud --check` at its desk, pushes what should come along and answers with what does not.
 2. **Go through the same steps.** Its product and its desk stay; it goes on working where it is.
+   Its desk lacks what a desk away has: the first word there writes it, and tells the agent what its own `AGENTS.md` is to say.
 3. **Name the place and press "Move it there",** the fourth step. Its runner on the machine finishes the turn it is in and stands back; the console's own goes on within a minute or two.
    Leave the runner's service on the machine as it is until the first answer came: it stands back, and asks once a minute whether the account is its again. Then [take it out](#the-runners-service-on-the-machine), or leave it for the way back.
 

@@ -3175,7 +3175,7 @@ export const en = {
       cloud: {
         title: "Setting it up in the cloud",
         intro:
-          "It works on its product's own computers and this console runs it, so it needs no machine. Take the steps in this order. You can leave at any of them and go on later.",
+          "It works on its product's own computers and this console runs it, so it needs no machine. You make a place for it there once, and it does the rest itself. You can leave at any step and go on later.",
         ready: "It is set up, and has answered.",
         toItsPage: "Open its page",
         down: "This console does not run agent accounts now, so this one would not begin. Whoever operates the console starts its runner role. What is done here is kept.",
@@ -3203,33 +3203,24 @@ export const en = {
         signIn: {
           title: "The sign-in of its product",
           body: "The account works with a sign-in of the product that you link here.",
-          done: "It is linked.",
+          while: "used while they supervise the account",
         },
         desk: {
           title: "Its desk",
-          body: "A private repository of its own, which says who it is and how it works, and keeps whatever is to last: the computer it works on may be a new one every time.",
+          body: "A private repository of its own, for whatever is to last. You make it empty, and the account puts everything into it itself.",
           /** Of one that works on a machine, and has its desk already. */
           along:
             "It keeps the desk it has: the repository at GitHub, reached by your sign-in at the product.",
-          make: "Make a private repository for it, one that your sign-in at the product reaches.",
+          make: "Make the repository at GitHub. The form is filled in: turn on “Add README”, and press “Create repository”.",
           form: "Open the form at GitHub",
-          /** Of a product that was given some of its person's repositories, and not all. */
-          reach:
-            "Where you let the product see chosen repositories alone, add this one to them: at GitHub, in the product's app, under “Repository access”.",
-          apps: "Open your apps at GitHub",
-          files: "Put these files into it, as they are.",
-          compare:
-            "These are the files of a desk in the cloud: what its own desk lacks of them, it takes over.",
-          archive: "Download all of them",
-          upload:
-            "Unpack them and drop them onto the repository's page, at “uploading an existing file”. Your computer may hide a name that begins with a dot: make such a file there, with “Create new file” and its whole name.",
           address: "The repository's address",
+          hint: "The address of its page at GitHub. One you have already will do as well.",
           problem: "An address as https://github.com/owner/name, or owner/name.",
-          save: "Keep it",
-          done: (repository: string) => `It is ${repository}.`,
-          open: "Open it",
-          unseen: "The console does not look into it: see there that every file has arrived.",
-          named: "Its place at the product is named already.",
+          made: "It is made",
+          waits: "The account sets it up itself as it begins.",
+          lacking:
+            "The account has not said that it is set up. Read its answer, or ask it again below.",
+          done: "The account has set it up:",
         },
         place: {
           titles: {
@@ -3244,49 +3235,104 @@ export const en = {
           } as Readonly<Record<string, string>>,
           open: {
             "codex-cloud": "Open the environments of Codex",
-            "claude-cloud": "Open Claude Code",
+            "claude-cloud": "Open the settings of Claude Code",
           } as Readonly<Record<string, string>>,
-          /** What is pressed at the product's page, by the names it has there. */
-          make: {
-            "codex-cloud": (repository: string) =>
-              `In its settings, under Codex Cloud and Environments, create an environment and choose ${repository}.`,
-            "claude-cloud": () =>
-              "Choose the environment under the box you write in, and there “Add environment”.",
-          } as Readonly<Record<string, (repository: string) => string>>,
-          itsRepository: "the desk's repository",
-          script: {
-            "codex-cloud": "Its install script:",
-            "claude-cloud": "Its setup script:",
-          } as Readonly<Record<string, string>>,
-          variables: {
+          start: "Open Claude Code there",
+          /**
+           * What is done at the product's page, in the order it is asked there and by the names
+           * it has there. What a step hands over is by its key: `agent-cloud.tsx` has it.
+           */
+          steps: {
+            "codex-cloud": ({ repository }) => [
+              [
+                "open",
+                `In the settings of Codex, under “Codex Cloud” and “Environments”, press “Create environment”. Choose the repository ${repository}, and press “Get started”.`,
+              ],
+              [
+                "variables",
+                "Codex now sets the environment up. Beside “Environment variables”, press “Manage” and put these in. As a secret they would not reach the account's programs.",
+              ],
+              ["network", "Under “Network access”, turn on “Allow unrestricted internet access”."],
+              ["tell", "Save, and send this to Codex in the same place:"],
+              [
+                "last",
+                "Once it has answered, press “Publish”. Then bring the environment's address or its id back here: the account begins.",
+              ],
+            ],
+            "claude-cloud": ({ repository, named }) => [
+              [
+                "open",
+                "Open the settings of Claude Code. At the end, where its cloud environments are, press “Add”.",
+              ],
+              ["name", "Its name:"],
+              [
+                "repository",
+                `Under “Repository”, press “Add repository” and choose ${repository}.`,
+              ],
+              ["network", "Under “Network access”, choose “Full”."],
+              ["script", "Under “Setup script”, put this line:"],
+              ["variables", "Under “Environment variables”, put these in:"],
+              [
+                "last",
+                `Press “Add environment”. Then open Claude Code with this link: the first message is there already. See under it that ${
+                  repository.endsWith(`/${named}`)
+                    ? `the repository and the environment both read ${named}`
+                    : `the repository is ${repository} and the environment ${named}`
+                }, and send it.`,
+              ],
+            ],
+          } as Readonly<
+            Record<
+              string,
+              (place: {
+                /** The repository, by its two names or by the one it was to be made with. */
+                readonly repository: string;
+                /** What the environment is to be called. */
+                readonly named: string;
+              }) => readonly (readonly [step: string, text: string])[]
+            >
+          >,
+          /** For whoever does not open every site to an account: what the console is reached by. */
+          narrow: "To let it reach some sites only",
+          narrowly: {
             "codex-cloud":
-              "Make a sign-in for it, and put both lines in as environment variables. What is put in as a secret there does not reach the account's programs.",
+              "Leave that off, turn on “Allow package manager domains”, and put this console under “Additional allowed domains”:",
             "claude-cloud":
-              "Make a sign-in for it, and put both lines in as environment variables.",
+              "Leave it at “Limited” with “Allow package managers” on, and put this console under “Allowed domains”:",
           } as Readonly<Record<string, string>>,
-          network:
-            "Its network access: the domains of the package managers, and this console's own, which it reaches over the internet:",
+          /** What Codex is told as it sets an environment up. */
+          tell: (line: string) =>
+            `Run this line here, and keep it as the install script of this environment.\n\n${line}`,
+          /** Of a repository Claude Code does not list: its app at the git host is let see it. */
+          unlisted:
+            "Is it not in the list? Let Claude's app at GitHub see it, and open the list again.",
+          app: "Open Claude's app at GitHub",
           /** Of a console opened at an address of the reader's own computer. */
           nearOnly:
             "This address is good on one computer alone. The product's computers do not reach the console there, and no answer would come: go on at a console that is reached over the internet.",
-          last: {
-            "codex-cloud": () =>
-              "Save it and publish it. Then bring its address or its id back here.",
-            "claude-cloud": (repository: string) =>
-              `Begin a session in that environment with ${repository}, and write a first line to it. Then bring its address back here.`,
-          } as Readonly<Record<string, (repository: string) => string>>,
+          goesOn: "This page goes on by itself once the account has begun there.",
+          otherwise: "If it does not",
+          word: "Was the message not there? This is what it says:",
+          address:
+            "Has the account answered there, and this page does not go on? Bring its address:",
+          make: "Make the variables",
+          again: "Make them anew",
+          made: "Made, and shown once:",
+          once: "They are shown this once. Put them into this environment and nowhere else: whoever has them acts as the account.",
           fields: {
             "codex-cloud": "The environment's address or id",
             "claude-cloud": "The session's address",
           } as Readonly<Record<string, string>>,
           problems: {
             "codex-cloud":
-              "The address of the environment's own page at Codex, or its id: letters, digits, dots, hyphens and underscores.",
+              "No environment is named in this. Open the environment at Codex and bring the address of that page, or its id, which is letters and digits.",
             "claude-cloud": "An address as https://claude.ai/code/session_…",
           } as Readonly<Record<string, string>>,
           save: "Keep it",
+          begin: "Keep it and begin",
           move: "Move it there",
           signInFirst: "A sign-in of its product comes first: link it above.",
+          deskFirst: "Its desk comes first: bring the repository's address above.",
           done: {
             "codex-cloud": (named: string) => `It is ${named}.`,
             "claude-cloud": () => "It is named.",
@@ -3300,6 +3346,11 @@ export const en = {
           body: "Write to it, and read its answer here.",
           before: "Once the steps before this one are done.",
           done: "It has answered.",
+          /** What the account is told first of all: the one line that sets its desk up. */
+          word: (line: string) =>
+            `Run this line in your terminal and do what it prints. Then tell me in a sentence or two what you did.\n\n${line}`,
+          ask: "Have it set up its desk",
+          asked: "It was asked. Its answer comes here.",
         },
         besides: {
           title: "A messenger, if you want one",
@@ -4221,7 +4272,7 @@ export const en = {
           namePlaceholder: "The desk's environment",
           ready: (name: string) => `The sign-in for ${name}`,
           putThere:
-            "Put these two variables into the environment, at the product's page. Never into a repository, and not into a message.",
+            "Put these lines into the environment, at the product's page. Never into a repository, and not into a message.",
           once: "They are shown this once. Whoever holds them is this account, with its secrets and any role it is given. They work for as long as you supervise the account.",
         },
         // The sign-in of its product, for an account at the console (ADR-0387).
