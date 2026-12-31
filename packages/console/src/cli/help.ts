@@ -1602,6 +1602,22 @@ export const MEANT_BY: Readonly<Record<string, readonly string[]>> = {
   user: ["console person <member>", "console people"],
 };
 
+/** The words of those that say what was meant where they stand after a task or its run: what they name is about one. */
+const MEANT_OF_A_TASK: ReadonlySet<string> = new Set([
+  "comments",
+  "review",
+  "verdict",
+  "attach",
+  "done",
+  "close",
+  "complete",
+  "assign",
+  "upload",
+  "submit",
+  "artifact",
+  "files",
+]);
+
 /** The words of the things, each with the command that lists them: what a form stands after. */
 const LISTED_BY: Readonly<Record<string, string>> = {
   task: "tasks",
@@ -1619,6 +1635,10 @@ const LISTED_BY: Readonly<Record<string, string>> = {
   secret: "secrets",
 };
 
+/** Whether a word is the name of a thing with forms, whose page `<thing> help` asks for. */
+export const isThing = (name: string): boolean =>
+  held(LISTED_BY, name) !== undefined || held(COMMAND_HELP, name)?.forms !== undefined;
+
 /** What a word after the name of a thing says that the command has another word for: the form, or nothing where the thing is named alone. */
 const FORM_MEANT: Readonly<Record<string, readonly string[]>> = {
   show: [""],
@@ -1626,6 +1646,7 @@ const FORM_MEANT: Readonly<Record<string, readonly string[]>> = {
   view: [""],
   read: [""],
   load: [""],
+  status: [""],
   create: ["new", "write"],
   add: ["new", "write"],
   new: ["write"],
@@ -1638,14 +1659,41 @@ const FORM_MEANT: Readonly<Record<string, readonly string[]>> = {
 /** What makes one of the things that no form of theirs makes. */
 const BEGUN_BY: Readonly<Record<string, string>> = { decision: "ask", run: "take" };
 
+/** What is done on a task by a word of its own at the top, the number behind it: which word that is. */
+const DONE_ON_A_TASK: Readonly<Record<string, string>> = {
+  take: "take",
+  start: "take",
+  begin: "take",
+  claim: "take",
+  comment: "comment",
+  reply: "comment",
+  file: "file",
+};
+
+/** What is done on a run, or read of a task's, by a word of its own at the top: it names either by a flag. */
+const DONE_ON_A_RUN: ReadonlySet<string> = new Set([
+  "report",
+  "hand-in",
+  "ask",
+  "finish",
+  "fail",
+  "abandon",
+  "run",
+  "runs",
+  "decisions",
+]);
+
+/** A number or an id, as a task, a run, a decision and a goal are named. */
+const NUMBER_OR_ID = /^(?:#?\d+|[0-9a-f]{8}-[0-9a-f-]{27})$/i;
+
 /** The things named by a number or an id alone, so that a word after one is never its name. */
 const BY_NUMBER: ReadonlySet<string> = new Set(["task", "run", "decision", "goal"]);
 
 /**
  * What was meant by a word after the name of a thing that is no form of it: the words of the
- * line that does it, with the rest as it was typed, or the lines there are to choose from.
- * Nothing where the command reads what was typed itself, a form or a name, and where nothing
- * says what was meant.
+ * line that does it, with the rest as it was typed, or the lines there are to choose from, none
+ * where nothing says what was meant. Nothing where the command reads what was typed itself, a
+ * form or a name.
  */
 export function meantAfter(
   name: string,
@@ -1660,7 +1708,7 @@ export function meantAfter(
   }
   // The number stands first, as in `task 12 comment "..."`, or behind the word.
   const [first = "", second = ""] = rest;
-  const behind = BY_NUMBER.has(name) && /^(?:#?\d+|[0-9a-f]{8}-[0-9a-f-]{27})$/i.test(first);
+  const behind = BY_NUMBER.has(name) && NUMBER_OR_ID.test(first);
   const word = behind ? second : first;
   const more = behind ? [first, ...rest.slice(2)] : rest.slice(1);
   const isForm = (one: string): boolean => formsEndingIn(one).includes(`${name} ${one}`);
@@ -1675,23 +1723,45 @@ export function meantAfter(
       typed: [plural, ...(word === "search" ? ["--search"] : []), ...more],
     };
   }
+  // What is taken away from a member is one of two, and neither is what `person remove` does.
+  if (name === "person" && word === "delete") {
+    return {
+      word,
+      lines: ["console person deactivate <member>", "console person erase <member> --for-good"],
+    };
+  }
   const form = held(FORM_MEANT, word)?.find((one) => one === "" || isForm(one));
   if (form !== undefined) {
     return { word, typed: [name, ...(form === "" ? [] : [form]), ...more] };
   }
-  // What is done on a task and its run is a word of its own at the top, and so is binding a folder.
-  if (
-    held(COMMAND_HELP, word) !== undefined &&
-    (name === "task" || name === "run" || word === "use")
-  ) {
+  // Binding a folder is a word of its own at the top, and so is what is done on a task or a run.
+  if ((name === "project" && word === "use") || (name === "decision" && word === "answer")) {
     return { word, typed: [word, ...more] };
+  }
+  const [which = "", ...others] = more;
+  const ofRun = name === "run" && which.includes("-");
+  if (name === "task" || name === "run") {
+    const onTask = held(DONE_ON_A_TASK, word);
+    if (onTask !== undefined && !ofRun) {
+      return { word, typed: [onTask, ...more] };
+    }
+    if (DONE_ON_A_RUN.has(word)) {
+      return NUMBER_OR_ID.test(which)
+        ? { word, typed: [word, ofRun ? "--run" : "--task", which, ...others] }
+        : { word, typed: [word, ...more] };
+    }
   }
   const begun = held(BEGUN_BY, name);
   if (begun !== undefined && ["new", "create", "add"].includes(word)) {
     return { word, typed: [begun, ...more] };
   }
-  const lines = held(MEANT_BY, word);
-  return lines === undefined ? undefined : { word, lines };
+  const lines =
+    (name === "task" || name === "run") && MEANT_OF_A_TASK.has(word) ? held(MEANT_BY, word) : [];
+  // One word alone is the command's own to answer, and a name may be any word.
+  const alone = which === "" || which.startsWith("-");
+  return lines === undefined || (lines.length === 0 && (alone || !BY_NUMBER.has(name)))
+    ? undefined
+    : { word, lines };
 }
 
 /** How many single-letter edits turn one word into another, up to `most`; more is `most + 1`. */

@@ -838,12 +838,16 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(none.err()).toBe("No run ever began on #8 Untouched: there is none to read.\n");
     // An id and a task together, and neither, are not understood; a task the console has not
     // is its own refusal.
-    for (const args of [["run"], ["run", RUN.id, "--task", "7"], ["run", RUN.id, "other"]]) {
+    for (const args of [["run"], ["run", RUN.id, "--task", "7"]]) {
       await refuses(
         args,
         "Say which run: console run <id>, or console run --task <number|id> for the latest run on a task",
       );
     }
+    await refuses(
+      ["run", RUN.id, "other"],
+      "Not a form of run: other.\nconsole run <id>\nconsole run --task <number|id>\n",
+    );
     const missing = await cli("run --task 99", { exit: EXIT.failed });
     expect(missing.err()).toBe("not_found: Nothing here.\n");
   });
@@ -870,23 +874,35 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(forms).toEqual(
       expect.arrayContaining(["new", "edit", "archive", "restore", "follow", "mute"]),
     );
-    for (const form of forms.filter((word) => word !== "new")) {
+    for (const form of forms.filter((word) => !["new", "back"].includes(word))) {
       expect(await said("task", "12", form), form).toBe(
         `The form goes before the task: console task ${form} 12\n`,
       );
     }
+    // One the form would refuse as it stands is not offered: its forms are. Turning a task back
+    // wants the words of what is left.
+    const back =
+      'The form goes before the task: console task pass <number|id> ["<markdown>"|--file <path>]  or  console task back <number|id> "<markdown>"|--file <path>\n';
+    expect(await said("task", "12", "back")).toBe(back);
+    expect(await said("task", "12", "back", "--state", "ready", "Tests.")).toBe(back);
+    expect(await said("task", "12", "back", "Tests.")).toBe(
+      "The form goes before the task: console task back 12 Tests.\n",
+    );
     // A task is written by its title: no number goes with the line.
     expect(await said("task", "12", "new", "Fix the build", "--priority", "high")).toBe(
       "A task is written by its title, and the console gives it its number: console task new 'Fix the build' --priority high\n",
     );
-    expect(await said("task", "12", "new")).toBe(
-      'A task is written by its title, and the console gives it its number: console task new "<title>"\n',
+    expect(await said("task", "12", "new")).toMatch(
+      /^A task is written by its title, and the console gives it its number: console task new <title> \[/,
     );
-    // A word with no spelling every shell takes: a sentence, and no line that one of them
-    // would read as something else.
-    expect(await said("task", "12", "edit", "--title", 'Say "hi"')).toBe(
-      "The form goes before the task: console task edit <number|id>, and the rest as it was typed\n",
+    // A word with no spelling every shell takes: the form, and no line that one of them would
+    // read as something else.
+    expect(await said("task", "12", "edit", "--title", 'Say "hi"')).toMatch(
+      /^The form goes before the task: console task edit <number\|id> \[--title <title>\]/,
     );
+    // A long text is not said back, which whoever typed it would pay for again.
+    const long = await said("task", "12", "back", "word ".repeat(3_000));
+    expect(long).toBe("The form goes before the task: console task back 12 '<as typed>'\n");
     // A flag that changes a task, on the form that reads one.
     expect(await said("task", "12", "--state", "done")).toBe(
       "console task <number|id> reads a task and changes nothing. To change one, say edit before it: console task edit 12 --state done\n",

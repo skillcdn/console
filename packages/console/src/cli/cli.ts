@@ -374,11 +374,13 @@ import {
   WORKSPACE_PUBLIC,
 } from "./format.js";
 import {
+  COMMAND_HELP,
   formsEndingIn,
   formsOf,
   formTyped,
   held,
   helpFor,
+  isThing,
   MEANT_BY,
   meantAfter,
   nearestCommands,
@@ -4999,7 +5001,7 @@ const taskVerdict =
  * words are neither. A form is a word the help has a page for under `task`, so that one added
  * there is known here.
  */
-function formAfterTask(args: readonly string[]): string | undefined {
+async function formAfterTask(io: CliIo, args: readonly string[]): Promise<string | undefined> {
   const [ref, second, ...rest] = args;
   if (ref === undefined || ref.startsWith("-")) {
     return undefined;
@@ -5007,11 +5009,9 @@ function formAfterTask(args: readonly string[]): string | undefined {
   if (second !== undefined && formTyped("task", [second]) === second) {
     if (second === "new") {
       // A task is written by its title, and no number goes with it.
-      const line = rest.length === 0 ? undefined : typedAgain("console task new", rest);
-      return `A task is written by its title, and the console gives it its number: ${line ?? lineToRun('console task new "<title>"')}`;
+      return `A task is written by its title, and the console gives it its number: ${await inPlace(io, ["task", "new", ...rest])}`;
     }
-    const line = typedAgain(`console task ${second}`, [ref, ...rest]);
-    return `The form goes before the task: ${line ?? `console task ${second} <number|id>, and the rest as it was typed`}`;
+    return `The form goes before the task: ${await inPlace(io, ["task", second, ref, ...rest])}`;
   }
   // A flag that changes a task, on the form that reads one.
   const changes = (word: string): boolean => {
@@ -5022,8 +5022,7 @@ function formAfterTask(args: readonly string[]): string | undefined {
     );
   };
   if (args.slice(1).some(changes)) {
-    const line = typedAgain("console task edit", args);
-    return `console task <number|id> reads a task and changes nothing. To change one, say edit before it: ${line ?? "console task edit <number|id>, and the rest as it was typed"}`;
+    return `console task <number|id> reads a task and changes nothing. To change one, say edit before it: ${await inPlace(io, ["task", "edit", ...args])}`;
   }
   return undefined;
 }
@@ -5091,7 +5090,7 @@ const task: Command = async (args, io) => {
   if (args[0] === "pass" || args[0] === "back") {
     return taskVerdict(args[0])(args.slice(1), io);
   }
-  const misplaced = formAfterTask(args);
+  const misplaced = await formAfterTask(io, args);
   if (misplaced !== undefined) {
     throw misuse(misplaced);
   }
@@ -14058,8 +14057,67 @@ async function help(io: CliIo, words: readonly string[]): Promise<number> {
   if ("notCommand" in found) {
     throw notCommand(found.notCommand, found.forms, found.near);
   }
-  throw misuse(
-    `Not a form of console ${found.command}: ${found.notForm}. Its forms with a page: ${found.forms.join(", ")}. console help ${found.command} says each in a line.`,
+  throw noSuchForm(found.command, found.notForm);
+}
+
+/** That a word is no form of a command, with those it has: by their names where they have pages. */
+function noSuchForm(name: string, word: string): CliExit {
+  const forms = Object.keys(COMMAND_HELP[name]?.forms ?? {});
+  return misuse(
+    `Not a form of ${name}: ${word}.${forms.length === 0 ? "" : ` Its forms with a page: ${forms.join(", ")}. console help ${name} says each in a line.`}`,
+  );
+}
+
+/** Thrown where a command that is only asked whether it takes some words would do anything. */
+class WouldRun extends Error {}
+
+/**
+ * Whether a command takes the words as they stand: it reads them as it always does, with nothing
+ * it could do anything by at hand, and is held where it would begin. So a line is offered in
+ * place of what was typed only where typing it is no second mistake.
+ */
+async function takes(io: CliIo, words: readonly string[]): Promise<boolean> {
+  const [name, ...rest] = words;
+  const wouldRun = () => {
+    throw new WouldRun();
+  };
+  const nothingBy = (value: unknown): unknown =>
+    typeof value === "function"
+      ? wouldRun
+      : typeof value === "object" && value !== null
+        ? new Proxy(value, { get: (own, key) => nothingBy(Reflect.get(own, key)) })
+        : value;
+  const still: CliIo = new Proxy(io, {
+    get: (own, key) =>
+      key === "stdout" || key === "stderr"
+        ? () => {}
+        : key === "readFile" || key === "readStdin"
+          ? async () => "words"
+          : key === "now" || key === "env"
+            ? Reflect.get(own, key)
+            : nothingBy(Reflect.get(own, key)),
+  });
+  try {
+    await withAtHand({ ...(atHand() ?? { typed: {}, env: {} }) }, async () =>
+      held(COMMANDS, name)?.(rest, still),
+    );
+  } catch (error) {
+    return !(error instanceof CliExit && error.exit === EXIT.usage);
+  }
+  return true;
+}
+
+/**
+ * The line to type in place of what was typed: with those very words where the command takes
+ * them, and else the forms of the command that was meant.
+ */
+async function inPlace(io: CliIo, words: readonly string[]): Promise<string> {
+  const [name = "", ...rest] = words;
+  return (
+    ((await takes(io, words)) ? typedAgain("console", words) : undefined) ??
+    formsOf(name, formTyped(name, rest))
+      .map((form) => lineToRun(form))
+      .join("  or  ")
   );
 }
 
@@ -14069,16 +14127,20 @@ async function help(io: CliIo, words: readonly string[]): Promise<number> {
  * says, filled in with what was typed. The command by itself could say no more than that it
  * wants a task, which was named.
  */
-function notAForm(name: string, rest: readonly string[]): void {
+async function notAForm(io: CliIo, name: string, rest: readonly string[]): Promise<void> {
   const meant = meantAfter(name, rest);
   if (meant === undefined) {
     return;
   }
-  const instead =
-    "typed" in meant
-      ? (typedAgain("console", meant.typed) ?? `console help ${meant.typed[0]}`)
-      : meant.lines.map((one) => lineToRun(one)).join("  or  ");
-  throw misuse(`Not a form of ${name}: ${meant.word}. ${instead}`);
+  if ("typed" in meant) {
+    throw misuse(`Not a form of ${name}: ${meant.word}. ${await inPlace(io, meant.typed)}`);
+  }
+  if (meant.lines.length === 0) {
+    throw noSuchForm(name, meant.word);
+  }
+  throw misuse(
+    `Not a form of ${name}: ${meant.word}. ${meant.lines.map((one) => lineToRun(one)).join("  or  ")}`,
+  );
 }
 
 /** Whether a sentence names a line of this command to type: `the console says` is none. */
@@ -14649,7 +14711,11 @@ async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
     if (command === undefined) {
       throw notCommand(name);
     }
-    notAForm(name, rest);
+    // One word alone after a thing asks for its page: none of them is likely to be called so.
+    if (rest.length === 1 && rest[0] === "help" && isThing(name)) {
+      return await help(io, [name]);
+    }
+    await notAForm(io, name, rest);
     const exit = await command(rest, watched);
     sayOnly(rest.includes("--json") ? io.stderr : io.stdout);
     if (name !== "whoami") {

@@ -275,9 +275,20 @@ export function formsToRun(...forms: readonly string[]): string {
     .join("  |  ");
 }
 
+/** How long a word that was typed is said again, and a line of them; whoever typed more has it. */
+const WORD_AGAIN_AT_MOST = 200;
+const LINE_AGAIN_AT_MOST = 1_000;
+
 /**
  * A command as it was typed, with other words before or beside it: what was typed says its
- * flags itself. Nothing where a word has no spelling every shell takes.
+ * flags itself. For a long word, the text of a comment say, a placeholder stands, as the help
+ * writes one. Nothing where a word has no spelling every shell takes, or where the line would be
+ * long all the same.
  */
-export const typedAgain = (command: string, words: readonly string[]): string | undefined =>
-  commandLine(command, words);
+export const typedAgain = (command: string, words: readonly string[]): string | undefined => {
+  const line = commandLine(
+    command,
+    words.map((word) => (word.length > WORD_AGAIN_AT_MOST ? "<as typed>" : word)),
+  );
+  return line === undefined || line.length > LINE_AGAIN_AT_MOST ? undefined : line;
+};

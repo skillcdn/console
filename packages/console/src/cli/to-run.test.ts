@@ -231,8 +231,6 @@ describe("the sources of the command and of the runner", () => {
       "console task <number|id> reads a task and changes nothing.",
       "the form that was typed; the one to run follows",
     ],
-    ["cli.ts", "console task edit <number|id>, and the rest", "the flags are of the rest"],
-    ["cli.ts", "console task … <number|id>, and the rest", "the flags are of the rest"],
     ["cli.ts", "console agent say …", "what `sayLine` puts the flags after"],
     ["cli.ts", "console skill <its path>…", "the flags stand after it, in the slot"],
     [
@@ -255,7 +253,6 @@ describe("the sources of the command and of the runner", () => {
     ["cli.ts", "console agent record takes no word", "a hook runs it, and nobody types it"],
     ["cli.ts", "Standard input names no record of a conversation", "a hook runs it"],
     ["cli.ts", "console agent record: …", "a hook runs it"],
-    ["cli.ts", "Not a form of console …", "the command that was typed; its page of help follows"],
     ["cli.ts", "A newer command exists: the console runs …", "a version, and no command"],
     ["cli.ts", "console … (@skillcdn/console)", "a version, and no command"],
     ["plugin-check.ts", "console-plugin.json: console … leaves out", "a range of versions"],

@@ -71,7 +71,7 @@ describe("the console command", () => {
     expect(desk.out()).toContain(": /opt/console/skills/keeping-a-desk/SKILL.md\n");
     const noForm = await cli("help task delete", { env: {}, exit: EXIT.usage });
     expect(noForm.err()).toBe(
-      "Not a form of console task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
+      "Not a form of task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
     );
     // Who would act here and in which project, from what this machine keeps: asked of nobody.
     expect(whole.out()).toContain("Not signed in: ");
@@ -144,6 +144,95 @@ describe("the console command", () => {
       expect(said).toContain(says);
       expect(new TextEncoder().encode(said).length, says).toBeLessThanOrEqual(HELP_BOUNDS.overview);
     }
+  });
+
+  it("offers in place of a word that is no form a line the command takes as it stands, or the forms of the one that was meant (ADR-0167)", async () => {
+    const ID = "0199c4d8-0000-7000-8000-000000000020";
+    const wrong: readonly (readonly [typed: string, offered: string])[] = [
+      ["task finish 37 --summary x", "console finish --task 37 --summary x"],
+      ["task 37 finish --summary x", "console finish --task 37 --summary x"],
+      ["task report 37 half", "console report --task 37 half"],
+      [
+        'task ask 37 "Which?" --option a --option b',
+        "console ask --task 37 'Which?' --option a --option b",
+      ],
+      ["task 37 hand-in n.txt", "console hand-in --task 37 n.txt"],
+      ["task runs 40", "console runs --task 40"],
+      ["task run 40", "console run --task 40"],
+      ["task decisions 40", "console decisions --task 40"],
+      ["task abandon 37", "console abandon --task 37"],
+      ["task start 37", "console take 37"],
+      ["task reply 37 Seen", "console comment 37 Seen"],
+      ["task status 37", "console task 37"],
+      ["task delete 37", "console task archive 37"],
+      [`run ${ID} finish --summary x`, `console finish --run ${ID} --summary x`],
+      [`run report ${ID} half`, `console report --run ${ID} half`],
+      [`decision answer ${ID} --option 2`, `console answer ${ID} --option 2`],
+      ["project use web", "console use web"],
+    ];
+    const { calls, cli } = fakeConsole({}, { unlisted: true });
+    const said = async (typed: string): Promise<string> => {
+      const before = calls.length;
+      const ran = await cli(typed, { exit: EXIT.usage });
+      expect(ran.out()).toBe("");
+      expect(calls.length, typed).toBe(before);
+      return ran.err();
+    };
+    for (const [typed, offered] of wrong) {
+      const [thing = "", first = "", second = ""] = typed.split(" ");
+      const word = /^(?:\d|0199)/.test(first) ? second : first;
+      expect(await said(typed)).toBe(`Not a form of ${thing}: ${word}. ${offered}\n`);
+      // Typed next, it is taken: what it ends on is the console's, which has none of these.
+      const next = offered.replace(/^console /, "").replaceAll("'", '"');
+      const directory = memoryDirectory().store;
+      await cli(next, { exit: EXIT.failed, readBytes: async () => new Uint8Array(1), directory });
+    }
+    // Where the words are none the command takes, its forms, each with what it takes.
+    for (const [typed, starts] of [
+      ["task fail 37 no", "Not a form of task: fail. console fail [--summary "],
+      ["task comment 37", "Not a form of task: comment. console comment <number|id> "],
+      ["task take 37 --quietly", "Not a form of task: take. console take <number|id> "],
+      [
+        "person delete dana",
+        "Not a form of person: delete. console person deactivate <member>  or  console person erase <member> --for-good\n",
+      ],
+    ] as const) {
+      expect((await said(typed)).startsWith(starts), typed).toBe(true);
+    }
+    // What is another thing by itself, or is said of a task, is offered for none else.
+    for (const typed of ["task goal 40 g1", "task category 40 design", "task member 40 dana"]) {
+      const word = typed.split(" ")[1];
+      expect(await said(typed)).toBe(
+        `Not a form of task: ${word}. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n`,
+      );
+    }
+    expect(await said("goal close abc")).toMatch(
+      /^Not a form of goal: close\.\nconsole goal <id>\n/,
+    );
+    expect(await said("team use design")).not.toContain("console use");
+    // A long text is not said back: whoever typed it would pay for it again.
+    expect(await said(`task comment 37 "${"word ".repeat(3_000)}"`)).toBe(
+      "Not a form of task: comment. console comment 37 '<as typed>'\n",
+    );
+  });
+
+  it("prints the page of a thing for the word help after it", async () => {
+    const { calls, cli } = fakeConsole({});
+    for (const thing of [
+      "task",
+      "run",
+      "goal",
+      "doc",
+      "person",
+      "member",
+      "team",
+      "agent",
+      "plugin",
+      "workspace",
+    ]) {
+      expect((await cli([thing, "help"])).out(), thing).toBe((await cli(["help", thing])).out());
+    }
+    expect(calls).toEqual([]);
   });
 
   it("answers a mistake with a sentence and what is typed instead, never with a page (ADR-0167)", async () => {
@@ -327,7 +416,7 @@ describe("the console command", () => {
       expect(await said(word, "--help")).toBe(
         `Not a command: ${word}. console help lists the commands.\n`,
       );
-      expect(await said("help", "task", word)).toContain(`Not a form of console task: ${word}.`);
+      expect(await said("help", "task", word)).toContain(`Not a form of task: ${word}.`);
       expect(await page("task", word, "--help")).toBe(await page("help", "task"));
       expect(await said("doc", word, "extra")).toBe(
         "Say which page: console doc <path> [--version <n>|--versions]\n",
