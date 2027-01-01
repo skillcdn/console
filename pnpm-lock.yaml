@@ -207,7 +207,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.2.0
-        version: 2.2.0(hono@5.0.5)
+        version: 2.2.0(hono@5.0.6)
       '@skillcdn/brand':
         specifier: ^0.9.0
         version: 0.9.0
@@ -233,8 +233,8 @@ importers:
         specifier: 8.0.0
         version: 8.0.0
       hono:
-        specifier: ^5.0.5
-        version: 5.0.5
+        specifier: ^5.0.6
+        version: 5.0.6
       jpeg-js:
         specifier: 0.4.4
         version: 0.4.4
@@ -1621,8 +1621,8 @@ packages:
   hast-util-whitespace@3.0.0:
     resolution: {integrity: sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw==}
 
-  hono@5.0.5:
-    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
+  hono@5.0.6:
+    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
     engines: {node: '>=22.12.0'}
 
   html-url-attributes@3.0.1:
@@ -2799,9 +2799,9 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@hono/node-server@2.2.0(hono@5.0.5)':
+  '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
-      hono: 5.0.5
+      hono: 5.0.6
 
   '@jridgewell/resolve-uri@3.1.2': {}
 
@@ -2932,11 +2932,11 @@ snapshots:
 
   '@skillcdn/serve@0.9.0':
     dependencies:
-      '@hono/node-server': 2.2.0(hono@5.0.5)
+      '@hono/node-server': 2.2.0(hono@5.0.6)
       '@modelcontextprotocol/server': 2.6.0
       '@skillcdn/core': 0.9.0
       '@skillcdn/reader': 0.9.0
-      hono: 5.0.5
+      hono: 5.0.6
       zod: 4.6.7
 
   '@turbo/darwin-64@2.11.17':
@@ -3293,7 +3293,7 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.5
 
-  hono@5.0.5: {}
+  hono@5.0.6: {}
 
   html-url-attributes@3.0.1: {}
 
